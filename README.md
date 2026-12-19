@@ -1,6 +1,6 @@
 # ELMOBDScanner
 
-Phase 1A is an offline installation build for the Hyundai Eon. The portrait screen shows the configured car and adapter, the phone model, Android version and installed app version. Bluetooth and live data start in later phases.
+Phase 1B connects to a paired Bluetooth Classic serial adapter and requests its reported identity with `ATI`. The Hyundai Eon and DETACHI labels describe the intended setup. The actual adapter reply appears separately. No ECU commands or live polling are enabled.
 
 ## Build a debug APK
 
@@ -11,7 +11,9 @@ From the repository root run `./gradlew :app:assembleDebug` (Windows users can u
 ## Check on the Realme
 
 1. Transfer the APK to the phone and open it in Files. If prompted, temporarily allow installation from that source.
-2. With the phone offline, launch ELMOBDScanner. No car or adapter connection is needed.
-3. Confirm the Hyundai Eon profile, Offline status, Android 13 / API 33 and Phase 1A version appear. Rotate the phone and confirm the scanner stays in portrait.
+2. While parked, power the DETACHI and close other scanner apps on both phones. Pair the adapter in the Realme Bluetooth settings. The engine can remain off.
+3. Open Phase 1B and allow Nearby devices. If denied, use App settings to enable that permission. Select the paired scanner by name and address suffix, then tap **Connect and identify**.
+4. Record the last ATI reply or the exact error. The reported version alone cannot establish command support. Disconnect and reconnect once. Leaving the app stops this foreground-only session.
+5. If pairing succeeds but connection fails, check for another connected phone and retry. BLE-only adapters cannot use this Classic SPP connection.
 
 See the [field checklist](docs/EON_INTEGRATION.md#phase-1-field-checklist) and [roadmap](docs/SRS.md#part-xii--implementation-plan).

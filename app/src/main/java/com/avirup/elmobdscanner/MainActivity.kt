@@ -1,6 +1,11 @@
 package com.avirup.elmobdscanner
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,7 +15,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -26,21 +33,44 @@ private val colors = darkColorScheme(
 )
 
 class MainActivity : ComponentActivity() {
+    private val link by lazy { AdapterLink(applicationContext) }
+    private val access = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        link.refresh()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        link.refresh()
+    }
+
+    override fun onStop() {
+        link.disconnect()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         setContent {
             MaterialTheme(colorScheme = colors) {
-                ScannerScreen(version)
+                ScannerScreen(version, link, requestAccess = {
+                    if (Build.VERSION.SDK_INT >= 31) access.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                }, settings = {
+                    val intent = if (link.needsAccess) {
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                    } else Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                    startActivity(intent)
+                })
             }
         }
     }
 }
 
 @Composable
-private fun ScannerScreen(version: String) {
+private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () -> Unit, settings: () -> Unit) {
     val type = MaterialTheme.typography
+    var expanded by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = colors.background) {
         Column(
             Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -59,15 +89,50 @@ private fun ScannerScreen(version: String) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("DETACHI Mini ELM327", style = type.titleMedium)
                     HorizontalDivider()
-                    Text("Offline", color = colors.primary, style = type.headlineSmall)
-                    Text("Bluetooth scanning is not available in this build. No vehicle data is being collected.",
-                        color = colors.onSurfaceVariant)
+                    Text(link.status, color = colors.primary, style = type.titleMedium)
+                    if (link.active) {
+                        Text(link.selected?.label.orEmpty())
+                        OutlinedButton(onClick = { link.disconnect() }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Disconnect")
+                        }
+                    } else {
+                        if (link.needsAccess) {
+                            Button(onClick = requestAccess) { Text("Allow nearby devices") }
+                        } else if (link.devices.isNotEmpty()) {
+                            Box {
+                                OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(link.selected?.label ?: "Select paired device")
+                                }
+                                DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                                    link.devices.forEach { adapter ->
+                                        DropdownMenuItem(text = { Text(adapter.label) }, onClick = {
+                                            expanded = false
+                                            link.select(adapter)
+                                        })
+                                    }
+                                }
+                            }
+                            Button(onClick = link::connect, enabled = link.selected != null,
+                                modifier = Modifier.fillMaxWidth()) {
+                                Text("Connect and identify")
+                            }
+                        }
+                        TextButton(onClick = settings) {
+                            Text(if (link.needsAccess) "App settings" else "Bluetooth settings")
+                        }
+                        if (!link.needsAccess) TextButton(onClick = link::refresh) { Text("Refresh devices") }
+                    }
+                    if (link.reply.isNotBlank()) {
+                        Text("LAST ATI REPLY", style = type.labelLarge)
+                        SelectionContainer { Text(link.reply, fontFamily = FontFamily.Monospace) }
+                    }
                 }
             }
-            Text("Installation details", style = type.titleMedium)
+            Text("Adapter identification only. Leaving this screen disconnects Bluetooth.",
+                color = colors.onSurfaceVariant)
             Text("${Build.MANUFACTURER} ${Build.MODEL}\nAndroid ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}",
                 color = colors.onSurfaceVariant)
-            Text("Phase 1A  ·  v$version", style = type.labelLarge, color = colors.primary)
+            Text("Phase 1B  ·  v$version", style = type.labelLarge, color = colors.primary)
         }
     }
 }
