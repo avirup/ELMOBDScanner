@@ -109,9 +109,22 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                                 modifier = Modifier.fillMaxWidth()) {
                                 Text(if (link.benchmarking) "Stop benchmark" else "Stop and save")
                             }
+                            if (link.phoneStatus.isNotBlank()) Text(link.phoneStatus)
                         } else if (link.reply.isNotBlank()) {
                             Text("While parked, switch the ignition on. The engine may stay off.")
                             if (link.targets.isNotEmpty()) {
+                                Text("Parked diagnostics", style = type.titleMedium)
+                                Text("Before includes VIN if available. Keep snapshots private.", style = type.bodySmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { link.startSnapshot(true) }, modifier = Modifier.weight(1f)) {
+                                        Text("Before drive")
+                                    }
+                                    OutlinedButton(onClick = { link.startSnapshot(false) }, modifier = Modifier.weight(1f)) {
+                                        Text("After drive")
+                                    }
+                                }
+                                HorizontalDivider()
+                                PhoneOptions(link)
                                 ProfilePicker(link)
                                 Button(onClick = link::startRecording, modifier = Modifier.fillMaxWidth()) {
                                     Text("Start live recording")
@@ -165,6 +178,14 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                     }
                 }
             }
+            if (!link.recording && link.lastDiagnostics.isNotBlank()) {
+                var showDiagnostics by remember { mutableStateOf(false) }
+                TextButton(onClick = { showDiagnostics = !showDiagnostics }) {
+                    Text(if (showDiagnostics) "Hide diagnostics" else "View last diagnostic snapshot")
+                }
+                if (showDiagnostics) SelectionContainer { Text(link.lastDiagnostics) }
+            }
+            if (!link.recording) SessionExport(link)
             if (!link.recording && !link.scanning && link.saved.isNotEmpty()) {
                 val exportScan = rememberLauncherForActivityResult(
                     ActivityResultContracts.CreateDocument("text/plain")
@@ -180,7 +201,6 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                 Text("Last saved benchmark", style = type.titleLarge)
                 SelectionContainer { Text(link.lastBenchmark) }
             }
-            if (!link.recording) SessionExport(link)
             if (link.live.isNotEmpty()) LiveValues(link)
             if (link.report.isNotBlank() && !link.recording) {
                 Text("Discovery results", style = type.titleLarge)
@@ -203,8 +223,33 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                 color = colors.onSurfaceVariant)
             Text("${Build.MANUFACTURER} ${Build.MODEL}\nAndroid ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}",
                 color = colors.onSurfaceVariant)
-            Text("Phase 1F  ·  v$version", style = type.labelLarge, color = colors.primary)
+            Text("Phase 1G  ·  v$version", style = type.labelLarge, color = colors.primary)
         }
+    }
+}
+
+@Composable
+private fun PhoneOptions(link: AdapterLink) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var denied by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        link.gpsEnabled = it[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        denied = !link.gpsEnabled
+    }
+    Text("Phone recording", style = MaterialTheme.typography.titleMedium)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("GPS route and speed", Modifier.weight(1f))
+        Switch(checked = link.gpsEnabled, onCheckedChange = { enabled ->
+            if (enabled && context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                permission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+            } else link.gpsEnabled = enabled
+        })
+    }
+    if (denied) Text("Allow precise location in App settings to record GPS. OBD still works.")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Accelerometer and gyro", Modifier.weight(1f))
+        Switch(checked = link.motionEnabled, onCheckedChange = { link.motionEnabled = it })
     }
 }
 
@@ -270,6 +315,9 @@ private fun SessionExport(link: AdapterLink) {
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) {
         if (it != null) link.export(selected, it)
     }
+    val bundle = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) {
+        if (it != null) link.export(selected, it, true)
+    }
     Text("Saved recordings", style = MaterialTheme.typography.titleMedium)
     Box {
         OutlinedButton(onClick = { expanded = true }) { Text("$selected  ▾") }
@@ -283,6 +331,11 @@ private fun SessionExport(link: AdapterLink) {
         }
     }
     Button(onClick = { save.launch(selected) }) { Text("Export CSV") }
+    OutlinedButton(onClick = { bundle.launch(selected.removeSuffix(".csv") + ".zip") }) {
+        Text("Export session ZIP")
+    }
+    Text("ZIP includes matching phone logs and may reveal your location. Export parked snapshots separately.",
+        style = MaterialTheme.typography.bodySmall)
     Text("Opening the file picker disconnects Bluetooth.", color = colors.onSurfaceVariant)
     if (link.exportStatus.isNotBlank()) Text(link.exportStatus)
 }

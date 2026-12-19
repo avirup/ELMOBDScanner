@@ -11,8 +11,8 @@ android {
         applicationId = "com.avirup.elmobdscanner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.1.0-alpha06"
+        versionCode = 7
+        versionName = "0.1.0-alpha07"
     }
     buildFeatures { compose = true }
     compileOptions {

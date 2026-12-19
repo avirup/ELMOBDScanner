@@ -272,14 +272,29 @@ class AdapterLink(private val context: Context) {
     var lastBenchmark by mutableStateOf(history.getString("benchmark", "").orEmpty())
         private set
 
+    var gpsEnabled by mutableStateOf(false)
+    var motionEnabled by mutableStateOf(true)
+    var phoneStatus by mutableStateOf("")
+        private set
+    var diagnosing by mutableStateOf(false)
+        private set
+    var lastDiagnostics by mutableStateOf(history.getString("diagnostics", "").orEmpty())
+        private set
+
+    fun startSnapshot(before: Boolean) = record(false, if (before) "before" else "after")
     fun startRecording() = record(false)
     fun startBenchmark() = record(true)
 
-    private fun record(timed: Boolean) {
+    private fun record(timed: Boolean, phase: String? = null) {
         val link = socket ?: return
         if (recording || scanning || targets.isEmpty()) return
         if (timed && 0x0C !in targets) return
         benchmarking = timed
+        diagnosing = phase != null
+        val phone = !timed && phase == null
+        val gps = phone && gpsEnabled
+        val motion = phone && motionEnabled
+        phoneStatus = ""
         val responses = prompts
         responses.clear()
         val stop = AtomicBoolean()
@@ -292,22 +307,37 @@ class AdapterLink(private val context: Context) {
         val mode = profile
         startedAt = SystemClock.elapsedRealtime()
         validCounts = emptyMap()
-        status = if (timed) "Starting benchmark…" else "Recording · ${mode.title}"
+        status = when {
+            timed -> "Starting benchmark…"
+            phase != null -> "Reading diagnostics…"
+            else -> "Recording · ${mode.title}"
+        }
         exportStatus = ""
         thread(name = "ELM-live") {
             fun update(action: () -> Unit) {
                 main.post { if (socket === link && stopRequested === stop) action() }
             }
+            var recorder: PhoneRecorder? = null
             try {
                 logs.mkdirs()
                 val stamp = java.time.Instant.now().toString().replace(':', '-')
-                val file = File(logs, "Eon-$stamp" + if (timed) "-benchmark.csv" else "-${mode.name}.csv")
+                val prefix = "Eon-$stamp-" + (phase ?: if (timed) "benchmark" else mode.name)
+                val file = File(logs, "$prefix.csv")
+                if (motion || gps) {
+                    recorder = PhoneRecorder(context, logs, prefix) { message ->
+                        update { phoneStatus = message }
+                    }
+                    recorder.start(gps, motion)
+                }
                 var result = ""
                 file.bufferedWriter().use { writer ->
                     writer.write(Transaction.HEADER)
                     fun request(command: String, stage: String, deadlineMs: Long): Transaction {
                         val start = SystemClock.elapsedRealtime()
-                        update { timeout(12_000, "$command stalled. Reconnect to retry.") }
+                        update {
+                            if (phase != null && !stopping) status = "Parked snapshot · $command"
+                            timeout(12_000, "$command stalled. Reconnect to retry.")
+                        }
                         val raw = try {
                             link.outputStream.write("$command\r".toByteArray(Charsets.US_ASCII))
                             responses.poll(10, TimeUnit.SECONDS)?.takeUnless { it.isEmpty() && stop.get() }
@@ -316,7 +346,8 @@ class AdapterLink(private val context: Context) {
                             null
                         }
                         val end = SystemClock.elapsedRealtime()
-                        val samples = if (raw != null) readings(command, raw) else listOf(
+                        val samples = if (raw != null && phase != null) diagnosticReadings(command, raw)
+                        else if (raw != null) readings(command, raw) else listOf(
                             Reading(names[command.drop(2).toIntOrNull(16)] ?: "Adapter voltage",
                                 "Unknown", "", "", if (stop.get()) "Interrupted" else "Timeout")
                         )
@@ -325,7 +356,7 @@ class AdapterLink(private val context: Context) {
                         transaction.appendTo(writer, if (end > deadlineMs) "$stage-late" else stage)
                         update {
                             cancelTimeout()
-                            if (!timed) {
+                            if (phone) {
                                 live = live + (command to transaction)
                                 if (samples.any { it.quality == "valid" }) {
                                     validCounts = validCounts + (command to (validCounts.getOrDefault(command, 0) + 1))
@@ -335,7 +366,19 @@ class AdapterLink(private val context: Context) {
                         if (raw == null) throw IOException(if (stop.get()) "Link interrupted" else "$command timed out")
                         return transaction
                     }
-                    if (timed) {
+                    if (phase != null) {
+                        val summary = StringBuilder(file.name)
+                        snapshot(phase == "before", stop::get) { command ->
+                            val tx = request(command, phase, Long.MAX_VALUE)
+                            for (sample in tx.samples) {
+                                summary.append("\n$command · ${sample.signal} · ${sample.source}\n")
+                                summary.appendLine(sample.value.ifBlank { sample.quality })
+                            }
+                            tx.raw.removeSuffix(">")
+                        }
+                        if (stop.get()) summary.appendLine("Stopped early")
+                        result = summary.toString()
+                    } else if (timed) {
                         result = benchmark(commands, stop::get, { message ->
                             update { if (!stopping) status = message }
                         }, ::request)
@@ -351,15 +394,25 @@ class AdapterLink(private val context: Context) {
                         }
                     }
                 }
+                recorder?.close()
                 update {
                     recording = false
                     stopping = false
                     benchmarking = false
+                    diagnosing = false
+                    if (phase != null) {
+                        lastDiagnostics = result
+                        history.edit().putString("diagnostics", result).apply()
+                    }
                     if (timed) {
                         lastBenchmark = "${file.name}\n\n$result"
                         history.edit().putString("benchmark", lastBenchmark).apply()
                     }
-                    status = if (timed) "Connected · Benchmark ended" else "Connected · Recording saved"
+                    status = when {
+                        phase != null -> "Connected · Snapshot saved"
+                        timed -> "Connected · Benchmark ended"
+                        else -> "Connected · Recording saved"
+                    }
                 }
             } catch (e: IOException) {
                 update {
@@ -369,6 +422,7 @@ class AdapterLink(private val context: Context) {
             } catch (_: SecurityException) {
                 update { disconnect("Access lost. Check Bluetooth permissions.") }
             } finally {
+                recorder?.close()
                 val files = logs.list()?.sortedDescending().orEmpty()
                 main.post { sessions = files }
             }
@@ -381,15 +435,25 @@ class AdapterLink(private val context: Context) {
         status = "Finishing current request…"
     }
 
-    fun export(name: String, destination: Uri) {
+    fun export(name: String, destination: Uri, bundle: Boolean = false) {
         if (name !in sessions) return
-        exportStatus = "Saving CSV…"
+        val base = name.removeSuffix(".csv").removeSuffix("-gps").removeSuffix("-accel").removeSuffix("-gyro")
+        val files = sessions.filter { it == "$base.csv" || it.startsWith("$base-") }
+        exportStatus = "Saving…"
         thread(name = "CSV-export") {
             val result = runCatching {
                 val output = context.contentResolver.openOutputStream(destination) ?: throw IOException()
-                output.use { out -> File(logs, name).inputStream().use { it.copyTo(out) } }
+                if (bundle) {
+                    java.util.zip.ZipOutputStream(output.buffered()).use { zip ->
+                        for (part in files) {
+                            zip.putNextEntry(java.util.zip.ZipEntry(part))
+                            File(logs, part).inputStream().use { it.copyTo(zip) }
+                            zip.closeEntry()
+                        }
+                    }
+                } else output.use { out -> File(logs, name).inputStream().use { it.copyTo(out) } }
             }
-            main.post { exportStatus = if (result.isSuccess) "CSV exported" else "Export failed. Try another location." }
+            main.post { exportStatus = if (result.isSuccess) "Exported ${if (bundle) files.size else 1} CSV file(s)" else "Export failed. Try another location." }
         }
     }
 
@@ -407,6 +471,7 @@ class AdapterLink(private val context: Context) {
         cancelTimeout()
         val old = socket ?: return
         socket = null
+        diagnosing = false
         benchmarking = false
         stopRequested.set(true)
         prompts.offer("")
