@@ -1,6 +1,8 @@
 # ELMOBDScanner for the Hyundai Eon
 
-**Software requirements specification and technical design · Version 0.3 · December 2026**
+**Software requirements specification and technical design · Version 0.4 · December 2026**
+
+**Current scope — build one debug APK for the Realme and verify it manually on the Eon.** Follow [the implementation plan](#part-xii--implementation-plan) for delivery order. P0–P3 express product priorities across phases. The full catalogue, architecture and experimental designs describe longer-term goals. Start with one Android app module, one vehicle, one adapter and a single portrait scanner screen.
 
 Planning baseline for a dedicated Android instrument cluster, diagnostic monitor and data logger. No hardware capability in this document is confirmed by the proposed app yet. “Observed” refers to prior Car Scanner ELM OBD2 sessions. Examples and targets are illustrative.
 
@@ -224,7 +226,7 @@ Version each definition with a stable ID, display name, service, PID or vendor I
 | Mode 0A | Permanent codes where supported | P1 |
 | Mode 04 | Clear eligible diagnostic information | P2 protected |
 
-Exclude Mode 04 from initial development and automated vehicle tests. Later require explicit confirmation and explain the loss of freeze frames, fault evidence and readiness status.
+Keep all vehicle requests read-only. Exclude Mode 04 from the lean plan. Any later proposal to clear codes must address consent and the loss of diagnostic evidence and readiness history.
 
 ### 11. Adapter-level commands
 
@@ -267,7 +269,7 @@ Preserve every response. Distinguish ATRV from ECU-reported 0142 and independent
 
 ### 13. Release 0.1 — Scanner and ECU capability analyzer
 
-Deliver a working Android utility, machine-readable capability profile, report and raw transcript. Establish transport, Realme compatibility, claimed versus actual adapter support, active protocol, responding ECUs, available parameters, slowest requests, sustained throughput, ignition recovery and stability. Explicitly report 015E, 0110, 0107, 0142, MAP and IAT availability.
+Deliver a read-only scanner with a local capability summary and timestamped CSV export. Establish transport, adapter behaviour, protocol, ECU sources where available, live signals and basic throughput. Use the [Phase 1 field checklist](EON_INTEGRATION.md#phase-1-field-checklist). The complete benchmark matrix below is a reference for later investigation.
 
 **Discovery sequence**
 
@@ -490,7 +492,7 @@ For each metric retain before, after and change. Compare idle RPM variance, MAP,
 | Concurrency | Coroutines, StateFlow for current state and SharedFlow for events |
 | Communication | Native Android Bluetooth and foreground acquisition service |
 | Persistence | Room/SQLite, batched telemetry or segmented files, DataStore preferences |
-| Testing | JUnit, AndroidX Test, simulator and replay |
+| Verification | Compile debug APKs and check behaviour manually on the Realme and Eon |
 | Interchange | CSV, JSON, JSON Lines for Python and MATLAB |
 
 Use API 33 as the primary device test level. Consider minimum API 26 for broader distribution. Select compatible SDK, Gradle, Kotlin and JDK versions together at initialization.
@@ -506,7 +508,7 @@ PID definitions · fuel · gear · health · statistics · units
                          ↓
 Scheduler · decoder · validator · timing · queue · recovery
              ↙                              ↘
-Bluetooth / simulator / replay       Room / files / calibration
+Bluetooth adapter                    Room / files / calibration
              ↓
         ELM327 → ECU
 ```
@@ -532,7 +534,6 @@ The foreground acquisition service owns the sole adapter connection. Dashboard, 
 | vehicle | Profiles and maintenance |
 | sensors | GNSS and motion |
 | analytics | Statistics and comparisons |
-| simulation | Synthetic and recorded sessions |
 | ui | Android screens |
 
 These boundaries can initially share Gradle modules.
@@ -695,26 +696,23 @@ The ELM327 remains powered after key removal. Disconnecting Bluetooth cannot gua
 
 ## Part XI — Testing
 
-### 41. Test architecture
+### 41. Manual verification
 
-Exercise shared logic against real Bluetooth, a synthetic ELM adapter and captured Eon sessions. Cloud development can use the latter two. Capture hardware evidence on the vehicle and redact fixtures before adding them to regression tests.
+Implement one capability at a time. Compile after meaningful changes and fix build errors before handing over an APK. Install on the Realme and manually check the changed feature plus the connection and export paths already available. Commit stable milestones. Record the build, symptom and a short redacted log excerpt only when useful.
 
-### 42. Test categories
+### 42. What to defer
 
-| Environment | Coverage |
-|---|---|
-| Cloud JVM | Decoder unit vectors, fuel mathematics, framing, simulated discovery, scheduling, recovery, replay |
-| Android device or available emulator | Database migration, logging, UI and lifecycle |
-| Realme and Eon | Transport, ECU behaviour, endurance and screen-off operation |
-| S23 and Car Scanner | Cross-check availability and values |
-| Fill records | Calibration and independent validation |
-| All applicable targets | Regression after changes |
+Skip the ELM327 simulator, replay harness, automated unit, integration and UI suites, emulator matrix and GitHub Actions builds and tests. Reconsider a small targeted test if a specific defect recurs. Use the S23 only to isolate phone-specific behaviour. Preserve raw recordings locally for diagnosis without routinely reviewing full logs.
 
-### 43. Simulator requirements
+### 43. Manual checks that matter
 
-Emulate capable and constrained adapters. Include normal, delayed and absent replies, echo on/off, variable line endings, split reads, variable latency, multiple ECUs, invalid hex, unexpected disconnection, ignition cycles and resets. Cover NO DATA, STOPPED, ERROR, SEARCHING..., UNABLE TO CONNECT, CAN ERROR, BUFFER FULL and unknown-command question marks.
+Review outgoing requests against the read-only list before connecting. Compare a support bitmap and representative raw PID replies with the catalogue by hand. For example, 41 0C 0D 84 gives (13 × 256 + 132) / 4 = 865 rpm. Inspect NO DATA, STOPPED, ERROR, partial replies and timeouts when encountered. Missing readings must remain distinct from zero. Record unobserved cases as untested.
 
-### 44. Acceptance criteria
+When fuel calculations arrive, independently check units, elapsed time, stationary consumption, gaps and aggregate mileage. At 2 L/h for 30 minutes, consumption is 1 L. Covering 15 km in that interval yields 15 km/L. Then compare with actual fills.
+
+### 44. Manual acceptance reference
+
+Use the applicable rows as features arrive. Phase 1 completion follows section 48.
 
 | ID | Check | Pass condition |
 |---|---|---|
@@ -726,17 +724,17 @@ Emulate capable and constrained adapters. Include normal, delayed and absent rep
 | T06 | Invalid response | Logged and rejected |
 | T07 | Disconnect | Recovery without crash |
 | T08 | Timestamps | Correct monotonic ordering |
-| T09 | Fuel integration | Matches synthetic reference within predefined numerical tolerance |
+| T09 | Fuel integration | Agrees with independent hand calculation over known intervals |
 | T10 | Mileage | Correct aggregate ratio |
 | T11 | Missing samples | Visible gaps |
 | T12 | Storage interruption | Committed records recoverable |
 | T13 | CSV round trip | Original timestamps and values recoverable |
-| T14 | Replay | Deterministic decoded results |
+| T14 | Raw capture | Manually decoded samples agree with displayed and exported values |
 | T15 | Screen off | Continuous controlled recording |
 | T16 | Monitoring | No unintended state-changing ECU requests |
 | T17 | Rotate during recording and open settings | Dashboard supports both orientations, settings stays portrait, one continuous session with no duplicate or reset totals |
 | T18 | Key removed with adapter still reachable | No false trip start or continuous polling after finalization |
-| T19 | Replay loaded 2,170 rpm at 12.73 V, idle and brief signal loss | No false shutdown, explicit gap and same trip on recovery |
+| T19 | Review loaded running RPM at low voltage, idle and brief signal loss | No false shutdown, explicit gap and same trip on recovery |
 | T20 | Stop and restart within grace, then stop beyond grace | First restart resumes the trip, second stop saves one summary and disconnects |
 | T21 | Realme on battery with screen off | Logging continues, battery warnings work and wake resources release at session end |
 
@@ -750,68 +748,42 @@ Cross-check voltage with a multimeter, fuel with repeated fills, distance with o
 
 ### 46. Roadmap
 
-| Phase | Release | Deliverable | Dependency |
-|---|---|---|---|
-| 0 | Planning | SRS, design, testing strategy | Current document |
-| 1 | 0.1 | Adapter and ECU characterization | Android foundation |
-| 2 | 0.2 | Reliable acquisition and raw logging | 1 |
-| 3 | 0.3 | Driving dashboard | 2 |
-| 4 | 0.4 | Automatic trips and persistence | 2 |
-| 5 | 0.5 | Fuel models and calibration | 1, 2, 4 |
-| 6 | 0.6 | Diagnostics and fault history | 2 |
-| 7 | 0.7 | Charging and engine health | 3, 4 |
-| 8 | 0.8 | Analytics and maintenance | 4, 5 |
-| 9 | 0.9 | Vibration and refurbishment experiments | 8 |
-| 10 | 1.0 | Dedicated dashboard stabilization | Essential phases |
-| 11 | 2.x | Hyundai-specific diagnostics | Verified documentation and appropriate hardware |
+| Phase | Deliverable | Keep for later |
+|---|---|---|
+| 1 (release 0.1) | Installable scanner, live readings, raw export and basic rates | Additional vehicles, transports and rich reports |
+| 2 | Driving dashboard in both orientations, prioritize RPM and speed | Layout editor, extra themes and specialized dashboards |
+| 3 | Trip detection, reconnect, screen-off logging, local persistence and CSV | Archive compression, resampled exports and bulk analysis |
+| 4 | Fuel consumption, mileage, speed fallback and full-tank calibration | Detailed VE maps and injector research |
+| 5 | Read-only diagnostics, readiness, charging and engine health | Proprietary diagnostics and additional modules |
+| 6 | History, charts and maintenance comparisons | Vibration experiments and advanced analytics |
+
+Choose the simplest validated fuel method in section 14. Add fallback models only as needed. Retain raw data so later calculations remain possible.
 
 ### 47. Phase 1 work packages
 
-| Step | Deliverable |
-|---|---|
-| 1A Foundation | Native Android project, toolchain, Compose, packages, settings, local tests and repeatable verified debug APK |
-| 1B Simulator | Transport contract, synthetic ECU, normal and malformed fixtures, parsing and timing tests |
-| 1C Bluetooth | Detect transport, permissions, paired list, connect, disconnect, timeouts and transcript capture |
-| 1D Adapter | Firmware, command behaviour, formatting, latency and failures |
-| 1E ECU | Connection, protocol, addressing, support maps, individual reads and operating conditions |
-| 1F Benchmarks | Single and mixed requests, timeout behaviour, sustained load and schedule comparisons |
-| 1G Vehicle | Install on Realme, test Eon, repeat selected checks on S23, export reports, replay observations and refine Phase 2 |
+| Step | Deliverable | Manual milestone |
+|---|---|---|
+| 1A | Kotlin Android project and debug APK | Install and launch on Android 13 |
+| 1B | Bluetooth permission, paired device selection, connect and disconnect | Establish communication with DETACHI and capture identity |
+| 1C | Adapter initialization, protocol identification and bitmap discovery | Inspect raw replies and per-source support where distinguishable |
+| 1D | Live sensor list and timestamped raw CSV export | Check known values, errors and offline export |
+| 1E | Single and mixed sampling benchmark | Report achieved rates, delays and failures for dashboard planning |
 
-### 48. First-release screens and exit criteria
+Begin with the actual adapter transport. Verify the Classic SPP assumption before investing in BLE or Wi-Fi support. Keep Bluetooth ownership separate from rendering. Use straightforward local files until trip history requires a database. Add dependencies, background services and additional modules when the relevant feature needs them.
 
-| Screen | Purpose |
-|---|---|
-| Connection | Choose adapter, connect and inspect status |
-| Adapter information | Identity, commands and protocol |
-| ECU discovery | Advertised and verified PIDs |
-| Benchmark | Latency, throughput and stability tests |
-| Logs and export | Responses and capability report |
+### 48. First-release screen and exit criteria
 
-```text
-ELMOBDScanner                              v0.1
-Vehicle        Hyundai Eon 2012
-Adapter        DETACHI Mini
-Bluetooth      Disconnected
-Protocol       Unknown
-ECU            Unknown
+Use one portrait screen with a paired-device picker, connection status, discovery controls, live values with units and age, sampling summary, stop and export actions. No dashboard design work is needed for the scanner APK.
 
-[ Connect adapter ]      [ Test adapter support ]
-[ Discover vehicle PIDs ] [ Run benchmark ]
-[ Export report ]
+- [ ] Build, install and launch the debug APK.
+- [ ] Connect to the actual adapter and record identity and active protocol.
+- [ ] Capture support maps and record verified, unavailable and unresolved signals.
+- [ ] Check representative raw and decoded readings manually, including distinct voltage sources where available.
+- [ ] Open the exported CSV offline and confirm timestamps, original replies, errors and values.
+- [ ] Record RPM-only and mixed throughput and choose initial dashboard rates.
+- [ ] Stop the session and confirm polling ends even though the adapter remains powered.
 
-Transactions 0     Errors 0     Requests/s —
-```
-
-- [ ] Reproduce the debug APK and run the automated tests.
-- [ ] Connect the actual adapter or document a conclusive incompatibility.
-- [ ] Record active protocol, ECU sources and advertised support maps where accessible.
-- [ ] Recheck [observed signals and all twelve priority requests](EON_INTEGRATION.md#runtime-verification), including both voltage sources, oxygen sensor identity and speed fallback.
-- [ ] Quantify sustained acquisition rates, gaps and failures.
-- [ ] Export raw transactions and capability report.
-- [ ] Replay captured Eon responses in automated tests.
-- [ ] Recommend a polling profile and assess adapter suitability.
-
-If incompatibility blocks vehicle tests, identify the hardware constraint and keep the remaining vehicle checks open.
+Record any blocking incompatibility with evidence. Keep unperformed hardware checks open.
 
 ## Part XIII — Commercial scanner coverage
 
@@ -819,20 +791,16 @@ If incompatibility blocks vehicle tests, identify the hardware constraint and ke
 
 | Feature | Release | Feasibility |
 |---|---|---|
-| Live data and CSV | 0.2 | High |
-| Custom dashboard and tachometer | 0.3 onward | High |
-| Trip computer | 0.4 | High |
-| Fuel economy | 0.5 | Calibration-dependent |
-| DTCs, descriptions and diagnostic reports | 0.6 onward | High for standard emissions |
-| Readiness | 0.6 | Previously observed |
-| Freeze frames, pending and permanent codes | 0.6 | ECU-dependent |
-| Clear eligible codes | Later protected release | ECU-dependent |
-| Custom PID definitions and charging monitor | 0.7 onward | High |
-| Charts and maintenance history | 0.8 | High |
-| Refurbishment analysis | 0.9 | High |
-| Vibration | 0.9 | Phone-dependent |
-| Hyundai injector pulse width | Research | Unknown |
-| Hyundai enhanced diagnostics | 2.x | Unknown |
+| Live readings and raw CSV | Phase 1 | High |
+| Driving dashboard and tachometer | Phase 2 | High |
+| Trip computer and continuous logging | Phase 3 | High |
+| Fuel economy | Phase 4 | Calibration-dependent |
+| Codes, readiness, charging and health | Phase 5 | Standard emissions likely, verify support |
+| Freeze frames, pending and permanent codes | Phase 5 | ECU-dependent |
+| Charts, maintenance and refurbishment comparisons | Phase 6 | High |
+| Custom layouts, reports and PID editor | Deferred | Revisit with actual use |
+| Vibration | Deferred | Phone-dependent |
+| Hyundai injector data and enhanced diagnostics | Research | Unknown |
 | ABS, airbags and transmission | Research | Module and vehicle-dependent |
 | ECU programming and actuator control | Outside scope | Actuation requires separate safety assessment |
 
@@ -865,35 +833,9 @@ Benchmark Torque Pro for layouts and extended PIDs, Car Scanner for profiles and
 
 ## Part XV — Documentation
 
-### 51. Proposed future repository layout
+### 51. Repository layout
 
-```text
-ELMOBDScanner/
-├── README.md
-├── LICENSE
-├── docs/
-│   ├── SRS.md
-│   ├── ARCHITECTURE.md
-│   ├── DEVELOPMENT_ROADMAP.md
-│   ├── TEST_STRATEGY.md
-│   ├── PID_CATALOGUE.md
-│   ├── FUEL_MODELS.md
-│   ├── CALIBRATION.md
-│   ├── DATA_FORMATS.md
-│   ├── HARDWARE_TESTING.md
-│   ├── VEHICLE_PROFILE_EON.md
-│   ├── ADAPTER_COMPATIBILITY.md
-│   └── decisions/
-├── app/
-├── core/
-├── simulation/
-├── test-fixtures/
-└── analysis/
-    ├── python/
-    └── matlab/
-```
-
-This document combines the planning topics until development warrants separate references. Preserve the existing GPLv3 licence. Keep personal trip data, locations, identifiers and unredacted diagnostic exports outside the public repository.
+Keep this SRS and the [vehicle field plan](EON_INTEGRATION.md) as the two working documents. Use Git history for progress. Add the Android app and build files in 1A. Defer separate design documents, fixture libraries and analysis projects until they serve a concrete need. Preserve GPLv3 and keep raw trips, identifiers and locations private.
 
 ## Part XVI — Open questions
 
@@ -905,7 +847,7 @@ Measure Realme battery endurance and temperature during dashboard and screen-off
 
 Verify holder placement in both orientations, parked adapter current and ECU sleep behaviour. If adding a USB charger, check whether the cigarette lighter socket switches off with ignition.
 
-Use Codex Cloud for development, builds, simulation and mathematics, GitHub for versioning and releases, Realme for primary hardware tests, S23 for comparisons, the Eon for characterization and Python/MATLAB for offline analysis. The initial checkout had only README, licence and ignore rules. Android SDK setup, Gradle, APK generation and automated build verification belong to 1A.
+Use Codex Cloud for development and APK compilation, GitHub for stable milestones and the Realme with the Eon for manual checks. Defer additional analysis tooling until an exported recording raises a specific question.
 
 ### Immediate priorities
 

@@ -72,14 +72,27 @@ Recheck all 18 previously displayed signals above, including the two since-clear
 | Engine oil temperature | 015C | Observe warm-up separately from coolant |
 | Direct fuel rate | 015E | Require valid raw responses and compare integrated litres against fills |
 
-## Field acceptance checklist
+## Phase 1 field checklist
 
-- [ ] Exercise read-only Modes 01 (live), 02 (freeze frame), 03 (stored), 06 (monitor results), 07 (pending), 09 (vehicle and ECU information) and 0A (permanent). Distinguish valid empty results from no reply. Do not clear codes or assume ABS, airbags, EPS, BCM, individual misfire counters or proprietary access.
-- [ ] Run [benchmarks B01–B12](SRS.md#13-release-01--scanner-and-ecu-capability-analyzer). Compare achieved RPM and speed rates under mixed load. Verify adaptive polling reduces lower priorities first. Start logging before driving and inspect results after parking.
-- [ ] Test Bluetooth interruption and ignition cycling while parked. Verify automatic reconnect, source and protocol revalidation, gap recording and offline persistence after restart.
-- [ ] In replay, exercise NO DATA, STOPPED, ERROR, timeouts and truncated replies. Preserve errors and sample age. Confirm valid zero readings survive and missing data never becomes zero.
-- [ ] Verify direct rate → MAF → configurable speed-density fallback, E20 assumptions, enrichment, possible fuel cut, full-tank calibration and integrated trip economy using [the fuel model specification](SRS.md#part-v--fuel-consumption). Test L/h at rest, GPS fallback and loss of both speed sources.
-- [ ] Compare tachometer, speedometer, coolant, both voltages, fuel, distance, health trends and fault displays against timestamped logs. Verify CSV round-trip and measured versus estimated labels.
-- [ ] Save the profile locally and export raw replies, adapter ID, protocol, per-source bitmaps, individual statuses, request and response timestamps, latency distributions, error counts and recommended polling rates. Redact identifiers before sharing.
+Use the [lean roadmap](SRS.md#47-phase-1-work-packages). Work through each check manually when its feature is available. The tables above guide interpretation. Leave unsupported or unobserved readings explicitly marked. No simulator, automated suite or second phone is required.
 
-For each run retain the date, phone, test ID, conditions, expected behaviour, observed outcome, evidence file and pass, fail or untested status. Separate scanner limitations from app defects and list unresolved questions.
+- [ ] **1A** Install the debug APK on the Realme and launch it offline in portrait.
+- [ ] **1B** While parked, check Bluetooth permission handling, select the paired adapter, connect, capture ATI, disconnect and reconnect manually.
+- [ ] **1C** Inspect the outgoing read-only requests. With ignition on, follow the initialization sequence, record ATDP and ATDPN and manually check the first support bitmap and continuation bit.
+- [ ] **1D** At idle, compare RPM, coolant and MAP against the raw responses. Check ECU and adapter voltage separately. Record support for speed, MAF, fuel rate and trims. Inspect zero versus unavailable values. Open the exported CSV offline and check timestamps, original replies, units and errors. Keep identifiers private.
+- [ ] **1E** Use B03 and B04 from [the benchmark matrix](SRS.md#13-release-01--scanner-and-ecu-capability-analyzer). Compare RPM alone with RPM plus speed, or another verified PID if speed is unavailable. Over equal timed windows, divide valid results per signal by elapsed seconds. Record delays, failed requests and the actual PID set. Add B05 only if needed to size dashboard polling.
+- [ ] Stop polling and disconnect. With the key removed, check that a powered adapter alone does not produce live engine readings.
+
+Record the build, phone, conditions, outcome and any unresolved issue in brief notes. For a failure, keep just enough redacted evidence to reproduce it. Use the S23 or Car Scanner for a sequential comparison only when needed.
+
+## Later manual checks
+
+| Phase | Check when implemented |
+|---|---|
+| 2 | Confirm dashboard rotation, portrait data screens, sample age and RPM/speed priority. Configure before driving and review results after parking |
+| 3 | Check ignition cycling, interrupted Bluetooth, automatic reconnect, grace period, screen-off recording, offline persistence and CSV continuity |
+| 4 | Hand-check the selected [fuel method](SRS.md#part-v--fuel-consumption), units, stationary L/h, integrated totals, speed fallback, missing data and calibration against full tanks |
+| 5 | Verify Modes 01, 02, 03, 06, 07, 09 and 0A as supported. Distinguish empty results from no response. Compare loaded voltage with a meter |
+| 6 | Compare historical summaries and maintenance trends with the original trip data |
+
+Keep diagnostics read-only throughout. Never clear codes during verification. ABS, airbags, EPS, BCM, individual misfire counters and proprietary access remain outside the initial scope.
