@@ -71,6 +71,8 @@ class MainActivity : ComponentActivity() {
 private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () -> Unit, settings: () -> Unit) {
     val type = MaterialTheme.typography
     var expanded by remember { mutableStateOf(false) }
+    var showLog by remember { mutableStateOf(false) }
+    var showSaved by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = colors.background) {
         Column(
             Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -92,6 +94,13 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                     Text(link.status, color = colors.primary, style = type.titleMedium)
                     if (link.active) {
                         Text(link.selected?.label.orEmpty())
+                        if (link.reply.isNotBlank()) {
+                            Text("While parked, switch the ignition on. The engine may stay off.")
+                            Button(onClick = link::scan, enabled = !link.scanning,
+                                modifier = Modifier.fillMaxWidth()) {
+                                Text(if (link.scanning) "Discovering…" else "Discover ECU and PIDs")
+                            }
+                        }
                         OutlinedButton(onClick = { link.disconnect() }, modifier = Modifier.fillMaxWidth()) {
                             Text("Disconnect")
                         }
@@ -128,11 +137,28 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                     }
                 }
             }
-            Text("Adapter identification only. Leaving this screen disconnects Bluetooth.",
+            if (link.report.isNotBlank()) {
+                Text("Discovery results", style = type.titleLarge)
+                Text("Advertised support only. Live readings still need verification.")
+                SelectionContainer { Text(link.report) }
+            }
+            if (link.transcript.isNotEmpty()) {
+                OutlinedButton(onClick = { showLog = !showLog }) {
+                    Text(if (showLog) "Hide raw replies" else "Show raw replies")
+                }
+                if (showLog) SelectionContainer { Text(link.transcript, fontFamily = FontFamily.Monospace) }
+            }
+            if (link.saved.isNotEmpty()) {
+                TextButton(onClick = { showSaved = !showSaved }) {
+                    Text(if (showSaved) "Hide saved scan" else "View last saved scan")
+                }
+                if (showSaved) SelectionContainer { Text(link.saved) }
+            }
+            Text("Read-only discovery. Leaving this screen disconnects Bluetooth.",
                 color = colors.onSurfaceVariant)
             Text("${Build.MANUFACTURER} ${Build.MODEL}\nAndroid ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}",
                 color = colors.onSurfaceVariant)
-            Text("Phase 1B  ·  v$version", style = type.labelLarge, color = colors.primary)
+            Text("Phase 1C  ·  v$version", style = type.labelLarge, color = colors.primary)
         }
     }
 }

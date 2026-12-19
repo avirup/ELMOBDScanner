@@ -13,6 +13,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.IOException
+import android.os.SystemClock
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.UUID
 import kotlin.concurrent.thread
 
@@ -35,6 +38,16 @@ class AdapterLink(private val context: Context) {
     var status by mutableStateOf("Disconnected")
         private set
     var reply by mutableStateOf("")
+        private set
+    var report by mutableStateOf("")
+        private set
+    var transcript by mutableStateOf("")
+        private set
+    var scanning by mutableStateOf(false)
+        private set
+    private var prompts = ArrayBlockingQueue<String>(2)
+    private val history = context.getSharedPreferences("discovery", Context.MODE_PRIVATE)
+    var saved by mutableStateOf(history.getString("last", "").orEmpty())
         private set
 
     fun refresh() {
@@ -71,6 +84,8 @@ class AdapterLink(private val context: Context) {
         if (active) return
         selected = adapter
         reply = ""
+        report = ""
+        transcript = ""
         status = "Ready to connect"
     }
 
@@ -88,6 +103,10 @@ class AdapterLink(private val context: Context) {
             return
         }
         socket = link
+        report = ""
+        transcript = ""
+        val responses = ArrayBlockingQueue<String>(2)
+        prompts = responses
         active = true
         status = "Connecting via Bluetooth Classic…"
         timeout(15_000, "Connection timed out. Check power and close other scanner apps.")
@@ -126,14 +145,68 @@ class AdapterLink(private val context: Context) {
                     }
                 }
                 failure = "Bluetooth connection lost."
-                // No polling in 1B. Wait for the peer to close or the user to disconnect.
-                while (input.read() != -1) Unit
+                // Keep a single reader so disconnects are observed even between scans.
+                response.clear()
+                while (true) {
+                    val byte = input.read()
+                    if (byte < 0 || response.length >= 8192) throw IOException()
+                    if (byte == '>'.code) {
+                        if (!responses.offer(response.toString())) throw IOException()
+                        response.clear()
+                    } else response.append(byte.toChar())
+                }
             } catch (_: IOException) {
                 // Use the current operation's message below.
             } catch (_: SecurityException) {
                 failure = "Bluetooth access lost. Check Nearby devices permission."
             } finally {
                 main.post { if (socket === link) disconnect(failure) }
+            }
+        }
+    }
+
+    fun scan() {
+        val link = socket ?: return
+        if (reply.isBlank() || scanning) return
+        val responses = prompts
+        responses.clear()
+        scanning = true
+        report = ""
+        transcript = ""
+        thread(name = "ELM-discovery") {
+            val log = StringBuilder()
+            fun update(action: () -> Unit) {
+                main.post { if (socket === link) action() }
+            }
+            try {
+                val summary = discover { command ->
+                    val seconds = if (command == "0100") 35L else 10L
+                    update {
+                        status = "Reading $command…"
+                        timeout(seconds * 1000 + 1000, "$command timed out. Reconnect to retry.")
+                    }
+                    val start = SystemClock.elapsedRealtime()
+                    link.outputStream.write("$command\r".toByteArray(Charsets.US_ASCII))
+                    val raw = responses.poll(seconds, TimeUnit.SECONDS)
+                        ?: throw IOException("$command timed out")
+                    val elapsed = SystemClock.elapsedRealtime() - start
+                    log.append("$command · $elapsed ms\n$raw>\n\n")
+                    val snapshot = log.toString()
+                    update { transcript = snapshot }
+                    raw
+                }
+                update {
+                    cancelTimeout()
+                    scanning = false
+                    status = "Connected · Discovery finished"
+                    report = summary
+                    saved = "${java.util.Date()} · ${selected?.label}\n$summary\n\n$transcript"
+                    history.edit().putString("last", saved).apply()
+                }
+            } catch (e: IOException) {
+                update { disconnect("Scan stopped: ${e.message}. Reconnect to retry.") }
+            } catch (_: SecurityException) {
+                update { disconnect("Bluetooth access lost. Check Nearby devices permission.") }
             }
         }
     }
@@ -152,6 +225,7 @@ class AdapterLink(private val context: Context) {
         cancelTimeout()
         val old = socket ?: return
         socket = null
+        scanning = false
         active = false
         status = message
         runCatching { old.close() }
