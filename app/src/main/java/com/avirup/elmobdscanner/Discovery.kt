@@ -2,9 +2,9 @@ package com.avirup.elmobdscanner
 
 import java.util.Locale
 
-private fun hex(value: Int) = "%02X".format(Locale.US, value)
+internal fun hex(value: Int) = "%02X".format(Locale.US, value)
 
-private val names = mapOf(
+internal val names = mapOf(
     0x01 to "MIL / DTC count", 0x03 to "Fuel system", 0x04 to "Load",
     0x05 to "Coolant", 0x06 to "STFT", 0x07 to "LTFT", 0x0A to "Fuel pressure",
     0x0B to "MAP", 0x0C to "RPM", 0x0D to "Speed", 0x0E to "Timing",
@@ -20,29 +20,36 @@ private data class Bitmap(val source: String?, val bits: Long)
 
 // Headerless, 11/29-bit CAN with a single-frame length, or three-byte K-line/J1850
 // headers with optional checksum. Never search arbitrary payloads for a 41 marker.
-private fun decode(line: String, base: Int): Bitmap? {
+internal data class Frame(val source: String?, val payload: String)
+
+internal fun frame(line: String, pid: Int, bytes: Int): Frame? {
     val data = line.uppercase().filterNot { it.isWhitespace() }.removePrefix("SEARCHING...")
     if (!data.matches(Regex("[A-F0-9]+"))) return null
-    val offset = when (data.length) {
-        12 -> 0
-        17 -> 5
-        18, 20 -> 6
-        22 -> 10
+    val length = 4 + 2 * bytes
+    val offset = when (data.length - length) {
+        0 -> 0
+        5 -> 5
+        6, 8 -> 6
+        10 -> 10
         else -> return null
     }
-    if (!data.startsWith("41" + hex(base), offset)) return null
+    if (!data.startsWith("41" + hex(pid), offset)) return null
     val source = when (offset) {
         0 -> null
         6 -> data.substring(4, 6)
         else -> {
-            if (data.substring(offset - 2, offset) != "06") return null
+            if (data.substring(offset - 2, offset) != hex(bytes + 2)) return null
             data.take(offset - 2)
         }
     }
-    return Bitmap(source, data.substring(offset + 4, offset + 12).toLong(16))
+    return Frame(source, data.substring(offset + 4, offset + length))
 }
 
-internal fun discover(ask: (String) -> String): String {
+private fun decode(line: String, base: Int) = frame(line, base, 4)?.let {
+    Bitmap(it.source, it.payload.toLong(16))
+}
+
+internal fun discover(advertised: MutableSet<Int>, ask: (String) -> String): String {
     fun value(command: String) = ask(command).lines().map { it.trim() }
         .firstOrNull { it.isNotEmpty() && !it.equals(command, true) && it != "?" } ?: "Unknown"
 
@@ -70,6 +77,7 @@ internal fun discover(ask: (String) -> String): String {
             val (source, bits) = map
             val pids = (1..31).filter { bits and (1L shl (32 - it)) != 0L }
                 .map { base + it }
+            advertised.addAll(pids)
             val label = source?.let { "ECU $it" } ?: "Source unknown · reply ${index + 1}"
             results += "$label · 01${hex(base)} · ${pids.size} advertised\n" +
                 pids.joinToString("   ") { "01" + hex(it) + (names[it]?.let { n -> " $n" } ?: "") }

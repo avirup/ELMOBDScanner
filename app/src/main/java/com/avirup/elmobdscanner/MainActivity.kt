@@ -9,6 +9,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.runtime.saveable.rememberSaveable
+import android.os.SystemClock
+import kotlinx.coroutines.delay
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -20,6 +24,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +74,11 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () -> Unit, settings: () -> Unit) {
+    val view = LocalView.current
+    DisposableEffect(link.recording, link.scanning, view) {
+        view.keepScreenOn = link.recording || link.scanning
+        onDispose { view.keepScreenOn = false }
+    }
     val type = MaterialTheme.typography
     var expanded by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
@@ -94,9 +104,17 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                     Text(link.status, color = colors.primary, style = type.titleMedium)
                     if (link.active) {
                         Text(link.selected?.label.orEmpty())
-                        if (link.reply.isNotBlank()) {
+                        if (link.recording) {
+                            Button(onClick = link::stopRecording, enabled = !link.stopping,
+                                modifier = Modifier.fillMaxWidth()) { Text("Stop and save") }
+                        } else if (link.reply.isNotBlank()) {
                             Text("While parked, switch the ignition on. The engine may stay off.")
-                            Button(onClick = link::scan, enabled = !link.scanning,
+                            if (link.targets.isNotEmpty()) {
+                                Button(onClick = link::startRecording, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Start live recording")
+                                }
+                            }
+                            OutlinedButton(onClick = link::scan, enabled = !link.scanning,
                                 modifier = Modifier.fillMaxWidth()) {
                                 Text(if (link.scanning) "Discovering…" else "Discover ECU and PIDs")
                             }
@@ -131,15 +149,17 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                         }
                         if (!link.needsAccess) TextButton(onClick = link::refresh) { Text("Refresh devices") }
                     }
-                    if (link.reply.isNotBlank()) {
+                    if (link.reply.isNotBlank() && !link.recording) {
                         Text("LAST ATI REPLY", style = type.labelLarge)
                         SelectionContainer { Text(link.reply, fontFamily = FontFamily.Monospace) }
                     }
                 }
             }
-            if (link.report.isNotBlank()) {
+            if (!link.recording) SessionExport(link)
+            if (link.live.isNotEmpty()) LiveValues(link.live, link.recording)
+            if (link.report.isNotBlank() && !link.recording) {
                 Text("Discovery results", style = type.titleLarge)
-                Text("Advertised support only. Live readings still need verification.")
+                Text("Advertised support. Recording polls recognized PIDs and adapter voltage.")
                 SelectionContainer { Text(link.report) }
             }
             if (link.transcript.isNotEmpty()) {
@@ -154,11 +174,64 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                 }
                 if (showSaved) SelectionContainer { Text(link.saved) }
             }
-            Text("Read-only discovery. Leaving this screen disconnects Bluetooth.",
+            Text("Leaving this screen stops recording and disconnects Bluetooth.",
                 color = colors.onSurfaceVariant)
             Text("${Build.MANUFACTURER} ${Build.MODEL}\nAndroid ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}",
                 color = colors.onSurfaceVariant)
-            Text("Phase 1C  ·  v$version", style = type.labelLarge, color = colors.primary)
+            Text("Phase 1D  ·  v$version", style = type.labelLarge, color = colors.primary)
         }
     }
+}
+
+@Composable
+private fun LiveValues(values: Map<String, Transaction>, recording: Boolean) {
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(recording) {
+        while (recording) {
+            now = SystemClock.elapsedRealtime()
+            delay(1000)
+        }
+    }
+    Text(if (recording) "Live readings" else "Last readings · stopped",
+        style = MaterialTheme.typography.titleLarge)
+    values.values.forEach { transaction ->
+        transaction.samples.forEach { sample ->
+            val age = (now - transaction.endMs).coerceAtLeast(0) / 1000
+            val value = if (sample.quality == "valid") "${sample.value} ${sample.unit}" else "— ${sample.quality}"
+            Column {
+                Text(sample.signal, style = MaterialTheme.typography.titleMedium)
+                Text(value, color = if (sample.quality == "valid") colors.primary else colors.error,
+                    style = MaterialTheme.typography.titleLarge)
+                Text("${transaction.command} · ${sample.source}" + if (recording) " · ${age}s ago" else "",
+                    color = colors.onSurfaceVariant)
+            }
+            HorizontalDivider()
+        }
+    }
+}
+
+@Composable
+private fun SessionExport(link: AdapterLink) {
+    val files = link.sessions
+    if (files.isEmpty()) return
+    var selected by rememberSaveable(files.first()) { mutableStateOf(files.first()) }
+    var expanded by remember { mutableStateOf(false) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) {
+        if (it != null) link.export(selected, it)
+    }
+    Text("Saved recordings", style = MaterialTheme.typography.titleMedium)
+    Box {
+        OutlinedButton(onClick = { expanded = true }) { Text("$selected  ▾") }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            files.forEach { file ->
+                DropdownMenuItem(text = { Text(file) }, onClick = {
+                    selected = file
+                    expanded = false
+                })
+            }
+        }
+    }
+    Button(onClick = { save.launch(selected) }) { Text("Export CSV") }
+    Text("Opening the file picker disconnects Bluetooth.", color = colors.onSurfaceVariant)
+    if (link.exportStatus.isNotBlank()) Text(link.exportStatus)
 }

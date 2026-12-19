@@ -1,6 +1,6 @@
 # ELMOBDScanner
 
-Phase 1C keeps the Phase 1B Bluetooth Classic identity check separate from optional read-only ECU discovery. The Hyundai Eon and DETACHI labels describe the intended setup. The actual adapter reply appears separately.
+Phase 1D adds live readings and CSV recording after read-only ECU discovery. The configured Eon and DETACHI labels are separate from the actual device reply.
 
 ## Build a debug APK
 
@@ -12,14 +12,21 @@ From the repository root run `./gradlew :app:assembleDebug` (Windows users can u
 
 1. Transfer the APK to the phone and open it in Files. If prompted, temporarily allow installation from that source.
 2. While parked, power the DETACHI and close other scanner apps on both phones. Pair the adapter in the Realme Bluetooth settings. The engine can remain off.
-3. Open Phase 1C and allow Nearby devices. If denied, use App settings to enable that permission. Select the paired scanner by name and address suffix, then tap **Connect and identify**.
+3. Open Phase 1D and allow Nearby devices. If denied, use App settings to enable that permission. Select the paired scanner by name and address suffix, then tap **Connect and identify**.
 4. Record the last ATI reply or the exact error. The reported version alone cannot establish command support. Disconnect and reconnect once. Leaving the app stops this foreground-only session.
 5. If pairing succeeds but connection fails, check for another connected phone and retry. BLE-only adapters cannot use this Classic SPP connection.
 
 ## Discover the ECU while parked
 
-With the adapter connected, switch the ignition on and tap **Discover ECU and PIDs**. Keep the screen open during protocol search. The app initializes the adapter, reads the protocol and adapter voltage, then follows Mode 01 support bitmaps. It never clears codes. A listed PID is advertised support only. Live sensor validation comes later.
+With the adapter connected, switch the ignition on and tap **Discover ECU and PIDs**. Keep the screen open during protocol search. The app initializes the adapter, reads the protocol and adapter voltage, then follows Mode 01 support bitmaps. It never clears codes. A listed PID is advertised support only.
 
 Check **Show raw replies** for timing and responses. The latest finished scan replaces the previous local record, including when the ECU gives no valid bitmap. **View last saved scan** works offline. Hide device identifiers before sharing results. Disconnect when finished.
+
+## Record and export
+
+1. Once discovery finds recognized PIDs, tap **Start live recording**. The app cycles through those PIDs and ATRV. Keep the screen open and stay parked. Run the engine only outdoors in a well-ventilated area.
+2. Check RPM, MAP, coolant and both voltage sources where available. Check that zero speed differs from missing speed.
+3. Tap **Stop and save**. Wait for the last request to finish. Select a timestamped session under **Saved recordings** and tap **Export CSV**. The file picker disconnects Bluetooth. Private recordings remain available after restart. Export important files before clearing app data or uninstalling.
+4. Open the UTF-8 CSV with a reader supporting quoted multiline fields. Import command and source as text to preserve leading zeros. Rows include UTC response time, request and response milliseconds since boot, latency, command, source, signal, value, unit, quality and raw response. Multiple replies share a transaction timestamp and raw response. Unknown source numbers indicate reply order only. Failed readings have blank values.
 
 See the [field checklist](docs/EON_INTEGRATION.md#phase-1-field-checklist) and [roadmap](docs/SRS.md#part-xii--implementation-plan).

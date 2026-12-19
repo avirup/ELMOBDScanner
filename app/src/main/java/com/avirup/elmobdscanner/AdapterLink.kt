@@ -13,6 +13,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.IOException
+import java.io.File
+import android.net.Uri
+import java.util.concurrent.atomic.AtomicBoolean
 import android.os.SystemClock
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -44,6 +47,20 @@ class AdapterLink(private val context: Context) {
     var transcript by mutableStateOf("")
         private set
     var scanning by mutableStateOf(false)
+        private set
+    var targets by mutableStateOf(emptyList<Int>())
+        private set
+    var recording by mutableStateOf(false)
+        private set
+    var stopping by mutableStateOf(false)
+        private set
+    internal var live by mutableStateOf(emptyMap<String, Transaction>())
+        private set
+    private var stopRequested = AtomicBoolean()
+    private val logs = File(context.filesDir, "sessions")
+    var sessions by mutableStateOf(logs.list()?.sortedDescending().orEmpty())
+        private set
+    var exportStatus by mutableStateOf("")
         private set
     private var prompts = ArrayBlockingQueue<String>(2)
     private val history = context.getSharedPreferences("discovery", Context.MODE_PRIVATE)
@@ -83,6 +100,7 @@ class AdapterLink(private val context: Context) {
     fun select(adapter: PairedAdapter) {
         if (active) return
         selected = adapter
+        live = emptyMap()
         reply = ""
         report = ""
         transcript = ""
@@ -103,6 +121,8 @@ class AdapterLink(private val context: Context) {
             return
         }
         socket = link
+        targets = emptyList()
+        live = emptyMap()
         report = ""
         transcript = ""
         val responses = ArrayBlockingQueue<String>(2)
@@ -167,7 +187,9 @@ class AdapterLink(private val context: Context) {
 
     fun scan() {
         val link = socket ?: return
-        if (reply.isBlank() || scanning) return
+        if (reply.isBlank() || scanning || recording) return
+        targets = emptyList()
+        live = emptyMap()
         val responses = prompts
         responses.clear()
         scanning = true
@@ -179,7 +201,8 @@ class AdapterLink(private val context: Context) {
                 main.post { if (socket === link) action() }
             }
             try {
-                val summary = discover { command ->
+                val advertised = linkedSetOf<Int>()
+                val summary = discover(advertised) { command ->
                     val seconds = if (command == "0100") 35L else 10L
                     update {
                         status = "Reading $command…"
@@ -200,6 +223,7 @@ class AdapterLink(private val context: Context) {
                     scanning = false
                     status = "Connected · Discovery finished"
                     report = summary
+                    targets = advertised.filter { it in names }
                     saved = "${java.util.Date()} · ${selected?.label}\n$summary\n\n$transcript"
                     history.edit().putString("last", saved).apply()
                 }
@@ -208,6 +232,93 @@ class AdapterLink(private val context: Context) {
             } catch (_: SecurityException) {
                 update { disconnect("Bluetooth access lost. Check Nearby devices permission.") }
             }
+        }
+    }
+
+    fun startRecording() {
+        val link = socket ?: return
+        if (recording || scanning || targets.isEmpty()) return
+        val responses = prompts
+        responses.clear()
+        val stop = AtomicBoolean()
+        stopRequested = stop
+        val commands = targets.sortedBy { if (it == 12 || it == 13) 0 else 1 }
+            .map { "01" + hex(it) } + "ATRV"
+        live = emptyMap()
+        recording = true
+        stopping = false
+        status = "Recording live data"
+        exportStatus = ""
+        thread(name = "ELM-live") {
+            fun update(action: () -> Unit) {
+                main.post { if (socket === link && stopRequested === stop) action() }
+            }
+            try {
+                logs.mkdirs()
+                val stamp = java.time.Instant.now().toString().replace(':', '-')
+                val file = File(logs, "Eon-$stamp.csv")
+                file.bufferedWriter().use { writer ->
+                    writer.write(Transaction.HEADER)
+                    var index = 0
+                    while (!stop.get()) {
+                        val command = commands[index]
+                        index = (index + 1) % commands.size
+                        val start = SystemClock.elapsedRealtime()
+                        update { timeout(12_000, "$command stalled. Reconnect to retry.") }
+                        val raw = try {
+                            link.outputStream.write("$command\r".toByteArray(Charsets.US_ASCII))
+                            responses.poll(10, TimeUnit.SECONDS)?.takeUnless { it.isEmpty() && stop.get() }
+                        } catch (_: IOException) {
+                            stop.set(true)
+                            null
+                        }
+                        val end = SystemClock.elapsedRealtime()
+                        val samples = if (raw != null) readings(command, raw) else listOf(
+                            Reading(names[command.drop(2).toIntOrNull(16)] ?: "Adapter voltage",
+                                "Unknown", "", "", if (stop.get()) "Interrupted" else "Timeout")
+                        )
+                        val transaction = Transaction(command, start, end,
+                            if (raw == null) "" else "$raw>", samples)
+                        transaction.appendTo(writer)
+                        update {
+                            cancelTimeout()
+                            live = live + (command to transaction)
+                        }
+                        if (raw == null) throw IOException(if (stop.get()) "Link interrupted" else "$command timed out")
+                        Thread.sleep(50)
+                    }
+                }
+                update {
+                    recording = false
+                    stopping = false
+                    status = "Connected · Recording saved"
+                }
+            } catch (e: IOException) {
+                update { disconnect("Recording interrupted: ${e.message}") }
+            } catch (_: SecurityException) {
+                update { disconnect("Access lost. Check Bluetooth permissions.") }
+            } finally {
+                val files = logs.list()?.sortedDescending().orEmpty()
+                main.post { sessions = files }
+            }
+        }
+    }
+
+    fun stopRecording() {
+        stopping = true
+        stopRequested.set(true)
+        status = "Finishing current request…"
+    }
+
+    fun export(name: String, destination: Uri) {
+        if (name !in sessions) return
+        exportStatus = "Saving CSV…"
+        thread(name = "CSV-export") {
+            val result = runCatching {
+                val output = context.contentResolver.openOutputStream(destination) ?: throw IOException()
+                output.use { out -> File(logs, name).inputStream().use { it.copyTo(out) } }
+            }
+            main.post { exportStatus = if (result.isSuccess) "CSV exported" else "Export failed. Try another location." }
         }
     }
 
@@ -225,6 +336,11 @@ class AdapterLink(private val context: Context) {
         cancelTimeout()
         val old = socket ?: return
         socket = null
+        stopRequested.set(true)
+        prompts.offer("")
+        recording = false
+        stopping = false
+        targets = emptyList()
         scanning = false
         active = false
         status = message
