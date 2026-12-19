@@ -235,9 +235,19 @@ class AdapterLink(private val context: Context) {
         }
     }
 
-    fun startRecording() {
+    var benchmarking by mutableStateOf(false)
+        private set
+    var lastBenchmark by mutableStateOf(history.getString("benchmark", "").orEmpty())
+        private set
+
+    fun startRecording() = record(false)
+    fun startBenchmark() = record(true)
+
+    private fun record(timed: Boolean) {
         val link = socket ?: return
         if (recording || scanning || targets.isEmpty()) return
+        if (timed && 0x0C !in targets) return
+        benchmarking = timed
         val responses = prompts
         responses.clear()
         val stop = AtomicBoolean()
@@ -247,7 +257,7 @@ class AdapterLink(private val context: Context) {
         live = emptyMap()
         recording = true
         stopping = false
-        status = "Recording live data"
+        status = if (timed) "Starting benchmark…" else "Recording live data"
         exportStatus = ""
         thread(name = "ELM-live") {
             fun update(action: () -> Unit) {
@@ -256,13 +266,11 @@ class AdapterLink(private val context: Context) {
             try {
                 logs.mkdirs()
                 val stamp = java.time.Instant.now().toString().replace(':', '-')
-                val file = File(logs, "Eon-$stamp.csv")
+                val file = File(logs, "Eon-$stamp" + if (timed) "-benchmark.csv" else ".csv")
+                var result = ""
                 file.bufferedWriter().use { writer ->
                     writer.write(Transaction.HEADER)
-                    var index = 0
-                    while (!stop.get()) {
-                        val command = commands[index]
-                        index = (index + 1) % commands.size
+                    fun request(command: String, stage: String, deadlineMs: Long): Transaction {
                         val start = SystemClock.elapsedRealtime()
                         update { timeout(12_000, "$command stalled. Reconnect to retry.") }
                         val raw = try {
@@ -279,22 +287,42 @@ class AdapterLink(private val context: Context) {
                         )
                         val transaction = Transaction(command, start, end,
                             if (raw == null) "" else "$raw>", samples)
-                        transaction.appendTo(writer)
+                        transaction.appendTo(writer, if (end > deadlineMs) "$stage-late" else stage)
                         update {
                             cancelTimeout()
-                            live = live + (command to transaction)
+                            if (!timed) live = live + (command to transaction)
                         }
                         if (raw == null) throw IOException(if (stop.get()) "Link interrupted" else "$command timed out")
-                        Thread.sleep(50)
+                        return transaction
+                    }
+                    if (timed) {
+                        result = benchmark(commands, stop::get, { message ->
+                            update { if (!stopping) status = message }
+                        }, ::request)
+                    } else {
+                        var index = 0
+                        while (!stop.get()) {
+                            request(commands[index], "live", Long.MAX_VALUE)
+                            index = (index + 1) % commands.size
+                            Thread.sleep(50)
+                        }
                     }
                 }
                 update {
                     recording = false
                     stopping = false
-                    status = "Connected · Recording saved"
+                    benchmarking = false
+                    if (timed) {
+                        lastBenchmark = "${file.name}\n\n$result"
+                        history.edit().putString("benchmark", lastBenchmark).apply()
+                    }
+                    status = if (timed) "Connected · Benchmark ended" else "Connected · Recording saved"
                 }
             } catch (e: IOException) {
-                update { disconnect("Recording interrupted: ${e.message}") }
+                update {
+                    val operation = if (timed) "Benchmark" else "Recording"
+                    disconnect("$operation interrupted: ${e.message}")
+                }
             } catch (_: SecurityException) {
                 update { disconnect("Access lost. Check Bluetooth permissions.") }
             } finally {
@@ -336,6 +364,7 @@ class AdapterLink(private val context: Context) {
         cancelTimeout()
         val old = socket ?: return
         socket = null
+        benchmarking = false
         stopRequested.set(true)
         prompts.offer("")
         recording = false

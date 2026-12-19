@@ -1,6 +1,6 @@
 # ELMOBDScanner
 
-Phase 1D adds live readings and CSV recording after read-only ECU discovery. The configured Eon and DETACHI labels are separate from the actual device reply.
+Phase 1E adds sampling benchmarks alongside live readings and CSV recording after read-only ECU discovery. The configured Eon and DETACHI labels are separate from the actual device reply.
 
 ## Build a debug APK
 
@@ -12,7 +12,7 @@ From the repository root run `./gradlew :app:assembleDebug` (Windows users can u
 
 1. Transfer the APK to the phone and open it in Files. If prompted, temporarily allow installation from that source.
 2. While parked, power the DETACHI and close other scanner apps on both phones. Pair the adapter in the Realme Bluetooth settings. The engine can remain off.
-3. Open Phase 1D and allow Nearby devices. If denied, use App settings to enable that permission. Select the paired scanner by name and address suffix, then tap **Connect and identify**.
+3. Open Phase 1E and allow Nearby devices. If denied, use App settings to enable that permission. Select the paired scanner by name and address suffix, then tap **Connect and identify**.
 4. Record the last ATI reply or the exact error. The reported version alone cannot establish command support. Disconnect and reconnect once. Leaving the app stops this foreground-only session.
 5. If pairing succeeds but connection fails, check for another connected phone and retry. BLE-only adapters cannot use this Classic SPP connection.
 
@@ -21,6 +21,19 @@ From the repository root run `./gradlew :app:assembleDebug` (Windows users can u
 With the adapter connected, switch the ignition on and tap **Discover ECU and PIDs**. Keep the screen open during protocol search. The app initializes the adapter, reads the protocol and adapter voltage, then follows Mode 01 support bitmaps. It never clears codes. A listed PID is advertised support only.
 
 Check **Show raw replies** for timing and responses. The latest finished scan replaces the previous local record, including when the ECU gives no valid bitmap. **View last saved scan** works offline. Hide device identifiers before sharing results. Disconnect when finished.
+
+## Benchmark sampling
+
+Park outdoors with the parking brake applied and the engine idling. After discovery, tap **Benchmark sampling** and keep the app visible. The button requires advertised RPM support. A short probe checks RPM and speed (zero speed is valid), then tries other advertised sensors if speed fails. Without a second valid sensor only B03 runs.
+
+| Stage | Window | Requests |
+|---|---|---|
+| B03 | 15 seconds | RPM only |
+| B04 | 15 seconds | Alternate RPM and the second verified PID |
+
+Each valid transaction counts once even if several ECUs reply. Divide valid counts by 15 for requests/s or per-sensor Hz. Latency statistics cover valid requests, and max gap measures the longest interval between successive valid replies for that PID. Invalid replies count as failures. A request still in flight at the deadline can extend the wait but is excluded from rates. Timeouts end the run to avoid misaligned replies.
+
+The benchmark writes CSV without the live recorder's 50 ms pause after successful requests. Use B04 as a starting point for dashboard planning. Actual rates with more sensors will vary. The latest finished summary shows its filename. Export the matching **-benchmark.csv** under **Saved recordings**. The stage column distinguishes probe, B03, B04, late replies (suffix -late) and ordinary live samples. Interrupted runs can leave partial CSV files. Do not interpret partial windows as completed runs.
 
 ## Record and export
 

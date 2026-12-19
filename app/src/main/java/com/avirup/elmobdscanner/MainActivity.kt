@@ -106,13 +106,22 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                         Text(link.selected?.label.orEmpty())
                         if (link.recording) {
                             Button(onClick = link::stopRecording, enabled = !link.stopping,
-                                modifier = Modifier.fillMaxWidth()) { Text("Stop and save") }
+                                modifier = Modifier.fillMaxWidth()) {
+                                Text(if (link.benchmarking) "Stop benchmark" else "Stop and save")
+                            }
                         } else if (link.reply.isNotBlank()) {
                             Text("While parked, switch the ignition on. The engine may stay off.")
                             if (link.targets.isNotEmpty()) {
                                 Button(onClick = link::startRecording, modifier = Modifier.fillMaxWidth()) {
                                     Text("Start live recording")
                                 }
+                                if (0x0C in link.targets) {
+                                    OutlinedButton(onClick = link::startBenchmark, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Benchmark sampling · 2 × 15 s")
+                                    }
+                                    Text("Park outdoors at idle. Keep this screen open during both runs.",
+                                        style = type.bodySmall)
+                                } else Text("Benchmark unavailable · RPM was not advertised.")
                             }
                             OutlinedButton(onClick = link::scan, enabled = !link.scanning,
                                 modifier = Modifier.fillMaxWidth()) {
@@ -155,6 +164,10 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                     }
                 }
             }
+            if (!link.recording && link.lastBenchmark.isNotBlank()) {
+                Text("Last saved benchmark", style = type.titleLarge)
+                SelectionContainer { Text(link.lastBenchmark) }
+            }
             if (!link.recording) SessionExport(link)
             if (link.live.isNotEmpty()) LiveValues(link.live, link.recording)
             if (link.report.isNotBlank() && !link.recording) {
@@ -178,7 +191,7 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                 color = colors.onSurfaceVariant)
             Text("${Build.MANUFACTURER} ${Build.MODEL}\nAndroid ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}",
                 color = colors.onSurfaceVariant)
-            Text("Phase 1D  ·  v$version", style = type.labelLarge, color = colors.primary)
+            Text("Phase 1E  ·  v$version", style = type.labelLarge, color = colors.primary)
         }
     }
 }

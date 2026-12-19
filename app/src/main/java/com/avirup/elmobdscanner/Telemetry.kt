@@ -77,10 +77,10 @@ internal data class Transaction(
     val command: String, val startMs: Long, val endMs: Long,
     val raw: String, val samples: List<Reading>, val utc: Instant = Instant.now()
 ) {
-    fun appendTo(writer: Writer) {
+    fun appendTo(writer: Writer, stage: String) {
         for (sample in samples) {
             val fields = listOf(utc, startMs, endMs, endMs - startMs, command, sample.source,
-                sample.signal, sample.value, sample.unit, sample.quality, raw)
+                sample.signal, sample.value, sample.unit, sample.quality, raw, stage)
             writer.write(fields.joinToString(",", postfix = "\r\n") {
                 "\"" + it.toString().replace("\"", "\"\"") + "\""
             })
@@ -89,6 +89,6 @@ internal data class Transaction(
     }
 
     companion object {
-        const val HEADER = "response_utc,request_elapsed_ms,response_elapsed_ms,latency_ms,command,source,signal,value,unit,quality,raw_reply\r\n"
+        const val HEADER = "response_utc,request_elapsed_ms,response_elapsed_ms,latency_ms,command,source,signal,value,unit,quality,raw_reply,stage\r\n"
     }
 }
