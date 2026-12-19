@@ -1,6 +1,6 @@
 # ELMOBDScanner for the Hyundai Eon
 
-**Software requirements specification and technical design · Version 0.1 · December 2026**
+**Software requirements specification and technical design · Version 0.3 · December 2026**
 
 Planning baseline for a dedicated Android instrument cluster, diagnostic monitor and data logger. No hardware capability in this document is confirmed by the proposed app yet. “Observed” refers to prior Car Scanner ELM OBD2 sessions. Examples and targets are illustrative.
 
@@ -13,12 +13,14 @@ Planning baseline for a dedicated Android instrument cluster, diagnostic monitor
 | Property | Working baseline |
 |---|---|
 | Vehicle | Hyundai Eon D-Lite+, October 2012, BS IV |
-| Engine | 814 cc, naturally aspirated, three-cylinder four-stroke MPI petrol |
+| Engine | 814 cc, naturally aspirated, inline three-cylinder four-stroke MPI petrol |
 | Transmission | Five-speed manual |
 | Fuel | E20 reported, actual blend unknown |
 | Usage | About 41,000 km on the odometer, 12 km/L and 1,000 km/month |
 | Ownership horizon | Another five years, potentially 60,000 km of observations |
-| Dashboard | Spare Realme 8s 5G, exact device and firmware to confirm |
+| Dashboard | Realme 8s 5G in a removable phone holder, Android 13 (API 33), Realme UI 4.0 |
+| Hardware | MediaTek Dimensity 810 octa-core, 6 GB RAM, approximately 20 GB free storage |
+| Power | Phone battery during driving. Cigarette lighter socket available, no USB charger installed. ELM327 stays powered after key removal |
 | Reference phone | Samsung Galaxy S23, successful Car Scanner connection |
 | Adapter | [DETACHI Mini ELM327](https://amzn.in/d/0imc58FQ), ₹299, advertised V2.1, Bluetooth Classic/SPP suspected |
 | Platform | Native Kotlin Android, offline local storage, no subscription, personal use first with possible distribution |
@@ -119,7 +121,12 @@ Test behaviour even after an OK response. Clones can misidentify firmware, trunc
 | DASH-12 | Estimated gear | P2 |
 | DASH-13 | Data age and connection state | P0 |
 | DASH-14 | Historical graphs | P1 |
-| DASH-15 | Portrait and landscape | P1 |
+| DASH-15 | Default to portrait. Only dashboard screens may use landscape | P1 |
+| DASH-16 | Offer automatic rotation, portrait lock and landscape lock. Remember the dashboard preference and last dashboard orientation | P1 |
+| DASH-17 | Preserve the Bluetooth session, recording, trip ID, elapsed time and accumulated distance and fuel across rotation | P1 |
+| DASH-18 | Show phone battery percentage separately from ECU and adapter voltages | P1 |
+
+Driving, engine health, economy and electrical dashboards must support both layouts. Keep raw data, engineering plots, sensor lists, diagnostics, scanner setup, trip history, analysis, exports and settings in portrait. Opening a portrait screen must preserve the saved dashboard setting. When returning in automatic mode, follow the current device orientation where available.
 
 **Driving view** with illustrative values. An asterisk marks estimates or calculations.
 
@@ -158,19 +165,20 @@ Version each definition with a stable ID, display name, service, PID or vendor I
 | Request | Parameter | Unit | Evidence | Priority | Decode where specified |
 |---|---|---|---|---|---|
 | 010C | RPM | rpm | Observed | P0 | (256A + B)/4 |
-| 010D | Speed | km/h | Observed | P0 | A |
+| 010D | Speed | km/h | Verify | P0 | A |
 | 0105 | Coolant | °C | Observed | P0 | A − 40 |
 | 010F | Intake air temperature (IAT) | °C | Observed | P0 | A − 40 |
 | 010B | Manifold absolute pressure (MAP) | kPa | Observed | P0 | A |
 | 0104 | Calculated load | % | Observed | P0 | 100A/255 |
 | 0111 | Absolute throttle | % | Observed | P0 | 100A/255 |
-| 010E | Ignition advance | ° | Verify | P1 | A/2 − 64 |
+| 010E | Ignition advance | ° | Observed | P1 | A/2 − 64 |
 | 0110 | Mass airflow (MAF) | g/s | Unobserved | P0 | (256A + B)/100 |
 | 011F | Runtime since start | s | Verify | P1 | — |
-| 0133 | Barometric pressure | kPa | Verify | P1 | — |
-| 0142 | Module voltage | V | Verify source | P0 | (256A + B)/1000 |
-| 0143 | Absolute load | % | Verify | P2 | — |
-| 0145 | Relative throttle | % | Verify | P2 | — |
+| 0133 | Barometric pressure | kPa | Observed | P1 | — |
+| 0142 | Module voltage | V | Observed | P0 | (256A + B)/1000 |
+| 0143 | Absolute load | % | Observed | P2 | — |
+| 0145 | Relative throttle | % | Observed | P2 | — |
+| 0149 | Accelerator pedal position D | % | Verify | P2 | 100A/255 |
 | 0146 | Ambient temperature | °C | Verify | P2 | — |
 | 015C | Oil temperature | °C | Verify | P2 | — |
 
@@ -229,7 +237,7 @@ Exclude Mode 04 from initial development and automated vehicle tests. Later requ
 | ATIGN | Ignition if implemented and wired |
 | ATZ | Adapter reset |
 | ATE0 / ATL0 / ATS0 | Disable echo, linefeeds and spaces respectively |
-| ATH1 | Show headers |
+| ATH0 / ATH1 | Hide headers initially, then show them for source attribution |
 | ATSP0 | Automatic protocol selection |
 
 Preserve every response. Distinguish ATRV from ECU-reported 0142 and independent terminal voltage measured with a multimeter.
@@ -264,7 +272,7 @@ Deliver a working Android utility, machine-readable capability profile, report a
 **Discovery sequence**
 
 1. Select the paired device and identify Classic SPP or BLE. Connect and capture adapter identity and raw replies.
-2. Initialize conservative formatting and automatic protocol selection. Request 0100, then read the active protocol and headers after ECU communication succeeds.
+2. Follow the [Eon initialization and discovery test plan](EON_INTEGRATION.md#discovery-sequence). Start with headers off, then repeat discovery with headers on where supported.
 3. Identify distinct sources. Follow each ECU's continuation bits independently.
 4. Validate advertised live parameters individually. Record engine state, timeouts, negative replies and changing validity.
 5. Benchmark single and mixed polling, test recovery and stability, save the profile and export evidence.
@@ -323,11 +331,13 @@ At four requests/s, polling twenty parameters equally gives a five-second tachom
 
 ### 14. Model selection
 
-Compare independent models on the same trips. Prefer ECU fuel rate initially. Investigate measured MAF and injector data. Speed-density is the leading fallback given observed MAP, RPM and IAT. Store selected method, model version, calibration and uncertainty with results.
+Prefer validated direct ECU rate (015E), then measured MAF (0110) with an AFR model, then speed-density using observed MAP, RPM and IAT. Keep injector pulse width experimental. Compare models on the same trips. Store selected method, model version, calibration and uncertainty with results.
 
 ### 15. Direct rate
 
 For 015E, **Q = (256A + B) / 20** L/h. Instantaneous km/L = speed in km/h divided by Q for positive flow while moving. Use L/h at idle. Validate even ECU calculations against fill records.
+
+Use fresh ECU speed first, then valid GPS speed when ECU speed is unavailable. Record the source and changes in source. If neither is usable, mark speed, affected distance and mileage unavailable. Never infer a stop from missing speed.
 
 ### 16. Measured airflow
 
@@ -405,6 +415,8 @@ These are objectives subject to sensor availability and reference quality.
 
 ### 21. Initial observations
 
+See the [17 December 2026 baseline](EON_INTEGRATION.md#stationary-baseline) for the paired measurements, voltage sources and test conditions.
+
 | Prior reading | Interpretation and follow-up |
 |---|---|
 | 865 rpm warm idle | Plausible, compare stability across loads |
@@ -481,7 +493,7 @@ For each metric retain before, after and change. Compare idle RPM variance, MAP,
 | Testing | JUnit, AndroidX Test, simulator and replay |
 | Interchange | CSV, JSON, JSON Lines for Python and MATLAB |
 
-Consider minimum API 26 pending device and distribution requirements. Select compatible SDK, Gradle, Kotlin and JDK versions together at initialization.
+Use API 33 as the primary device test level. Consider minimum API 26 for broader distribution. Select compatible SDK, Gradle, Kotlin and JDK versions together at initialization.
 
 ### 27. Layers and ownership
 
@@ -643,17 +655,19 @@ At 1,000 km/month and 25 km/h average, 40 hours at ten observations/s yields 1,4
 
 Allow extra space for raw transcripts, indexes, backups, GNSS and motion. Append in batches, segment and compress completed sessions, configure retention, offer manual archives, warn on low space and recover after crashes. Reserve 200 Hz motion recording for experiments.
 
+For the reported 20 GB free, provisionally budget 0.5 GB for app overhead, 2 GB for active telemetry, 7 GB for compressed history, 2 GB for raw logs, 1 GB for GNSS and motion experiments, 0.5 GB for temporary exports and 7 GB of free space. Revisit these estimates after measuring actual recording rates. Check available space at runtime.
+
 ## Part X — Dedicated device
 
 ### 38. Automatic trips
 
-On ignition, attempt known-adapter reconnection. Confirm engine operation, start dashboard and logging, finalize after confirmed shutdown and a grace period, save a summary and enter low power.
+On launch or manual monitoring start, automatically connect to the known adapter and check ECU availability. If only the adapter responds, back off to bounded, low-frequency retries. Start automatic trip recording on sustained fresh running RPM. Allow manual start and stop for stationary tests. Keep manual stop in effect until monitoring is rearmed.
 
 | State | Condition |
 |---|---|
 | Parked | No active session |
 | Connecting | Adapter connection in progress |
-| Ignition on | ECU available, engine stationary |
+| ECU awake | ECU available, valid zero RPM, engine stationary |
 | Running | Engine operation confirmed |
 | Moving | Above configured speed threshold |
 | Idling | Engine running, vehicle stationary |
@@ -661,15 +675,23 @@ On ignition, attempt known-adapter reconnection. Confirm engine operation, start
 | Stopped | Engine stop confirmed |
 | Finalizing | Flush and compute summary |
 
-Use multiple indicators and configurable grace periods to avoid splitting a trip during a stall or brief interruption.
+Bluetooth indicates adapter availability only. Use fresh RPM as the primary engine signal, supported by ECU responsiveness, runtime progression where available, speed and voltage trends. The ECU reported 12.73 V at 2,170 rpm under load, so voltage alone cannot determine engine state. Zero speed with running RPM means idle. Missing RPM remains unknown.
+
+Start a configurable stop grace period on repeated valid zero RPM while stationary. On lost telemetry, mark a gap and attempt automatic reconnection within a bounded recovery window. Resume the same trip if running data returns in time. On confirmed stop after the grace period, or prolonged loss after recovery expires, save the summary with the appropriate end reason, flush records, stop polling, disconnect and release wake resources. Mark prolonged loss as interrupted with an uncertain end time. Avoid reconnecting indefinitely to the powered adapter while parked.
 
 ### 39. Android constraints
+
+On Android 13 request BLUETOOTH_CONNECT for paired-device access and BLUETOOTH_SCAN when discovering devices. Request location for GPS features only as needed. Explain POST_NOTIFICATIONS for visible recording status and maintain the required foreground service notification. Handle denial with a clear recovery action and keep offline history accessible.
 
 Verify Bluetooth and GNSS permissions, foreground service types, notification visibility, background launch and reboot restrictions, Realme UI battery optimization, process termination, autostart settings, wake locks, screen-off behaviour, reconnects, charging heat and thermal throttling. A persistent notification, one-time setup or manual launch after reboot may be necessary.
 
 ### 40. Battery and mounting
 
-Measure adapter standby current and whether ignition cuts power. An illustrative 30 mA draw consumes 0.72 Ah/day or 5.04 Ah/week. Prefer switched phone charging where suitable. Consider sunlight, swelling, charging temperature and wireless exposure while parked. Mount securely clear of sight lines, controls, pedals and airbags. Retain the factory instruments as the primary safety reference.
+Support operation without external power. Keep the display awake only while the dashboard is visible and active. Allow intentional screen-off logging. Offer adaptive brightness, a reduced refresh option and configurable low-battery warnings. Monitor reported battery temperature where available. Activate GPS only when needed and the accelerometer only during selected experiments.
+
+Use the removable holder clear of sight lines, controls, pedals and airbags. Account for direct sunlight and charging heat. A future cigarette lighter USB adapter is optional. Retain factory instruments as the primary safety reference.
+
+The ELM327 remains powered after key removal. Disconnecting Bluetooth cannot guarantee adapter sleep. Measure standby current separately. An illustrative 30 mA draw consumes 0.72 Ah/day or 5.04 Ah/week. Recommend unplugging for extended parking until standby draw is known.
 
 ## Part XI — Testing
 
@@ -690,7 +712,7 @@ Exercise shared logic against real Bluetooth, a synthetic ELM adapter and captur
 
 ### 43. Simulator requirements
 
-Emulate capable and constrained adapters. Include normal, delayed and absent replies, echo on/off, variable line endings, split reads, variable latency, multiple ECUs, invalid hex, unexpected disconnection, ignition cycles and resets. Cover NO DATA, STOPPED, SEARCHING..., UNABLE TO CONNECT, CAN ERROR, BUFFER FULL and unknown-command question marks.
+Emulate capable and constrained adapters. Include normal, delayed and absent replies, echo on/off, variable line endings, split reads, variable latency, multiple ECUs, invalid hex, unexpected disconnection, ignition cycles and resets. Cover NO DATA, STOPPED, ERROR, SEARCHING..., UNABLE TO CONNECT, CAN ERROR, BUFFER FULL and unknown-command question marks.
 
 ### 44. Acceptance criteria
 
@@ -712,6 +734,11 @@ Emulate capable and constrained adapters. Include normal, delayed and absent rep
 | T14 | Replay | Deterministic decoded results |
 | T15 | Screen off | Continuous controlled recording |
 | T16 | Monitoring | No unintended state-changing ECU requests |
+| T17 | Rotate during recording and open settings | Dashboard supports both orientations, settings stays portrait, one continuous session with no duplicate or reset totals |
+| T18 | Key removed with adapter still reachable | No false trip start or continuous polling after finalization |
+| T19 | Replay loaded 2,170 rpm at 12.73 V, idle and brief signal loss | No false shutdown, explicit gap and same trip on recovery |
+| T20 | Stop and restart within grace, then stop beyond grace | First restart resumes the trip, second stop saves one summary and disconnects |
+| T21 | Realme on battery with screen off | Logging continues, battery warnings work and wake resources release at session end |
 
 ### 45. Real-world validation
 
@@ -778,7 +805,7 @@ Transactions 0     Errors 0     Requests/s —
 - [ ] Reproduce the debug APK and run the automated tests.
 - [ ] Connect the actual adapter or document a conclusive incompatibility.
 - [ ] Record active protocol, ECU sources and advertised support maps where accessible.
-- [ ] Validate available sensors and record specific findings for 015E, MAF, MAP, IAT, LTFT and voltage.
+- [ ] Recheck [observed signals and all twelve priority requests](EON_INTEGRATION.md#runtime-verification), including both voltage sources, oxygen sensor identity and speed fallback.
 - [ ] Quantify sustained acquisition rates, gaps and failures.
 - [ ] Export raw transactions and capability report.
 - [ ] Replay captured Eon responses in automated tests.
@@ -872,11 +899,11 @@ This document combines the planning topics until development warrants separate r
 
 ### Device and reference evidence
 
-Confirm the Realme model, Android version, Realme UI, RAM, available storage and battery condition. Preserve Car Scanner screenshots or exports with connection profile, identity, protocol, ECU information, sensor list, supported PIDs, exact voltage label and response statistics.
+Measure Realme battery endurance and temperature during dashboard and screen-off logging. Preserve Car Scanner screenshots or exports with connection profile, identity, protocol, ECU information, sensor list, supported PIDs, exact voltage label and response statistics.
 
 ### Installation and development workflow
 
-Decide permanent versus removable mounting, position and orientation. Check ignition switching of the charging socket and OBD supply, parked adapter behaviour and removal plans.
+Verify holder placement in both orientations, parked adapter current and ECU sleep behaviour. If adding a USB charger, check whether the cigarette lighter socket switches off with ignition.
 
 Use Codex Cloud for development, builds, simulation and mathematics, GitHub for versioning and releases, Realme for primary hardware tests, S23 for comparisons, the Eon for characterization and Python/MATLAB for offline analysis. The initial checkout had only README, licence and ignore rules. Android SDK setup, Gradle, APK generation and automated build verification belong to 1A.
 
