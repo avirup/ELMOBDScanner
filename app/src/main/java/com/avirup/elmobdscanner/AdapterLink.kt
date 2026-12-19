@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import java.io.IOException
 import java.io.File
@@ -64,8 +65,35 @@ class AdapterLink(private val context: Context) {
         private set
     private var prompts = ArrayBlockingQueue<String>(2)
     private val history = context.getSharedPreferences("discovery", Context.MODE_PRIVATE)
-    var saved by mutableStateOf(history.getString("last", "").orEmpty())
+    var profile by mutableStateOf(Profile.entries.find { it.name == history.getString("profile", "") } ?: Profile.Driving)
         private set
+    var validCounts by mutableStateOf(emptyMap<String, Int>())
+        private set
+    var startedAt by mutableLongStateOf(0L)
+        private set
+    var scanExportStatus by mutableStateOf("")
+        private set
+    var saved by mutableStateOf(history.getString("last", "").orEmpty()
+        .replace("Protocol: AUTO, (A6)", "Protocol: $CAN_6 (A6)"))
+        private set
+
+    fun chooseProfile(value: Profile) {
+        if (recording) return
+        profile = value
+        history.edit().putString("profile", value.name).apply()
+    }
+
+    fun exportScan(destination: Uri) {
+        val contents = saved
+        scanExportStatus = "Saving discovery report…"
+        thread(name = "Scan-export") {
+            val result = runCatching {
+                val output = context.contentResolver.openOutputStream(destination) ?: throw IOException()
+                output.bufferedWriter().use { it.write(contents) }
+            }
+            main.post { scanExportStatus = if (result.isSuccess) "Report exported" else "Report export failed" }
+        }
+    }
 
     fun refresh() {
         if (active) return
@@ -189,6 +217,7 @@ class AdapterLink(private val context: Context) {
         val link = socket ?: return
         if (reply.isBlank() || scanning || recording) return
         targets = emptyList()
+        scanExportStatus = ""
         live = emptyMap()
         val responses = prompts
         responses.clear()
@@ -224,8 +253,11 @@ class AdapterLink(private val context: Context) {
                     status = "Connected · Discovery finished"
                     report = summary
                     targets = advertised.filter { it in names }
-                    saved = "${java.util.Date()} · ${selected?.label}\n$summary\n\n$transcript"
-                    history.edit().putString("last", saved).apply()
+                    if (advertised.isNotEmpty()) {
+                        saved = "${java.util.Date()} · ${selected?.label}\n$summary\n\n$transcript"
+                        history.edit().putString("last", saved).apply()
+                        scanExportStatus = ""
+                    } else status = "No support map · Previous saved report retained"
                 }
             } catch (e: IOException) {
                 update { disconnect("Scan stopped: ${e.message}. Reconnect to retry.") }
@@ -257,7 +289,10 @@ class AdapterLink(private val context: Context) {
         live = emptyMap()
         recording = true
         stopping = false
-        status = if (timed) "Starting benchmark…" else "Recording live data"
+        val mode = profile
+        startedAt = SystemClock.elapsedRealtime()
+        validCounts = emptyMap()
+        status = if (timed) "Starting benchmark…" else "Recording · ${mode.title}"
         exportStatus = ""
         thread(name = "ELM-live") {
             fun update(action: () -> Unit) {
@@ -266,7 +301,7 @@ class AdapterLink(private val context: Context) {
             try {
                 logs.mkdirs()
                 val stamp = java.time.Instant.now().toString().replace(':', '-')
-                val file = File(logs, "Eon-$stamp" + if (timed) "-benchmark.csv" else ".csv")
+                val file = File(logs, "Eon-$stamp" + if (timed) "-benchmark.csv" else "-${mode.name}.csv")
                 var result = ""
                 file.bufferedWriter().use { writer ->
                     writer.write(Transaction.HEADER)
@@ -290,7 +325,12 @@ class AdapterLink(private val context: Context) {
                         transaction.appendTo(writer, if (end > deadlineMs) "$stage-late" else stage)
                         update {
                             cancelTimeout()
-                            if (!timed) live = live + (command to transaction)
+                            if (!timed) {
+                                live = live + (command to transaction)
+                                if (samples.any { it.quality == "valid" }) {
+                                    validCounts = validCounts + (command to (validCounts.getOrDefault(command, 0) + 1))
+                                }
+                            }
                         }
                         if (raw == null) throw IOException(if (stop.get()) "Link interrupted" else "$command timed out")
                         return transaction
@@ -300,11 +340,14 @@ class AdapterLink(private val context: Context) {
                             update { if (!stopping) status = message }
                         }, ::request)
                     } else {
-                        var index = 0
+                        val polling = Polling(commands, mode)
                         while (!stop.get()) {
-                            request(commands[index], "live", Long.MAX_VALUE)
-                            index = (index + 1) % commands.size
-                            Thread.sleep(50)
+                            val command = polling.next(SystemClock.elapsedRealtime())
+                            if (command == null) {
+                                Thread.sleep(100)
+                                continue
+                            }
+                            polling.accept(request(command, "live", Long.MAX_VALUE))
                         }
                     }
                 }

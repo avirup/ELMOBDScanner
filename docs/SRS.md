@@ -1,10 +1,10 @@
 # ELMOBDScanner for the Hyundai Eon
 
-**Software requirements specification and technical design · Version 0.4 · December 2026**
+**Software requirements specification and technical design · Version 0.5 · December 2026**
 
 **Current scope — build one debug APK for the Realme and verify it manually on the Eon.** Follow [the implementation plan](#part-xii--implementation-plan) for delivery order. P0–P3 express product priorities across phases. The full catalogue, architecture and experimental designs describe longer-term goals. Start with one Android app module, one vehicle, one adapter and a single portrait scanner screen.
 
-Planning baseline for a dedicated Android instrument cluster, diagnostic monitor and data logger. No hardware capability in this document is confirmed by the proposed app yet. “Observed” refers to prior Car Scanner ELM OBD2 sessions. Examples and targets are illustrative.
+The 19 December 2026 field session establishes the hardware baseline in section 13. Earlier observations came from Car Scanner. Advertised support and verified readings are tracked separately.
 
 [Requirements](#part-i--scope) · [Features](#part-ii--functional-requirements) · [Parameters](#part-iii--parameter-catalogue) · [Hardware](#part-iv--hardware-characterization) · [Fuel](#part-v--fuel-consumption) · [Health](#part-vi--vehicle-health) · [Architecture](#part-vii--technical-architecture) · [Polling](#part-viii--acquisition-scheduler) · [Storage](#part-ix--logging-and-storage) · [Android](#part-x--dedicated-device) · [Testing](#part-xi--testing) · [Roadmap](#part-xii--implementation-plan) · [Coverage](#part-xiii--commercial-scanner-coverage) · [Risks](#part-xiv--risks) · [Documentation](#part-xv--documentation) · [Open questions](#part-xvi--open-questions)
 
@@ -24,7 +24,7 @@ Planning baseline for a dedicated Android instrument cluster, diagnostic monitor
 | Hardware | MediaTek Dimensity 810 octa-core, 6 GB RAM, approximately 20 GB free storage |
 | Power | Phone battery during driving. Cigarette lighter socket available, no USB charger installed. ELM327 stays powered after key removal |
 | Reference phone | Samsung Galaxy S23, successful Car Scanner connection |
-| Adapter | [DETACHI Mini ELM327](https://amzn.in/d/0imc58FQ), ₹299, advertised V2.1, Bluetooth Classic/SPP suspected |
+| Adapter | [DETACHI Mini ELM327](https://amzn.in/d/0imc58FQ), ₹299, advertised V2.1, Bluetooth Classic/SPP verified |
 | Platform | Native Kotlin Android, offline local storage, no subscription, personal use first with possible distribution |
 
 The aftermarket head unit cannot discover the scanner. The dedicated phone should coexist with wireless Android Auto through Headunit Reloaded. Capture a baseline before mechanical refurbishment to investigate weak acceleration, hill climbing, low mileage, AC vibration and possible charging issues.
@@ -167,22 +167,22 @@ Version each definition with a stable ID, display name, service, PID or vendor I
 | Request | Parameter | Unit | Evidence | Priority | Decode where specified |
 |---|---|---|---|---|---|
 | 010C | RPM | rpm | Observed | P0 | (256A + B)/4 |
-| 010D | Speed | km/h | Verify | P0 | A |
+| 010D | Speed | km/h | Observed stationary | P0 | A |
 | 0105 | Coolant | °C | Observed | P0 | A − 40 |
 | 010F | Intake air temperature (IAT) | °C | Observed | P0 | A − 40 |
 | 010B | Manifold absolute pressure (MAP) | kPa | Observed | P0 | A |
 | 0104 | Calculated load | % | Observed | P0 | 100A/255 |
 | 0111 | Absolute throttle | % | Observed | P0 | 100A/255 |
 | 010E | Ignition advance | ° | Observed | P1 | A/2 − 64 |
-| 0110 | Mass airflow (MAF) | g/s | Unobserved | P0 | (256A + B)/100 |
-| 011F | Runtime since start | s | Verify | P1 | — |
+| 0110 | Mass airflow (MAF) | g/s | Not advertised | P0 | (256A + B)/100 |
+| 011F | Runtime since start | s | Observed | P1 | 256A + B |
 | 0133 | Barometric pressure | kPa | Observed | P1 | — |
 | 0142 | Module voltage | V | Observed | P0 | (256A + B)/1000 |
 | 0143 | Absolute load | % | Observed | P2 | — |
 | 0145 | Relative throttle | % | Observed | P2 | — |
-| 0149 | Accelerator pedal position D | % | Verify | P2 | 100A/255 |
-| 0146 | Ambient temperature | °C | Verify | P2 | — |
-| 015C | Oil temperature | °C | Verify | P2 | — |
+| 0149 | Accelerator pedal position D | % | Not advertised | P2 | 100A/255 |
+| 0146 | Ambient temperature | °C | Not advertised | P2 | — |
+| 015C | Oil temperature | °C | Not advertised | P2 | — |
 
 ### 9. Fuel and combustion
 
@@ -190,16 +190,17 @@ Version each definition with a stable ID, display name, service, PID or vendor I
 |---|---|---|---|---|
 | 0103 | Fuel system status | State | Observed | P0 |
 | 0106 | Short-term trim (STFT), bank 1 | % | Observed | P0 |
-| 0107 | Long-term trim (LTFT), bank 1 | % | Verify | P0 |
-| 010A | Fuel pressure | kPa | Verify | P2 |
-| 0113 | Oxygen sensors present | Bitmap | Verify | P1 |
-| 0114 | Bank 1 sensor 1 oxygen voltage and trim | V, % | Likely, verify | P0 |
-| 0115 | Bank 1 sensor 2 oxygen voltage and trim | V, % | Verify | P1 |
-| 012F | Tank level | % | Verify | P1 |
-| 0144 | Commanded equivalence ratio | Ratio | Verify | P1 |
-| 0151 | Fuel type | Enum | Verify | P2 |
-| 0152 | Ethanol content | % | Verify | P2 |
-| 015E | Fuel rate | L/h | Verify first | P0 |
+| 0107 | Long-term trim (LTFT), bank 1 | % | Not advertised | P0 |
+| 010A | Fuel pressure | kPa | Not advertised | P2 |
+| 0113 | Oxygen sensors present | Bitmap | Advertised | P1 |
+| 012E | Commanded evaporative purge | % | Advertised | P1 |
+| 0114 | Bank 1 sensor 1 oxygen voltage and trim | V, % | Voltage observed, trim pending | P0 |
+| 0115 | Bank 1 sensor 2 oxygen voltage and trim | V, % | Not advertised | P1 |
+| 012F | Tank level | % | Not advertised | P1 |
+| 0144 | Commanded equivalence ratio | Ratio | Not advertised | P1 |
+| 0151 | Fuel type | Enum | Not advertised | P2 |
+| 0152 | Ethanol content | % | Not advertised | P2 |
+| 015E | Fuel rate | L/h | Not advertised | P0 |
 | Hyundai | Injector pulse width | ms | Research | P1 |
 | Hyundai | Fuel cut | State | Research | P1 |
 | Hyundai | Knock retard | ° | Research | P2 |
@@ -287,7 +288,7 @@ Deliver a read-only scanner with a local capability summary and timestamped CSV 
 | 6, 7 | ISO 15765-4 CAN 500 kbit/s, 11-bit and 29-bit respectively |
 | 8, 9 | ISO 15765-4 CAN 250 kbit/s, 11-bit and 29-bit respectively |
 
-Investigate both K-line and CAN. The vehicle year alone cannot identify the protocol. K-line may constrain simultaneous acquisition.
+The Eon used CAN. Keep auto-selection for subsequent connections.
 
 | Bitmap request | Hexadecimal PID range |
 |---|---|
@@ -327,7 +328,17 @@ Record successful requests/s, achieved Hz per PID, mean, median, p95 and p99 res
 
 At four requests/s, polling twenty parameters equally gives a five-second tachometer interval. Use measured capacity to recommend a profile.
 
-**Report template** — DETACHI Mini, advertised V2.1. Leave reported firmware, transport, protocol, ECU addresses, advertised and validated counts, peak RPM rate, mixed throughput, fuel rate, MAF, LTFT, voltage, stability and recommended polling pending until measured. Mark MAP as previously observed. A demonstrated adapter limitation is a useful characterization result. Document any untested ECU questions separately.
+**Eon reference profile · 19 December 2026** — DETACHI Mini over Bluetooth Classic SPP. ATI reported ELM327 v2.1. ATDP returned an incomplete AUTO description. ATDPN returned A6, identifying automatic ISO 15765-4 CAN, 11-bit, 500 kbit/s. ECU 7E8 returned these Mode 01 support maps.
+
+| Request | Bitmap | Advertised data requests excluding continuation bits |
+|---|---|---|
+| 0100 | BC3EB013 | 0101, 0103, 0104, 0105, 0106, 010B, 010C, 010D, 010E, 010F, 0111, 0113, 0114, 011C, 011F |
+| 0120 | 8005A001 | 0121, 012E, 0130, 0131, 0133 |
+| 0140 | 68000000 | 0142, 0143, 0145 |
+
+Phase 1E recorded 3,963 valid observations across 19 ECU requests and ATRV. Speed was zero throughout the stationary run. Check nonzero speed separately. The four additions 0113, 011C, 0121 and 012E await individual vehicle validation. LTFT, MAF and direct fuel rate were absent from these maps. Use speed-density for the Eon's future fuel model and calibrate against fills.
+
+B03 achieved 98 valid RPM requests in 15 s (6.53 Hz). B04 achieved 49 RPM and 48 speed requests in 15 s (6.47 requests/s combined). The previous all-signal recorder averaged 4.79 requests/s and 4.18 s between RPM samples. Treat these as comparison data for 1F.
 
 ## Part V — Fuel consumption
 
@@ -548,34 +559,20 @@ Distinguish Bluetooth disconnection, unresponsive adapter, unavailable ECU, igni
 
 ### 30. Profiles
 
-| Profile | Highest priorities |
+Phase 1F uses relative weights scaled by available throughput. Missing signals consume no slots. The remaining periodic signals share a combined weight of 0.2.
+
+| Profile | Priority weights |
 |---|---|
-| Driving | RPM, speed, coolant, voltage |
-| Fuel | RPM, MAP, IAT, speed, fuel state or direct flow |
-| Diagnostics | Trims, MAP, oxygen, timing, RPM |
-| Charging | Voltage, RPM and load annotations |
-| Performance | RPM, speed, MAP, throttle |
-| Thermal | Coolant, IAT, RPM, speed |
-| Idle vibration | RPM, MAP, load and independent accelerometer stream |
-| Custom | User-selected priorities |
+| Driving | RPM 2.5, speed 1.5, MAP 1, ECU voltage 0.33, coolant 0.2, load 0.2, IAT 0.1 |
+| Fuel analysis | RPM and MAP 1.8 each, speed 1, fuel status and throttle 0.4 each, IAT and STFT 0.2 each |
+| Electrical | ECU and adapter voltage 2.4 each, RPM 0.8, load 0.2 |
+| Engine diagnostics | RPM 1.3, oxygen 1, MAP and STFT 0.9 each, timing 0.6, throttle and purge 0.4 each, load 0.3 |
 
-Provisional targets in Hz, subject to milestone 1.
-
-| Signal | Driving | Fuel analysis | Charging |
-|---|---|---|---|
-| RPM | 5 | 4 | 2 |
-| Speed | 3 | 2 | 0.5 |
-| MAP | 1 | 4 | 0.5 |
-| IAT | 0.2 | 0.5 | 0.1 |
-| Coolant | 0.5 | 0.2 | 0.2 |
-| Voltage | 1 | 0.2 | 5 |
-| STFT | 0.5 | 1 | On demand |
-| LTFT | 0.1 | 0.2 | On demand |
-| Fuel status | 0.2 | 1 | On demand |
+Performance, thermal, vibration and custom profiles remain future options.
 
 ### 31. Scheduling rules
 
-Allow one outstanding adapter transaction initially. Maintain deadlines, deduplicate shared requests and group related samples close in time. Adapt timeouts to latency, back off unavailable parameters, reserve diagnostic and recovery capacity and avoid needless repeated diagnostic queries. Under load reduce low-priority rates first while retaining periodic access. Record missed deadlines, age and achieved Hz.
+Serialize requests. Interleave initial reads, then use weighted scheduling without the old fixed 50 ms pause. Collect 0113, 011C, 0121, 0130 and 0131 once per recording after a valid response. Back off invalid completed requests from 2 s to 60 s, clearing the penalty on success. Stop on missing prompt to avoid misattribution. Display age and valid transactions per elapsed recording second. Multiple rows from one request count once. Keep the benchmark independent.
 
 Render independently of polling. A 60 fps gauge can smooth 2 Hz updates visually. Log original samples unchanged.
 
@@ -768,8 +765,9 @@ Choose the simplest validated fuel method in section 14. Add fallback models onl
 | 1C | Adapter initialization, protocol identification and bitmap discovery | Inspect raw replies and per-source support where distinguishable |
 | 1D | Live sensor list and timestamped raw CSV export | Check known values, errors and offline export |
 | 1E | Single and mixed sampling benchmark | Report achieved rates, delays and failures for dashboard planning |
+| 1F | Adaptive acquisition and all 23 advertised data decoders | Compare profile rates and export saved discovery report |
 
-Begin with the actual adapter transport. Verify the Classic SPP assumption before investing in BLE or Wi-Fi support. Keep Bluetooth ownership separate from rendering. Use straightforward local files until trip history requires a database. Add dependencies, background services and additional modules when the relevant feature needs them.
+Keep Bluetooth ownership separate from rendering. Use straightforward local files until trip history requires a database. Add dependencies, background services and additional modules when the relevant feature needs them.
 
 ### 48. First-release screen and exit criteria
 

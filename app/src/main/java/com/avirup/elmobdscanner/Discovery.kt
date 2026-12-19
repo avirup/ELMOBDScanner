@@ -4,7 +4,14 @@ import java.util.Locale
 
 internal fun hex(value: Int) = "%02X".format(Locale.US, value)
 
+internal const val CAN_6 = "ISO 15765-4 CAN · 11-bit · 500 kbit/s"
+
+// Reference only. Always poll from the connected ECU's fresh support map.
+private val eonReference = mapOf(0x00 to 0xBC3EB013L, 0x20 to 0x8005A001L, 0x40 to 0x68000000L)
+
 internal val names = mapOf(
+    0x13 to "Oxygen sensors present", 0x1C to "OBD compliance",
+    0x21 to "Distance with MIL on", 0x2E to "Commanded EVAP purge",
     0x01 to "MIL / DTC count", 0x03 to "Fuel system", 0x04 to "Load",
     0x05 to "Coolant", 0x06 to "STFT", 0x07 to "LTFT", 0x0A to "Fuel pressure",
     0x0B to "MAP", 0x0C to "RPM", 0x0D to "Speed", 0x0E to "Timing",
@@ -58,7 +65,11 @@ internal fun discover(advertised: MutableSet<Int>, ask: (String) -> String): Str
     val protocol = value("ATDP")
     val number = value("ATDPN")
     val voltage = value("ATRV")
-    val header = "Protocol: $protocol ($number)\nAdapter: $voltage"
+    val description = when (number.uppercase()) {
+        "6", "A6" -> CAN_6
+        else -> protocol
+    }
+    val header = "Protocol: $description ($number)\nAdapter: $voltage"
     val headed = if (value("ATH1").equals("OK", true)) {
         ask("0100").lines().mapNotNull { decode(it, 0) }
     } else emptyList()
@@ -70,11 +81,13 @@ internal fun discover(advertised: MutableSet<Int>, ask: (String) -> String): Str
     if (maps.isEmpty()) return "$header\n\nNo valid 0100 reply. Check ignition and review raw replies."
 
     val results = mutableListOf<String>()
+    val observed = mutableMapOf<Int, Long>()
     var base = 0
     while (true) {
         val next = mutableSetOf<String?>()
         for ((index, map) in maps.withIndex()) {
             val (source, bits) = map
+            if (source == "7E8") observed[base] = bits
             val pids = (1..31).filter { bits and (1L shl (32 - it)) != 0L }
                 .map { base + it }
             advertised.addAll(pids)
@@ -95,5 +108,7 @@ internal fun discover(advertised: MutableSet<Int>, ask: (String) -> String): Str
         }
         if (maps.isEmpty()) break
     }
-    return header + "\n\n" + results.joinToString("\n\n")
+    val comparison = if (description == CAN_6 && observed == eonReference)
+        "\n7E8 matches Eon reference · 23 advertised PIDs" else ""
+    return header + comparison + "\n\n" + results.joinToString("\n\n")
 }

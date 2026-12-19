@@ -1,10 +1,10 @@
 # Hyundai Eon vehicle integration and test plan
 
-Companion to the [SRS](SRS.md). The 17 December 2026 observations came from prior Car Scanner sessions. The test steps below remain pending for ELMOBDScanner. Use the readings for comparison, never as factory limits or hard-coded capabilities.
+Companion to the [SRS](SRS.md). The 17 December 2026 observations came from prior Car Scanner sessions. See the [19 December results](SRS.md#13-release-01--scanner-and-ecu-capability-analyzer) for Phase 1E. Use the readings for comparison, never as factory limits or hard-coded capabilities.
 
 ## Stationary baseline
 
-Hyundai Eon D-Lite+, October 2012, BS IV, 814 cc naturally aspirated inline three-cylinder petrol, five-speed manual, E20 reported, about 41,000 km and 12 km/L. The ₹299 DETACHI Mini connected to the engine ECU through the Samsung Galaxy S23 and sustained live monitoring under different loads. The aftermarket head unit could not discover it. Verify the Realme 8s 5G separately. Transport, firmware, active protocol and sustained rate remain unknown.
+Hyundai Eon D-Lite+, October 2012, BS IV, 814 cc naturally aspirated inline three-cylinder petrol, five-speed manual, E20 reported, about 41,000 km and 12 km/L. The ₹299 DETACHI Mini connected to the engine ECU through the Samsung Galaxy S23 and sustained live monitoring under different loads. The aftermarket head unit could not discover it. The Realme subsequently connected via Classic SPP to ECU 7E8 on CAN protocol A6.
 
 | Signal | Candidate request | Warm-up | Warm idle |
 |---|---|---:|---:|
@@ -81,6 +81,8 @@ Use the [lean roadmap](SRS.md#47-phase-1-work-packages). Work through each check
 - [ ] **1C** Inspect the outgoing read-only requests. With ignition on, follow the initialization sequence, record ATDP and ATDPN and manually check the first support bitmap and continuation bit.
 - [ ] **1D** At idle, compare RPM, coolant and MAP against the raw responses. Check ECU and adapter voltage separately. Record support for speed, MAF, fuel rate and trims. Inspect zero versus unavailable values. Open the exported CSV offline and check timestamps, original replies, units and errors. Keep identifiers private.
 - [ ] **1E** Use B03 and B04 from [the benchmark matrix](SRS.md#13-release-01--scanner-and-ecu-capability-analyzer). Compare RPM alone with RPM plus speed, or another verified PID if speed is unavailable. Over equal timed windows, divide valid results per signal by elapsed seconds. Record delays, failed requests and the actual PID set. Add B05 only if needed to size dashboard polling.
+- [ ] **1F** Export the saved scan offline. Rediscover and check A6, 7E8 and the 23 advertised PIDs. Compare 0113 sensor positions, 011C standard, 0121 distance and 012E purge against raw replies. Verify readiness against 0101 and check that 0114 byte B of FF leaves trim blank.
+- [ ] Record separate 90-second Driving and Electrical sessions. Count valid transactions per PID from CSV and compare to displayed Hz. Expect faster RPM in Driving and faster voltage sampling in Electrical. Check static readings occur once and unreliable PIDs back off if errors occur.
 - [ ] Stop polling and disconnect. With the key removed, check that a powered adapter alone does not produce live engine readings.
 
 Record the build, phone, conditions, outcome and any unresolved issue in brief notes. For a failure, keep just enough redacted evidence to reproduce it. Use the S23 or Car Scanner for a sequential comparison only when needed.

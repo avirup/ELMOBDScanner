@@ -112,6 +112,7 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                         } else if (link.reply.isNotBlank()) {
                             Text("While parked, switch the ignition on. The engine may stay off.")
                             if (link.targets.isNotEmpty()) {
+                                ProfilePicker(link)
                                 Button(onClick = link::startRecording, modifier = Modifier.fillMaxWidth()) {
                                     Text("Start live recording")
                                 }
@@ -164,12 +165,23 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                     }
                 }
             }
-            if (!link.recording && link.lastBenchmark.isNotBlank()) {
+            if (!link.recording && !link.scanning && link.saved.isNotEmpty()) {
+                val exportScan = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("text/plain")
+                ) { uri -> if (uri != null) link.exportScan(uri) }
+                OutlinedButton(onClick = { exportScan.launch("Eon-discovery.txt") }) {
+                    Text("Export saved discovery report")
+                }
+                Text("Includes adapter label and raw replies. Opening Files disconnects Bluetooth.",
+                    style = type.bodySmall)
+                if (link.scanExportStatus.isNotEmpty()) Text(link.scanExportStatus)
+            }
+            if (!link.recording && link.live.isEmpty() && link.lastBenchmark.isNotBlank()) {
                 Text("Last saved benchmark", style = type.titleLarge)
                 SelectionContainer { Text(link.lastBenchmark) }
             }
             if (!link.recording) SessionExport(link)
-            if (link.live.isNotEmpty()) LiveValues(link.live, link.recording)
+            if (link.live.isNotEmpty()) LiveValues(link)
             if (link.report.isNotBlank() && !link.recording) {
                 Text("Discovery results", style = type.titleLarge)
                 Text("Advertised support. Recording polls recognized PIDs and adapter voltage.")
@@ -191,13 +203,33 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                 color = colors.onSurfaceVariant)
             Text("${Build.MANUFACTURER} ${Build.MODEL}\nAndroid ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}",
                 color = colors.onSurfaceVariant)
-            Text("Phase 1E  ·  v$version", style = type.labelLarge, color = colors.primary)
+            Text("Phase 1F  ·  v$version", style = type.labelLarge, color = colors.primary)
         }
     }
 }
 
 @Composable
-private fun LiveValues(values: Map<String, Transaction>, recording: Boolean) {
+private fun ProfilePicker(link: AdapterLink) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Profile · ${link.profile.title} ▾")
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            Profile.entries.forEach { mode ->
+                DropdownMenuItem(text = { Text(mode.title) }, onClick = {
+                    link.chooseProfile(mode)
+                    expanded = false
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveValues(link: AdapterLink) {
+    val values = link.live
+    val recording = link.recording
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(recording) {
         while (recording) {
@@ -207,15 +239,21 @@ private fun LiveValues(values: Map<String, Transaction>, recording: Boolean) {
     }
     Text(if (recording) "Live readings" else "Last readings · stopped",
         style = MaterialTheme.typography.titleLarge)
+    val last = values.values.maxOf { it.endMs }
+    val elapsed = ((if (recording) maxOf(now, last) else last) - link.startedAt) / 1000.0
+    fun hz(count: Int) = if (elapsed < 1) "…" else "%.2f Hz".format(count / elapsed)
+    Text("Valid requests · ${hz(link.validCounts.values.sum())} session average")
     values.values.forEach { transaction ->
+        val rate = if (transaction.command in snapshotCommands && transaction.samples.any { it.quality == "valid" })
+            "snapshot" else hz(link.validCounts[transaction.command] ?: 0)
         transaction.samples.forEach { sample ->
             val age = (now - transaction.endMs).coerceAtLeast(0) / 1000
             val value = if (sample.quality == "valid") "${sample.value} ${sample.unit}" else "— ${sample.quality}"
             Column {
                 Text(sample.signal, style = MaterialTheme.typography.titleMedium)
                 Text(value, color = if (sample.quality == "valid") colors.primary else colors.error,
-                    style = MaterialTheme.typography.titleLarge)
-                Text("${transaction.command} · ${sample.source}" + if (recording) " · ${age}s ago" else "",
+                    style = if (value.length > 50) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleLarge)
+                Text("${transaction.command} · ${sample.source} · $rate" + if (recording) " · ${age}s ago" else "",
                     color = colors.onSurfaceVariant)
             }
             HorizontalDivider()
