@@ -124,6 +124,8 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                                     }
                                 }
                                 HorizontalDivider()
+                                HyundaiTest(link)
+                                HorizontalDivider()
                                 PhoneOptions(link)
                                 ProfilePicker(link)
                                 Button(onClick = link::startRecording, modifier = Modifier.fillMaxWidth()) {
@@ -183,7 +185,9 @@ private fun ScannerScreen(version: String, link: AdapterLink, requestAccess: () 
                 TextButton(onClick = { showDiagnostics = !showDiagnostics }) {
                     Text(if (showDiagnostics) "Hide diagnostics" else "View last diagnostic snapshot")
                 }
-                if (showDiagnostics) SelectionContainer { Text(link.lastDiagnostics) }
+                if (showDiagnostics) SelectionContainer {
+                    Column { link.lastDiagnostics.chunked(3500).forEach { Text(it) } }
+                }
             }
             if (!link.recording) SessionExport(link)
             if (!link.recording && !link.scanning && link.saved.isNotEmpty()) {
@@ -255,6 +259,12 @@ private fun PhoneOptions(link: AdapterLink) {
 
 @Composable
 private fun ProfilePicker(link: AdapterLink) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Compare Hyundai and standard OBD", Modifier.weight(1f))
+        Switch(checked = link.compareEon, onCheckedChange = link::toggleComparison)
+    }
+    Text("Keeps all standard readings. Adds experimental engine blocks at a lower overall update rate. Export ZIP for paired readings and raw bytes.",
+        style = MaterialTheme.typography.bodySmall)
     var expanded by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
@@ -287,18 +297,20 @@ private fun LiveValues(link: AdapterLink) {
     val last = values.values.maxOf { it.endMs }
     val elapsed = ((if (recording) maxOf(now, last) else last) - link.startedAt) / 1000.0
     fun hz(count: Int) = if (elapsed < 1) "…" else "%.2f Hz".format(count / elapsed)
-    Text("Valid requests · ${hz(link.validCounts.values.sum())} session average")
+    Text("Successful replies · ${hz(link.validCounts.values.sum())} session average")
     values.values.forEach { transaction ->
         val rate = if (transaction.command in snapshotCommands && transaction.samples.any { it.quality == "valid" })
             "snapshot" else hz(link.validCounts[transaction.command] ?: 0)
-        transaction.samples.forEach { sample ->
+        val visible = transaction.samples.filterNot { it.quality == "legacy-unverified" }
+        visible.ifEmpty { listOf(Reading("Raw block", "7E8", "", "", "Saved for later decoding")) }.forEach { sample ->
             val age = (now - transaction.endMs).coerceAtLeast(0) / 1000
-            val value = if (sample.quality == "valid") "${sample.value} ${sample.unit}" else "— ${sample.quality}"
+            val candidate = sample.quality in setOf("experimental","unscaled")
+            val value = if (sample.quality == "valid" || candidate) "${sample.value} ${sample.unit}" else "— ${sample.quality}"
             Column {
                 Text(sample.signal, style = MaterialTheme.typography.titleMedium)
-                Text(value, color = if (sample.quality == "valid") colors.primary else colors.error,
+                Text(value, color = if (candidate) Color(0xFFCCAEFF) else if (sample.quality == "valid") colors.primary else colors.onSurfaceVariant,
                     style = if (value.length > 50) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleLarge)
-                Text("${transaction.command} · ${sample.source} · $rate" + if (recording) " · ${age}s ago" else "",
+                Text("${transaction.command} · ${sample.source} · $rate" + (if (candidate) " · experimental" else "") + if (recording) " · ${age}s ago" else "",
                     color = colors.onSurfaceVariant)
             }
             HorizontalDivider()
@@ -318,6 +330,9 @@ private fun SessionExport(link: AdapterLink) {
     val bundle = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) {
         if (it != null) link.export(selected, it, true)
     }
+    val limited = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) {
+        if (it != null) link.export(selected, it, bundle = true, filtered = true)
+    }
     Text("Saved recordings", style = MaterialTheme.typography.titleMedium)
     Box {
         OutlinedButton(onClick = { expanded = true }) { Text("$selected  ▾") }
@@ -330,12 +345,140 @@ private fun SessionExport(link: AdapterLink) {
             }
         }
     }
+    if (isTrip(selected)) key(selected) { TripAnalysis(link, selected) }
     Button(onClick = { save.launch(selected) }) { Text("Export CSV") }
     OutlinedButton(onClick = { bundle.launch(selected.removeSuffix(".csv") + ".zip") }) {
-        Text("Export session ZIP")
+        Text(if ("-hyundai-" in selected) "Export diagnostic ZIP" else "Export session ZIP")
     }
-    Text("ZIP includes matching phone logs and may reveal your location. Export parked snapshots separately.",
+    if (link.canFilter(selected)) {
+        OutlinedButton(onClick = { limited.launch(selected.removeSuffix(".csv") + "-filtered.zip") }) {
+            Text("Export ZIP without VIN and serial requests")
+        }
+        Text("Also omits tester IDs and legacy identification. Other raw records and condition labels may still identify the car.",
+            style = MaterialTheme.typography.bodySmall)
+    }
+    Text(if ("-hyundai-" in selected)
+        "Private · raw replies can include VIN and serial numbers. ZIP includes a report and command summary for completed scans."
+        else "ZIP includes matching phone logs and may reveal your location. Export parked snapshots separately.",
         style = MaterialTheme.typography.bodySmall)
     Text("Opening the file picker disconnects Bluetooth.", color = colors.onSurfaceVariant)
     if (link.exportStatus.isNotBlank()) Text(link.exportStatus)
+}
+
+@Composable
+private fun HyundaiTest(link: AdapterLink) {
+    var expanded by remember { mutableStateOf(false) }
+    var condition by remember { mutableStateOf("") }
+    var showTargets by remember { mutableStateOf(false) }
+    var chosen by remember { mutableStateOf<Experiment?>(null) }
+    OutlinedButton(onClick = { expanded = !expanded }, enabled = !link.scanning,
+        modifier = Modifier.fillMaxWidth()) { Text(if (expanded) "Hide experimental tests" else "Hyundai experimental diagnostics") }
+    if (expanded) {
+        Text("Run all tests in one parked session or select a single test. Repeat under another condition to compare.",
+            style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(condition, { condition = it.filter { c -> c.isLetterOrDigit() || c in " -_" }.take(36) },
+            label = { Text("Test condition (optional)") }, placeholder = { Text("Warm idle AC off") },
+            singleLine = true)
+        Button(onClick = { chosen = Experiment.All }, modifier = Modifier.fillMaxWidth()) {
+            Text("Run all diagnostics")
+        }
+        Text("Includes private ECU identifiers. Export the newest hyundai-All recording as one ZIP.",
+            style = MaterialTheme.typography.bodySmall)
+        Text("For unmapped engine signals, compare two Engine captures changing one condition. Byte changes alone cannot identify a sensor.",
+            style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { showTargets = !showTargets }) {
+            Text(if (showTargets) "Hide research targets" else "Unmapped engine signals")
+        }
+        if (showTargets) {
+            Text("Use the condition label for paired tests. No verified decoding is available for these targets.",
+                style = MaterialTheme.typography.bodySmall)
+            for ((label, signals) in researchTargets) {
+                Text(label, style = MaterialTheme.typography.labelLarge)
+                Text(signals, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        for (test in Experiment.entries.drop(1)) {
+            OutlinedButton(onClick = { chosen = test }, modifier = Modifier.fillMaxWidth()) {
+                Text(test.title)
+            }
+            Text(test.description, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    chosen?.let { test ->
+        AlertDialog(
+            onDismissRequest = { chosen = null },
+            title = { Text(test.title) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(test.description + "\n\nPark outdoors in neutral with the parking brake set. " +
+                        "Keep ignition on and stay parked until the test finishes. " +
+                        "The Eon may lack this module. These readings are unverified. " +
+                        "Do not rely on them for repairs or safety checks.\n\n" +
+                        "Adapted from OBDb Hyundai-i10 · CC BY-SA 4.0\nhttps://github.com/OBDb/Hyundai-i10\n" +
+                        "https://creativecommons.org/licenses/by-sa/4.0/")
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                chosen = null
+                link.startHyundai(test, condition.trim())
+            }) { Text("Parked · Run test") } },
+            dismissButton = { TextButton(onClick = { chosen = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun TripAnalysis(link: AdapterLink, name: String) {
+    var open by remember { mutableStateOf(false) }
+    var ve by remember { mutableStateOf("") }
+    var price by remember { mutableStateOf("") }
+    var carbon by remember { mutableStateOf("") }
+    var options by remember { mutableStateOf(false) }
+    var mass by remember { mutableStateOf("") }
+    var rolling by remember { mutableStateOf("") }
+    var efficiency by remember { mutableStateOf("") }
+    var gears by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var output by remember { mutableStateOf("") }
+    TextButton(onClick = { open = !open }) { Text(if (open) "Hide trip diagnostics" else "Experimental trip diagnostics") }
+    if (!open) return
+    TextButton(onClick = { options = !options }) {
+        Text(if (options) "Hide model inputs" else "Optional fuel, gear and power models")
+    }
+    if (options) {
+        Text("Leave inputs blank for recorded metrics only. Optional E20 model assumes 13.5 AFR, 0.75 kg/L and constant VE. Ignores enrichment and fuel cut.",
+            style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(ve, { ve = it }, label = { Text("Volumetric efficiency %") }, enabled = !busy)
+        OutlinedTextField(price, { price = it }, label = { Text("Petrol price ₹/L") }, enabled = !busy)
+        OutlinedTextField(carbon, { carbon = it }, label = { Text("Tailpipe kg CO₂/L") }, enabled = !busy)
+        OutlinedTextField(mass, { mass = it }, label = { Text("Loaded mass kg") }, enabled = !busy)
+        OutlinedTextField(rolling, { rolling = it }, label = { Text("Rolling coefficient") }, enabled = !busy)
+        OutlinedTextField(efficiency, { efficiency = it }, label = { Text("Brake thermal efficiency %") },
+            supportingText = { Text("Optional power and torque model. Requires VE.") }, enabled = !busy)
+        OutlinedTextField(gears, { gears = it }, label = { Text("RPM per km/h · gears 1–5") },
+            supportingText = { Text("Five comma-separated values, highest first") }, enabled = !busy)
+    }
+    OutlinedButton(enabled = !busy, onClick = {
+        val ratios = if (gears.isBlank()) emptyList() else gears.split(',').map { it.trim().toDoubleOrNull() ?: Double.NaN }
+        fun positive(s: String) = s.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+        val input = TripSettings(positive(ve), positive(price), positive(carbon), ratios, positive(mass), positive(rolling), positive(efficiency))
+        output = when {
+            ve.isNotBlank() && (input.ve == null || input.ve > 100) -> "Enter VE between 0 and 100%."
+            (price.isNotBlank() || carbon.isNotBlank()) && input.ve == null -> "Enter VE to estimate fuel use."
+            price.isNotBlank() && input.price == null -> "Enter a positive price."
+            carbon.isNotBlank() && input.co2 == null -> "Enter a positive CO₂ factor."
+            (mass.isNotBlank() || rolling.isNotBlank()) && (input.mass == null || input.rolling == null ||
+                input.rolling >= 1) -> "Enter mass and a rolling coefficient between 0 and 1."
+            efficiency.isNotBlank() && (input.ve == null || input.efficiency == null || input.efficiency >= 100) ->
+                "Enter VE and efficiency between 0 and 100%."
+            ratios.isNotEmpty() && (ratios.size != 5 || ratios.any { !it.isFinite() || it <= 0 } ||
+                ratios.zipWithNext().any { it.first <= it.second }) -> "Check gear calibration."
+            else -> {
+                busy = true
+                link.analyse(name, input) { output = it; busy = false }
+                "Reading saved trips…"
+            }
+        }
+    }) { Text("Calculate report") }
+    if (output.isNotEmpty()) SelectionContainer { Text(output) }
 }

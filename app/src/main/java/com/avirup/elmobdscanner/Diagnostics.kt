@@ -2,7 +2,7 @@ package com.avirup.elmobdscanner
 
 // ELM automatic formatting with ATH1 on the Eon's 11-bit CAN bus.
 // Incomplete ISO-TP messages are retained in the raw log, never decoded as empty DTCs.
-private fun payloads(raw: String, service: String): List<Pair<String, String>> {
+internal fun payloads(raw: String, service: String): List<Pair<String, String>> {
     class Pending(val length: Int, var data: String, var sequence: Int = 1)
     val pending = mutableMapOf<String, Pending>()
     val complete = mutableListOf<Pair<String, String>>()
@@ -39,7 +39,7 @@ private fun payloads(raw: String, service: String): List<Pair<String, String>> {
     return complete.filter { it.second.startsWith(service) }
 }
 
-private fun dtc(pair: String): String {
+internal fun dtc(pair: String): String {
     val nibble = pair.first().digitToInt(16)
     return "${"PCBU"[nibble / 4]}${nibble % 4}${pair.drop(1)}"
 }

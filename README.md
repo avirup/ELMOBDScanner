@@ -1,5 +1,7 @@
 # ELMOBDScanner
 
+See [experimental Hyundai diagnostics](docs/HYUNDAI.md) for Alpha 11. **Compare Hyundai and standard OBD** is enabled by default on the matching Eon. Switch it off for the original live polling schedule. Export the session ZIP for paired readings and a byte table. Choose **Run all diagnostics** while parked, then export the **hyundai-All** session as one diagnostic ZIP containing a CSV and text report. Use the filtered ZIP to omit dedicated VIN, serial and tester requests.
+
 Phase 1G adds parked diagnostic snapshots and optional GPS and motion logs to the adaptive Mode 01 recorder. The app stays offline.
 
 ## Drive capture

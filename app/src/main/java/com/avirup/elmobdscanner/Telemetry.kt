@@ -13,7 +13,7 @@ internal data class Reading(
     val quality: String = "valid"
 )
 
-private fun number(value: Double) = BigDecimal.valueOf(value)
+internal fun number(value: Double) = BigDecimal.valueOf(value)
     .setScale(5, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
 
 internal fun readings(command: String, raw: String): List<Reading> {

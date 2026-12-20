@@ -58,6 +58,7 @@ class AdapterLink(private val context: Context) {
     internal var live by mutableStateOf(emptyMap<String, Transaction>())
         private set
     private var stopRequested = AtomicBoolean()
+    private val reports = File(context.filesDir, "diagnostic-reports")
     private val logs = File(context.filesDir, "sessions")
     var sessions by mutableStateOf(logs.list()?.sortedDescending().orEmpty())
         private set
@@ -273,6 +274,14 @@ class AdapterLink(private val context: Context) {
         private set
 
     var gpsEnabled by mutableStateOf(false)
+    var compareEon by mutableStateOf(history.getBoolean("compareEon",true))
+        private set
+
+    fun toggleComparison(value: Boolean) {
+        compareEon = value
+        history.edit().putBoolean("compareEon",value).apply()
+    }
+
     var motionEnabled by mutableStateOf(true)
     var phoneStatus by mutableStateOf("")
         private set
@@ -281,17 +290,20 @@ class AdapterLink(private val context: Context) {
     var lastDiagnostics by mutableStateOf(history.getString("diagnostics", "").orEmpty())
         private set
 
+    internal fun startHyundai(test: Experiment, condition: String) =
+        record(false, "hyundai-${test.name}", test, condition)
     fun startSnapshot(before: Boolean) = record(false, if (before) "before" else "after")
     fun startRecording() = record(false)
     fun startBenchmark() = record(true)
 
-    private fun record(timed: Boolean, phase: String? = null) {
+    private fun record(timed: Boolean, phase: String? = null, test: Experiment? = null, condition: String = "") {
         val link = socket ?: return
         if (recording || scanning || targets.isEmpty()) return
         if (timed && 0x0C !in targets) return
         benchmarking = timed
         diagnosing = phase != null
         val phone = !timed && phase == null
+        val compare = phone && compareEon
         val gps = phone && gpsEnabled
         val motion = phone && motionEnabled
         phoneStatus = ""
@@ -318,10 +330,13 @@ class AdapterLink(private val context: Context) {
                 main.post { if (socket === link && stopRequested === stop) action() }
             }
             var recorder: PhoneRecorder? = null
+            var bytes: java.io.BufferedWriter? = null
+            var pairs: java.io.BufferedWriter? = null
             try {
                 logs.mkdirs()
                 val stamp = java.time.Instant.now().toString().replace(':', '-')
-                val prefix = "Eon-$stamp-" + (phase ?: if (timed) "benchmark" else mode.name)
+                val prefix = "Eon-$stamp-" + (phase ?: if (timed) "benchmark" else mode.name) +
+                    if (condition.isEmpty()) "" else "_${condition.replace(' ', '_')}"
                 val file = File(logs, "$prefix.csv")
                 if (motion || gps) {
                     recorder = PhoneRecorder(context, logs, prefix) { message ->
@@ -329,13 +344,29 @@ class AdapterLink(private val context: Context) {
                     }
                     recorder.start(gps, motion)
                 }
+                val liveDecoder = if (compare) ExperimentalRun(Experiment.Engine, emptyMap()) else null
+                val counts = if (compare || test != null) CommandSummary() else null
+                val comparison = if (compare || test in setOf(Experiment.All,Experiment.Compare,Experiment.Engine,Experiment.Legacy,Experiment.Cluster)) {
+                    reports.mkdirs()
+                    bytes = File(reports, "$prefix-blocks.csv").bufferedWriter()
+                    pairs = File(reports, "$prefix-pairs.csv").bufferedWriter()
+                    ComparisonLog(bytes, pairs)
+                } else null
+                val baseline = "previous-${test?.name}"
+                val run = test?.let {
+                    val old = history.getStringSet(baseline, emptySet()).orEmpty()
+                    ExperimentalRun(it, old.associate { entry -> entry.substringBefore('=') to entry.substringAfter('=') })
+                }
+                val share = if (test == Experiment.All) java.io.StringWriter().apply {
+                    write(Transaction.HEADER)
+                } else null
                 var result = ""
                 file.bufferedWriter().use { writer ->
                     writer.write(Transaction.HEADER)
                     fun request(command: String, stage: String, deadlineMs: Long): Transaction {
                         val start = SystemClock.elapsedRealtime()
                         update {
-                            if (phase != null && !stopping) status = "Parked snapshot · $command"
+                            if (phase != null && !stopping) status = "${run?.stage ?: "Parked snapshot"} · $command"
                             timeout(12_000, "$command stalled. Reconnect to retry.")
                         }
                         val raw = try {
@@ -346,19 +377,25 @@ class AdapterLink(private val context: Context) {
                             null
                         }
                         val end = SystemClock.elapsedRealtime()
-                        val samples = if (raw != null && phase != null) diagnosticReadings(command, raw)
+                        val samples = if (raw != null && run != null) run.decode(command, raw)
+                        else if (raw != null && liveDecoder != null && (stage == "setup" || command in observedBlocks))
+                            liveDecoder.decode(command, raw)
+                        else if (raw != null && phase != null) diagnosticReadings(command, raw)
                         else if (raw != null) readings(command, raw) else listOf(
-                            Reading(names[command.drop(2).toIntOrNull(16)] ?: "Adapter voltage",
+                            Reading(if (run != null) command else names[command.drop(2).toIntOrNull(16)] ?: "Adapter voltage",
                                 "Unknown", "", "", if (stop.get()) "Interrupted" else "Timeout")
                         )
                         val transaction = Transaction(command, start, end,
                             if (raw == null) "" else "$raw>", samples)
                         transaction.appendTo(writer, if (end > deadlineMs) "$stage-late" else stage)
+                        comparison?.add(transaction,stage)
+                        counts?.add(transaction,stage)
+                        if (share != null && command !in privateCommands) transaction.appendTo(share, stage)
                         update {
                             cancelTimeout()
-                            if (phone) {
+                            if (phone && stage != "setup") {
                                 live = live + (command to transaction)
-                                if (samples.any { it.quality == "valid" }) {
+                                if (transaction.received) {
                                     validCounts = validCounts + (command to (validCounts.getOrDefault(command, 0) + 1))
                                 }
                             }
@@ -366,7 +403,20 @@ class AdapterLink(private val context: Context) {
                         if (raw == null) throw IOException(if (stop.get()) "Link interrupted" else "$command timed out")
                         return transaction
                     }
-                    if (phase != null) {
+                    if (run != null) {
+                        result = file.name + "\n" + run.capture(stop::get) { command ->
+                            request(command, run.stage, Long.MAX_VALUE)
+                        }
+                        val prior = history.getString("$baseline-file", null)
+                        if (prior != null) result += "\nComparison baseline · $prior"
+                        reports.mkdirs()
+                        File(reports, "$prefix.txt").writeText(result)
+                        if (share != null) File(reports, file.name).writeText(share.toString())
+                        if (run.finished && run.current.isNotEmpty()) {
+                            val values = run.current.map { "${it.key}=${it.value}" }.toSet()
+                            history.edit().putStringSet(baseline, values).putString("$baseline-file", file.name).apply()
+                        }
+                    } else if (phase != null) {
                         val summary = StringBuilder(file.name)
                         snapshot(phase == "before", stop::get) { command ->
                             val tx = request(command, phase, Long.MAX_VALUE)
@@ -383,17 +433,19 @@ class AdapterLink(private val context: Context) {
                             update { if (!stopping) status = message }
                         }, ::request)
                     } else {
-                        val polling = Polling(commands, mode)
-                        while (!stop.get()) {
-                            val command = polling.next(SystemClock.elapsedRealtime())
-                            if (command == null) {
-                                Thread.sleep(100)
-                                continue
-                            }
-                            polling.accept(request(command, "live", Long.MAX_VALUE))
+                        recordEon(commands, mode, compare, stop::get, { message ->
+                            update { if (!stopping) status = message }
+                        }, SystemClock::elapsedRealtime) { cmd, stage ->
+                            request(cmd, stage, Long.MAX_VALUE)
                         }
                     }
                 }
+                if (counts != null) {
+                    File(reports,"$prefix-commands.csv").writeText(counts.csv(false))
+                    if (share != null) File(reports,"$prefix-filtered-commands.csv").writeText(counts.csv(true))
+                }
+                bytes?.close()
+                pairs?.close()
                 recorder?.close()
                 update {
                     recording = false
@@ -409,6 +461,7 @@ class AdapterLink(private val context: Context) {
                         history.edit().putString("benchmark", lastBenchmark).apply()
                     }
                     status = when {
+                        run != null -> result.substringAfter('\n').substringBefore('\n')
                         phase != null -> "Connected · Snapshot saved"
                         timed -> "Connected · Benchmark ended"
                         else -> "Connected · Recording saved"
@@ -422,6 +475,8 @@ class AdapterLink(private val context: Context) {
             } catch (_: SecurityException) {
                 update { disconnect("Access lost. Check Bluetooth permissions.") }
             } finally {
+                runCatching { bytes?.close() }
+                runCatching { pairs?.close() }
                 recorder?.close()
                 val files = logs.list()?.sortedDescending().orEmpty()
                 main.post { sessions = files }
@@ -435,25 +490,63 @@ class AdapterLink(private val context: Context) {
         status = "Finishing current request…"
     }
 
-    fun export(name: String, destination: Uri, bundle: Boolean = false) {
+    internal fun analyse(name: String, settings: TripSettings, done: (String) -> Unit) {
+        if (name !in sessions || !isTrip(name)) return
+        thread(name = "Trip-summary") {
+            val report = try {
+                tripReport(File(logs, name), settings)
+            } catch (_: IOException) {
+                "Could not read this recording."
+            }
+            main.post { done(report) }
+        }
+    }
+
+    fun canFilter(name: String) = "-hyundai-All" in name && name in sessions && File(reports, name).isFile
+
+    fun export(name: String, destination: Uri, bundle: Boolean = false, filtered: Boolean = false) {
         if (name !in sessions) return
+        val report = File(reports, name.removeSuffix(".csv") + ".txt")
         val base = name.removeSuffix(".csv").removeSuffix("-gps").removeSuffix("-accel").removeSuffix("-gyro")
-        val files = sessions.filter { it == "$base.csv" || it.startsWith("$base-") }
+        val files = if ("-hyundai-" in name) listOf(name)
+            else sessions.filter { it == "$base.csv" || it.startsWith("$base-") }
         exportStatus = "Saving…"
         thread(name = "CSV-export") {
             val result = runCatching {
                 val output = context.contentResolver.openOutputStream(destination) ?: throw IOException()
                 if (bundle) {
                     java.util.zip.ZipOutputStream(output.buffered()).use { zip ->
+                        if (report.isFile) {
+                            zip.putNextEntry(java.util.zip.ZipEntry(report.name))
+                            report.inputStream().use { it.copyTo(zip) }
+                            zip.closeEntry()
+                        }
+                        for (kind in listOf("blocks","pairs",if (filtered) "filtered-commands" else "commands")) {
+                            val extra = File(reports,"$base-$kind.csv")
+                            if (extra.isFile) {
+                                zip.putNextEntry(java.util.zip.ZipEntry(extra.name))
+                                extra.inputStream().use { it.copyTo(zip) }
+                                zip.closeEntry()
+                            }
+                        }
                         for (part in files) {
                             zip.putNextEntry(java.util.zip.ZipEntry(part))
-                            File(logs, part).inputStream().use { it.copyTo(zip) }
+                            File(if (filtered) reports else logs, part).inputStream().use { it.copyTo(zip) }
                             zip.closeEntry()
                         }
                     }
                 } else output.use { out -> File(logs, name).inputStream().use { it.copyTo(out) } }
             }
-            main.post { exportStatus = if (result.isSuccess) "Exported ${if (bundle) files.size else 1} CSV file(s)" else "Export failed. Try another location." }
+            val withReport = bundle && report.isFile
+            main.post {
+                exportStatus = when {
+                    result.isFailure -> "Export failed. Try another location."
+                    filtered -> "Exported ZIP without VIN, serial and tester requests"
+                    withReport -> "Exported diagnostic ZIP and report"
+                    bundle -> "Exported session ZIP"
+                    else -> "Exported ${if (bundle) files.size else 1} CSV file(s)"
+                }
+            }
         }
     }
 

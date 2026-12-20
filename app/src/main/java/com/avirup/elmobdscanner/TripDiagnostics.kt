@@ -1,0 +1,240 @@
+package com.avirup.elmobdscanner
+
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.sqrt
+
+// Input is the app's own live CSV. Only numeric engine samples precede the multiline raw reply.
+internal fun isTrip(name: String) = Profile.entries.any { name.endsWith("-${it.name}.csv") }
+
+private data class Point(val t: Double, val v: Double)
+
+private fun File.enginePoints(accept: (String, Point) -> Unit) = forEachLine { row ->
+    if (!row.startsWith("\"20")) return@forEachLine
+    val c = row.split("\",\"", limit = 11)
+    if (c.size != 11 || c[5] != "7E8" || c[9] != "valid") return@forEachLine
+    val t = c[2].toDoubleOrNull() ?: return@forEachLine
+    val v = c[7].toDoubleOrNull() ?: return@forEachLine
+    accept(c[4], Point(t / 1000, v))
+}
+
+private class Stats {
+    var count = 0
+    var mean = 0.0
+    private var sum = 0.0
+    fun add(v: Double) {
+        val delta = v - mean
+        mean += delta / ++count
+        sum += delta * (v - mean)
+    }
+    val deviation get() = sqrt(sum / count)
+}
+
+private fun fmt(n: Double) = "%.2f".format(java.util.Locale.US, n)
+
+// Skip large gaps. Integration here and in the trip summary uses the phone's monotonic clock.
+private fun File.revolutions(): Double {
+    var last: Point? = null
+    var revs = 0.0
+    enginePoints { cmd, p ->
+        if (cmd == "010C") {
+            last?.let { if (p.t - it.t in 0.0..3.0) revs += (it.v + p.v) * (p.t - it.t) / 120 }
+            last = p
+        }
+    }
+    return revs
+}
+
+internal data class TripSettings(
+    val ve: Double?, val price: Double?, val co2: Double?, val ratios: List<Double>,
+    val mass: Double?, val rolling: Double?, val efficiency: Double?
+)
+
+internal fun tripReport(file: File, settings: TripSettings): String {
+    val points = mutableMapOf<String,Point>()
+    val idle = Stats()
+    val volts = Stats()
+    val vacuum = Stats()
+    val density = Stats()
+    val bands = DoubleArray(4)
+    val fuel = DoubleArray(4)
+    val km = DoubleArray(4)
+    val gears = DoubleArray(5)
+    var shifts = 0
+    var gear = -1
+    var gearAt = 0.0
+    var divergence = 0.0
+    val power = sortedMapOf<Int,Stats>()
+    val torque = sortedMapOf<Int,Stats>()
+    val rawVolume = Stats()
+    var revs = 0.0
+    var highLoad = 0.0
+    var loadTime = 0.0
+    var lug = 0.0
+    var drops = 0
+    var previousRun = false
+    var peak = 0.0
+    var rangeMin = Double.POSITIVE_INFINITY
+    var rangeMax = 0.0
+    var cold: Point? = null
+    var warm: Point? = null
+    var hot = false
+    var cycles = 0
+    var running = 0.0
+    var modelled = 0.0
+    var stationary = 0.0
+    var recoveryStart: Double? = null
+    val recovery = Stats()
+    file.enginePoints { cmd, p ->
+        val last = points.put(cmd,p)
+        val dt = last?.let { p.t - it.t } ?: 0.0
+        fun recent(key: String, seconds: Double) = points[key]?.takeIf { p.t - it.t <= seconds }?.v
+        when (cmd) {
+            "0105" -> {
+                if (cold == null) cold = p
+                if (p.v >= 85 && warm == null) warm = p
+                if (p.v >= 101) hot = true
+                if (hot && p.v <= 98) { cycles++; hot = false }
+            }
+            "0142" -> if ((recent("010C",3.0) ?: 0.0) >= 500) {
+                volts.add(p.v)
+                rangeMin = minOf(rangeMin,p.v)
+                rangeMax = maxOf(rangeMax,p.v)
+            }
+            "0104" -> if (last != null && dt in 0.0..10.0) {
+                loadTime += dt
+                if (last.v >= 75) highLoad += dt
+            }
+            "010C" -> {
+                peak = maxOf(peak,p.v)
+                if (dt > 3) { previousRun = false; recoveryStart = null }
+                if (p.v == 0.0 && previousRun) { drops++; previousRun = false }
+                if (p.v >= 500) previousRun = true
+                if (last == null || dt !in 0.0..3.0) return@enginePoints
+                val rpm = (p.v + last.v) / 2
+                revs += rpm * dt / 60
+                if (rpm < 500) { recoveryStart = null; return@enginePoints }
+                running += dt
+                bands[when { rpm < 1000 -> 0; rpm < 2000 -> 1; rpm < 3000 -> 2; else -> 3 }] += dt
+                val speed = recent("010D",3.0) ?: return@enginePoints
+                if (speed == 0.0 && p.v in 500.0..1100.0) idle.add(p.v)
+                if (speed == 0.0 && last.v >= 1100 && p.v < 1100) recoveryStart = p.t
+                if (speed != 0.0) recoveryStart = null
+                recoveryStart?.let {
+                    if (p.v in 800.0..950.0) { recovery.add(p.t-it); recoveryStart = null }
+                }
+                if (speed >= 10 && rpm < 1200 && (recent("0104",3.0) ?: 0.0) >= 75) lug += dt
+                if (speed >= 15 && gear >= 0 && p.t-gearAt < 2 &&
+                    rpm / speed > settings.ratios[gear] * 1.12 &&
+                    settings.ratios.none { abs(rpm / speed / it - 1) < 0.06 }) divergence += dt
+                if (speed >= 10 && settings.ratios.size == 5) {
+                    val index = settings.ratios.indices.minBy { abs(rpm / speed / settings.ratios[it] - 1) }
+                    if (abs(rpm / speed / settings.ratios[index] - 1) < 0.06) {
+                        gears[index] += dt
+                        if (gear != -1 && gear != index && p.t-gearAt <= 3) shifts++
+                        gear = index
+                        gearAt = p.t
+                    }
+                }
+                val map = recent("010B",3.0) ?: return@enginePoints
+                recent("0133",120.0)?.let { vacuum.add(it-map) }
+                val temp = recent("010F",15.0) ?: return@enginePoints
+                val rho = map / (0.28705 * (temp + 273.15))
+                density.add(rho)
+                val flow = rho * 0.000814 * rpm / 120
+                recent("0110", 2.0)?.let { if (flow > 0) rawVolume.add(it / (10 * flow)) }
+                val ve = settings.ve ?: return@enginePoints
+                // Model at observed load, not a full-throttle dynamometer curve.
+                if (settings.efficiency != null && speed >= 10 && rpm >= 1000 && map >= 50) {
+                    val kw = flow * ve / 100 / 13.5 * 39000 * settings.efficiency / 100
+                    val band = rpm.toInt() / 500 * 500
+                    power.getOrPut(band) { Stats() }.add(kw)
+                    torque.getOrPut(band) { Stats() }.add(kw * 9549.3 / rpm)
+                }
+                val bucket = when { speed == 0.0 -> 0; speed < 20 -> 1; speed < 40 -> 2; else -> 3 }
+                fuel[bucket] += rho * 0.000814 * rpm / 120 * ve / 100 / 13.5 / 0.75 * dt
+                km[bucket] += speed * dt / 3600
+                modelled += dt
+                if (bucket == 0) stationary += dt
+            }
+        }
+    }
+    if (running == 0.0) return "Insufficient running RPM data from 7E8."
+    val total = file.parentFile?.listFiles()?.filter { isTrip(it.name) && it != file }
+        .orEmpty().sumOf { it.revolutions() } + revs
+    return buildString {
+        appendLine("Experimental · estimates from recorded intervals")
+        appendLine("Engine revolutions · ${revs.toLong()} trip / ${total.toLong()} across saved trips")
+        appendLine("Peak firing frequency · ${fmt(peak / 40)} Hz")
+        appendLine("Engine stops after running · $drops (includes intentional stops)")
+        appendLine("RPM bands 500–999 / 1000–1999 / 2000–2999 / 3000+")
+        appendLine(bands.joinToString(" / ") { fmt(it/60) } + " min")
+        if (idle.count > 1) appendLine("Stationary idle · ${fmt(idle.mean)} rpm, SD ${fmt(idle.deviation)} rpm")
+        if (recovery.count > 0) appendLine("Idle return to 800–950 · ${fmt(recovery.mean)} s mean")
+        if (volts.count > 0) appendLine("Running ECU voltage · ${fmt(rangeMin)}–${fmt(rangeMax)} V, mean ${fmt(volts.mean)} V")
+        if (density.count > 0) appendLine("Manifold density · ${fmt(density.mean)} kg/m³ mean")
+        if (vacuum.count > 0) appendLine("Manifold vacuum · ${fmt(vacuum.mean)} kPa mean")
+        if (cold != null) appendLine("Cooling drops from ≥101 to ≤98°C · $cycles")
+        val start = cold
+        val end = warm
+        if (start != null && end != null && end.t > start.t)
+            appendLine("Warm-up to 85°C · ${fmt((end.v-start.v)*60/(end.t-start.t))} °C/min")
+        if (loadTime > 0) appendLine("≥75% load · ${fmt(highLoad)} s over ${fmt(loadTime)} s sampled")
+        if (loadTime > running * 0.8) appendLine("Possible lugging · ${fmt(lug)} s")
+        else appendLine("Load too sparse for reliable lugging detection")
+        if (gears.sum() > 0) appendLine("Estimated gears 1–5 · ${gears.joinToString(" / ") { fmt(it) }} s · $shifts changes")
+        if (gears.sum() > 0) appendLine("Ratio flare · ${fmt(divergence)} s (shifts or possible slip)")
+        if (rawVolume.count > 0) appendLine("MAF-based estimated VE · ${fmt(rawVolume.mean)}%")
+        if (settings.mass != null && settings.rolling != null)
+            appendLine("Level rolling force · ${fmt(settings.mass * 9.80665 * settings.rolling)} N from inputs")
+        val grade = gradeEstimate(file)
+        if (grade.isNotEmpty()) appendLine(grade)
+        if (modelled > 0) {
+            appendLine("\nUncalibrated E20 model · VE ${settings.ve}% · ${fmt(modelled/running*100)}% coverage")
+            appendLine("Fuel · ${fmt(fuel.sum())} L including ${fmt(fuel[0]*1000)} ml stopped")
+            settings.price?.let { if (stationary > 0) appendLine("Stopped · ₹${fmt(fuel[0]*it*60/stationary)}/min") }
+            settings.co2?.let { appendLine("Tailpipe CO₂ · ${fmt(fuel.sum()*it)} kg") }
+            if (power.isNotEmpty()) {
+                appendLine("Modelled means at observed load ≥50 kPa · assumed 39 MJ/kg, efficiency ${settings.efficiency}%")
+                for ((band, stats) in power)
+                    appendLine("$band–${band+499} rpm · ${fmt(stats.mean)} kW · ${fmt(torque.getValue(band).mean)} Nm")
+            }
+            for (i in 1..3) if (fuel[i] > 0)
+                appendLine(listOf("", "1–19", "20–39", "40+")[i] + " km/h · ${fmt(km[i]/fuel[i])} km/L")
+        }
+    }
+}
+
+// Speed-integrated 500 m windows. Discard windows that cross a GPS outage.
+private fun gradeEstimate(file: File): String {
+    val gps = File(file.parentFile, file.nameWithoutExtension + "-gps.csv")
+    if (!gps.exists()) return ""
+    var altitude: Double? = null
+    var time = 0.0
+    var distance = 0.0
+    var lastSpeed = 0.0
+    val grades = mutableListOf<Double>()
+    gps.forEachLine { line ->
+        val c = line.split(',')
+        val t = c.getOrNull(1)?.toDoubleOrNull()?.div(1000) ?: return@forEachLine
+        val v = c.getOrNull(4)?.toDoubleOrNull()?.div(3.6) ?: return@forEachLine
+        val z = c.getOrNull(6)?.toDoubleOrNull() ?: return@forEachLine
+        val accuracy = c.getOrNull(10)?.toDoubleOrNull() ?: return@forEachLine
+        if (accuracy > 5 || !z.isFinite()) return@forEachLine
+        if (altitude == null || t-time !in 0.0..3.0) {
+            altitude = z
+            distance = 0.0
+        } else {
+            distance += (t-time) * (lastSpeed+v) / 2
+            if (distance >= 500) {
+                grades += (z - requireNotNull(altitude)) * 100 / distance
+                altitude = z
+                distance = 0.0
+            }
+        }
+        lastSpeed = v
+        time = t
+    }
+    return if (grades.isEmpty()) "GPS grade unavailable · insufficient accurate elevation"
+        else "GPS grade over 500 m · ${fmt(grades.min())} to ${fmt(grades.max())}% (approx.)"
+}
