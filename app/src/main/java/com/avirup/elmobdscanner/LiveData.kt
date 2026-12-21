@@ -85,6 +85,7 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
     var panel by rememberSaveable { mutableStateOf("") }
     val prefs = remember { DisplayPrefs(context) }
     val connected = link.active && link.ecuResponding && link.targets.isNotEmpty()
+    val ready = if (link.vehicleEnabled) connected else link.hasPhoneInput && !link.scanning
     val calibrated = link.window.ratios.isNotEmpty()
     val available = remember(link.selectable, link.liveSession, link.active, calibrated) {
         val commands = (if (link.active) link.selectable else names.keys.toList()).map { "01" + hex(it) } + "ATRV"
@@ -141,6 +142,7 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
             }
             if (!connected && !busy) {
                 Text(when {
+                    !link.vehicleEnabled -> if (ready) "Phone sensors only" else "Select a recording source in settings."
                     link.scanning -> "Checking ECU…"
                     link.active -> "ECU unavailable"
                     else -> "Disconnected · Connect the scanner from Home."
@@ -148,7 +150,7 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
                     Modifier.padding(vertical = 12.dp), color = colors.onSurfaceVariant)
             }
             key(tab) {
-                if (!connected && !busy) Spacer(Modifier.weight(1f))
+                if (!connected && (!busy || link.phoneOnlySession)) Spacer(Modifier.weight(1f))
                 else {
                     val ids = ordered.filter { if (tab == 1) it in prefs.graphs else it !in prefs.hidden }
                     if (tab == 0) Row(Modifier.padding(vertical = 9.dp)) {
@@ -177,7 +179,12 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
             }
         }
         if (busy) {
-            RecordingClock(link, true)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RecordingClock(link, true)
+                if (link.liveSession) TextButton(enabled = !link.stopping, onClick = {
+                    link.mark("User marker")
+                }) { Text("Mark · ${link.userMarkerCount}") }
+            }
             if (link.phoneStatus.isNotBlank()) Text(link.phoneStatus, style = type.bodySmall)
             if (link.quality.isNotBlank()) Text(link.quality, style = type.bodySmall)
             Text(if (link.reconnecting) "Scanner interrupted · retrying" else link.status,
@@ -197,7 +204,7 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
                 android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 notification.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else link.startRecording()
-        }, enabled = panel.isNotEmpty() || (!link.pendingStart && !link.stopping && ((connected && !link.managingFiles) || link.recording)),
+        }, enabled = panel.isNotEmpty() || (!link.pendingStart && !link.stopping && ((ready && !link.managingFiles) || link.recording)),
             modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).heightIn(min = 52.dp),
             shape = MaterialTheme.shapes.medium,
             colors = ButtonDefaults.buttonColors(containerColor =
@@ -221,33 +228,14 @@ internal fun RecordingSettings(link: AdapterLink, enabled: Boolean) {
         denied = !link.gpsEnabled
         link.saveOptions()
     }
-    SectionLabel("Automatic trips")
-    val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    ToggleRow("Start when engine runs", link.autoStart, enabled) {
-        link.autoStart = it
+    SectionLabel("Recording")
+    ToggleRow("Vehicle measurements",link.vehicleEnabled,enabled) {
+        link.vehicleEnabled = it
         link.saveOptions()
-        if (it && android.os.Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
-    ToggleRow("Stop after sustained zero RPM", link.autoEnd, enabled) { link.autoEnd = it; link.saveOptions() }
-    if (link.autoEnd) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (minutes in listOf(1, 2, 5)) {
-            FilterChip(selected = link.graceMinutes == minutes, enabled = enabled,
-                onClick = { link.graceMinutes = minutes; link.saveOptions() }, label = { Text("$minutes min") })
-        }
-    }
-    Text("Auto-start tries the selected scanner when Dashboard or Live data opens and checks RPM once connected. Allow notifications for the Stop and save control.",
-        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-    SectionLabel("ECU data")
-    if (link.tuning != null) Text(
-        when {
-            link.eon && link.compareEon -> "Hyundai comparison uses single requests."
-            link.tuning?.tune != null -> "Optimized polling for this vehicle and scanner."
-            else -> "Automatic grouping · up to three PIDs per request."
-        },
-        style=MaterialTheme.typography.bodySmall)
-    ToggleRow("Save raw replies", link.saveRaw, enabled) { link.saveRaw = it; link.saveOptions() }
-    SectionLabel("Phone sensors")
-    ToggleRow("GPS", link.gpsEnabled, enabled) {
+    if (!link.vehicleEnabled) Text(if (link.hasPhoneInput)
+        "Phone only · starting a recording disconnects the scanner." else "Select at least one source.")
+    ToggleRow("GPS location", link.gpsEnabled, enabled) {
         if (it) gps.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
         else { link.gpsEnabled = false; link.saveOptions() }
     }
@@ -266,6 +254,37 @@ internal fun RecordingSettings(link: AdapterLink, enabled: Boolean) {
                     onClick = { link.motionHz = hz; link.saveOptions() }, label = { Text("$hz Hz") })
             }
         }
+    }
+    if (link.vehicleEnabled) {
+        SectionLabel("Automation")
+        val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        ToggleRow("Start when engine runs", link.autoStart, enabled) {
+            link.autoStart = it
+            link.saveOptions()
+            if (it && android.os.Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        ToggleRow("Stop after sustained zero RPM", link.autoEnd, enabled) { link.autoEnd = it; link.saveOptions() }
+        if (link.autoEnd) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (minutes in listOf(1, 2, 5)) {
+                FilterChip(selected = link.graceMinutes == minutes, enabled = enabled,
+                    onClick = { link.graceMinutes = minutes; link.saveOptions() }, label = { Text("$minutes min") })
+            }
+        }
+        Text("Auto-start tries the selected scanner when Dashboard or Live data opens and checks RPM once connected. Allow notifications for the Stop and save control.",
+            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        ToggleRow("Reconnect automatically",link.reconnectEnabled,enabled) {
+            link.reconnectEnabled = it
+            link.saveOptions()
+        }
+        SectionLabel("Advanced")
+        if (link.tuning != null) Text(
+            when {
+                link.eon && link.compareEon -> "Hyundai comparison uses single requests."
+                link.tuning?.tune != null -> "Optimized polling for this vehicle and scanner."
+                else -> "Automatic grouping · up to three PIDs per request."
+            },
+            style=MaterialTheme.typography.bodySmall)
+        ToggleRow("Preserve raw ECU responses", link.saveRaw, enabled) { link.saveRaw = it; link.saveOptions() }
     }
     InfoRow("Free storage", "%.1f GB".format(LocalContext.current.filesDir.usableSpace / 1e9))
     Text(if (enabled) "Live recordings continue with the screen off or another app open."

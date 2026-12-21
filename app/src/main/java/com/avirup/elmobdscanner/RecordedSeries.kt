@@ -33,7 +33,7 @@ internal fun loadSeries(file: File, includeChannels: Boolean): RecordedSeries {
         DriveMonitor { ms, event -> inferred.add(ms to event) } else null
     // Transaction writes the first ten fields before any multiline raw reply.
     file.forEachLine { line ->
-        if (!line.startsWith("\"20")) return@forEachLine
+        if (!line.hasSamplePrefix()) return@forEachLine
         val row = line.split("\",\"", limit = 11)
         if (row.size != 11) return@forEachLine
         val request = row[1].toLongOrNull() ?: return@forEachLine

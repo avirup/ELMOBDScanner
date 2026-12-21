@@ -7,6 +7,12 @@ internal data class FuelConfig(
     val ve: Double = 80.0, val flow: Double? = null, val delay: Double = 0.0,
     val scale: Double = 0.8192, val airFactor: Double = 1.0, val injectionFactor: Double = 1.0
 ) {
+    val status get() = "Speed-density " + (if (airFactor == 1.0) "uncorrected" else "corrected") +
+        " · Injector " + when {
+            flow == null -> "flow unset"
+            injectionFactor == 1.0 -> "flow set"
+            else -> "corrected"
+        } + " · Experimental"
     fun encode() = listOf(ve, flow ?: "", delay, scale, airFactor, injectionFactor).joinToString("|")
     companion object {
         fun parse(text: String?): FuelConfig? {
@@ -88,6 +94,7 @@ private class FuelTotal(val injector: Boolean) {
     fun gap() {
         stats = stats.copy(time = -1, rate = null, instant = null, pulse = null, interval = null)
     }
+    fun speedGap() { speed = null }
     fun sample(t: Long, kph: Double?, rate: Double?, pulse: Double? = null, fraction: Double = 0.0) {
         val last = stats
         val elapsed = if (last.time >= 0) (t - last.time) / 1000.0 else null
@@ -138,12 +145,34 @@ internal class FuelEngine(val config: FuelConfig) {
             inj.gap()
             return null
         }
+        if (cmd in inputsWanted && quality != "cached") {
+            val v = value.toDoubleOrNull()
+            if (source != "7E8" || quality != "valid" || v == null || !v.isFinite() || when (cmd) {
+                    "010C" -> v <= 0 || v > 9000
+                    "010B" -> v !in 1.0..120.0
+                    "010F" -> v !in -40.0..150.0
+                    else -> v < 0
+                }) {
+                inputs.remove(cmd)
+                when (cmd) {
+                    "010C" -> gap()
+                    "010D" -> { air.speedGap(); inj.speedGap() }
+                    else -> air.gap()
+                }
+                return null
+            }
+        }
         if (source != "7E8") return null
         fun current(key: String, age: Long) = inputs[key]?.takeIf { t - it.first in 0..age }?.second
         val speed = current("010D", 3000)
         if (cmd == "2102" && quality == "unscaled" && signal.startsWith("Injection word ")) {
-            val n = value.toIntOrNull() ?: return null
-            if (signal == "Injection word 1") { wordTime = t; word = n; count = 0 }
+            val n = value.toIntOrNull() ?: run { inj.gap(); count = 0; return null }
+            if (signal == "Injection word 1") {
+                if (count in 1..2) inj.gap()
+                wordTime = t
+                word = n
+                count = 0
+            }
             if (wordTime != t || n != word || signal != "Injection word ${count+1}") {
                 count = 0; inj.gap(); return null
             }
@@ -162,10 +191,10 @@ internal class FuelEngine(val config: FuelConfig) {
         val v = value.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
         inputs[cmd] = t to v
         if (deferCalculation || (cmd != "010C" && cmd != "010B")) return null
-        val rpm = current("010C",2000) ?: return null
+        val rpm = current("010C",2000) ?: run { air.gap(); return null }
         if (rpm <= 0) { gap(); return null }
-        val map = current("010B",3000) ?: return null
-        val iat = current("010F",60000) ?: return null
+        val map = current("010B",3000) ?: run { air.gap(); return null }
+        val iat = current("010F",60000) ?: run { air.gap(); return null }
         if (map !in 1.0..120.0 || iat !in -40.0..150.0 || rpm > 9000) return null
         val rho = densityAt(map,iat)
         air.sample(t,speed,spec.litresPerSecond(spec.massFlow(rho,rpm),config.ve) * 3600 * config.airFactor)
@@ -197,6 +226,7 @@ internal fun replayFuel(file: File, config: FuelConfig, out: Writer? = null): Fu
         while (i < gaps.size && gaps[i] <= t) { engine.gap(); i++ }
         if (last >= 0 && t-last > 8000) engine.gap()
         last = t
+        if (r[4].startsWith("01") && r[4].length > 4 && r[9] != "valid") engine.gap()
         val model = engine.accept(t,r[4],r[5],r[6],r[7],r[9],defer) ?: return
         if (out != null) with(engine.result(model)) {
             out.write("${t-start},$model," + listOf(rate,instant,average,litres,idle,seconds,paired,pulse,opening,interval)
@@ -204,15 +234,37 @@ internal fun replayFuel(file: File, config: FuelConfig, out: Writer? = null): Fu
         }
     }
     file.forEachLine { line ->
-        if (!line.startsWith("\"20")) return@forEachLine
+        if (!line.hasSamplePrefix()) return@forEachLine
         val row = line.split("\",\"", limit = 11)
-        if (row.size != 11) return@forEachLine
+        if (row.size != 11 || row[4] in calculated || row[4] == "FUEL") return@forEachLine
         pending?.let { prev ->
             consume(prev, prev[4] == "010B" && row[4] == "010C" &&
-                prev[1] == row[1] && prev[2] == row[2] && prev[5] == row[5])
+                prev[1] == row[1] && prev[2] == row[2])
         }
         pending = row
     }
     pending?.let { consume(it, false) }
     return engine
+}
+
+// Configuration is written before the first request. Old logs used six separate rows.
+internal fun recordedFuelConfig(file: File): FuelConfig? {
+    val values = mutableMapOf<String,String>()
+    file.bufferedReader().use { reader ->
+        repeat(256) {
+            val line = reader.readLine() ?: return null
+            if (!line.hasSamplePrefix()) return@repeat
+            val row = line.split("\",\"",limit = 11)
+            if (row.size != 11 || row[9] == "cached") return@repeat
+            if (row[4] != "FUEL" || row[9] != "configuration") return null
+            if (row[6] == "Model settings") return FuelConfig.parse(row[7])
+            values[row[5]+"/"+row[6]] = row[7]
+            if (values.size == 6) {
+                val keys = listOf("Speed-density/VE percent","Injector/Flow per injector",
+                    "Injector/Delay","Injector/Pulse scale","Speed-density/Correction","Injector/Correction")
+                return FuelConfig.parse(keys.map { values[it] ?: return null }.joinToString("|"))
+            }
+        }
+    }
+    return null
 }

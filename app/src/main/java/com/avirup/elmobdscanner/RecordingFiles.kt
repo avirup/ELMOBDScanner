@@ -65,6 +65,7 @@ internal fun isRecording(name: String): Boolean {
 
 internal data class RecordingPart(val file: File, val bytes: Long = file.length()) {
     val description = when {
+        file.name.startsWith("Phone-") && isTrip(file.name) -> "Phone recording summary"
         file.extension == "txt" -> "Diagnostic summary"
         else -> when (file.exportName.substringBeforeLast('.').substringAfterLast('-')) {
             "gps" -> "GPS route and speed"
@@ -126,7 +127,7 @@ internal fun writeMeasurements(input: File, output: OutputStream) {
     var count = 0
     writer.appendLine("elapsed_ms,latency_ms,command,source,signal,value,unit")
     input.forEachLine { line ->
-        if (!line.startsWith("\"20")) return@forEachLine
+        if (!line.hasSamplePrefix()) return@forEachLine
         val row = line.split("\",\"", limit = 11)
         if (row.size != 11 || row[9] != "valid") return@forEachLine
         val id = row[4]

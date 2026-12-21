@@ -19,13 +19,13 @@ internal val calculated = listOf(
         dependencies = setOf("010D"), formula = "Integral of paired speed over sampled intervals"),
     Measurement("fuel.instantEconomy", "ECON", "Instant mileage", "km/L", 0, 300,
         confidence=Confidence.ValidatedCalculation, origin=Origin.Calculated,
-        dependencies=setOf("010D","015E"), formula="Speed / ECU fuel rate while moving"),
+        dependencies=setOf("010C","010D","015E"), formula="Speed / ECU fuel rate while moving"),
     Measurement("fuel.tripEconomy", "AVG", "Trip mileage", "km/L", 0, 1200,
         confidence=Confidence.ValidatedCalculation, origin=Origin.Calculated,
-        dependencies=setOf("010D","015E"), formula="Paired distance / paired ECU fuel volume"),
+        dependencies=setOf("010C","010D","015E"), formula="Paired distance / paired ECU fuel volume"),
     Measurement("fuel.tripVolume", "USED", "Fuel used", "L", 0, 1200,
         confidence=Confidence.ValidatedCalculation, origin=Origin.Calculated,
-        dependencies=setOf("015E"), formula="Integral of measured ECU fuel rate"),
+        dependencies=setOf("010C","015E"), formula="Integral of measured ECU fuel rate"),
     Measurement("transmission.gear", "GEAR", "Gear", "", 0, 300,
         confidence = Confidence.ValidatedCalculation, origin = Origin.Calculated,
         dependencies = setOf("010C","010D"), formula = "Two consistent calibrated RPM / speed matches",
@@ -117,7 +117,7 @@ internal class DerivedStream {
 
     fun process(tx: Transaction, trip: Boolean): List<Transaction> = buildList {
         accept(tx)?.takeIf { trip || it.command != "DIST" }?.let(::add)
-        if (tx.command == "010D" || tx.command == "015E") addAll(economy.process(tx,trip))
+        if (tx.command == "010C" || tx.command == "010D" || tx.command == "015E") addAll(economy.process(tx,trip))
     }
     fun accept(tx: Transaction): Transaction? {
         val id = when (tx.command) {
@@ -160,6 +160,7 @@ private fun Transaction.calculation(id: String, value: Double?): Transaction {
 internal class DirectFuel {
     private data class Point(val ms: Long, val ecu: String, val value: Double)
     private var speed: Point? = null
+    private var rpm: Point? = null
     private var rate: Point? = null
     private var pairedSpeed: Double? = null
     private var litres = 0.0
@@ -167,12 +168,16 @@ internal class DirectFuel {
     private var km = 0.0
     private var owner: String? = null
 
-    fun gap() { speed = null; rate = null; pairedSpeed = null }
+    fun gap() { rpm = null; speed = null; rate = null; pairedSpeed = null }
 
     fun process(tx: Transaction, trip: Boolean): List<Transaction> = buildList {
         val r = tx.samples.singleOrNull()?.takeIf { it.quality == "valid" }
         val point = r?.value?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
             ?.let { Point(tx.endMs,r.source,it) }
+        if (tx.command == "010C") {
+            if (point == null || point.value <= 0) gap() else rpm = point
+            return@buildList
+        }
         if (tx.command == "010D") {
             speed = point
             if (point == null) pairedSpeed = null
@@ -183,14 +188,25 @@ internal class DirectFuel {
                 km = 0.0
                 gap()
             }
-            if (point != null) owner = point.ecu
+            val running = rpm
+            if (running == null || running.ecu != point?.ecu || tx.endMs-running.ms !in 0..2000) {
+                rate = null
+                pairedSpeed = null
+                if (trip) {
+                    add(tx.calculation("USED",null))
+                    add(tx.calculation("AVG",null))
+                }
+                add(tx.calculation("ECON",null))
+                return@buildList
+            }
+            owner = point.ecu
             val prior = rate
             val previousSpeed = pairedSpeed
             rate = point
-            val currentSpeed = speed?.takeIf { point != null && point.ecu == it.ecu &&
+            val currentSpeed = speed?.takeIf { point.ecu == it.ecu &&
                 point.ms - it.ms in 0..1500 }?.value
             pairedSpeed = currentSpeed
-            if (trip && point != null && prior != null && point.ms-prior.ms in 1..4000) {
+            if (trip && prior != null && point.ms-prior.ms in 1..4000) {
                 val seconds = (point.ms-prior.ms)/1000.0
                 val volume = (prior.value+point.value)*seconds/7200.0
                 litres += volume
@@ -200,8 +216,8 @@ internal class DirectFuel {
                 }
             }
             if (trip) {
-                add(tx.calculation("USED",if (point != null) litres else null))
-                add(tx.calculation("AVG",if (point != null && pairedLitres>0) km/pairedLitres else null))
+                add(tx.calculation("USED",litres))
+                add(tx.calculation("AVG",if (pairedLitres>0) km/pairedLitres else null))
             }
         }
         val v = speed

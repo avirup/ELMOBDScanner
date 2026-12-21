@@ -357,6 +357,17 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                         !link.scanning, link::toggleComparison)
                     else Text("Trip comparison requires a matching Eon calibration.")
                     if (link.eon && link.compareEon) Text("Comparison uses individual requests and disables trip optimization.")
+                    val trips = link.sessions.filter { it.startsWith("Eon-") && isTrip(it) }
+                    if (trips.isNotEmpty()) {
+                        SectionLabel("Experimental fuel models")
+                        var trip by rememberSaveable(trips.first()) { mutableStateOf(trips.first()) }
+                        var choosing by remember { mutableStateOf(false) }
+                        TestRow(stamp(trip), "Choose a recording", choosing) { choosing = !choosing }
+                        if (choosing) trips.forEach { name ->
+                            TextButton(onClick = { trip = name; choosing = false }) { Text(stamp(name)) }
+                        }
+                        link.exportParts(trip).firstOrNull()?.let { FuelReview(it) }
+                    }
                     ExperimentalOverview(open, run)
                 }
                 "Discovery" -> DiscoveryPanel(link, run)

@@ -161,7 +161,7 @@ internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
                     }
                     if (link.liveSession) RecordingClock(link,false)
                     TextButton(enabled = !link.stopping && !link.pendingStart && !link.managingFiles &&
-                        (link.liveSession || (link.active && link.ecuResponding && !link.scanning)),
+                        (link.liveSession || (!link.scanning && if (link.vehicleEnabled) link.active && link.ecuResponding else link.hasPhoneInput)),
                         onClick = {
                             if (link.liveSession) link.stopRecording()
                             else if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)

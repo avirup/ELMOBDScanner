@@ -13,7 +13,7 @@ private data class Point(val t: Double, val v: Double)
 private fun File.enginePoints(accept: (String, Point) -> Unit) {
     var ecu: String? = null
     forEachLine { row ->
-    if (!row.startsWith("\"20")) return@forEachLine
+    if (!row.hasSamplePrefix()) return@forEachLine
     val c = row.split("\",\"", limit = 11)
     if (c.size != 11 || c[4] !in measurements || c[4] == "ATRV" || c[9] != "valid") return@forEachLine
     if (ecu == null && c[4] in setOf("010C","010D")) ecu = c[5]

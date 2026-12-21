@@ -39,14 +39,27 @@ internal fun readings(command: String, raw: String): List<Reading> {
     return listOf(Reading(label, if (pid == null) "Adapter" else "Unknown", "", "", error))
 }
 
+// One wire transaction owns the UTC timestamp, latency and raw reply.
+// Every row retains both monotonic times as the join key, including calculated rows.
+internal class SessionCsv(out: Writer) : java.io.FilterWriter(out) {
+    private var previous: Transaction? = null
+    fun first(tx: Transaction): Boolean {
+        val old = previous
+        previous = tx
+        return old == null || old.utc != tx.utc || old.startMs != tx.startMs || old.endMs != tx.endMs
+    }
+}
+
 internal data class Transaction(
     val command: String, val startMs: Long, val endMs: Long,
     val raw: String, val samples: List<Reading>, val utc: Instant = Instant.now()
 ) {
     fun appendTo(writer: Writer, stage: String) {
-        for (sample in samples) {
-            val fields = listOf(utc, startMs, endMs, endMs - startMs, command, sample.source,
-                sample.signal, sample.value, sample.unit, sample.quality, raw, stage)
+        for ((index,sample) in samples.withIndex()) {
+            val first = if (writer is SessionCsv) writer.first(this) else index == 0
+            val fields = listOf(if (first || writer !is SessionCsv) utc else "", startMs, endMs,
+                if (first || writer !is SessionCsv) endMs - startMs else "", command, sample.source,
+                sample.signal, sample.value, sample.unit, sample.quality, if (first) raw else "", stage)
             writer.write(fields.joinToString(",", postfix = "\r\n") {
                 "\"" + it.toString().replace("\"", "\"\"") + "\""
             })
@@ -58,3 +71,6 @@ internal data class Transaction(
         const val HEADER = "response_utc,request_elapsed_ms,response_elapsed_ms,latency_ms,command,source,signal,value,unit,quality,raw_reply,stage\r\n"
     }
 }
+
+// Legacy rows always have UTC. A continuation begins with an empty quoted field.
+internal fun String.hasSamplePrefix() = startsWith("\"20") || startsWith("\"\",\"")

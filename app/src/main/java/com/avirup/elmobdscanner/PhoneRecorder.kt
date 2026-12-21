@@ -70,6 +70,9 @@ internal class PhoneRecorder(
         }
     }
 
+    @get:Synchronized
+    val available get() = !closed && (motion.isNotEmpty() || gps == "Waiting for GPS" || gps.startsWith("GPS fix"))
+
     private fun publish() {
         report("$gps · " + motion.joinToString(" + ").ifEmpty { "No motion sensors" })
     }

@@ -83,8 +83,8 @@ class AdapterLink(private val context: Context) {
         private set
     internal var reconnecting by mutableStateOf(false)
         private set
-    internal var autoStart by mutableStateOf(history.getBoolean("autoStart", false))
-    internal var compressLogs by mutableStateOf(history.getBoolean("compressLogs", false))
+    internal var autoStart by mutableStateOf(history.getBoolean("autoStart", true))
+    internal var compressLogs by mutableStateOf(history.getBoolean("compressLogs", true))
     internal var graceMinutes by mutableStateOf(history.getInt("graceMinutes", 2))
     internal var autoEnd by mutableStateOf(history.getBoolean("autoEnd", true))
     internal var quality by mutableStateOf("")
@@ -99,6 +99,7 @@ class AdapterLink(private val context: Context) {
         private set
     internal var cycle by mutableStateOf<DiagnosticCycle?>(null)
         private set
+    internal val sessionStore = SessionStore(context.applicationContext)
     private val store = CapabilityStore(context.applicationContext)
     private var storageError by mutableStateOf(false)
     private var evidence by mutableStateOf(emptyMap<String,Evidence>())
@@ -199,6 +200,8 @@ class AdapterLink(private val context: Context) {
     }
     private var recovery: CompletableFuture<Transport?>? = null
     private val lostPrompt = "\u0000link-lost"
+
+    private val recoveryIndex = CompletableFuture.runAsync { sessionStore.recover() }
 
     init {
         history.getString("openLog", null)?.let { name ->
@@ -307,7 +310,7 @@ class AdapterLink(private val context: Context) {
     fun refresh() {
         needsAccess = Build.VERSION.SDK_INT >= 31 &&
             context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
-        if (liveSession && !needsAccess) return
+        if (liveSession && (phoneOnlySession || !needsAccess)) return
         devices = emptyList()
         if (needsAccess) {
             disconnect()
@@ -566,9 +569,13 @@ class AdapterLink(private val context: Context) {
         private set
     var latestSnapshot by mutableStateOf(history.getString("standardScan", "").orEmpty())
         private set
+    internal var userMarkerCount by mutableStateOf(0)
+        private set
+
     internal fun mark(label: String) {
-        if (!recording || !markedTest || stopping) return
-        val marker = markerLog?.mark(label) ?: return
+        if (!recording || (!markedTest && !liveSession) || stopping) return
+        val marker = markerLog?.mark(if (liveSession) "User marker ${userMarkerCount + 1}" else label) ?: return
+        userMarkerCount++
         markers = listOf(marker) + markers.take(9)
     }
 
@@ -589,7 +596,7 @@ class AdapterLink(private val context: Context) {
         if (!enabled) dashboardMetrics = emptySet()
         if (!enabled) runningSamples = 0
         viewing = enabled
-        if (enabled && autoStart && visible && !active && !liveSession && !needsAccess && bluetoothOn &&
+        if (enabled && vehicleEnabled && autoStart && visible && !active && !liveSession && !needsAccess && bluetoothOn &&
             selected != null) connect()
         if (!recording && !pendingStart) resetPreview()
     }
@@ -624,7 +631,7 @@ class AdapterLink(private val context: Context) {
         if (engineRunning == null) missingRpm++ else missingRpm = 0
         ecuResponding = missingRpm < 3
         if (!ecuResponding && recording && !liveSession && !stopping) stopRecording()
-        if (!recording && !pendingStart && visible && autoStart && autoArmed && viewing) {
+        if (!recording && !pendingStart && visible && vehicleEnabled && autoStart && autoArmed && viewing) {
             val rpm = tx.samples.firstOrNull { it.quality == "valid" }?.value?.toDoubleOrNull()
             runningSamples = if (rpm != null && rpm >= 450) runningSamples + 1 else 0
             if (runningSamples >= 2 && !managingFiles) startRecording()
@@ -693,7 +700,12 @@ class AdapterLink(private val context: Context) {
     var lastBenchmark by mutableStateOf(history.getString("benchmark", "").orEmpty())
         private set
 
-    var gpsEnabled by mutableStateOf(history.getBoolean("gps", false) &&
+    var vehicleEnabled by mutableStateOf(history.getBoolean("vehicleEnabled",true))
+    var reconnectEnabled by mutableStateOf(history.getBoolean("reconnectEnabled",true))
+    internal var phoneOnlySession = false
+        private set
+    val hasPhoneInput get() = gpsEnabled || accelerometer || gyroscope
+    var gpsEnabled by mutableStateOf(history.getBoolean("gps", true) &&
         context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
     var compareEon by mutableStateOf(BuildConfig.DIAGNOSTICS && history.getBoolean("researchComparison",false))
         private set
@@ -711,6 +723,7 @@ class AdapterLink(private val context: Context) {
     fun saveOptions() {
         history.edit().putInt("graceMinutes", graceMinutes).putBoolean("compressLogs", compressLogs).putBoolean("autoStart", autoStart).putBoolean("autoEnd", autoEnd)
             .putInt("motionHz", motionHz).putBoolean("accel", accelerometer).putBoolean("gyro", gyroscope)
+            .putBoolean("vehicleEnabled",vehicleEnabled).putBoolean("reconnectEnabled",reconnectEnabled)
             .putBoolean("saveRaw", saveRaw).putBoolean("gps", gpsEnabled).apply()
     }
     var phoneStatus by mutableStateOf("")
@@ -746,7 +759,14 @@ class AdapterLink(private val context: Context) {
         if (BuildConfig.DIAGNOSTICS && cycle?.drive == "" && active && 13 in targets)
             queue("Live data", "Diagnostic drive") { record(false, guided = true) }
     }
-    fun startRecording() = queue("Live data", "Live data") { record(false) }
+    fun startRecording() {
+        if (vehicleEnabled) return queue("Live data", "Live data") { record(false) }
+        if (!hasPhoneInput || scanning || pendingStart || recording || managingFiles) return
+        if (socket != null) disconnect()
+        taskScreen = "Live data"
+        taskTitle = "Phone recording"
+        record(false,phoneOnly=true)
+    }
     fun startBenchmark() = queue("Diagnostics", "Sampling benchmark") { record(true) }
     internal fun startLab(tests: Set<LabTest>) = queue("Diagnostics", "Polling tests") {
         record(true,lab = PollingLab(tests))
@@ -760,14 +780,17 @@ class AdapterLink(private val context: Context) {
     fun rediscover() = queue("Diagnostics", "Discovery") { scan() }
 
     private fun record(timed: Boolean, phase: String? = null, test: Experiment? = null, condition: String = "", lab: PollingLab? = null, optimizer: Optimizer? = null,
-                       candidates: Boolean = false, guided: Boolean = false, verify: Boolean = false) {
+                       candidates: Boolean = false, guided: Boolean = false, verify: Boolean = false, phoneOnly: Boolean = false) {
         if (!BuildConfig.DIAGNOSTICS && (timed || phase!=null || guided)) return
         if ((phase == "before" || phase == "after" || phase == "faults") && 13 !in targets) return
-        val link = socket ?: return
-        if (recording || scanning || pollBusy || targets.isEmpty()) return
+        val link = socket
+        if (!phoneOnly && (link == null || targets.isEmpty())) return
+        if (recording || scanning || pollBusy) return
+        phoneOnlySession = phoneOnly
         if (timed && 0x0C !in targets) return
         val marked = phase == "hyundai-Markers"
         markedTest = marked
+        userMarkerCount = 0
         markers = emptyList()
         requestCount = 0
         benchmarking = timed
@@ -788,7 +811,7 @@ class AdapterLink(private val context: Context) {
                 return
             }
         }
-        val useEon = eon
+        val useEon = !phoneOnly && eon
         val compare = marked || (phone && useEon && compareEon)
         val gps = phone && gpsEnabled
         val accel = phone && accelerometer
@@ -825,9 +848,9 @@ class AdapterLink(private val context: Context) {
         exportStatus = ""
         val guard = TripGuard(autoEnd,
             graceMinutes * 60_000L, "010D" in commands)
-        val initialSession = tuning
+        val initialSession = tuning.takeUnless { phoneOnly }
         val initialMemory = polling
-        val cachedReadings = initialMemory.snapshots.values.toList()
+        val cachedReadings = if (phoneOnly) emptyList() else initialMemory.snapshots.values.toList()
         if (phone) cachedReadings.filter { it.command !in window.signals }.forEach(window::accept)
         val batch = Observations(initialSession?.pair?.ecu,evidence)
         val stream = DerivedStream()
@@ -835,7 +858,8 @@ class AdapterLink(private val context: Context) {
         val advertised = advertisedPids
         val scannerInfo = selected?.label.orEmpty() + " · " + protocol
         thread(name = "ELM-live") {
-            var transport = Transport(link, responses, commands, initialSession,initialMemory)
+            lateinit var transport: Transport
+            if (link != null) transport = Transport(link, responses, commands, initialSession,initialMemory)
             var endReason = "Recording saved"
             var sessionName = ""
             var autoStopped = false
@@ -844,6 +868,7 @@ class AdapterLink(private val context: Context) {
             var attempts = 0
             var validPids = 0
             var misses = 0
+            var captureEnd: java.time.Instant? = null
             var closed = false
             var scanComplete = false
             var additional = if (guided) initialCycle?.additional.orEmpty() else emptyMap()
@@ -857,12 +882,30 @@ class AdapterLink(private val context: Context) {
             var pairs: java.io.BufferedWriter? = null
             try {
                 logs.mkdirs()
-                val stamp = java.time.Instant.now().toString().replace(':', '-')
+                val startUtc = java.time.Instant.now()
+                val stamp = startUtc.toString().replace(':', '-')
                 // Keep the historical Driving suffix for trip import and sidecar compatibility.
-                val prefix = (if (useEon) "Eon-" else "OBD-") + "$stamp-" + (phase ?: if (verify) "verification" else if (optimizer!=null) "optimizer" else if (lab?.includeSurvey == true) "combined-tests" else if (lab != null) "polling-tests" else if (timed) "benchmark" else "Driving") +
+                val prefix = (if (phoneOnly) "Phone-" else if (useEon) "Eon-" else "OBD-") + "$stamp-" + (phase ?: if (verify) "verification" else if (optimizer!=null) "optimizer" else if (lab?.includeSurvey == true) "combined-tests" else if (lab != null) "polling-tests" else if (timed) "benchmark" else "Driving") +
                     if (condition.isEmpty()) "" else "_${condition.replace(' ', '_')}"
                 val file = File(logs, "$prefix.csv")
+                if (!file.createNewFile()) throw IOException("Recording name already in use")
                 sessionName = file.name
+                val options = buildList {
+                    if (!phoneOnly) add(if (retainRaw) "Vehicle + raw" else "Vehicle")
+                    if (gps) add("GPS")
+                    if (accel) add("Accelerometer $motionHz Hz")
+                    if (gyro) add("Gyroscope $motionHz Hz")
+                    if (compare) add("Experimental")
+                    if (guided) add("Diagnostic drive")
+                }.joinToString(" · ")
+                runCatching {
+                    recoveryIndex.join()
+                    val packages = buildList {
+                        if (!phoneOnly) add(Definitions.generic)
+                        if (useEon || test != null) add(Definitions.eon)
+                    }
+                    sessionStore.begin(sessionName,startUtc,initialSession?.pair,options,packages,fuel?.config)
+                }.onFailure { update { storageError = true } }
                 val eventCsv = File(reports, "$prefix-events.csv")
                 eventFile = eventCsv
                 if (phone && !history.edit().putString("openLog", file.name).commit())
@@ -872,6 +915,10 @@ class AdapterLink(private val context: Context) {
                         update { phoneStatus = message }
                     }
                     recorder.start(gps, accel, gyro, motionHz)
+                    if (phoneOnly && !recorder.available) {
+                        endReason = "No selected phone sensor available"
+                        stop.set(true)
+                    }
                 }
                 val liveDecoder = if (compare) ExperimentalRun(Experiment.Engine, emptyMap()) else null
                 val counts = if (compare || test != null) CommandSummary() else null
@@ -893,8 +940,11 @@ class AdapterLink(private val context: Context) {
                 var sizeCheckedAt = 0L
                 val parts = listOf(file, eventCsv) + listOf("gps","accel","gyro").map { File(logs, "$prefix-$it.csv") } +
                     listOf("blocks","pairs").map { File(reports, "$prefix-$it.csv") }
-                file.bufferedWriter().use { writer ->
+                SessionCsv(file.bufferedWriter()).use { writer ->
                     writer.write(Transaction.HEADER)
+                    if (phoneOnly) Transaction("SESSION", startedAt, startedAt, "", listOf(
+                        Reading("Sensors","Phone",options,"","configuration")
+                    ), startUtc).appendTo(writer,"start")
                     if (phone) cachedReadings.forEach { cached ->
                         // This is a start-of-trip metadata row, not a new ECU sample.
                         cached.copy(startMs=startedAt,endMs=startedAt,utc=java.time.Instant.now(),
@@ -903,6 +953,8 @@ class AdapterLink(private val context: Context) {
                         }).appendTo(writer,"connection-snapshot")
                     }
                     if (fuel != null) Transaction("FUEL",startedAt,startedAt,"",listOf(
+                        Reading("Model settings", "Fuel", fuel.config.encode(), "", "configuration"),
+                        Reading("Calibration", "Fuel", fuel.config.status, "", "configuration"),
                         Reading("VE percent", "Speed-density", number(fuel.config.ve), "%", "configuration"),
                         Reading("Flow per injector", "Injector", fuel.config.flow?.let(::number).orEmpty(), "cc/min", "configuration"),
                         Reading("Delay", "Injector", number(fuel.config.delay), "ms", "configuration"),
@@ -963,6 +1015,8 @@ class AdapterLink(private val context: Context) {
                         // A malformed group belongs to the wire request only. It is
                         // not a missing RPM sample or a failure of every member.
                         if (fast && stage=="live" && members(wire).size > 1 && !original.received) {
+                            stream.gap()
+                            fuel?.gap()
                             (if (retainRaw) original else original.copy(raw="")).appendTo(writer,"group-failed")
                             attempts++
                             misses++
@@ -975,6 +1029,7 @@ class AdapterLink(private val context: Context) {
                             return original
                         }
                         val decoded = if (fast) original.logical().sortedBy { when(it.command) {
+                            "015E" -> 3
                             "010C" -> 2
                             "010B" -> 1
                             else -> 0
@@ -990,7 +1045,7 @@ class AdapterLink(private val context: Context) {
                                 Definitions.alternatives(transaction) else emptyList()
                             if (fuel != null && stage != "setup" && stage != "diagnostic-live") {
                                 for (s in samples) {
-                                    val model = fuel.accept(end,command,s.source,s.signal,s.value,s.quality,command=="010B" && decoded.last().command=="010C") ?: continue
+                                    val model = fuel.accept(end,command,s.source,s.signal,s.value,s.quality,command=="010B" && decoded.any { it.command=="010C" }) ?: continue
                                     transaction.copy(command="FUEL", raw="", samples=fuel.result(model).readings(model))
                                         .appendTo(writer,"fuel-v1")
                                 }
@@ -1068,7 +1123,29 @@ class AdapterLink(private val context: Context) {
                         if (raw == null) throw IOException(if (stop.get()) "Link interrupted" else "$wire timed out")
                         return original
                     }
-                    if (marked) {
+                    if (phoneOnly) {
+                        update { status = "Recording phone sensors" }
+                        events?.mark("Phone recording started")
+                        while (!stop.get()) {
+                            if (recorder?.available != true) {
+                                endReason = "Recording stopped · phone sensors unavailable"
+                                break
+                            }
+                            events?.drain(eventCsv)
+                            val size = parts.sumOf { it.length() }
+                            update { sessionBytes = size }
+                            if (logs.usableSpace < 32L * 1024 * 1024) {
+                                endReason = "Stopped · low storage"
+                                break
+                            }
+                            Thread.sleep(500)
+                        }
+                        events?.mark("Phone recording stopped")
+                        val end = SystemClock.elapsedRealtime()
+                        Transaction("SESSION",end,end,"",listOf(
+                            Reading("Outcome","Phone",endReason,"","status")
+                        )).appendTo(writer,"stop")
+                    } else if (marked) {
                         result = file.name + "\n" + parkedCapture(stop::get) {
                             request(it, "parked", Long.MAX_VALUE)
                         }
@@ -1149,7 +1226,7 @@ class AdapterLink(private val context: Context) {
                                 stream.gap()
                                 monitor?.gap()
                                 fuel?.gap()
-                                val next = if (++consecutiveGaps > 3) null else recover(stop)
+                                val next = if (!reconnectEnabled || ++consecutiveGaps > 3) null else recover(stop)
                                 if (next == null) {
                                     if (!stop.get()) endReason = "Partial recording saved · scanner unavailable"
                                     stop.set(true)
@@ -1180,6 +1257,7 @@ class AdapterLink(private val context: Context) {
                 bytes?.close()
                 pairs?.close()
                 recorder?.close()
+                captureEnd = java.time.Instant.now()
                 closed = true
                 if (compress) {
                     update { stopping = true; status = "Saving motion logs…" }
@@ -1252,11 +1330,19 @@ class AdapterLink(private val context: Context) {
                     }
                 }
                 val files = logs.list()?.sortedDescending().orEmpty()
+                if (sessionName in files) runCatching {
+                    sessionStore.finish(sessionName,captureEnd ?: java.time.Instant.now(),
+                        if (closed) endReason else "Interrupted",gaps,fuel)
+                    if (guided && closed && receivedDriveData && initialCycle != null)
+                        sessionStore.link(initialCycle.copy(drive=sessionName))
+                    if (phase == "after" && scanComplete && initialCycle != null && !initialCycle.complete)
+                        sessionStore.link(initialCycle.copy(after=sessionName))
+                }.onFailure { update { storageError = true } }
                 if (phone) {
                     if (!closed && endReason == "Recording saved") endReason = "Recording interrupted · check saved files"
                     if (gaps > 0) endReason += " · $gaps scanner gaps"
                     val edit = history.edit().remove("openLog").putString("sessionResult", endReason)
-                    if (sessionName in files) edit.putString("result:$sessionName", "$endReason · $misses/$attempts OBD requests missing")
+                    if (sessionName in files) edit.putString("result:$sessionName", if (phoneOnly) endReason else "$endReason · $misses/$attempts OBD requests missing")
                     edit.commit()
                 }
                 main.post {
@@ -1396,6 +1482,7 @@ class AdapterLink(private val context: Context) {
                     }
                 }.getOrDefault(false)
             }
+            if (!motionOnly) completed.forEach { runCatching { sessionStore.remove(it) } }
             main.post {
                 sessions = sessions.filterNot { it in removed }
                 if (cycle?.files?.any { it in removed } == true) saveCycle(null)

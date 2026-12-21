@@ -2,6 +2,17 @@
 
 See the [Eon field findings through Alpha 26](docs/EON_FINDINGS.md) for measured polling rates, survey coverage and unresolved signals.
 
+## Phase 4D · Unified recording and storage
+
+Open **Live data → Recording settings** or the recording controls in Settings. Vehicle measurements, GPS, accelerometer and gyroscope are independent. To record without an adapter, turn off Vehicle measurements and select at least one phone source. Starting phone-only capture disconnects any scanner. A diagnostic drive always uses the scanner. Use **Mark** in Live data to timestamp an event while parked.
+
+- Saved preferences carry over. New installations enable engine start, engine stop, reconnection, raw replies and motion compression by default. GPS requires precise location permission. Both motion sensors start off and support 10, 25, 50 or 100 Hz. Motion-only background capture uses the special-use foreground service type on Android 14 and later.
+- Engine start checks for two running RPM samples when Dashboard or Live data is open. Engine stop waits for sustained zero RPM and a stationary vehicle when speed is supported. A scanner outage is handled separately. Disabling reconnection saves the partial trip at the first interruption. Automation requires vehicle recording.
+- The primary CSV filename identifies a session. GPS, motion and event files share its stem. SQLite indexes new recordings, including available vehicle and adapter identifiers, diagnostic links, catalogue versions, recording times, gaps and fuel settings. Unknown identities stay unknown. Existing files remain readable without an index. Recovery retains interrupted files and leaves the end time unknown after process death.
+- In the main CSV, the first row of each transaction carries UTC, latency and the optional raw reply. Continuation rows repeat the request and response elapsed times. For analysis, carry UTC and latency forward within the same elapsed-time pair. Use **Measurements** for a flat numeric CSV. Phone-only export initially selects all files. Compression applies to completed motion files and export restores their CSVs.
+- **Diagnostics → ECU research** offers Eon fuel review. Recorded settings are used when present, including the older six-row configuration. An explicit switch allows recalculation with current settings. Recalculation uses the current algorithm and leaves the recorded results untouched. Corrections and injector flow settings do not establish accuracy. Both estimates remain experimental. Direct ECU fuel integration requires recent positive RPM from the same ECU.
+- Verify on the phone while parked. Try a short phone-only session with the screen locked, inspect its exported sensor timestamps, then restart with vehicle recording enabled. Check a marker, a scanner interruption with reconnection off and on, and a replay after changing the fuel settings.
+
 ## Phase 4C · Dashboard and Live Data
 
 - Dashboard layouts remain independent for each design and orientation. A widget requests the inputs it needs from the shared schedule. Removing it removes its priority boost. Background recording continues. Dial needles and segmented bars interpolate only while drawing. Numeric labels, graphs and ECU rows use the received samples.

@@ -77,9 +77,24 @@ internal fun FuelSetup(garage: Garage) {
 internal fun FuelReview(file: File) {
     val context = LocalContext.current
     var open by rememberSaveable(file.name) { mutableStateOf(false) }
-    TestRow("Compare fuel estimates","Recalculate using current vehicle settings",open) { open = !open }
+    TestRow("Compare fuel estimates","Experimental · speed-density and injector",open) { open = !open }
     if (!open) return
-    val config = remember(file) { context.fuelConfig() }
+    val snapshot by produceState<Result<FuelConfig?>?>(null,file) {
+        value = withContext(Dispatchers.IO) { runCatching { recordedFuelConfig(file) } }
+    }
+    if (snapshot == null) { Text("Reading fuel settings…"); return }
+    val original = snapshot?.getOrNull()
+    var current by rememberSaveable(file.name) { mutableStateOf(false) }
+    if (original == null) Text("No recorded settings found. Recalculation uses current settings.")
+    else ToggleRow("Use current settings instead of recorded settings",current,true) { current = it }
+    val config = if (current || original == null) context.fuelConfig() else original
+    Text(config.status, style=MaterialTheme.typography.bodySmall)
+    key(file,config) { FuelResult(file,config) }
+}
+
+@Composable
+private fun FuelResult(file: File, config: FuelConfig) {
+    val context = LocalContext.current
     val result by produceState<Result<FuelEngine>?>(null,file,config) {
         value = withContext(Dispatchers.IO) { runCatching { replayFuel(file,config) } }
     }

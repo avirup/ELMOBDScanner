@@ -60,7 +60,9 @@ class RecordingService : Service() {
             notifications.createNotificationChannel(NotificationChannel(channel, "Live recording",
                 NotificationManager.IMPORTANCE_LOW))
             if (Build.VERSION.SDK_INT >= 29) {
-                var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                var type = if (!link.phoneOnlySession) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                    else if (Build.VERSION.SDK_INT >= 34 && !link.gpsEnabled)
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
                 if (link.gpsEnabled && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
                     PackageManager.PERMISSION_GRANTED) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
                 startForeground(id, notification(), type)

@@ -12,6 +12,7 @@ internal fun stamp(name: String): String = runCatching {
 }.getOrDefault(name)
 
 internal fun sessionTitle(name: String): String {
+    if (name.startsWith("Phone-")) return "Phone sensors"
     if (name.endsWith("Z.csv")) return "Live recording"
     val suffix = name.removeSuffix(".csv").substringAfter("Z-")
     return when (suffix) {

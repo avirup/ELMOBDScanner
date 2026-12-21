@@ -321,9 +321,13 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
             Text(stamp(name), color = colors.onSurfaceVariant)
             if (title(name) != sessionTitle(name)) Text(sessionTitle(name))
             link.recordingResult(name)?.let { Text(it, color = colors.onSurfaceVariant) }
+            val metadata by produceState<String?>(null,name) {
+                value = withContext(Dispatchers.IO) { runCatching { link.sessionStore.describe(name) }.getOrNull() }
+            }
+            metadata?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             if (isTrip(name)) TripDetails(name)
             else r.duration?.let { InfoRow("Recorded span", it) }
-            if (isTrip(name) || "-hyundai-" in name || name.endsWith("-benchmark.csv")) {
+            if ((isTrip(name) && !name.startsWith("Phone-")) || "-hyundai-" in name || name.endsWith("-benchmark.csv")) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = { tool = "Graphs" }, modifier = Modifier.weight(1f)) { Text("Graphs") }
                     OutlinedButton(onClick = { tool = "Compare" }, modifier = Modifier.weight(1f)) { Text("Compare") }
@@ -349,7 +353,7 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
             if (isTrip(name) || "-hyundai-Markers" in name) DriveEvents(r.parts.first().file)
             if (isTrip(name)) {
                 if (name.startsWith("Eon-")) FuelReview(r.parts.first().file)
-                TripAnalysis(link, name, garage.factor)
+                if (!name.startsWith("Phone-")) TripAnalysis(link, name, garage.factor)
                 var raw by rememberSaveable { mutableStateOf(false) }
                 TextButton(onClick = { raw = !raw }) { Text(if (raw) "Hide raw CSV" else "Preview raw CSV") }
                 if (raw) {
@@ -379,7 +383,7 @@ private fun RecordingExport(link: AdapterLink, steps: List<Recording>, title: St
     var numericOnly by rememberSaveable { mutableStateOf(false) }
     var filtered by rememberSaveable { mutableStateOf(false) }
     val parts = if (filtered) recording.limited else steps.flatMap { it.parts }
-    var chosen by rememberSaveable { mutableStateOf(if (grouped) ArrayList(parts.map { it.file.name }) else arrayListOf(recording.name)) }
+    var chosen by rememberSaveable { mutableStateOf(if (grouped || recording.name.startsWith("Phone-")) ArrayList(parts.map { it.file.name }) else arrayListOf(recording.name)) }
     val files = parts.map { it.file }.filter { it.name in chosen }
     val single = files.singleOrNull()
     val format = when {
@@ -409,7 +413,7 @@ private fun RecordingExport(link: AdapterLink, steps: List<Recording>, title: St
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!grouped && isTrip(recording.name)) {
+                if (!grouped && isTrip(recording.name) && !recording.name.startsWith("Phone-")) {
                     FilterChip(selected = numericOnly, onClick = {
                         select(listOf(recording.name))
                         numericOnly = true
