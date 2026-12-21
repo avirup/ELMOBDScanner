@@ -1,5 +1,7 @@
 # ELMOBDScanner
 
+See the [Eon field findings through Alpha 26](docs/EON_FINDINGS.md) for measured polling rates, survey coverage and unresolved signals.
+
 ## Alpha 26 · Parked polling tests and ECU survey
 
 Open **Diagnostics → Scanner tools → Polling tests**. The older Sampling benchmark remains available. This test version leaves normal logging and dashboard polling unchanged. **Standard tests** includes the survey and two- and three-PID trials. **Six PIDs only** runs separately because the adapter timed out on `010C0D0B11050F`. Reconnect from Home after a timeout. Baseline only clears the options. Requires fresh discovery, advertised RPM and speed, 11-bit CAN (6 or 8), headers and a single standard responder. Hyundai tests also require protocol 6, 7E8 and the matching Eon calibration.
