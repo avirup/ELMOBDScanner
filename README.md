@@ -1,6 +1,147 @@
 # ELMOBDScanner
 
-See [experimental Hyundai diagnostics](docs/HYUNDAI.md) for Alpha 11. **Compare Hyundai and standard OBD** is enabled by default on the matching Eon. Switch it off for the original live polling schedule. Export the session ZIP for paired readings and a byte table. Choose **Run all diagnostics** while parked, then export the **hyundai-All** session as one diagnostic ZIP containing a CSV and text report. Use the filtered ZIP to omit dedicated VIN, serial and tester requests.
+## Alpha 26 · Parked polling tests and ECU survey
+
+Open **Diagnostics → Scanner tools → Polling tests**. The older Sampling benchmark remains available. This test version leaves normal logging and dashboard polling unchanged. **Standard tests** includes the survey and two- and three-PID trials. **Six PIDs only** runs separately because the adapter timed out on `010C0D0B11050F`. Reconnect from Home after a timeout. Baseline only clears the options. Requires fresh discovery, advertised RPM and speed, 11-bit CAN (6 or 8), headers and a single standard responder. Hyundai tests also require protocol 6, 7E8 and the matching Eon calibration.
+
+Park outdoors away from traffic, set the parking brake and select neutral or Park. Keep the engine idling, accessory loads steady and the app in front. Remain parked until the result appears. Allow about six minutes for the benchmark and several more for the survey. Speed is checked before each trial and periodically during it. Stop and save ends the test after the current transaction and any required restoration. After a disconnection or a failed restore, reconnect from Home to reset and rediscover the adapter.
+
+| Stage | What changes |
+|---|---|
+| RPM / COUNT | Normal 010C and single-response 010C1 |
+| SINGLE / GROUP2 / GROUP3 | Sequential supported PIDs versus 010C0D and 010C0D0B. Only complete, ordered responses count. Unsupported groups are skipped. |
+| PAIR1 | 010C0D1 combines the two options after successful single-response and two-PID trials |
+| PHYSICAL / H2101 / H2102 / H2110 | Compare RPM addressed to 7E0 with functional RPM, then measure complete Hyundai payloads |
+| WEIGHT | Fuel profile weights on available standard PIDs. If matched Hyundai testing is enabled, every fifth slot uses the block rotation. The benchmark excludes reference pairs, GPS and live fuel calculations. |
+| SLOW | Same weights with background intervals, including at least 60 seconds between barometer samples, 30 seconds for runtime, 10 seconds for intake temperature and 5 seconds for coolant. Snapshots are read once. |
+| DUE | Reduced background plus a priority based on time since last sample, target period and measured transaction latency. |
+| WAIT / RESTORED | RPM under ATAT1, ATAT2 and ATAT0 with ATST19, ATST0F and ATST0A. Verify RPM again after restoring ATST00 and ATAT1. |
+
+With **Extended ECU survey** selected, the app saves the polling results before starting the full experimental scan. On the matching Eon it supplements existing engine reads to cover `2100–21FF` and `22E000–22E03F`. Other service 22 reads use the existing list. Speed is checked between batches. The report lists new nonblank replies separately from rejections, blank blocks and missing data. Raw payloads have no verified physical interpretation. A stopped or interrupted scan may cover only part of the range.
+
+The two reduced schedules retire known blank 2105 and 2113 replies and the previously observed fixed 2114 payload after the initial matching probe. Three consecutive unsuccessful attempts can retire other noncritical commands within the trial. A valid zero reading stays eligible. Nothing is permanently blacklisted.
+
+Command trials last eight seconds and mixed trials last 70 seconds each. Guards use wall time but earn no throughput credit. Check valid reply fraction, complete standard PIDs per second, per-signal Hz, longest gaps and latency together. Acknowledged AT commands alone do not prove an adapter implements their behaviour. The standalone Hyundai blocks report payload rates only. No setting is promoted automatically.
+
+Open **Recordings → Tests → Combined-tests → Export → Select all**. The ZIP contains the summary and raw CSV. Group requests write one row per PID with the same request timestamp. Count each transaction once. Guard, setup and restore rows have separate stage labels. With the survey deselected, look for Polling-tests instead. Keep raw exports private because they can include VIN, serial numbers and calibration IDs.
+
+## Alpha 23 · Parallel fuel estimates
+
+1. Open **Vehicle → Fuel → Fuel estimates**. Speed-density (SD) starts with an assumed 80% volumetric efficiency, 814 cc, E20 AFR 13.5 and density 0.75 kg/L. Cold enrichment, fuel cut and VE variation can bias this estimate.
+2. Select **Live data → Fuel analysis** and enable **Compare Hyundai readings**. Start recording while parked. The matching Eon gets one 2102 and one 2104 every three scheduled Hyundai slots, with the remaining eight blocks rotating. Half of the 2102 reference slots request RPM. Standard polling still gets four regular slots before each Hyundai pair. Actual spacing depends on the adapter. The marked parked test also uses the new rotation.
+3. In **Dashboard → Edit widgets**, search for SD, Inj or Pulse. Live estimates require recording. Instant economy is blank at rest. The injector model assumes one pulse per cylinder per engine cycle, 0.8192 ms per count and zero opening delay by default. The signal and scale remain unverified. Without flow it reports candidate timing and cumulative opening seconds per injector. Supply flow in cc/min only if known or calibrated.
+4. Open **Recordings → select a drive → Compare fuel estimates**. Recalculate older drives from original inputs and save a separate CSV. New main logs preserve original replies according to the raw setting and include FUEL rows with configuration and estimated values under fuel-v1. Use **Graphs → Unverified signals** for recorded estimates. Existing trip diagnostics retain their separate manual settings.
+
+Average economy divides accumulated distance by accumulated litres over intervals with speed at both ends. Idle fuel requires both endpoints at zero speed. Each model integrates its own samples using elapsed time. SD requires RPM within 2 s, MAP within 3 s and IAT within 60 s. Injector estimates require three matching positive 2102 words and RPM within 2 s. Zeros occur at idle and are excluded. Intervals longer than 4 s (SD) or 7 s (injector) and scanner gaps break integration. Review coverage before comparing totals.
+
+Use full-to-full litres including intermediate fills only with complete matching logs. For each model set correction to actual litres divided by uncorrected model litres. The existing tank factor can be copied for compatible SD entries. To derive effective injector flow without a part rating, divide 20,000 times actual litres by summed opening seconds per injector at a fixed delay and scale. This fits the entire model, including sampling error. Check against another tank before relying on it.
+
+## Alpha 22 · Phase 3C
+
+- **Dashboard → Edit widgets** shows grid points and a snapped outline. Red indicates a blocked placement. Drag the striped corner to resize. Search by name, unit or command when choosing a reading. Additions save on Apply. Undo restores up to 25 changes during the current edit session and orientation.
+- **Recordings** shows sampled distance, duration and peak speed on a trip. Expand Trip measurements for coverage and full details. In Graphs, drag the cursor before zooming or search Events to focus on up to 30 seconds around a marker. Full span resets the visible range.
+- **Export** offers Main only and Select all. No motion excludes both accelerometer and gyroscope files but keeps GPS if available. Single-file recordings without filtering options offer Save CSV directly.
+- **Diagnostics** puts before and after scans first. Discovery and sampling benchmarks are under Scanner tools. **Experimental → Run full survey** is for parked ECU research.
+- **Settings → Arrange shortcuts** changes the Home order.
+
+## Alpha 21 · Phase 3B
+
+While parked, choose **Dashboard → Edit widgets** to add AC and radiator fan status, active time or duty. Enable **Compare Hyundai readings** in Live data and start recording to collect 2104. These widgets infer activity from the Eon's 2104 replies. They cannot tell whether the cabin blower switch is on. Duty uses only covered time. Unknown replies and long gaps are excluded.
+
+Open **Recordings**, select a drive and expand **Events and statistics** for voltage, RPM events and activity totals. Graphs support previous and next event navigation. Older recordings can be analysed when they contain the relevant replies. A drop below 600 rpm after running flags a possible near-stall. A zero can also mean an intentional shutdown. Voltage dips below 12.6 V while running are grouped until recovery to 12.8 V. These thresholds flag moments to review and cannot establish battery condition.
+
+## Alpha 20 · Dashboard and 2104 sampling
+
+Open **Dashboard** on Home. Tap the vehicle name or sliders to switch between Modern Digital, Motorsport and OEM Classic. Select Portrait, Landscape or Automatic. The six layouts save independently. Leaving the dashboard restores portrait. A dash means an unavailable, invalid or stale reading. Use **Record** to log with the profile and options selected in Live data. A running Live data recording can also be viewed from Home → Dashboard. The dashboard shares the scanner, recording service and opt-in auto-start settings with Live data. Preview favours visible signals, speed and RPM. Recording preserves profile priorities.
+
+**Edit widgets** works offline or with fresh zero speed and recording off. Park before editing. Tap a widget to change its signal, appearance or accent. Drag to move, drag the lower right corner to resize, or swap equal-sized widgets by dragging one over another. Make space before adding. Changes save immediately. Reset restores only the current layout. The navigation and recording controls stay fixed. The phone clock, recording duration, vehicle identity and gear are also available as widgets.
+
+**Gear calibration** uses provisional ratios of 165, 90, 56 and 39 RPM per km/h from the December 19 drive. Alpha 21 adds a provisional fifth value of 32 and preserves custom calibration. Confirm with steady clutch-engaged driving before relying on them. Gear stays blank at low speed, during mismatches and for uncalibrated ratios. The chevrons are RPM and MAP suggestions, independent of the factory shift indicator. They do not detect clutch position, gradients or road conditions.
+
+On the matching Eon, enable **Compare Hyundai readings** in Live data. During live recording and Experimental → Record with markers, one in every three scheduled Hyundai blocks is 2104, paired with MAP when available. The other nine share the remaining slots. Live data shows the latest fifth payload byte and time between 2104 requests. The dashboard can show this byte via **2104 b4**. Its relationship to AC and fan operation is unconfirmed. Keep raw replies on for the block CSV. Standalone Dashboard preview does not initiate proprietary requests.
+
+## Alpha 19 · Live recording reliability
+
+Start a Live data recording while the app is visible. Android runs a foreground service during recording and finalisation. Allow notifications on Android 13 to see **Stop and save** in the notification shade. If notifications are disabled, stop from Live data. The service holds a partial wake lock and uses location only when GPS is selected with permission. Expect increased battery use. Parked tests, discovery and unrecorded preview still require the app to stay open.
+
+- **Start when engine runs** is opt-in for Driving and Fuel analysis. Opening Live data or Dashboard attempts the selected paired scanner once, when available. Two valid RPM samples at or above 450 start recording. Manual stop suppresses another automatic start until a new connection. The app does not monitor for a scanner while closed.
+- **Stop after sustained zero RPM** defaults to two minutes for these two profiles. Choose one, two or five minutes or disable the option. It requires prior running RPM and fresh stationary speed when supported. Missing RPM resets the timer. A brief stall stays in the same recording.
+- A lost prompt, socket failure or three missing RPM replies starts bounded recovery. Up to four attempts within a minute use the selected scanner and repeat discovery. Success resumes the existing session. Phone logging can continue through the gap. After exhausted retries the app saves the partial session. For a normal departure from the vehicle, stop and save before unplugging the scanner.
+- The live status counts standard OBD requests per second, missing valid responses and gaps. The event CSV marks interruptions and restarts when present. A 32 MiB free-space threshold triggers finalisation. On relaunch after process termination, check Recordings for the interrupted file. Flushed data may survive, but incomplete writes and unsaved samples cannot be reconstructed.
+- **Compress motion files after saving** is optional. New accelerometer and gyroscope files are compressed after capture and checked against the original bytes before replacement. If compression cannot finish or offers no savings, the CSV stays. Export still produces a CSV or a ZIP containing CSVs.
+
+## Alpha 18 · Graphs, comparisons and storage · Phase 2F.4–2F.6
+
+Open **Recordings** and choose a saved recording.
+
+- **Graphs** plots numeric readings from the primary ECU CSV. Use **Change** to search by parameter or command. Tap or drag to inspect the nearest actual sample and its timestamp. The range and count refer to the selected interval. Gaps over ten seconds break the line. Recorded driver markers appear as vertical lines. Switch to **Unverified signals** for experimental and legacy readings.
+- **Compare** starts with the first and second halves of one recording. Change B to another recording to compare full sessions. Adjust each interval with its slider or tap the times for precise bounds. Times are seconds from the first request, independent of ECU runtime. The graph aligns interval starts and shows the full length of each segment. The table gives sample medians over each selected segment, with a dash for missing data. Channels must match by command, source, signal, unit and quality.
+- **Recordings → Manage** lists the largest recordings first. Select sessions individually or together for export or confirmed deletion. Full exports include original files, which can contain GPS and identifiers. Use individual export for filtered surveys. **Motion files only** limits both actions to accelerometer and gyroscope files. Local storage totals include filtered copies where present.
+- **Live data → Recording settings** offers 10, 25, 50 and 100 Hz when motion recording is enabled. Try 10 Hz for ordinary drives to reduce storage. Retain 100 Hz for higher-frequency vibration studies with a securely mounted phone. These settings leave GPS and ECU polling unchanged.
+
+## Alpha 17 · Recordings · Phase 2F.1–2F.3
+
+Open **Recordings** from Home or use the files icon in Live data, Diagnostics or Experimental. The list groups sessions by local date. **Drives** covers Driving and Fuel analysis, **Logs** covers Engine diagnostics, Electrical and older unlabelled recordings, and **Tests** covers diagnostic sessions and discovery. These categories reflect the profile, regardless of actual movement. Search by date, name, filename or notes.
+
+Tap a recording for details. Use **Edit** or long-press the row to rename it or add driver notes. These are local labels and never change the raw files. Deleting a session after confirmation removes its local files and notes, including any filtered copy. Discovery remains a separate latest-scan snapshot.
+
+**Export** starts with the main CSV. Select individual files or **Select all**. A single CSV or text report saves directly. Two or more files produce a ZIP with the selected originals. The displayed size is before compression. For applicable full surveys, switch on the option to omit dedicated identification requests before selecting files. This resets the selection to the filtered CSV. Other replies, filenames and GPS may still identify you. Opening the Android file picker disconnects the scanner.
+
+## Alpha 16 · Driving comparison
+
+In Live data choose **Fuel analysis**, enable **Compare Hyundai readings** and **Save raw replies**, and start recording while parked. The comparison loop retains the original five blocks and repeatedly samples 2103, 2104, 2110, 2111 and 2112 on the matching Eon. The indicator counts distinct new blocks with a positive response this session. Check it before departure. These bytes have no verified physical units.
+
+The main CSV includes the ECU responses. Choose ZIP for additional files such as GPS or comparison tables. The button lists the file count and only appears for multiple files.
+
+## History and vehicle · Phase 2E
+
+Recordings, Vehicle and Settings work offline. The dashboard is available from Alpha 20.
+
+- **Recordings** lists saved Live data sessions by local start time and profile, including parked sessions. Search by date or profile. Open a recording for distance, speed coverage, engine peaks, optional analysis and CSV or ZIP export. Distance and movement times cover sampled intervals only. The source with greater coverage wins, preferring ECU on ties. ECU speed gaps over 10 seconds and GPS gaps over 3 seconds are excluded. GPS requires reported accuracy within 25 m and speeds below 1 km/h count as zero.
+- **Tests** in Recordings lists standard and experimental sessions. It includes the latest saved discovery, diagnostic summaries when available, raw previews and exports. Treat files as private. Opening the system file picker closes the Bluetooth connection.
+- **Vehicle** stores the vehicle name, registration, manual odometer, refuelling and maintenance records on this phone. Enter whole kilometres, dates as YYYY-MM-DD and decimal values with a point. A later service or fill advances the odometer. Correct the manual value separately after deleting a mistaken reading. Reminders appear in Vehicle when the date or mileage is reached. They do not schedule system notifications.
+- **Fuel** calculates total distance divided by total litres across completed full-to-full intervals. Include every partial fill. The first full tank sets a baseline. On a closing full fill, optionally enter the total uncorrected model litres for that interval only if all trips were logged consistently. The correction is summed actual litres divided by summed model litres over those intervals. Apply it explicitly in Recordings with matching model settings. Raw logs remain unchanged.
+- **Settings** selects the opening screen, Live data screen wake behaviour, polling profile, recorder options and tile order. Scanner setup stays on Home. Android app data removal also removes local history.
+
+## Parked tests · Phase 2D
+
+**Diagnostics** offers read-only before and after drive scans, the latest fault results, readiness, freeze-frame and monitor information, ECU identification, discovery and the sampling benchmark. Before drive includes vehicle identification. After drive skips that stage. An unavailable result leaves the fault status unknown.
+
+**Experimental** offers a full survey, individual engine and module tests and **Record with markers**. Remain parked outdoors in neutral with the parking brake set. Keep the app in the foreground. Use **View** on Home to return to an active test. Scanner operations run one at a time.
+
+1. Connect from Home and wait for ECU discovery. Open Experimental → Record with markers, enter an optional condition and confirm that the car is parked.
+2. The recorder checks protocol 6, the expected Eon calibration and zero speed from 7E8. It rechecks speed between batches and stops if speed is missing or nonzero. The parked loop remains separate from the driving schedule.
+3. Tap the matching AC, headlight, blower, clutch or brake state at each change. Use a custom marker for RPM holds, fan cycles or other events. These are manual annotations.
+4. Stop and save. Open **Recordings** in the same section, choose the session, then **Export** and **Select all**. Keep the archive private. The Android file picker disconnects Bluetooth.
+5. With markers present, the archive includes an events CSV. Join its elapsed_ms column to response_elapsed_ms in the main log. session_ms measures time from recording start, independently of ECU runtime. The parked test retains raw replies and block and reference tables even when raw storage is disabled for driving.
+
+The parked loop retains 2101, 2102, 2105, 2113 and 2114 and adds continuous reads of 2103, 2104, 2110, 2111 and 2112. Their changing bytes remain experimental. The standard reference stream includes speed, RPM, voltage, MAP, load, throttle, trim, temperature, oxygen voltage, timing, fuel status, runtime and purge. See [parameter confidence and validation](docs/EON_PARAMETER_CATALOGUE.md).
+
+## Live data · Phase 2C
+
+Use the Home connection panel for Bluetooth, scanner selection and ECU discovery. Settings controls the launcher order. **Live data** combines on-screen monitoring with optional recording.
+
+- Opening Live data starts a memory-only preview when the ECU is ready. The four profile choices use the same polling weights as recording. Values start in priority order. Arrange controls pinning, visibility and manual order per profile. Restore profile priorities to undo display changes.
+- Graphs shows the last 60 seconds for selected signals. Min and max cover the current preview or recording. Changing profile, starting or stopping recording, or reopening a preview resets the preview window. Raw retains up to 100 recent replies in memory.
+- Use the sliders icon for Hyundai comparison, raw reply storage, GPS, accelerometer and gyroscope. Phone capture and Hyundai comparison operate during recording. With raw storage off the CSV retains its columns with an empty raw reply field and skips the block and pair exports.
+- **Start recording** locks the profile and capture settings. Switching tabs, changing visible parameters and navigating inside the app leave the recording running. Size is approximate and excludes buffered writes. During Live recording the screen can be locked. Stop and save before unplugging the adapter.
+- The files icon opens saved drive recordings for CSV and ZIP export, including older compatible logs. Android's file picker disconnects the scanner. Recordings also offers offline export.
+
+## Connection and launcher
+
+1. Allow Nearby devices, enable Bluetooth and pair the adapter in Android if needed. Choose the scanner by name and address suffix. The app remembers the choice.
+2. While parked, plug in the scanner, turn on the ignition and tap **Connect**. The app reads the adapter identity and runs ECU discovery. Tap the row below the connection panel for details.
+3. On ECUs advertising RPM, the foreground launcher checks engine state about every three seconds. A valid zero means stopped. An absent response leaves engine state unknown. If the scanner remains linked with no ECU reply, check ignition and tap **Retry ECU**.
+4. The scanner is normally removed between uses. Disconnect before unplugging when practical. After unexpected removal, allow Bluetooth to detect the loss. Reinsert and tap **Reconnect**. There is no automatic connection loop. Leaving the app closes the socket.
+5. Use **Settings** to reorder tiles. After disconnecting, tap **Connection details** on Home to change the scanner. Check that both preferences survive closing and reopening the app.
+
+The launcher uses Barlow fonts and Lucide icons. See [bundled licenses](app/src/main/assets/licenses).
+
+## Earlier builds · Alpha 11 and Phase 1
+
+The instructions below describe the previous recording interface.
+
+See [experimental Hyundai diagnostics](docs/HYUNDAI.md) for Alpha 11. **Compare Hyundai and standard OBD** is enabled by default on the matching Eon. Switch it off for the original live polling schedule. Export the session ZIP for paired readings and a byte table. Choose **Run full survey** while parked, then export the **hyundai-All** session as one diagnostic ZIP containing a CSV and text report. Use the filtered ZIP to omit dedicated VIN, serial and tester requests.
 
 Phase 1G adds parked diagnostic snapshots and optional GPS and motion logs to the adaptive Mode 01 recorder. The app stays offline.
 
@@ -9,11 +150,11 @@ Phase 1G adds parked diagnostic snapshots and optional GPS and motion logs to th
 1. While parked, connect and discover with ignition on. Tap **Before drive** and wait for **Snapshot saved**. This requests adapter information, VIN and other supported Mode 09 identification, plus the diagnostic checks below.
 2. Switch on **GPS route and speed**, grant precise location while using the app and enable phone location. Leave **Accelerometer and gyro** on. Select **Fuel analysis** and tap **Start live recording**. Check for a GPS fix outdoors and the available sensors before moving. GPS is optional and defaults off on launch.
 3. Keep the mounted app visible. Do not operate the phone while driving. Leaving the app or losing Bluetooth ends the session. While parked at the destination, **Stop and save**, then tap **After drive** with ignition still on.
-4. Export after both snapshots. Select the drive recording in **Saved recordings** and tap **Export session ZIP** for OBD and matching phone CSVs. Select the separate **before** and **after** files and export each as CSV. The file picker disconnects Bluetooth. Treat routes and VIN as private.
+4. Export after both snapshots. Select the drive recording in **Recordings** and tap **Export**, then **Select all** for OBD and matching phone CSVs. Select the separate **before** and **after** files and export each as CSV. The file picker disconnects Bluetooth. Treat routes and VIN as private.
 
 Both snapshots request stored (03), pending (07) and permanent (0A) codes, supported freeze-frame 0 data (02), and advertised CAN monitor results (06). Monitor IDs, scale IDs and raw hexadecimal value/limit words require ECU-specific interpretation. No response does not imply a passing test. Unsupported services, incomplete messages and adapter errors retain their raw replies. If a timeout ends a snapshot, reconnect and rediscover. Live recording does not require a successful snapshot.
 
-Use phone **elapsed_ms** with OBD **response_elapsed_ms** on the same boot clock. Motion targets 100 Hz per available sensor in device axes (acceleration including gravity in m/s² and angular velocity in rad/s). GPS requests 1 Hz with coordinates, speed in km/h, bearing, altitude and accuracy fields where available. Missing values are blank. Check actual sample intervals before analysis. No phone battery or temperature is logged.
+Use phone **elapsed_ms** with OBD **response_elapsed_ms** on the same boot clock. Motion defaults to 100 Hz per available sensor in device axes (acceleration including gravity in m/s² and angular velocity in rad/s). GPS requests 1 Hz with coordinates, speed in km/h, bearing, altitude and accuracy fields where available. Missing values are blank. Check actual sample intervals before analysis. No phone battery or temperature is logged.
 
 ## Build a debug APK
 

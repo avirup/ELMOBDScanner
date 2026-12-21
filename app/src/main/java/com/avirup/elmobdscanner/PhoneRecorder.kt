@@ -38,16 +38,18 @@ internal class PhoneRecorder(
     }
 
     @Synchronized
-    fun start(useGps: Boolean, useMotion: Boolean) {
+    fun start(useGps: Boolean, accelerometer: Boolean, gyroscope: Boolean, hz: Int) {
+        sampleNs = 1_000_000_000L / hz.coerceIn(1, 100)
         try {
             for ((type, name, unit) in listOf(
                 Triple(Sensor.TYPE_ACCELEROMETER, "accel", "m_s2"),
                 Triple(Sensor.TYPE_GYROSCOPE, "gyro", "rad_s")
             )) {
-                if (!useMotion) break
+                if (type == Sensor.TYPE_ACCELEROMETER && !accelerometer) continue
+                if (type == Sensor.TYPE_GYROSCOPE && !gyroscope) continue
                 val sensor = sensors.getDefaultSensor(type) ?: continue
                 open(name, "x_$unit,y_$unit,z_$unit,accuracy_status")
-                if (sensors.registerListener(this, sensor, 10_000, handler)) motion.add(name)
+                if (sensors.registerListener(this, sensor, (sampleNs / 1000).toInt(), handler)) motion.add(name)
             }
             if (useGps) {
                 gps = "GPS unavailable"
@@ -89,8 +91,17 @@ internal class PhoneRecorder(
         }
     }
 
+    private var sampleNs = 0L
+    private val nextSample = mutableMapOf<String, Long>()
+
     override fun onSensorChanged(event: SensorEvent) {
         val name = if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) "accel" else "gyro"
+        // Android can deliver faster than requested. Keep the original 100 Hz mode uncapped.
+        if (sampleNs > 10_000_000L) {
+            val next = nextSample[name] ?: event.timestamp
+            if (event.timestamp < next) return
+            nextSample[name] = if (event.timestamp - next > sampleNs) event.timestamp + sampleNs else next + sampleNs
+        }
         write(name, event.timestamp, event.values[0], event.values[1], event.values[2], event.accuracy)
     }
 

@@ -5,7 +5,8 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 // Input is the app's own live CSV. Only numeric engine samples precede the multiline raw reply.
-internal fun isTrip(name: String) = Profile.entries.any { name.endsWith("-${it.name}.csv") }
+internal fun isTrip(name: String) = (name.startsWith("Eon-") && name.endsWith("Z.csv")) ||
+    Profile.entries.any { name.endsWith("-${it.name}.csv") }
 
 private data class Point(val t: Double, val v: Double)
 
@@ -47,7 +48,7 @@ private fun File.revolutions(): Double {
 
 internal data class TripSettings(
     val ve: Double?, val price: Double?, val co2: Double?, val ratios: List<Double>,
-    val mass: Double?, val rolling: Double?, val efficiency: Double?
+    val mass: Double?, val rolling: Double?, val efficiency: Double?, val correction: Double? = null
 )
 
 internal fun tripReport(file: File, settings: TripSettings): String {
@@ -192,6 +193,12 @@ internal fun tripReport(file: File, settings: TripSettings): String {
         if (modelled > 0) {
             appendLine("\nUncalibrated E20 model · VE ${settings.ve}% · ${fmt(modelled/running*100)}% coverage")
             appendLine("Fuel · ${fmt(fuel.sum())} L including ${fmt(fuel[0]*1000)} ml stopped")
+            settings.correction?.let { k ->
+                val adjusted = fuel.sum() * k
+                appendLine("Tank-adjusted model · ${fmt(adjusted)} L across covered intervals")
+                if (adjusted > 0 && km.sum() > 0) appendLine("Tank-adjusted economy · ${fmt(km.sum()/adjusted)} km/L")
+                settings.price?.let { appendLine("Tank-adjusted cost · ₹${fmt(adjusted*it)}") }
+            }
             settings.price?.let { if (stationary > 0) appendLine("Stopped · ₹${fmt(fuel[0]*it*60/stationary)}/min") }
             settings.co2?.let { appendLine("Tailpipe CO₂ · ${fmt(fuel.sum()*it)} kg") }
             if (power.isNotEmpty()) {
@@ -237,4 +244,78 @@ private fun gradeEstimate(file: File): String {
     }
     return if (grades.isEmpty()) "GPS grade unavailable · insufficient accurate elevation"
         else "GPS grade over 500 m · ${fmt(grades.min())} to ${fmt(grades.max())}% (approx.)"
+}
+
+// Speed integration uses measured elapsed time. A sparse interval contributes
+// neither distance nor moving time, so show the coverage alongside totals.
+internal fun tripSummary(file: File): List<Pair<String, String>> {
+    var first: Double? = null
+    var end = 0.0
+    class SpeedTrack(val source: String, val limit: Double) {
+        var distance = 0.0
+        var moving = 0.0
+        var covered = 0.0
+        var peak = 0.0
+        var last: Point? = null
+
+        fun add(p: Point) {
+            if (!p.v.isFinite() || p.v < 0.0) return
+            peak = maxOf(peak, p.v)
+            last?.let { prior ->
+                val dt = p.t - prior.t
+                if (dt <= 0.0) return
+                if (dt <= limit) {
+                    val speed = (prior.v + p.v) / 2
+                    distance += speed * dt / 3600
+                    covered += dt
+                    if (speed > 0) moving += dt
+                }
+            }
+            last = p
+        }
+    }
+    val obd = SpeedTrack("ECU", 10.0)
+    val gps = SpeedTrack("GPS", 3.0)
+    var rpm: Double? = null
+    var coolant: Double? = null
+    var voltage: Double? = null
+    file.enginePoints { cmd, p ->
+        if (first == null) first = p.t
+        end = p.t
+        when (cmd) {
+            "010C" -> rpm = maxOf(rpm ?: p.v, p.v)
+            "0105" -> coolant = maxOf(coolant ?: p.v, p.v)
+            "0142" -> voltage = minOf(voltage ?: p.v, p.v)
+            "010D" -> obd.add(p)
+        }
+    }
+    val start = first ?: return emptyList()
+    val route = File(file.parentFile, file.nameWithoutExtension + "-gps.csv")
+    if (route.isFile) route.forEachLine { row ->
+        val cells = row.split(',')
+        val t = cells.getOrNull(1)?.toDoubleOrNull()?.div(1000) ?: return@forEachLine
+        val speed = cells.getOrNull(4)?.toDoubleOrNull() ?: return@forEachLine
+        val accuracy = cells.getOrNull(7)?.toDoubleOrNull() ?: return@forEachLine
+        if (t in start..end && accuracy in 0.0..25.0) gps.add(Point(t, if (speed < 1.0) 0.0 else speed))
+    }
+    val track = if (gps.covered > obd.covered) gps else obd
+    fun duration(s: Double) = "%d:%02d:%02d".format(s.toLong()/3600, s.toLong()/60%60, s.toLong()%60)
+    val total = end - start
+    return buildList {
+        add("Duration" to duration(total))
+        with(track) {
+            if (covered > 0 && total > 0) {
+                add("Speed source" to source)
+                add("Speed coverage" to "${fmt(100 * covered / total)}%")
+                add("Observed distance" to "${fmt(distance)} km")
+                add("Moving time sampled" to duration(moving))
+                add("Stopped time sampled" to duration((covered - moving).coerceAtLeast(0.0)))
+                add("Sample average" to "${fmt(distance * 3600 / covered)} km/h")
+            } else add("Distance" to "Insufficient samples")
+            if (last != null) add("Peak speed" to "${fmt(peak)} km/h")
+        }
+        rpm?.let { add("Peak RPM" to fmt(it)) }
+        coolant?.let { add("Peak coolant" to "${it.toInt()} °C") }
+        voltage?.let { add("Lowest voltage" to "${fmt(it)} V") }
+    }
 }

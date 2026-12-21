@@ -29,3 +29,10 @@ internal fun olderRecords(cmd: String, data: String, source: String): List<Readi
     }
     return listOf(Reading("Unmapped reply $cmd",source,data,"hex","unscaled"))
 }
+
+// Bounded read-only coverage for the calibrated engine ECU.
+internal val extendedReads by lazy {
+    val known = (otherEngineReads + hyundaiFields.keys +
+        moduleFields.keys.filter { it.startsWith("7E0.") }.map { it.substringAfter('.') }).toSet()
+    ((0..255).map { "21" + hex(it) } + (0..63).map { "22E0" + hex(it) }).toSet() - known
+}

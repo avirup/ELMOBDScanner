@@ -689,7 +689,7 @@ Support operation without external power. Keep the display awake only while the 
 
 Use the removable holder clear of sight lines, controls, pedals and airbags. Account for direct sunlight and charging heat. A future cigarette lighter USB adapter is optional. Retain factory instruments as the primary safety reference.
 
-The ELM327 remains powered after key removal. Disconnecting Bluetooth cannot guarantee adapter sleep. Measure standby current separately. An illustrative 30 mA draw consumes 0.72 Ah/day or 5.04 Ah/week. Recommend unplugging for extended parking until standby draw is known.
+The owner normally removes the adapter between uses. Remember the paired scanner independently of the current connection. Treat unplugging as a normal disconnect, clear current engine state and offer manual reconnection without repeated idle retries. If left plugged in, the ELM327 remains powered after key removal. Disconnecting Bluetooth cannot guarantee adapter sleep. Measure standby current separately. An illustrative 30 mA draw consumes 0.72 Ah/day or 5.04 Ah/week. Recommend unplugging for extended parking until standby draw is known.
 
 ## Part XI — Testing
 

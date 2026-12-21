@@ -1,0 +1,173 @@
+package com.avirup.elmobdscanner
+
+import java.io.File
+import java.io.Writer
+
+internal data class FuelConfig(
+    val ve: Double = 80.0, val flow: Double? = null, val delay: Double = 0.0,
+    val scale: Double = 0.8192, val airFactor: Double = 1.0, val injectionFactor: Double = 1.0
+) {
+    fun encode() = listOf(ve, flow ?: "", delay, scale, airFactor, injectionFactor).joinToString("|")
+    companion object {
+        fun parse(text: String?): FuelConfig? {
+            val parts = text?.split('|') ?: return null
+            if (parts.size != 6) return null
+            fun field(i: Int, min: Double, max: Double) =
+                parts[i].toDoubleOrNull()?.takeIf { it in min..max }
+            return FuelConfig(field(0,1.0,100.0) ?: return null,
+                if (parts[1].isBlank()) null else field(1,1.0,2000.0) ?: return null,
+                field(2,0.0,5.0) ?: return null, field(3,.0001,5.0) ?: return null,
+                field(4,.1,10.0) ?: return null, field(5,.1,10.0) ?: return null)
+        }
+    }
+}
+
+internal data class FuelStats(
+    val time: Long = -1, val rate: Double? = null, val instant: Double? = null,
+    val litres: Double? = null, val idle: Double? = null, val average: Double? = null,
+    val seconds: Double = 0.0, val paired: Double = 0.0,
+    val pulse: Double? = null, val opening: Double? = null, val interval: Double? = null
+) {
+    fun fresh(now: Long) = time >= 0 && now - time in 0L..(if (pulse == null) 3000L else 5000L)
+    fun readings(source: String): List<Reading> = buildList {
+        fun addValue(label: String, v: Double?, unit: String) {
+            if (v != null) add(Reading(label, source, number(v), unit, "estimated"))
+        }
+        addValue("Fuel rate",rate,"L/h")
+        addValue("Instant economy",instant,"km/L")
+        addValue("Average economy",average,"km/L")
+        addValue("Fuel used",litres,"L")
+        addValue("Idle fuel",idle,"L")
+        addValue("Coverage",seconds,"s")
+        addValue("Paired coverage",paired,"s")
+        addValue("Candidate pulse",pulse,"ms")
+        addValue("Opening per injector",opening,"s")
+        addValue("2102 interval",interval,"s")
+    }
+}
+
+private class FuelTotal(val injector: Boolean) {
+    var stats = FuelStats()
+    private var speed: Double? = null
+    private var duty = 0.0
+    private var distance = 0.0
+    private var pairedLitres = 0.0
+    fun gap() {
+        stats = stats.copy(time = -1, rate = null, instant = null, pulse = null, interval = null)
+    }
+    fun sample(t: Long, kph: Double?, rate: Double?, pulse: Double? = null, fraction: Double = 0.0) {
+        val last = stats
+        val elapsed = if (last.time >= 0) (t - last.time) / 1000.0 else null
+        val dt = elapsed?.takeIf { it > 0 && it <= if (injector) 7.0 else 4.0 } ?: 0.0
+        val amount = ((last.rate ?: 0.0) + (rate ?: 0.0)) * dt / 7200.0
+        val oldSpeed = speed
+        val paired = if (oldSpeed != null && kph != null) {
+            distance += (oldSpeed + kph) * dt / 7200.0
+            pairedLitres += amount
+            dt
+        } else 0.0
+        val covered = last.seconds + dt
+        val hasFuel = rate != null && covered > 0
+        stats = FuelStats(t, rate,
+            if (kph != null && kph > 0 && rate != null && rate > 0) kph/rate else null,
+            if (hasFuel) (last.litres ?: 0.0) + amount else null,
+            if (hasFuel && last.paired + paired > 0) (last.idle ?: 0.0) +
+                (if (oldSpeed == 0.0 && kph == 0.0) amount else 0.0) else null,
+            if (pairedLitres > 0) distance / pairedLitres else null,
+            covered, last.paired + paired, pulse,
+            if (injector && covered > 0) (last.opening ?: 0.0) + (duty + fraction)*dt/2 else null,
+            if (injector) elapsed else null)
+        speed = kph
+        duty = fraction
+    }
+}
+
+// Only actual samples advance each integral. 2102 never gets repeated at the RPM rate.
+internal class FuelEngine(val config: FuelConfig) {
+    private val air = FuelTotal(false)
+    private val inj = FuelTotal(true)
+    val density get() = air.stats
+    val injection get() = inj.stats
+    private val inputs = mutableMapOf<String,Pair<Long,Double>>()
+    private var wordTime = -1L
+    private var word = 0
+    private var count = 0
+    fun gap() {
+        inputs.clear()
+        count = 0
+        air.gap()
+        inj.gap()
+    }
+    fun accept(t: Long, cmd: String, source: String, signal: String, value: String, quality: String): String? {
+        if (cmd == "2102" && (source == "Unknown" || (source == "7E8" && value.isEmpty()))) {
+            count = 0
+            inj.gap()
+            return null
+        }
+        if (source != "7E8") return null
+        fun current(key: String, age: Long) = inputs[key]?.takeIf { t - it.first in 0..age }?.second
+        val speed = current("010D", 3000)
+        if (cmd == "2102" && quality == "unscaled" && signal.startsWith("Injection word ")) {
+            val n = value.toIntOrNull() ?: return null
+            if (signal == "Injection word 1") { wordTime = t; word = n; count = 0 }
+            if (wordTime != t || n != word || signal != "Injection word ${count+1}") {
+                count = 0; inj.gap(); return null
+            }
+            if (++count != 3) return null
+            val rpm = current("010C", 2000)
+            val pulse = n * config.scale
+            // Zero also occurs at idle. Treat it as unknown until fuel cut is independently confirmed.
+            if (rpm == null || rpm <= 0 || rpm > 9000 || pulse <= config.delay || pulse > 40 || pulse*rpm > 120000) {
+                inj.gap(); return null
+            }
+            val fraction = rpm * (pulse - config.delay) / 120000.0
+            inj.sample(t,speed,config.flow?.let { fraction * 3 * it * .06 * config.injectionFactor },pulse,fraction)
+            return "Injector"
+        }
+        if (quality != "valid" || cmd !in inputsWanted) return null
+        val v = value.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+        inputs[cmd] = t to v
+        if (cmd != "010C" && cmd != "010B") return null
+        val rpm = current("010C",2000) ?: return null
+        if (rpm <= 0) { gap(); return null }
+        val map = current("010B",3000) ?: return null
+        val iat = current("010F",60000) ?: return null
+        if (map !in 1.0..120.0 || iat !in -40.0..150.0 || rpm > 9000) return null
+        val rho = map / (.28705 * (iat + 273.15))
+        air.sample(t,speed,rho * .000814 * rpm * 30 * config.ve / 100 / 13.5 / .75 * config.airFactor)
+        return "Speed-density"
+    }
+    fun result(source: String) = if (source == "Injector") injection else density
+    companion object {
+        private val inputsWanted = setOf("010B","010C","010D","010F")
+    }
+}
+
+// Recalculate older logs from original samples only, ignoring any previously computed values.
+internal fun replayFuel(file: File, config: FuelConfig, out: Writer? = null): FuelEngine {
+    val engine = FuelEngine(config)
+    out?.write("elapsed_ms,model,rate_lph,instant_kml,average_kml,litres,idle_litres,covered_s,paired_s,pulse_ms,open_s_per_injector,interval_s,ve_pct,flow_cc_min,delay_ms,ms_per_count,air_factor,injection_factor\n")
+    var start = -1L
+    var last = -1L
+    val markers = File(file.parentFile?.parentFile,"diagnostic-reports/${file.nameWithoutExtension}-events.csv")
+    val gaps = if (markers.isFile) markers.readLines().filter { it.endsWith("\"Scanner gap\"") || it.endsWith("Scanner gap") }
+        .mapNotNull { it.split(',').getOrNull(1)?.toLongOrNull() }.sorted() else emptyList()
+    var i = 0
+    file.forEachLine { line ->
+        if (!line.startsWith("\"20")) return@forEachLine
+        val r = line.split("\",\"",limit=11)
+        if (r.size != 11) return@forEachLine
+        val t = r[2].toLongOrNull() ?: return@forEachLine
+        if (start < 0) start = r[1].toLongOrNull() ?: t
+        if (t < last) return@forEachLine
+        while (i < gaps.size && gaps[i] <= t) { engine.gap(); i++ }
+        if (last >= 0 && t-last > 8000) engine.gap()
+        last = t
+        val model = engine.accept(t,r[4],r[5],r[6],r[7],r[9]) ?: return@forEachLine
+        if (out != null) with(engine.result(model)) {
+            out.write("${t-start},$model," + listOf(rate,instant,average,litres,idle,seconds,paired,pulse,opening,interval)
+                .joinToString(",") { it?.let(::number).orEmpty() } + "," + config.encode().replace('|',',') + "\n")
+        }
+    }
+    return engine
+}

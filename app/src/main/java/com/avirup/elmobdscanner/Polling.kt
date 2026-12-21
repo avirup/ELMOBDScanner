@@ -14,7 +14,7 @@ enum class Profile(val title: String, val weights: Map<String, Double>) {
 
 internal val snapshotCommands = setOf("0113", "011C", "0121", "0130", "0131")
 
-internal class Polling(commands: List<String>, profile: Profile) {
+internal class Polling(commands: List<String>, profile: Profile, visible: Set<String> = emptySet()) {
     private class Slot(val command: String, val weight: Double) {
         var credit = 0.0
         var failures = 0
@@ -22,14 +22,18 @@ internal class Polling(commands: List<String>, profile: Profile) {
         var sampled = false
     }
 
-    private val background = commands.filter { it !in profile.weights && it !in snapshotCommands }
+    // In dashboard preview, favour speed and RPM and reserve slots for visible widgets.
+    // Actual recordings keep the selected profile's original weights.
+    private val weights = if (visible.isEmpty()) profile.weights else
+        visible.associateWith { 0.35 } + mapOf("010C" to 2.0, "010D" to 1.6, "010B" to 0.8)
+    private val background = commands.filter { it !in weights && it !in snapshotCommands }
     private val slots = commands.associateWith {
-        Slot(it, profile.weights[it] ?: (0.2 / background.size.coerceAtLeast(1)))
+        Slot(it, weights[it] ?: (0.2 / background.size.coerceAtLeast(1)))
     }
     private var turn = 0
 
-    fun next(now: Long): String? {
-        val available = slots.values.filter { now >= it.retryAt }
+    fun next(now: Long, allowed: (String) -> Boolean = { true }): String? {
+        val available = slots.values.filter { now >= it.retryAt && allowed(it.command) }
         // Interleave first readings instead of blocking fast signals behind a full scan.
         val fresh = available.firstOrNull { !it.sampled && it.failures == 0 }
         if (turn++ % 4 == 0 && fresh != null) return fresh.command

@@ -98,3 +98,33 @@ Record the build, phone, conditions, outcome and any unresolved issue in brief n
 | 6 | Compare historical summaries and maintenance trends with the original trip data |
 
 Keep diagnostics read-only throughout. Never clear codes during verification. ABS, airbags, EPS, BCM, individual misfire counters and proprietary access remain outside the initial scope.
+
+
+## Alpha 19 · Parked reliability checks
+
+Park outdoors in neutral with the parking brake set. Use a charged phone and avoid prolonged accessory loads. Keep all interaction with the phone and scanner stationary.
+
+- [ ] Start a Driving recording, allow notifications and verify the recording notification. Lock the phone for two minutes, then check that RPM timestamps continue through the lock interval.
+- [ ] Enable GPS with precise access and repeat outdoors. Inspect the GPS companion CSV separately for gaps.
+- [ ] While parked, briefly disable and restore phone Bluetooth. Confirm the same recording continues after discovery, the event CSV marks the gap and no readings are invented during the outage.
+- [ ] With the scanner unavailable, check that retries end and the partial session is available. Confirm no indefinite search after unplugging.
+- [ ] Verify notification Stop and save, manual restart and preservation of older recordings. Test optional auto-start on a fresh connection. Avoid deliberately stalling the engine.
+- [ ] If the ECU remains awake after engine shutdown, check the selected stationary grace period. If the ECU goes silent, expect the interruption path instead.
+- [ ] Enable optional motion compression. Check both single and combined exports. Review background activity and battery restrictions on Realme UI if screen-off logging stops.
+
+
+## Alpha 20 · Dashboard and 2104
+
+- [ ] While parked, check each style in portrait and landscape. Resize one widget and check that the other orientation is unchanged. Reopen the app and confirm persistence.
+- [ ] Start a Fuel analysis recording with Hyundai comparison and raw storage. Open Dashboard, rotate, then return to Live data. Confirm the same elapsed time and one saved recording. Verify that stale signals clear and editing is unavailable during recording.
+- [ ] Log blower-only and AC-on/off intervals with markers. Compare 2104 b4 against MAP, RPM and controls. Compare the observed interval with the older 16.2 s median and check coverage of the other nine blocks.
+- [ ] Use a passenger or a saved drive to validate stable gear ratios. Do not adjust settings while moving. Check the provisional fifth ratio of 32 rpm per km/h at multiple steady speeds.
+
+
+### Phase 3B validation
+
+The December 20 drive had the cabin blower on speed 1 with an uncertain switch-off near the end. Low beams were on with occasional high beams. Do not label the final section as a known unloaded baseline.
+
+- [ ] Compare 2104 byte index 4 against observed radiator fan and compressor cycles while parked. The current hypotheses are 00 for neither, 20 for fan only and 27 for both (hex). Keep the blower fixed while changing AC and record switch times separately from actual compressor cycling.
+- [ ] Check that unknown states display a dash and that gaps do not add activity time. Compare duty against covered time.
+- [ ] Review the traffic recording for near-stall markers at 536 and 494 rpm and eight voltage dip events. Use saved data to check these thresholds without inducing stalls.

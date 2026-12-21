@@ -4,7 +4,15 @@ import java.io.IOException
 import java.io.Writer
 
 internal val observedBlocks = setOf("2101", "2102", "2105", "2113", "2114")
+// Keep unmapped replies on the legacy hex decoder, separate from known field layouts.
+internal val researchBlocks = setOf("2103", "2104", "2110", "2111", "2112")
+internal val driveBlocks = observedBlocks + researchBlocks
+// Keep 2104 at one third, reserve another third for injection, and rotate every other block.
+internal val blockCycle = listOf("2101","2103","2101","2110","2111","2101","2112","2114","2101","2105","2113")
+    .flatMap { listOf("2104",it,"2102") }
+
 internal val comparisonRefs = mapOf(
+    "2104" to listOf("010B"),
     "2101" to listOf("010C", "010B", "0142", "0105", "010F"),
     "2102" to listOf("0114", "010D", "0106", "012E", "0103"),
     "2105" to listOf("0104"), "2113" to listOf("010E"), "2114" to listOf("0111")
@@ -41,7 +49,7 @@ internal fun blockData(cmd: String, raw: String): String? {
     return replyData(raw,"7E8","61"+cmd.drop(2))?.takeIf { it.isNotEmpty() }
 }
 
-internal val Transaction.received get() = if (command in observedBlocks)
+internal val Transaction.received get() = if (command in driveBlocks)
     blockData(command,raw) != null else samples.any { it.quality == "valid" }
 
 // Wide, lossless byte table plus a timestamped comparison against the most recent
@@ -110,7 +118,7 @@ internal fun recordEon(commands: List<String>, profile: Profile, compare: Boolea
             }
         }
         if (compare) status(if (addressed) "Recording · standard + Hyundai" else "Recording · standard only (comparison unavailable)")
-        val cycle = List(10) { if (it%2 == 0) "2101" else "2102" } + listOf("2114","2105","2113")
+        val researchRefs = listOf("010C", "010D", "0104", "0111", "010B")
         val index = mutableMapOf<String,Int>()
         val misses = mutableMapOf<String,Int>()
         var turn = 0
@@ -120,9 +128,9 @@ internal fun recordEon(commands: List<String>, profile: Profile, compare: Boolea
             if (cmd == null) { Thread.sleep(100); continue }
             poll.accept(request(cmd,"live"))
             if (!addressed || stopped() || ++turn % 4 != 0) continue
-            val block = cycle[step++ % cycle.size]
-            if ((misses[block] ?: 0) >= 3) continue
-            val options = comparisonRefs.getValue(block).filter { it in commands }
+            val block = blockCycle[step++ % blockCycle.size]
+            if (block !in researchBlocks && (misses[block] ?: 0) >= 3) continue
+            val options = (if (block == "2102") listOf("010C","010D","010C","0114","010C","0106","010C","012E","010C","0103") else comparisonRefs[block] ?: researchRefs).filter { it in commands }
             if (options.isNotEmpty()) {
                 val i = index.getOrDefault(block,0)
                 val ref = options[i % options.size]
@@ -137,6 +145,10 @@ internal fun recordEon(commands: List<String>, profile: Profile, compare: Boolea
                 status("Recording · standard only (Hyundai replies lost)")
             }
         }
+    } catch (e: TransportLost) {
+        // A new socket is reset by discovery. Never send another command on a lost prompt.
+        addressed = false
+        throw e
     } finally {
         restore()
     }

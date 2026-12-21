@@ -103,7 +103,7 @@ private fun differences(old: String, data: String): String {
     }.joinToString(", ").ifEmpty { "Unchanged" }
 }
 
-internal class ExperimentalRun(val test: Experiment, private val previous: Map<String,String>) {
+internal class ExperimentalRun(val test: Experiment, private val previous: Map<String,String>, private val extended: Boolean = false) {
     private var header = "7E0"
     private var active = test
     val stage get() = "${active.name}-$header"
@@ -233,7 +233,7 @@ internal class ExperimentalRun(val test: Experiment, private val previous: Map<S
             service == "06" -> monitorTests(cmd.drop(2), data, source)
             bytes.all { it == 255 } || bytes.all { it == 0 } -> unavailable("Blank block")
             header == "7E0" && cmd in observedBlocks -> eonFields(cmd,bytes)
-            header == "7E0" && cmd in otherEngineReads -> olderRecords(cmd,data,source)
+            header == "7E0" && (cmd in otherEngineReads || (extended && cmd in extendedReads)) -> olderRecords(cmd,data,source)
             else -> fields.orEmpty().mapNotNull { it.decode(bytes, source) }
         }.ifEmpty { unavailable("No matching fields") }
         current[key] = data
@@ -244,6 +244,8 @@ internal class ExperimentalRun(val test: Experiment, private val previous: Map<S
     fun capture(stopped: () -> Boolean, ask: (String) -> Transaction): String {
         val details = StringBuilder()
         val overview = StringBuilder()
+        val found = mutableListOf<String>()
+        val outcomes = linkedMapOf<String,Int>()
         var total = 0
         var usable = 0
         val groups = if (test == Experiment.All)
@@ -252,6 +254,11 @@ internal class ExperimentalRun(val test: Experiment, private val previous: Map<S
         fun report(reason: String) = buildString {
             appendLine("$reason · ${test.title} · $usable/$total data replies")
             appendLine("Counts include experimental and raw values. Missing replies are inconclusive.")
+            if (extended) {
+                appendLine("Extra engine reads · ${outcomes.values.sum()}/${extendedReads.size} attempted")
+                appendLine("Nonblank unmapped replies · ${found.joinToString().ifEmpty { "none" }}")
+                appendLine(outcomes.entries.joinToString { "${it.key} ${it.value}" })
+            }
             append(overview)
             if (additional.isNotEmpty()) appendLine("Unadvertised responses · ${additional.joinToString()}")
             if (codes.size >= 8) appendLine("Extended detail limited to eight DTCs.")
@@ -261,9 +268,15 @@ internal class ExperimentalRun(val test: Experiment, private val previous: Map<S
         fun read(cmd: String): Transaction {
             val tx = ask(cmd)
             if (cmd.startsWith("AT") || cmd == "010D" && active != Experiment.Standard) return tx
+            val extra = extended && active == Experiment.Legacy && cmd in extendedReads
+            if (extra) {
+                val quality = tx.samples.firstOrNull()?.quality ?: "Missing"
+                if (quality == "unscaled") found += cmd
+                outcomes[quality] = (outcomes[quality] ?: 0) + 1
+            }
             details.appendLine("\n$stage · $cmd")
             for (s in tx.samples) {
-                val private = cmd in privateCommands
+                val private = extra || cmd in privateCommands
                 if (s.quality == "legacy-unverified") {
                     if (s === tx.samples.first()) details.appendLine("Legacy fields retained in CSV · unverified")
                     continue
@@ -323,6 +336,7 @@ internal class ExperimentalRun(val test: Experiment, private val previous: Map<S
                     var attempted = 0
                     var decoded = 0
                     val pending = ArrayDeque(group.commands(address))
+                    if (extended && group == Experiment.Legacy) pending.addAll(extendedReads)
                     val queued = pending.toMutableSet()
                     followups.clear()
                     while (pending.isNotEmpty()) {
