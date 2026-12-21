@@ -1,5 +1,7 @@
 # ELMOBDScanner
 
+Start with the [project context and stabilization roadmap](docs/PROJECT_CONTEXT.md) for product goals, field evidence, design decisions and outstanding work.
+
 See the [Eon field findings through Alpha 26](docs/EON_FINDINGS.md) for measured polling rates, survey coverage and unresolved signals.
 
 ## Phase 4D · Unified recording and storage
