@@ -24,6 +24,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
+internal fun gearKey(link: AdapterLink, garage: Garage): String? =
+    (link.tuning?.pair?.vehicleId ?: garage.plate.takeIf { it.isNotBlank() })?.let { "verified-ratios-$it" }
+
 @Composable
 internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
     val activity = LocalContext.current as Activity
@@ -31,12 +34,9 @@ internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
     var style by remember { mutableStateOf(DashStyle.entries.find { it.name == prefs.getString("style", "") } ?: DashStyle.Digital) }
     var orientation by remember { mutableIntStateOf(prefs.getInt("orientation", 0).coerceIn(0,2)) }
     val orientations = listOf("Portrait", "Landscape", "Automatic")
-    val vehicleKey = link.tuning?.pair?.vehicleId ?: garage.plate.takeIf { it.isNotBlank() }
-    val ratioKey = vehicleKey?.let { "verified-ratios-$it" }
-    var ratioText by remember(ratioKey, link.active) {
-        mutableStateOf(ratioKey?.let { prefs.getString(it, "") }.orEmpty())
-    }
-    val ratios = remember(ratioText) { parseRatios(ratioText) ?: emptyList() }
+    val ratioKey = gearKey(link,garage)
+    val ratios = link.window.ratios
+    val ratioText = ratios.joinToString(", ")
     var menu by remember { mutableStateOf(false) }
     var calibrate by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf(false) }
@@ -266,11 +266,11 @@ internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Enter verified RPM per km/h for ${garage.plate.ifBlank { garage.name }}, starting with first gear. Leave blank to disable.")
                 OutlinedTextField(text, { text = it }, label = { Text("Ratios, separated by commas") })
-                if (ratioKey == null) Text("Without a VIN or registration, ratios apply only while this dashboard is open.")
+                if (ratioKey == null) Text("Without a VIN or registration, ratios apply until you disconnect.")
                 Text("Gear appears only when two recent RPM and speed readings agree. Verify any previous ratios before saving.")
             } }, confirmButton = {
                 TextButton(enabled = text.isBlank() || parseRatios(text) != null, onClick = {
-                    ratioText = text
+                    link.window.calibrate(parseRatios(text).orEmpty())
                     if (ratioKey != null) prefs.edit().putString(ratioKey, text).apply()
                     calibrate = false
                 }) { Text("Save") }

@@ -508,6 +508,7 @@ class AdapterLink(private val context: Context) {
                 // trials of the same command with other timing settings.
                 session?.tune?.let(memory::verified)
                 update {
+                    window.clear()
                     storageError = failed
                     polling = memory
                     evidence = prior
@@ -598,9 +599,8 @@ class AdapterLink(private val context: Context) {
         preview = null
         if (!ecuResponding || recording || scanning) return
         if (viewing) {
-            window.clear()
             preview = TunedSchedule(targets.map { "01" + hex(it) } + "ATRV", tuning, polling) { dashboardMetrics }
-            polling.snapshots.values.forEach(window::accept)
+            polling.snapshots.values.filter { it.command !in window.signals }.forEach(window::accept)
         }
         if (viewing || 12 in targets) main.post(heartbeat)
     }
@@ -797,7 +797,7 @@ class AdapterLink(private val context: Context) {
         val retainRaw = !phone || saveRaw
         main.removeCallbacks(heartbeat)
         preview = null
-        window.clear()
+        if (phone) window.startTrip() else window.clear()
         sessionBytes = 0
         phoneStatus = ""
         val responses = prompts
@@ -828,7 +828,7 @@ class AdapterLink(private val context: Context) {
         val initialSession = tuning
         val initialMemory = polling
         val cachedReadings = initialMemory.snapshots.values.toList()
-        if (phone) cachedReadings.forEach(window::accept)
+        if (phone) cachedReadings.filter { it.command !in window.signals }.forEach(window::accept)
         val batch = Observations(initialSession?.pair?.ecu,evidence)
         val stream = DerivedStream()
         val initialCycle = cycle
@@ -984,8 +984,8 @@ class AdapterLink(private val context: Context) {
                             val samples=transaction.samples
                             val persisted = if (retainRaw) transaction else transaction.copy(raw = "")
                             persisted.appendTo(writer, if (end > deadlineMs) "$stage-late" else if (wire!=command) "$stage-$wire" else stage)
-                            val derived = if (phone && stage == "live") stream.accept(transaction) else null
-                            derived?.appendTo(writer,"calculated-v1")
+                            val derived = if (phone && stage == "live") stream.process(transaction,true) else emptyList()
+                            derived.forEach { it.appendTo(writer,"calculated-v1") }
                             val alternatives = if (phone && compare && useEon && stage == "hyundai-live")
                                 Definitions.alternatives(transaction) else emptyList()
                             if (fuel != null && stage != "setup" && stage != "diagnostic-live") {
@@ -1027,7 +1027,7 @@ class AdapterLink(private val context: Context) {
                                 if (!phone && !marked) window.accept(transaction)
                                 if ((phone || marked) && stage != "setup" && stage != "diagnostic-live") {
                                     window.accept(transaction)
-                                    derived?.let(window::accept)
+                                    derived.forEach(window::accept)
                                     alternatives.forEach(window::alternative)
                                     updateEngine(transaction)
                                     live = live + (command to transaction)
@@ -1203,6 +1203,7 @@ class AdapterLink(private val context: Context) {
                     stopping = false
                     benchmarking = false
                     diagnosing = false
+                    window.finishDiagnostics()
                     resetPreview()
                     if (phase != null) {
                         lastDiagnostics = result
@@ -1269,6 +1270,7 @@ class AdapterLink(private val context: Context) {
                         }
                         reconnecting = false
                         liveSession = false
+                        window.endTrip()
                         recovery = null
                         recording = false
                         stopping = false

@@ -1,6 +1,9 @@
 package com.avirup.elmobdscanner
 
 import android.graphics.Paint
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -28,22 +31,13 @@ internal fun AdapterLink.stationaryForEdit(now: Long): Boolean {
     return ecuResponding && speed.fresh(now, 2500) && speed.current.toDoubleOrNull() == 0.0
 }
 
-private fun AdapterLink.gear(now: Long, ratios: List<Double>): String {
-    val rpm = window.signals["010C"]
-    val speed = window.signals["010D"]
-    val unknown = "—"
-    if (rpm == null || speed == null || speed.source != rpm.source || !rpm.fresh(now, 2000) || !speed.fresh(now, 2000)) return unknown
-    val recent = speed.points.takeLast(2)
-    if (recent.size != 2 || now - recent.first().ms > 4000) return unknown
-    val gears = recent.map { point ->
-        val paired = rpm.points.minByOrNull { abs(it.ms - point.ms) } ?: return unknown
-        if (abs(paired.ms - point.ms) > 800) return unknown
-        matchedGear(paired.value, point.value, ratios) ?: return unknown
-    }
-    val g = gears.last()
-    val revs = rpm.current.toDouble()
-    if (gears.first() != g || matchedGear(revs, speed.current.toDouble(), ratios) != g) return unknown
-    return g.toString()
+private val Metric.transitionMs get() = when (this) {
+    Metric.Rpm -> 160
+    Metric.Speed -> 220
+    Metric.Throttle -> 120
+    Metric.Coolant -> 500
+    Metric.Voltage, Metric.Adapter -> 320
+    else -> 180
 }
 
 @Composable
@@ -61,13 +55,29 @@ internal fun InstrumentFace(tile: Tile, style: DashStyle, link: AdapterLink, gar
         else -> style.accent
     })
     val m = tile.metric
-    val available = m.available(link.selectable, ratios.isNotEmpty(), !link.active) && (m != Metric.Distance || link.liveSession)
+    val available = m.available(link.selectable, ratios.isNotEmpty(), !link.active)
     val signal = if (available) link.window.signals[m.command] else null
-    val connected = available && link.active && link.ecuResponding && !link.reconnecting
     val age = outputs[m.command]?.expiryMs ?: 0L
-    val value = signal?.takeIf { connected && it.fresh(now, age) }?.current?.toDoubleOrNull()
-    val ratio = value?.let { ((it - m.low) / (m.high - m.low)).coerceIn(0.0, 1.0).toFloat() }
-    val gear = if (connected && m == Metric.Gear) link.gear(now, ratios) else null
+    val status = when {
+        m == Metric.Clock || m == Metric.Vehicle || m == Metric.Duration -> null
+        m == Metric.Gear && ratios.isEmpty() -> "Calibrate gear"
+        link.reconnecting -> "Reconnecting"
+        !link.active -> "Disconnected"
+        link.scanning -> "Scanning"
+        !link.ecuResponding -> "ECU offline"
+        !available -> "Unavailable"
+        m.command in tripOnly && !link.liveSession -> "Record trip"
+        signal == null -> "Waiting"
+        else -> signal.status(now,age)
+    }
+    val value = signal?.takeIf { status == null }?.current?.toDoubleOrNull()
+    val target = value?.let { ((it - m.low) / (m.high - m.low)).coerceIn(0.0, 1.0).toFloat() }
+    // Only the drawing phase observes animation frames. Dropping the state on
+    // invalidation also prevents a fake sweep from zero when data returns.
+    val motion = if (target != null && (tile.kind == Instrument.Dial || tile.kind == Instrument.Strip))
+        key(m,signal?.source) {
+            animateFloatAsState(target,tween(m.transitionMs,easing=LinearEasing),label="Gauge position")
+        } else null
     val label = when (m) {
         Metric.Vehicle -> garage.name
         Metric.Clock -> android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date())
@@ -75,11 +85,12 @@ internal fun InstrumentFace(tile: Tile, style: DashStyle, link: AdapterLink, gar
             val t = ((now - link.startedAt) / 1000).coerceAtLeast(0)
             "%02d:%02d:%02d".format(t / 3600, t / 60 % 60, t % 60)
         } else "—"
-        Metric.Gear -> gear ?: "—"
+        Metric.Gear -> value?.toInt()?.toString() ?: "—"
         else -> value?.let { "%.${m.decimals}f".format(Locale.US, it) } ?: "—"
     }
     val sport = style == DashStyle.Sport
-    Canvas(modifier.semantics { contentDescription = "${m.label} $label ${m.unit}" }) {
+    Canvas(modifier.semantics { contentDescription = "${m.label} ${status ?: label} ${m.unit}" }) {
+        val ratio = motion?.value ?: target
         val w = size.width
         val h = size.height
         val d = min(w,h)
@@ -93,8 +104,7 @@ internal fun InstrumentFace(tile: Tile, style: DashStyle, link: AdapterLink, gar
         }
         val title = when {
             m == Metric.Vehicle -> garage.plate
-            m == Metric.Gear && ratios.isEmpty() -> "CALIBRATE GEAR"
-            !available -> "UNAVAILABLE"
+            status != null -> status.uppercase()
             else -> m.label.uppercase()
         }
         val styleOfFace = if (m.numeric) tile.kind else Instrument.Number
@@ -139,7 +149,7 @@ internal fun InstrumentFace(tile: Tile, style: DashStyle, link: AdapterLink, gar
                         text(tick,p.x,p.y,d*.068f,if (ink == red) red else white,d*.15f)
                     }
                 }
-                text(if(m == Metric.Rpm) "×1000 rpm" else m.label + " " + m.unit,center.x,center.y+d*.125f,d*.047f,muted,d*.44f)
+                text(status?.uppercase() ?: if(m == Metric.Rpm) "×1000 rpm" else m.label + " " + m.unit,center.x,center.y+d*.125f,d*.047f,muted,d*.44f)
                 text(label,center.x,center.y+d*.276f,d*.17f,white,d*.46f)
                 // The needle and hub are painted last, above numerals and ticks.
                 if (ratio != null) {
@@ -184,7 +194,7 @@ internal fun InstrumentFace(tile: Tile, style: DashStyle, link: AdapterLink, gar
                     }
                     text(s,w*(.04f+.92f*i/n),h*.13f,h*.16f,if (m == Metric.Rpm && i >= 6) red else muted,w*.08f,sport)
                 }
-                text(if(m == Metric.Rpm) "RPM ×1000" else title,w*.24f,h*.75f,h*.21f,muted,w*.42f)
+                text(if(m == Metric.Rpm && status == null) "RPM ×1000" else title,w*.24f,h*.75f,h*.21f,muted,w*.42f)
                 text("$label ${m.unit}",w*.74f,h*.75f,h*.34f,accent,w*.46f,sport)
             }
             Instrument.Trend -> {
@@ -225,7 +235,7 @@ internal fun InstrumentFace(tile: Tile, style: DashStyle, link: AdapterLink, gar
                     sportGear -> h*.4f
                     else -> h*.615f
                 }, if(hero) h*.96f else h*.62f,ink,w*numberWidth,sport)
-                if (hero) text(m.unit,w*.5f,h*.895f,h*.117f,muted)
+                if (hero) text(status?.uppercase() ?: m.unit,w*.5f,h*.895f,h*.117f,muted)
                 else if (hasUnit) text(m.unit,w*.85f,h*.69f,h*.205f,accent,w*.21f)
 
             }

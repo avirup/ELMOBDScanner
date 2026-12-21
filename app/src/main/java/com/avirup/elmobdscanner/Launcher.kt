@@ -151,6 +151,11 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
         mutableStateOf((stored.mapNotNull { key -> tiles.find { it.name == key } } + tiles).distinct())
     }
     val garage = remember { Garage(context) }
+    val ratioKey = gearKey(link, garage)
+    LaunchedEffect(ratioKey, link.active, link.tuning) {
+        val text = ratioKey?.let { context.getSharedPreferences("dashboard",0).getString(it,"") }.orEmpty()
+        link.window.calibrate(parseRatios(text).orEmpty())
+    }
     val destinations = listOf("Home", "Dashboard", "Live data", "Recordings", "Vehicle") + if (BuildConfig.DIAGNOSTICS) listOf("Diagnostics") else emptyList()
     var startup by remember { mutableStateOf(prefs.getString("startup", "Home")?.let(::migrate)?.takeIf { it in destinations } ?: "Home") }
     var awake by remember { mutableStateOf(prefs.getBoolean("awake", true)) }

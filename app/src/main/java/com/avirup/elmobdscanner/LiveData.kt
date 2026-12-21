@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -57,6 +58,7 @@ private class DisplayPrefs(context: Context) {
     var order by mutableStateOf(load("order"))
     var hidden by mutableStateOf(load("hidden"))
     var pins by mutableStateOf(load("pins"))
+    var selected by mutableStateOf(load("selected"))
     var graphs by mutableStateOf(if (prefs.contains("graphs")) load("graphs") else
         listOf("010C", "010D"))
 
@@ -64,6 +66,7 @@ private class DisplayPrefs(context: Context) {
         prefs.edit().putString("order", order.joinToString(","))
             .putString("hidden", hidden.joinToString(","))
             .putString("pins", pins.joinToString(","))
+            .putString("selected", selected.joinToString(","))
             .putString("graphs", graphs.joinToString(",")).apply()
     }
 }
@@ -82,10 +85,11 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
     var panel by rememberSaveable { mutableStateOf("") }
     val prefs = remember { DisplayPrefs(context) }
     val connected = link.active && link.ecuResponding && link.targets.isNotEmpty()
-    val available = remember(link.selectable, link.liveSession, link.active) {
+    val calibrated = link.window.ratios.isNotEmpty()
+    val available = remember(link.selectable, link.liveSession, link.active, calibrated) {
         val commands = (if (link.active) link.selectable else names.keys.toList()).map { "01" + hex(it) } + "ATRV"
         displaySignals(commands) + calculated.values.filter {
-            it.request != "GEAR" && (it.request != "DIST" || link.liveSession) && commands.containsAll(it.dependencies)
+            (it.request != "GEAR" || calibrated) && (it.request !in tripOnly || link.liveSession) && commands.containsAll(it.dependencies)
         }.map { it.request }
     }
     val ordered = (prefs.order + available).distinct().filter { it in available }.sortedBy { it !in prefs.pins }
@@ -93,8 +97,12 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
         link.viewLive(true)
         onDispose { link.viewLive(false) }
     }
-    LaunchedEffect(available, prefs.pins, prefs.hidden, prefs.graphs, tab) {
-        val demand = if (tab == 1) prefs.graphs else prefs.pins - prefs.hidden.toSet()
+    val listState = rememberLazyListState()
+    val visibleRows by remember { derivedStateOf {
+        listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.toSet()
+    } }
+    LaunchedEffect(available, prefs.pins, prefs.hidden, prefs.graphs, prefs.selected, tab, visibleRows) {
+        val demand = if (tab == 1) prefs.graphs else (visibleRows + prefs.pins + prefs.selected) - prefs.hidden.toSet()
         link.dashboardPreview(demand.filter { it in available }.flatMap { outputs.getValue(it).dependencies }.toSet())
     }
     fun back() { if (panel.isNotEmpty()) panel = "" else home() }
@@ -132,7 +140,11 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
                 }
             }
             if (!connected && !busy) {
-                Text(if (link.scanning) "Checking ECU…" else "Connect the scanner and ECU from Home.",
+                Text(when {
+                    link.scanning -> "Checking ECU…"
+                    link.active -> "ECU unavailable"
+                    else -> "Disconnected · Connect the scanner from Home."
+                },
                     Modifier.padding(vertical = 12.dp), color = colors.onSurfaceVariant)
             }
             key(tab) {
@@ -143,16 +155,21 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
                         Text("Parameter", Modifier.weight(1f), style = type.labelMedium)
                         Text("60 s", Modifier.width(56.dp), style = type.labelMedium)
                         Text("Now", Modifier.width(76.dp), textAlign = TextAlign.End, style = type.labelMedium)
-                        Text("Min / Max", Modifier.width(82.dp), textAlign = TextAlign.End, style = type.labelMedium)
+                        Text("Min / Avg / Max", Modifier.width(100.dp), textAlign = TextAlign.End, style = type.labelMedium)
                     }
                     val now = clock()
-                    LazyColumn(Modifier.weight(1f)) {
+                    LazyColumn(Modifier.weight(1f), state=listState) {
                         if (ids.isEmpty()) item { Text("Select parameters to display.") }
                         items(ids, key = { it }) { id ->
                             val signal = link.window.signals[id] ?: Signal(signalName(id))
                             val expiry = outputs.getValue(id).expiryMs
-                            val fresh = connected && !link.reconnecting && now - signal.updated <= expiry
-                            SignalRow(if (fresh) signal else signal.copy(current = "—"), tab == 1, now)
+                            val status = when {
+                                link.reconnecting -> "Reconnecting"
+                                !link.active -> "Disconnected"
+                                !connected -> "ECU offline"
+                                else -> signal.status(now,expiry)
+                            }
+                            SignalRow(signal, tab == 1, now, status, id == "GEAR", expiry)
                             HorizontalDivider()
                         }
                     }
@@ -271,9 +288,10 @@ private fun DisplayEditor(ids: List<String>, prefs: DisplayPrefs, graphs: Boolea
                 prefs.order = emptyList()
                 prefs.hidden = emptyList()
                 prefs.pins = emptyList()
+                prefs.selected = emptyList()
                 prefs.save()
             }) { Text("Restore default order") }
-            Text("Display changes leave recording priorities unchanged.", style = MaterialTheme.typography.bodySmall)
+            Text("Visible, pinned and explicitly enabled readings get priority. The Graphs tab prioritizes selected graphs.", style = MaterialTheme.typography.bodySmall)
         }
         items(ids, key = { it }) { id ->
             val name = signalName(id)
@@ -283,6 +301,7 @@ private fun DisplayEditor(ids: List<String>, prefs: DisplayPrefs, graphs: Boolea
             } else Column {
                 ToggleRow(name, id !in prefs.hidden, true) {
                     prefs.hidden = prefs.hidden.toggle(id)
+                    prefs.selected = if (id in prefs.hidden) prefs.selected - id else (prefs.selected + id).distinct()
                     prefs.save()
                 }
                 Row {
@@ -312,21 +331,22 @@ private fun DisplayEditor(ids: List<String>, prefs: DisplayPrefs, graphs: Boolea
 private fun Double.short() = "%.2f".format(Locale.US, this).trimEnd('0').trimEnd('.')
 
 @Composable
-private fun SignalRow(signal: Signal, full: Boolean, now: Long) {
+private fun SignalRow(signal: Signal, full: Boolean, now: Long, status: String?, gear: Boolean, expiry: Long) {
     val type = MaterialTheme.typography
-    val value = signal.current.toDoubleOrNull()?.short()
+    val value = signal.current.toDoubleOrNull()?.takeIf { status == null }?.short()
+    val mean = if (gear) "—" else signal.average?.short() ?: "—"
     val low = signal.low?.short() ?: "—"
     val high = signal.high?.short() ?: "—"
-    if (full || value == null) {
+    if (full || (value == null && signal.count == 0L)) {
         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
             Text(signal.name, color = colors.onSurfaceVariant)
-            Text(if (value != null) "$value ${signal.unit}" else signal.current,
+            Text(if (value != null) "$value ${signal.unit}" else status ?: signal.current,
                 style = if (value != null) type.headlineSmall else type.bodyMedium)
             if (full && signal.points.isNotEmpty()) {
-                Trace(signal.points, now, Modifier.fillMaxWidth().height(118.dp))
+                Trace(signal.points, now, expiry, Modifier.fillMaxWidth().height(118.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("−60 s", style = type.bodySmall)
-                    Text("Min $low · Max $high", style = type.bodySmall)
+                    Text(if (gear) "Min $low · Max $high" else "Min $low · Avg $mean · Max $high", style = type.bodySmall, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
                     Text("Now", style = type.bodySmall)
                 }
             }
@@ -335,27 +355,29 @@ private fun SignalRow(signal: Signal, full: Boolean, now: Long) {
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(signal.name, style = type.bodyMedium)
-            Text(signal.unit, color = colors.onSurfaceVariant, style = type.bodySmall)
+            Text(status ?: signal.unit, color = if (status == null) colors.onSurfaceVariant else colors.error, style = type.bodySmall)
         }
-        Trace(signal.points, now, Modifier.width(56.dp).height(26.dp))
-        Text(value, Modifier.width(76.dp), style = type.titleLarge, textAlign = TextAlign.End)
-        Text("$low\n$high", Modifier.width(82.dp), colors.onSurfaceVariant,
+        Trace(signal.points, now, expiry, Modifier.width(56.dp).height(26.dp))
+        Text(value ?: "—", Modifier.width(76.dp), style = type.titleLarge, textAlign = TextAlign.End)
+        Text("$low\n$mean\n$high", Modifier.width(100.dp), colors.onSurfaceVariant,
             style = type.bodySmall, textAlign = TextAlign.End)
     }
 }
 
 @Composable
-private fun Trace(points: List<TrendPoint>, now: Long, modifier: Modifier) {
+private fun Trace(points: List<TrendPoint>, now: Long, expiry: Long, modifier: Modifier) {
     Canvas(modifier) {
         val end = maxOf(now, points.lastOrNull()?.ms ?: now)
         val recent = points.dropWhile { end - it.ms > 60000 }
         val low = recent.minOfOrNull { it.value } ?: return@Canvas
         val range = recent.maxOf { it.value } - low
         var previous: Offset? = null
+        var lastMs = 0L
         recent.forEach { p ->
             val y = if (range == 0.0) 0.5f else ((p.value - low) / range).toFloat()
             val pos = Offset(size.width * (1 - (end - p.ms) / 60000f), size.height * (0.92f - 0.84f * y))
-            previous?.let { drawLine(colors.primary, it, pos, 1.5.dp.toPx()) }
+            if (p.ms-lastMs <= expiry) previous?.let { drawLine(colors.primary, it, pos, 1.5.dp.toPx()) }
+            lastMs = p.ms
             previous = pos
         }
         previous?.let { drawCircle(colors.primary, 2.dp.toPx(), it) }

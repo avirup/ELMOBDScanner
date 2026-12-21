@@ -35,6 +35,10 @@ internal enum class Metric(private val fallback: String, val command: String, pr
     AirUsed("SD used", "", "L"), AirIdle("SD idle", "", "L"),
     InjRate("Inj fuel", "", "L/h"), InjNow("Inj economy", "", "km/L"), InjAvg("Inj average", "", "km/L"),
     InjUsed("Inj used", "", "L"), InjIdle("Inj idle", "", "L"), Pulse("Pulse candidate", "", "ms"),
+    Rate("Fuel rate", "015E", "L/h", high=30, decimals=2),
+    Economy("Instant mileage", "ECON", "km/L", high=50, decimals=1),
+    Average("Trip mileage", "AVG", "km/L", high=50, decimals=1),
+    Used("Fuel used", "USED", "L", high=60, decimals=3),
     Vacuum("Manifold vacuum", "VAC", "kPa", -100, 110, 1),
     Distance("Trip distance", "DIST", "km", 0, 500, 2),
     Gear("Gear", "GEAR"), Vehicle("Vehicle", ""), Clock("Time", ""), Duration("Recording", "");

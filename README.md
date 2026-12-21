@@ -2,6 +2,14 @@
 
 See the [Eon field findings through Alpha 26](docs/EON_FINDINGS.md) for measured polling rates, survey coverage and unresolved signals.
 
+## Phase 4C · Dashboard and Live Data
+
+- Dashboard layouts remain independent for each design and orientation. A widget requests the inputs it needs from the shared schedule. Removing it removes its priority boost. Background recording continues. Dial needles and segmented bars interpolate only while drawing. Numeric labels, graphs and ECU rows use the received samples.
+- Live Data prioritizes the visible rows, pins and explicitly enabled values. The Graphs tab prioritizes selected graphs. Current values show when the input is fresh. Gaps, stale inputs and failed reads have distinct states. A graph covers the last 60 seconds. Min, average and max use valid numeric samples since preview or recording started, resetting on a source change or reconnection. The average is the arithmetic mean of samples. Gear is categorical.
+- Set verified ratios under **Dashboard → Gear calibration**. Both screens require two consistent same-source speed and RPM pairs. An uncertain gear is hidden. Switching between the two screens preserves history. Starting a recording resets trip statistics while keeping fresh values visible.
+- On vehicles that report direct fuel rate (015E), instant mileage uses speed divided by L/h. At rest or zero flow the result is unavailable. Recorded fuel volume integrates consecutive readings up to four seconds apart. Trip mileage divides accumulated distance by accumulated fuel over matching intervals, including idle. Speed must come from the same responder within 1.5 seconds of each fuel reading. A disconnect breaks integration. The Eon has not advertised 015E. Its experimental models stay in diagnostic analysis.
+- For a device check, compare Dashboard before and during recording, switch designs and open Live Data, then check that one continuous trip was saved. Check both orientations and confirm that disconnected gauges clear immediately.
+
 ## Phase 4B · Adaptive polling
 
 All scanner tools are available in the demo. A single CAN responder with headers enables automatic groups of up to three standard PIDs. No benchmark or VIN is required for this. Other connections use individual requests. Group selection uses advertised measurements, dashboard and graph demand, elapsed time, observed latency and recent failures.
