@@ -74,6 +74,7 @@ internal class DriveMonitor(private val emit: (Long, String) -> Unit) {
         flags = null
     }
 
+    private var engineSource: String? = null
     fun accept(ms: Long, command: String, source: String, quality: String, value: String) {
         if (command == "2104") {
             val byte = if (source == "7E8" && quality == "unscaled") flagByte(value) else null
@@ -82,8 +83,9 @@ internal class DriveMonitor(private val emit: (Long, String) -> Unit) {
         }
         if (command != "010C" && command != "010D" && command != "0142") return
         if (quality == "derived") return
-        if (source != "7E8" && source != "Unknown") return
-        val n = if (source == "7E8" && quality == "valid") value.toDoubleOrNull()?.takeIf { it.isFinite() } else null
+        if (engineSource == null && quality == "valid") engineSource = source
+        if (source != engineSource && source != "Unknown") return
+        val n = if (source == engineSource && quality == "valid") value.toDoubleOrNull()?.takeIf { it.isFinite() } else null
         when (command) {
             "010D" -> {
                 speed = n ?: Double.NaN

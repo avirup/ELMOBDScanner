@@ -28,7 +28,7 @@ class RecordingService : Service() {
             Intent(this, RecordingService::class.java).setAction("stop"), flags)
         return Notification.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_activity)
-            .setContentTitle("Recording · ${link.profile.title}")
+            .setContentTitle("Recording trip")
             .setContentText(if (link.reconnecting) "Scanner interrupted · retrying" else link.status)
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, "Stop and save", stop).build())

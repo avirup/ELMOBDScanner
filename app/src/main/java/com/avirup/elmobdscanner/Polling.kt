@@ -1,20 +1,12 @@
 package com.avirup.elmobdscanner
 
-// Weights express relative shares of measured capacity, not guaranteed frequencies.
-enum class Profile(val title: String, val weights: Map<String, Double>) {
-    Driving("Driving", mapOf("010C" to 2.5, "010D" to 1.5, "010B" to 1.0,
-        "0142" to 0.33, "0105" to 0.2, "010F" to 0.1, "0104" to 0.2)),
-    Fuel("Fuel analysis", mapOf("010C" to 1.8, "010B" to 1.8, "010D" to 1.0,
-        "0103" to 0.4, "0111" to 0.4, "010F" to 0.2, "0106" to 0.2)),
-    Electrical("Electrical", mapOf("0142" to 2.4, "ATRV" to 2.4,
-        "010C" to 0.8, "0104" to 0.2)),
-    Engine("Engine diagnostics", mapOf("010C" to 1.3, "010B" to 0.9, "0106" to 0.9,
-        "0114" to 1.0, "010E" to 0.6, "0111" to 0.4, "012E" to 0.4, "0104" to 0.3))
+// Retain old filename suffixes for History and trip analysis.
+internal enum class Profile(val title: String) {
+    Driving("Driving"), Fuel("Fuel analysis"), Electrical("Electrical"), Engine("Engine diagnostics")
 }
 
-internal val snapshotCommands = setOf("0113", "011C", "0121", "0130", "0131")
-
-internal class Polling(commands: List<String>, profile: Profile, visible: Set<String> = emptySet()) {
+// The manual lab needs the original Fuel weights as a stable benchmark.
+internal class BenchmarkPolling(commands: List<String>) {
     private class Slot(val command: String, val weight: Double) {
         var credit = 0.0
         var failures = 0
@@ -22,10 +14,8 @@ internal class Polling(commands: List<String>, profile: Profile, visible: Set<St
         var sampled = false
     }
 
-    // In dashboard preview, favour speed and RPM and reserve slots for visible widgets.
-    // Actual recordings keep the selected profile's original weights.
-    private val weights = if (visible.isEmpty()) profile.weights else
-        visible.associateWith { 0.35 } + mapOf("010C" to 2.0, "010D" to 1.6, "010B" to 0.8)
+    private val weights = mapOf("010C" to 1.8, "010B" to 1.8, "010D" to 1.0,
+        "0103" to 0.4, "0111" to 0.4, "010F" to 0.2, "0106" to 0.2)
     private val background = commands.filter { it !in weights && it !in snapshotCommands }
     private val slots = commands.associateWith {
         Slot(it, weights[it] ?: (0.2 / background.size.coerceAtLeast(1)))
@@ -47,7 +37,7 @@ internal class Polling(commands: List<String>, profile: Profile, visible: Set<St
     }
 
     fun accept(tx: Transaction) {
-        val slot = slots.getValue(tx.command)
+        val slot = slots[tx.command] ?: return
         if (tx.samples.any { it.quality == "valid" }) {
             slot.sampled = true
             slot.failures = 0

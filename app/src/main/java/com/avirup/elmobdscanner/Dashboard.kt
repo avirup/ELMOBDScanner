@@ -31,7 +31,11 @@ internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
     var style by remember { mutableStateOf(DashStyle.entries.find { it.name == prefs.getString("style", "") } ?: DashStyle.Digital) }
     var orientation by remember { mutableIntStateOf(prefs.getInt("orientation", 0).coerceIn(0,2)) }
     val orientations = listOf("Portrait", "Landscape", "Automatic")
-    var ratioText by remember { mutableStateOf(prefs.getString("ratios", initialRatios) ?: initialRatios) }
+    val vehicleKey = link.tuning?.pair?.vehicleId ?: garage.plate.takeIf { it.isNotBlank() }
+    val ratioKey = vehicleKey?.let { "verified-ratios-$it" }
+    var ratioText by remember(ratioKey, link.active) {
+        mutableStateOf(ratioKey?.let { prefs.getString(it, "") }.orEmpty())
+    }
     val ratios = remember(ratioText) { parseRatios(ratioText) ?: emptyList() }
     var menu by remember { mutableStateOf(false) }
     var calibrate by remember { mutableStateOf(false) }
@@ -74,8 +78,12 @@ internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
         var layout by remember(layoutKey) {
             mutableStateOf(grid.decode(prefs.getString(layoutKey,null), style))
         }
-        LaunchedEffect(layout) {
-            link.dashboardPreview(layout.filter { it.metric.numeric }.map { it.metric.command }.toSet() + "010D")
+        val choices = remember(link.selectable, ratios, link.active) {
+            Metric.entries.filter { it.available(link.selectable, ratios.isNotEmpty(), !link.active) }
+        }
+        LaunchedEffect(layout, choices) {
+            val widgets = layout.map { it.metric }.filter { it in choices }
+            link.dashboardPreview(widgets.flatMap { it.dependencies }.toSet() + "010D")
         }
         var selected by remember(layoutKey, edit) { mutableIntStateOf(-1) }
         var message by remember(layoutKey, edit) { mutableStateOf("") }
@@ -240,7 +248,7 @@ internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
         if (edit && allowed && selected in 0..layout.size) {
             val index = selected
             val initial = layout.getOrNull(index) ?: grid.space(layout)
-            if (initial != null) WidgetSettings(initial, index < layout.size && layout.size > 1, { selected = -1 }) { changed ->
+            if (initial != null) WidgetSettings(initial, choices, index < layout.size && layout.size > 1, { selected = -1 }) { changed ->
                 save(layout.toMutableList().apply {
                     if (changed == null) removeAt(index) else if (index == size) add(changed) else set(index, changed)
                 })
@@ -253,16 +261,17 @@ internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
             dismissButton = { TextButton(onClick = { selected = -1 }) { Text("Cancel") } })
     }
     if (calibrate && allowed) {
-        var text by remember { mutableStateOf(ratioText) }
+        var text by remember(ratioKey) { mutableStateOf(ratioText.ifBlank { prefs.getString("verified-ratios-${garage.plate}",prefs.getString("ratios", "")).orEmpty() }) }
         AlertDialog(onDismissRequest = { calibrate = false }, title = { Text("Gear calibration") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Enter RPM per km/h, gears 1–5 in order. Fifth gear uses a provisional 32 from a short shift at 63 km/h. Remove the last value to disable fifth or replace it after calibration.")
+                Text("Enter verified RPM per km/h for ${garage.plate.ifBlank { garage.name }}, starting with first gear. Leave blank to disable.")
                 OutlinedTextField(text, { text = it }, label = { Text("Ratios, separated by commas") })
-                Text("Gear is inferred from RPM and speed. Chevrons use RPM and MAP as advisory cues. They may differ from the factory indicator.")
+                if (ratioKey == null) Text("Without a VIN or registration, ratios apply only while this dashboard is open.")
+                Text("Gear appears only when two recent RPM and speed readings agree. Verify any previous ratios before saving.")
             } }, confirmButton = {
-                TextButton(enabled = parseRatios(text) != null, onClick = {
+                TextButton(enabled = text.isBlank() || parseRatios(text) != null, onClick = {
                     ratioText = text
-                    prefs.edit().putString("ratios", text).apply()
+                    if (ratioKey != null) prefs.edit().putString(ratioKey, text).apply()
                     calibrate = false
                 }) { Text("Save") }
             }, dismissButton = { TextButton(onClick = { calibrate = false }) { Text("Cancel") } })
@@ -270,14 +279,14 @@ internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
 }
 
 @Composable
-private fun WidgetSettings(tile: Tile, removable: Boolean, close: () -> Unit, apply: (Tile?) -> Unit) {
+private fun WidgetSettings(tile: Tile, choices: List<Metric>, removable: Boolean, close: () -> Unit, apply: (Tile?) -> Unit) {
     var draft by remember { mutableStateOf(tile) }
     var menu by remember { mutableIntStateOf(0) }
     val tints = listOf("Follow layout", "Mint", "Amber", "Ice blue")
     AlertDialog(onDismissRequest = close, title = { Text("Widget") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Text("Reading", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            SearchPicker(draft.metric.label, Metric.entries, {
+            SearchPicker(draft.metric.label, choices, {
                 listOf(it.label, it.unit, it.command).filter(String::isNotEmpty).joinToString(" · ")
             }) { m -> draft = draft.copy(metric=m,kind=if (m.numeric) draft.kind else Instrument.Number) }
             HorizontalDivider()
@@ -297,13 +306,9 @@ private fun WidgetSettings(tile: Tile, removable: Boolean, close: () -> Unit, ap
                     }
                 }
             }
-            if (draft.metric in setOf(Metric.Ac, Metric.Fan, Metric.AcTime, Metric.FanTime, Metric.AcDuty, Metric.FanDuty))
-                Text("Inferred from 2104 during Hyundai comparison recording. Unknown or stale data shows a dash. This cannot identify the cabin blower setting.")
-            if (draft.metric in Metric.AirRate..Metric.Pulse)
-                Text("Recording only. SD uses speed-density. Inj uses experimental 2102 pulses and requires Hyundai comparison. Set flow in Vehicle → Fuel for injector estimates.")
-            if (draft.metric == Metric.Flags) Text("Raw fifth byte only. Requires a live Hyundai comparison recording.")
+            if (draft.metric !in choices) Text("Unavailable. Select another reading to replace this widget.")
             if (removable) TextButton( onClick = { apply(null) }) { Text("Remove widget",color=colors.error) }
         }
-    }, confirmButton = { TextButton(onClick = { apply(draft) }) { Text("Apply") } },
+    }, confirmButton = { TextButton(enabled = draft.metric in choices, onClick = { apply(draft) }) { Text("Apply") } },
         dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
 }

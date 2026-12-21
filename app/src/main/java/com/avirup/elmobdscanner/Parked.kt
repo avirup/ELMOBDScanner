@@ -36,12 +36,12 @@ internal fun Transaction.stationary() = samples.singleOrNull {
     it.source == "7E8" && it.quality == "valid" && command == "010D"
 }?.value?.toDoubleOrNull() == 0.0
 
-// Keep normal drive profiles unchanged. Only a verified, stationary Eon can start this loop.
+// Only a verified, stationary Eon can start this loop.
 internal fun parkedCapture(stopped: () -> Boolean, ask: (String) -> Transaction): String {
     fun adapter(cmd: String) = ask(cmd).samples.singleOrNull()?.value?.uppercase()
     if (adapter("ATDPN") !in setOf("6", "A6")) return "Requires CAN protocol 6"
     if (stopped()) return "Cancelled"
-    if (ask("0904").samples.singleOrNull { it.source == "7E8" }?.value != "GSHA-CI48FS04500")
+    if (ask("0904").samples.singleOrNull { it.source == "7E8" }?.value != Definitions.EON_CAL)
         return "Eon calibration unavailable or different"
     if (stopped()) return "Cancelled"
     if (!ask("010D").stationary()) return "Stopped · speed unavailable or vehicle moving"

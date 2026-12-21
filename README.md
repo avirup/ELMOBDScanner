@@ -2,6 +2,68 @@
 
 See the [Eon field findings through Alpha 26](docs/EON_FINDINGS.md) for measured polling rates, survey coverage and unresolved signals.
 
+## Phase 4A · Measurement definitions and capabilities
+
+Open **Diagnostics → Scanner tools → Capabilities** after connecting. The report shows advertised PIDs, the selected definition package, validated readings, grouped requests and the latest outcome, check count, mean request latency and verification time. An advertised PID is a claim from the ECU. Validation requires a decoded response. Three consecutive NO DATA replies hide a command from normal selection until it succeeds again. A group failure applies only to that group.
+
+The versioned catalogue keeps stable measurement IDs separate from the wire commands stored in older files. Measurement confidence controls eligibility. Each reading must also be valid, fresh and from an unambiguous source.
+
+| Class | Meaning | Use |
+| --- | --- | --- |
+| A | Standard or adapter reading | Dashboard and Live data |
+| B | Verified manufacturer equivalent | Fallback during matching Eon comparison recording |
+| C | Validated calculation | Manifold vacuum, sampled trip distance and calibrated gear |
+| D | Experimental interpretation | Diagnostics and recorded analysis |
+| E | Undecoded data | Advanced diagnostics |
+| X | Unusable mapping | Survey only |
+
+- Generic trips use the OBD prefix. Older Eon CSV files and saved widget positions remain readable. Unsupported tiles show unavailable. The logger writes vacuum and distance as calculated-v1 rows. Distance uses ECU speed and skips gaps over ten seconds or a disconnect. A historical summary may choose GPS when it has better coverage.
+- The Eon package requires CAN protocol 6, ECU 7E8 and calibration GSHA-CI48FS04500. When comparison is enabled, a complete 2101 reply can supply RPM, MAP, coolant, intake temperature or throttle if its standard reading is missing or stale. Comparison adds no new requests for these alternatives. Uncalibrated fuel models, accessory inferences and injection candidates stay out of normal instruments. Shift advice remains hidden.
+- With Diagnostics enabled, a single identified CAN ECU can use local capability history. SQLite stores separate vehicle, ECU, adapter, pairing and request records. The existing optimizer preference uses the same pairing key and remains the authority for timing changes. Vehicle and Bluetooth identifiers are hashed in this database. Original logs can contain identifiers.
+- A missing or unusable VIN prevents reuse of vehicle-specific results across connections. Unsupported or ambiguous identification falls back to generic discovery. Disabling Diagnostics skips pairing and tuning. A recognized calibration can select definitions without establishing a vehicle identity.
+
+## Batch 3 · User experience (4F–4H, unreleased, Alpha 26 base)
+
+- **4F · Diagnostics.** The next guided step is highlighted. Use **Fault scan** for a standalone read without advancing the sequence. Completed steps open directly in Recordings. A saved diagnostic drive offers a shortcut back from Live data. Polling optimization stays under **Scanner tools**. Experimental surveys, marked tests and the Hyundai comparison switch are under **ECU research**.
+- **4G · Recording history.** Filter by All, Drives or Diagnostics. A completed diagnostic drive has Before, Drive and After tabs. History reads explicit links from the saved comparison report. A missing step leaves the other files individually accessible. Drives also lists the drive itself. Search includes the names and notes of linked steps. Manage still operates on individual recordings. Ending an active sequence keeps completed history.
+- **4H · Export.** Export one step or the whole sequence. Choose reports, exclude phone files, select all files or pick individual files. One file saves directly and multiple files produce a ZIP. Excluding phone data removes GPS and motion files. Original ECU logs and reports may still contain identifiers.
+- For a trip, **Measurements** produces a separate numeric CSV from valid standard catalogue readings, including adapter voltage. Time is relative to the first included request. It excludes raw replies, dates, VIN, GPS, motion and estimates. Speed and timing can still reveal driving patterns. Legacy oxygen B1S1 trim rows mislabeled V are exported as percent. Original files remain unchanged.
+
+## Batch 2 · Guided diagnostics (unreleased, Alpha 26 base)
+
+**Diagnostics** now includes the old Experimental tools under **ECU research**. The guided steps use standard read services. Hyundai surveys and polling optimization remain separate, optional parked tests.
+
+1. Connect from Home and select **Diagnostics → Before drive**. Stay parked outdoors with the parking brake set. The scan reads adapter and vehicle information, codes, readiness, supported freeze frames, monitors and advertised Mode 01 readings. It checks for one zero-speed reply at the start, after each six requests and at the end. A stopped or interrupted scan cannot replace a completed baseline.
+2. Optionally check unadvertised Mode 01 parameters through hexadecimal 64 during the baseline. The report separates decoded, unscaled and missing replies. Eligible additional readings require two decoded replies from the same CAN ECU as speed. These remain diagnostic data. The optional parked optimizer manages the adapter and vehicle polling plan independently.
+3. Choose **Record drive** from Diagnostics while parked. The normal Live data controls take over. Additional readings rotate one at a time at least three seconds apart. A failed extra reading drops out for the rest of that connection’s drive schedule. Ordinary Dashboard and Live data recordings stay independent.
+4. Stop and save when parked, then select **Diagnostics → After drive**. Review stored, pending and permanent codes, readiness and voltage side by side by ECU. A missing reading means unavailable. The after-drive report includes the linked filenames. **Export diagnostic drive** opens the shared file selector. A full ZIP can include VIN, location and motion logs.
+
+The active sequence uses the optimizer’s local pairing key. Without a verified key keep the same connection throughout. A new completed baseline replaces the active links. Unlinking retains individual recordings. Launching with Diagnostics disabled hides the workflow and uses default polling.
+
+## Batch 1 · Core stabilization (unreleased, Alpha 26 base)
+
+Dashboard preview, Live data and trip recording share one automatic schedule. Visible dashboard widgets, visible pins on Values and selected Graphs increase demand. A layout or tab change updates priorities while recording. Slow readings such as barometric pressure retain their limits. Static readings are sampled once per schedule. Initially unproductive noncritical commands back off and can be suppressed for the schedule after three failures ending in NO DATA. RPM and speed remain eligible for retries.
+
+The measurement catalogue defines standard PID widths, units, intervals and expiry. Live screens show a dash for stale, invalid and ambiguous readings. Experimental Hyundai signals and fuel models remain available for analysis. Old widgets keep their positions and can be replaced. Gear requires verified ratios for the identified vehicle or saved registration under **Dashboard → Gear calibration** and consistent RPM and speed samples. Shift advice is withheld.
+
+Old recordings remain readable. New trips retain the Driving filename suffix. Live data retains the last selected profile’s display preferences. The old Fuel weighting survives only in the manual lab benchmark. **Diagnostics → Scanner tools** contains recent raw replies. The opt-in Hyundai comparison switch is under **ECU research**. Comparison starts off after migration and requires matching ECU calibration.
+
+### Adaptive polling
+
+Use **Diagnostics → Scanner tools → Optimize polling** while parked outdoors, in neutral with the parking brake on and the engine idling. Keep the app open. This is separate from the manual polling tests below. Only the optimizer saves settings. The idle check and repeated zero-speed checks require RPM and speed.
+
+- The standard trial measures supported singles and specific two- and three-PID combinations. Each retained group must return complete ordered data from the same ECU on all eight attempts and beat its separate requests by over 10%. The optimizer tests one-response hints, physical addressing on 11-bit CAN, adaptive timing 2 and fixed waits of 100, 60 and 40 ms. It selects one strategy. A candidate must improve total measured request time by over 10% twice, with no tested request regressing by more than 15%. These thresholds are engineering choices. Fast waits affect ELM response collection only. The host still waits for the prompt.
+- **Test longer groups** is optional. It tries four through six in order using the saved strategy and a validated three-PID base. Each step needs 12 complete responses and over 5% more values per second than its predecessor. Each successful step is saved before the next. A missing prompt interrupts the run and requires reconnection. The previous Eon adapter stalled twice on six, so skip this trial on that pairing.
+- The diagnostics build reads Mode 09 identity during eligible discovery. The local preference key hashes the Bluetooth address, firmware response, protocol, support maps, ECU, VIN and available calibration ID. These identity queries stay out of the discovery transcript. Missing or unusable VIN limits tuning to the connection. No cloud lookup. A new pairing starts with default polling. Re-run the optimizer after hardware changes. **Restore default polling** removes the current pairing's plan.
+- Adaptive polling uses fresh demand from dashboard widgets and Live Data pins or graphs, age and observed latency. Trips use the same schedule unless **Compare Hyundai readings** is on. Switch comparison off under **Diagnostics → ECU research** to use optimization during trips. Comparison retains its original reference sampling and physical addressing. Group members share timestamps and carry their individual commands in the CSV. The stage includes the wire request, for example `live-010C0D0B`. Count a timestamped group once for throughput. Fuel calculations process the grouped inputs together.
+- A malformed group falls back to smaller tested requests or singles. A failure with a custom timing, addressing or count strategy disables that plan. This version requires one identifiable ISO 15765-4 responder with headers (ELM protocols 6–9). Ambiguous or other protocols retain default polling. A successful test is specific to its measured PID combinations.
+
+Diagnostics is enabled by default. Building with `-Pdiagnostics=false` removes Diagnostics and Experimental from navigation, skips tuning identity reads and ignores saved tuning. This is a build-time entitlement boundary. No billing or purchase verification is included.
+
+## Release history
+
+The following notes describe earlier versions. Batch 1 supersedes their profile and display instructions.
+
 ## Alpha 26 · Parked polling tests and ECU survey
 
 Open **Diagnostics → Scanner tools → Polling tests**. The older Sampling benchmark remains available. This test version leaves normal logging and dashboard polling unchanged. **Standard tests** includes the survey and two- and three-PID trials. **Six PIDs only** runs separately because the adapter timed out on `010C0D0B11050F`. Reconnect from Home after a timeout. Baseline only clears the options. Requires fresh discovery, advertised RPM and speed, 11-bit CAN (6 or 8), headers and a single standard responder. Hyundai tests also require protocol 6, 7E8 and the matching Eon calibration.

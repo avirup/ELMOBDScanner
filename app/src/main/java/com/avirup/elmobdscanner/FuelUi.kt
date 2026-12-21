@@ -74,24 +74,6 @@ internal fun FuelSetup(garage: Garage) {
 }
 
 @Composable
-internal fun FuelLive(link: AdapterLink, now: Long) {
-    val connected = link.active && link.ecuResponding && !link.reconnecting
-    val small = MaterialTheme.typography.bodySmall
-    Text("Fuel estimates · rate / now / average",color=colors.primary,style=small)
-    for ((label,f) in listOf("SD" to link.airFuel,"Inj" to link.injectorFuel)) {
-        val current = f.takeIf { connected && it.fresh(now) }
-        Text("$label   ${current?.rate.unitText("L/h")}   ${current?.instant.unitText("km/L")}   ${f.average.unitText("km/L")}",style=small)
-    }
-    val inj = link.injectorFuel
-    if (connected && inj.fresh(now)) {
-        Text("2102 · ${inj.pulse.unitText("ms")} candidate · ${inj.interval.unitText("s")} interval",style=small)
-        if (inj.rate == null) Text("Set flow in Vehicle → Fuel",style=small)
-    } else Text(if (!link.compareEon) "Enable Hyundai comparison for injector readings" else "Waiting for valid 2102 and RPM",
-        style=small,color=colors.onSurfaceVariant)
-    HorizontalDivider(Modifier.padding(vertical=6.dp))
-}
-
-@Composable
 internal fun FuelReview(file: File) {
     val context = LocalContext.current
     var open by rememberSaveable(file.name) { mutableStateOf(false) }

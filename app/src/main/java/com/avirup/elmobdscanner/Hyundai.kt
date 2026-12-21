@@ -128,10 +128,10 @@ internal class ExperimentalRun(val test: Experiment, private val previous: Map<S
             fun calculated(name: String, v: Double, unit: String) {
                 extra += Reading(name, "7E8", number(v), unit, "derived")
             }
-            if (cmd == "010C") calculated("Firing frequency", value / 40, "Hz")
-            if (cmd == "0133") reference["010B"]?.let { calculated("Manifold vacuum", value - it, "kPa") }
+            if (cmd == "010C") calculated("Firing frequency", Definitions.eon.engine!!.firingHz(value), "Hz")
+            if (cmd == "0133") reference["010B"]?.let { calculated("Manifold vacuum", vacuumAt(value,it), "kPa") }
             if (cmd == "010F") reference["010B"]?.let {
-                calculated("Manifold air density", it / (0.28705 * (value + 273.15)), "kg/m³")
+                calculated("Manifold air density", densityAt(it,value), "kg/m³")
             }
             if (cmd in setOf("0104","0142","010C","010B","0106")) {
                 val old = previous[cmd]?.toDoubleOrNull()
@@ -228,7 +228,7 @@ internal class ExperimentalRun(val test: Experiment, private val previous: Map<S
                 ascii.map { it.toChar() }.joinToString("").trim() else ""
             return listOf(Reading(identifiers.getValue(cmd), source, text.ifBlank { "Hex $data" }, "", "experimental"))
         }
-        val fields = moduleFields[key] ?: if (header == "7E0") hyundaiFields[cmd] else null
+        val fields = moduleFields[key] ?: if (header == "7E0") Definitions.eon.fields[cmd] else null
         val values = when {
             service == "06" -> monitorTests(cmd.drop(2), data, source)
             bytes.all { it == 255 } || bytes.all { it == 0 } -> unavailable("Blank block")
@@ -291,7 +291,7 @@ internal class ExperimentalRun(val test: Experiment, private val previous: Map<S
         if (adapter("ATDPN") !in setOf("6","A6")) return report("Requires CAN protocol 6")
         if (stopped()) return report("Stopped")
         val cal = read("0904").samples.singleOrNull { it.source == "7E8" }
-        if (cal?.value != "GSHA-CI48FS04500") return report("Calibration missing or different")
+        if (cal?.value != Definitions.EON_CAL) return report("Calibration missing or different")
         if (stopped()) return report("Stopped")
         if (!parked()) return report("Requires zero speed from 7E8")
         if (test == Experiment.All) {

@@ -55,9 +55,10 @@ internal fun loadSeries(file: File, includeChannels: Boolean): RecordedSeries {
                 channels.getOrPut(channel) { mutableListOf() }.add(Sample((response - start) / 1000f, if (active) 1.0 else 0.0))
             }
         }
-        if (row[9] != "estimated" && row[9] != "valid" && row[9] != "experimental" && row[9] != "legacy-unverified") return@forEachLine
+        if (!(row[4] in calculated && row[9] == "derived") && row[9] != "estimated" && row[9] != "valid" && row[9] != "experimental" && row[9] != "legacy-unverified") return@forEachLine
         val value = row[7].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@forEachLine
-        val key = Channel(row[4], row[5], row[6], row[8], row[9])
+        val definition = recordedDefinition(row[4],row[6])
+        val key = Channel(row[4], row[5], row[6], definition?.unit ?: row[8], row[9])
         channels.getOrPut(key) { mutableListOf() }.add(Sample((response - start) / 1000f, value))
     }
     val events = (recorded + inferred).distinct().filter { it.first in start..end }

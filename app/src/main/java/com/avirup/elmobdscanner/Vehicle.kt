@@ -36,8 +36,11 @@ internal data class Entry(
 
 internal class Garage(context: Context) {
     private val prefs = context.getSharedPreferences("garage", Context.MODE_PRIVATE)
-    var name by mutableStateOf(prefs.getString("name", "Eon")!!)
-    var plate by mutableStateOf(prefs.getString("plate", "WB02AB2767")!!)
+    private val legacy = if (prefs.contains("legacyProfile")) prefs.getBoolean("legacyProfile",false)
+        else (java.io.File(context.filesDir,"sessions").list()?.any { it.startsWith("Eon-") } == true)
+            .also { prefs.edit().putBoolean("legacyProfile",it).apply() }
+    var name by mutableStateOf(prefs.getString("name", if (legacy) "Eon" else "Vehicle")!!)
+    var plate by mutableStateOf(prefs.getString("plate", if (legacy) "WB02AB2767" else "")!!)
     var odometer by mutableIntStateOf(prefs.getInt("km", 0))
     var records by mutableStateOf(JSONArray(prefs.getString("entries", "[]")!!).let { data ->
         List(data.length()) { Entry.read(data.getJSONObject(it)) }
@@ -78,7 +81,7 @@ internal data class Tank(val end: Entry, val km: Int, val litres: Double, val co
 internal fun Double.display2() = "%.2f".format(this)
 
 @Composable
-internal fun VehicleScreen(garage: Garage) {
+internal fun VehicleScreen(garage: Garage, eon: Boolean) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var form by rememberSaveable { mutableStateOf("") }
     var editId by rememberSaveable { mutableStateOf("") }
@@ -100,18 +103,20 @@ internal fun VehicleScreen(garage: Garage) {
             Text(if (garage.odometer > 0) "%,d km".format(garage.odometer) else "No reading yet",
                 style = type.headlineLarge)
             TextButton(onClick = { edit("Vehicle details") }) { Text("Edit vehicle and odometer") }
-            SectionLabel("Specifications")
-            InfoRow("Engine", "814 cc · 3 cylinders")
-            InfoRow("Fuel system", "Petrol · MPI")
-            InfoRow("Transmission", "5-speed manual")
-            InfoRow("Emission standard", "BS IV")
+            if (eon) {
+                SectionLabel("Specifications")
+                InfoRow("Engine", "814 cc · 3 cylinders")
+                InfoRow("Fuel system", "Petrol · MPI")
+                InfoRow("Transmission", "5-speed manual")
+                InfoRow("Emission standard", "BS IV")
+            }
             SectionLabel("Records")
             TestRow("Refuelling and calibration", "${garage.fills.size} entries") { tab = 1 }
             val due = garage.records.count { it.kind == "Reminder" && it.due(garage.odometer) }
             TestRow("Maintenance and reminders", "$due due") { tab = 2 }
         }
         1 -> {
-            FuelSetup(garage)
+            if (eon) FuelSetup(garage)
             val tanks = garage.tanks
             SectionLabel("Tank-to-tank economy")
             if (tanks.isEmpty()) Text("Log two full tanks and every partial fill between them.")

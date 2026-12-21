@@ -1,6 +1,6 @@
 package com.avirup.elmobdscanner
 
-// ELM automatic formatting with ATH1 on the Eon's 11-bit CAN bus.
+// ELM automatic formatting with 11-bit or 29-bit ISO 15765 response IDs.
 // Incomplete ISO-TP messages are retained in the raw log, never decoded as empty DTCs.
 internal fun payloads(raw: String, service: String): List<Pair<String, String>> {
     class Pending(val length: Int, var data: String, var sequence: Int = 1)
@@ -9,18 +9,24 @@ internal fun payloads(raw: String, service: String): List<Pair<String, String>> 
     for (line in raw.lines()) {
         val s = line.uppercase().filterNot { it.isWhitespace() }
         if (s.length < 4 || !s.matches(Regex("[0-9A-F]+"))) continue
-        if (s.length % 2 == 0) {
+        val wide = s.startsWith("18DAF1") && s.length % 2 == 0
+        if (!wide && s.length % 2 == 0) {
             if (s.startsWith(service)) complete.add("Unknown" to s)
             continue
         }
-        if (s.length < 7) continue
-        val source = s.take(3)
-        val pci = s.substring(3, 5).toInt(16)
-        val data = s.drop(5)
+        val offset = if (wide) 8 else 3
+        if (s.length !in offset+4..offset+16) continue
+        val source = s.take(offset)
+        val pci = s.substring(offset, offset + 2).toInt(16)
+        val data = s.drop(offset + 2)
         when (pci shr 4) {
             0 -> if (pci in 1..7 && data.length >= 2 * pci)
                 complete.add(source to data.take(2 * pci))
-            1 -> pending[source] = Pending(s.substring(4, 7).toInt(16) * 2, data.drop(2))
+            1 -> {
+                pending.remove(source)
+                val length = s.substring(offset+1, offset+4).toInt(16)
+                if (data.length == 14 && length >= 8) pending[source] = Pending(length * 2, data.drop(2))
+            }
             2 -> {
                 val part = pending[source] ?: continue
                 if ((pci and 15) != part.sequence) {
@@ -49,7 +55,7 @@ private fun describe(command: String, body: String): String? {
     if (command in listOf("03", "07", "0A")) {
         if (data.length < 2) return null
         val count = data.take(2).toInt(16)
-        if (data.length < 2 + 4 * count) return null
+        if (data.length != 2 + 4 * count) return null
         return data.drop(2).take(4 * count).chunked(4).joinToString { dtc(it) }.ifEmpty { "0 codes" }
     }
     if (data.isEmpty()) return null

@@ -10,13 +10,18 @@ internal fun isTrip(name: String) = (name.startsWith("Eon-") && name.endsWith("Z
 
 private data class Point(val t: Double, val v: Double)
 
-private fun File.enginePoints(accept: (String, Point) -> Unit) = forEachLine { row ->
+private fun File.enginePoints(accept: (String, Point) -> Unit) {
+    var ecu: String? = null
+    forEachLine { row ->
     if (!row.startsWith("\"20")) return@forEachLine
     val c = row.split("\",\"", limit = 11)
-    if (c.size != 11 || c[5] != "7E8" || c[9] != "valid") return@forEachLine
+    if (c.size != 11 || c[4] !in measurements || c[4] == "ATRV" || c[9] != "valid") return@forEachLine
+    if (ecu == null && c[4] in setOf("010C","010D")) ecu = c[5]
+    if (c[5] != ecu) return@forEachLine
     val t = c[2].toDoubleOrNull() ?: return@forEachLine
     val v = c[7].toDoubleOrNull() ?: return@forEachLine
     accept(c[4], Point(t / 1000, v))
+    }
 }
 
 private class Stats {
@@ -55,6 +60,7 @@ internal fun tripReport(file: File, settings: TripSettings): String {
     val points = mutableMapOf<String,Point>()
     val idle = Stats()
     val volts = Stats()
+    val spec = if (file.name.startsWith("Eon-")) Definitions.eon.engine else null
     val vacuum = Stats()
     val density = Stats()
     val bands = DoubleArray(4)
@@ -129,8 +135,8 @@ internal fun tripReport(file: File, settings: TripSettings): String {
                     rpm / speed > settings.ratios[gear] * 1.12 &&
                     settings.ratios.none { abs(rpm / speed / it - 1) < 0.06 }) divergence += dt
                 if (speed >= 10 && settings.ratios.size == 5) {
-                    val index = settings.ratios.indices.minBy { abs(rpm / speed / settings.ratios[it] - 1) }
-                    if (abs(rpm / speed / settings.ratios[index] - 1) < 0.06) {
+                    matchedGear(rpm,speed,settings.ratios)?.let { match ->
+                        val index = match - 1
                         gears[index] += dt
                         if (gear != -1 && gear != index && p.t-gearAt <= 3) shifts++
                         gear = index
@@ -138,35 +144,35 @@ internal fun tripReport(file: File, settings: TripSettings): String {
                     }
                 }
                 val map = recent("010B",3.0) ?: return@enginePoints
-                recent("0133",120.0)?.let { vacuum.add(it-map) }
+                recent("0133",120.0)?.let { vacuum.add(vacuumAt(it,map)) }
                 val temp = recent("010F",15.0) ?: return@enginePoints
-                val rho = map / (0.28705 * (temp + 273.15))
+                val rho = densityAt(map,temp)
                 density.add(rho)
-                val flow = rho * 0.000814 * rpm / 120
+                val flow = spec?.massFlow(rho,rpm) ?: return@enginePoints
                 recent("0110", 2.0)?.let { if (flow > 0) rawVolume.add(it / (10 * flow)) }
                 val ve = settings.ve ?: return@enginePoints
                 // Model at observed load, not a full-throttle dynamometer curve.
                 if (settings.efficiency != null && speed >= 10 && rpm >= 1000 && map >= 50) {
-                    val kw = flow * ve / 100 / 13.5 * 39000 * settings.efficiency / 100
+                    val kw = flow * ve / 100 / spec.afr * 39000 * settings.efficiency / 100
                     val band = rpm.toInt() / 500 * 500
                     power.getOrPut(band) { Stats() }.add(kw)
                     torque.getOrPut(band) { Stats() }.add(kw * 9549.3 / rpm)
                 }
                 val bucket = when { speed == 0.0 -> 0; speed < 20 -> 1; speed < 40 -> 2; else -> 3 }
-                fuel[bucket] += rho * 0.000814 * rpm / 120 * ve / 100 / 13.5 / 0.75 * dt
+                fuel[bucket] += spec.litresPerSecond(flow,ve) * dt
                 km[bucket] += speed * dt / 3600
                 modelled += dt
                 if (bucket == 0) stationary += dt
             }
         }
     }
-    if (running == 0.0) return "Insufficient running RPM data from 7E8."
-    val total = file.parentFile?.listFiles()?.filter { isTrip(it.name) && it != file }
+    if (running == 0.0) return "Insufficient running RPM data."
+    val total = file.parentFile?.listFiles()?.filter { spec != null && it.name.startsWith("Eon-") && isTrip(it.name) && it != file }
         .orEmpty().sumOf { it.revolutions() } + revs
     return buildString {
         appendLine("Experimental · estimates from recorded intervals")
-        appendLine("Engine revolutions · ${revs.toLong()} trip / ${total.toLong()} across saved trips")
-        appendLine("Peak firing frequency · ${fmt(peak / 40)} Hz")
+        appendLine("Engine revolutions · ${revs.toLong()} trip" + if (spec != null) " / ${total.toLong()} across saved Eon trips" else "")
+        if (spec != null) appendLine("Peak firing frequency · ${fmt(spec.firingHz(peak))} Hz")
         appendLine("Engine stops after running · $drops (includes intentional stops)")
         appendLine("RPM bands 500–999 / 1000–1999 / 2000–2999 / 3000+")
         appendLine(bands.joinToString(" / ") { fmt(it/60) } + " min")
@@ -266,7 +272,7 @@ internal fun tripSummary(file: File): List<Pair<String, String>> {
                 if (dt <= 0.0) return
                 if (dt <= limit) {
                     val speed = (prior.v + p.v) / 2
-                    distance += speed * dt / 3600
+                    distance += distanceKm(prior.v,p.v,dt)
                     covered += dt
                     if (speed > 0) moving += dt
                 }

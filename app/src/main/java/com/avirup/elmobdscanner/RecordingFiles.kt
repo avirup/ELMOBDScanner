@@ -60,7 +60,7 @@ internal fun compressMotion(csv: File, cache: File): Boolean {
 internal fun isRecording(name: String): Boolean {
     val suffix = name.substringAfter("Z-", "").removeSuffix(".csv")
     return name.endsWith(".csv") && (isTrip(name) || suffix.startsWith("hyundai-") ||
-        suffix in setOf("before", "after", "benchmark", "polling-tests", "combined-tests"))
+        suffix in setOf("before", "after", "faults", "benchmark", "polling-tests", "combined-tests", "optimizer"))
 }
 
 internal data class RecordingPart(val file: File, val bytes: Long = file.length()) {
@@ -117,3 +117,40 @@ internal fun writeRecordingFiles(files: List<File>, output: OutputStream) {
         }
     }
 }
+
+// Export only numeric standard readings with relative time. Raw replies can
+// span lines, so never copy the remainder of an input line or free-form labels.
+internal fun writeMeasurements(input: File, output: OutputStream) {
+    val writer = output.bufferedWriter()
+    var start: Long? = null
+    var count = 0
+    writer.appendLine("elapsed_ms,latency_ms,command,source,signal,value,unit")
+    input.forEachLine { line ->
+        if (!line.startsWith("\"20")) return@forEachLine
+        val row = line.split("\",\"", limit = 11)
+        if (row.size != 11 || row[9] != "valid") return@forEachLine
+        val id = row[4]
+        val definition = recordedDefinition(id,row[6])?.takeIf { id in measurements } ?: return@forEachLine
+        val unit = definition.unit
+        val oldTrim = definition.id == "emissions.oxygenTrim1" && row[8] == "V"
+        if (unit.isEmpty() || (row[8] != unit && !oldTrim)) return@forEachLine
+        val value = row[7].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@forEachLine
+        val sent = row[1].toLongOrNull() ?: return@forEachLine
+        val received = row[2].toLongOrNull() ?: return@forEachLine
+        if (sent < 0 || received < sent) return@forEachLine
+        val origin = start ?: sent.also { start = it }
+        if (received < origin) return@forEachLine
+        val source = when {
+            id == "ATRV" -> "Adapter"
+            row[5].matches(responseId) -> row[5]
+            else -> "Unknown"
+        }
+        val label = definition.label
+        writer.appendLine("${received-origin},${received-sent},$id,$source,$label,${number(value)},$unit")
+        count++
+    }
+    require(count > 0) { "No numeric measurements" }
+    writer.flush()
+}
+
+private val responseId = Regex("[0-9A-F]{2,3}|18DAF1[0-9A-F]{2}")

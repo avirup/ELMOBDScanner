@@ -49,36 +49,106 @@ internal fun Results(link: AdapterLink, name: String) {
     val text by produceState("Loading…", name, raw) {
         value = withContext(Dispatchers.IO) { link.readReport(name, raw) }
     }
-    Text(name, style = MaterialTheme.typography.bodySmall)
+    if (!raw && listOf("-before.csv", "-after.csv", "-faults.csv").any { name.endsWith(it) }) {
+        if (text == "Loading…" || !text.startsWith(name)) {
+            Text(text)
+            TextButton(onClick = { raw = true }) { Text("Preview raw CSV") }
+            return
+        }
+        val lines = remember(text) { text.lines() }
+        if (text.contains("Stopped")) Text("Incomplete scan", color = colors.error)
+        for ((code, label) in listOf("03" to "Stored", "07" to "Pending", "0A" to "Permanent")) {
+            val values = lines.indices.filter { lines[it].startsWith("$code ·") }.mapNotNull { lines.getOrNull(it+1) }
+            InfoRow(label, values.joinToString(" · ").ifEmpty { "Not checked" })
+        }
+        if ("Before → after" in text) {
+            SectionLabel("Before → after")
+            ReportText(text.substringAfter("Before → after").substringBefore("\n\n").trim())
+        }
+        val rows = text.split("\n\n").drop(1)
+        for ((title, prefixes) in listOf("Readiness and MIL" to listOf("0101"),
+            "Freeze frame and monitors" to listOf("02","06"), "ECU identification" to listOf("09"))) {
+            val data = rows.filter { row -> prefixes.any { row.startsWith(it) } }
+            if (data.isNotEmpty()) key(title) {
+                var visible by rememberSaveable(name) { mutableStateOf(false) }
+                TestRow(title, expanded = visible) { visible = !visible }
+                if (visible) ReportText(data.joinToString("\n\n"))
+            }
+        }
+        var full by rememberSaveable(name) { mutableStateOf(false) }
+        TestRow("Full report", expanded = full) { full = !full }
+        if (full) ReportText(text)
+        TextButton(onClick = { raw = true }) { Text("Preview raw CSV") }
+        return
+    }
     TextButton(onClick = { raw = !raw }) { Text(if (raw) "Show summary" else "Show raw CSV") }
     ReportText(text)
 }
 
 @Composable
-private fun DiagnosticOverview(link: AdapterLink, open: (String) -> Unit, run: (String) -> Unit) {
-    SectionLabel("Fault scan")
-    Text("Park before scanning. Both scans read faults without clearing codes.",
-        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Button(onClick = { run("Before drive") }, modifier = Modifier.weight(1f)) { Text("Before drive") }
-        OutlinedButton(onClick = { run("After drive") }, modifier = Modifier.weight(1f)) { Text("After drive") }
+private fun DiagnosticOverview(link: AdapterLink, open: (String) -> Unit, run: (String) -> Unit,
+                               review: (String, Boolean) -> Unit) {
+    val cycle = link.cycle
+    val ready = link.active && link.ecuResponding && !link.scanning && 13 in link.targets
+    val next = cycle?.files?.size ?: 0
+    val steps = listOf("Before drive", "Record drive", "After drive")
+    val hints = listOf("Check vehicle identity, faults and available readings.",
+        "Start while parked. Stop and save in Live data when the drive ends.",
+        "Park and scan again to compare faults, readiness and voltage.")
+    SectionLabel("Diagnostic drive")
+    if (ready) {
+        Text(link.selected?.label.orEmpty() + " · " + link.protocol, style = MaterialTheme.typography.bodySmall)
+        Text("${link.targets.size} readings · " + when {
+            link.eon && link.compareEon -> "Hyundai comparison"
+            link.tuning?.tune != null -> "Optimized polling"
+            else -> "Default polling"
+        }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    } else if (link.ecuResponding) Text("A speed reading is required for parked scans.")
+    steps.forEachIndexed { i, title ->
+        val file = cycle?.files?.getOrNull(i)
+        if (file != null) {
+            TestRow(title, "Saved · " + stamp(file)) { review(file, false) }
+        } else if (i == next) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Step ${i+1} of 3", style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                Text(hints[i], style = MaterialTheme.typography.bodyMedium)
+                if (i == 1 && cycle != null && cycle.additional.isNotEmpty())
+                    Text("Additional PIDs · " + cycle.additional.keys.joinToString(), style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { run(title) }, enabled = ready && !link.managingFiles,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(title) }
+            }
+        } else InfoRow(title, "Waiting")
     }
-    val snapshot = link.latestSnapshot
-    val lines = remember(snapshot) { snapshot.lines() }
-    if (snapshot.isNotEmpty()) {
-        SectionLabel("Last saved scan")
-        Text(lines.first(), style = MaterialTheme.typography.bodySmall)
-        if (snapshot.contains("Stopped")) Text("Incomplete scan", color = colors.error)
-        for ((code, label) in listOf("03" to "Stored", "07" to "Pending", "0A" to "Permanent")) {
-            val results = lines.indices.filter { lines[it].startsWith("$code ·") }
-                .mapNotNull { lines.getOrNull(it + 1) }
-            InfoRow(label, results.joinToString(" · ").ifEmpty { "Not checked" })
+    if (cycle?.complete == true) {
+        Button(onClick = { review(cycle.after, true) }, enabled = !link.managingFiles,
+            modifier = Modifier.fillMaxWidth()) { Text("Export diagnostic drive") }
+    } else if (ready && link.tuning?.pair?.key == null) {
+        Text("Keep this connection open for all three steps. Vehicle identity could not be verified.",
+            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+    if (cycle != null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = { run("Before drive") }, enabled = ready && !link.managingFiles) { Text("Start again") }
+            var confirm by remember { mutableStateOf(false) }
+            TextButton(onClick = { confirm = true }, enabled = !link.scanning) { Text("End sequence") }
+            if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+                title = { Text("End this sequence?") }, text = { Text("All saved steps remain in Recordings.") },
+                confirmButton = { TextButton(onClick = { link.resetCycle(); confirm = false }) { Text("End sequence") } },
+                dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
         }
-        TestRow("Readiness and MIL") { open("Readiness") }
-        TestRow("Freeze frame and monitors") { open("Freeze frame") }
-        TestRow("ECU identification") { open("Identification") }
     }
-    TestRow("Scanner tools", "Discover supported parameters and check sampling rate") { open("Scanner tools") }
+    SectionLabel("Scans and tools")
+    TestRow("Fault scan", "Read codes, readiness and freeze frames without clearing faults") { run("Fault scan") }
+    TestRow("Scanner tools", "Discovery, polling optimization and benchmarks") { open("Scanner tools") }
+    TestRow("ECU research", "Experimental surveys, modules and marked tests") { open("ECU research") }
+    val snapshot = link.latestSnapshot
+    if (snapshot.isNotEmpty() && snapshot.lineSequence().first() !in cycle?.files.orEmpty()) {
+        val file = snapshot.lineSequence().first()
+        SectionLabel("Last saved scan")
+        if (snapshot.contains("Stopped")) Text("Incomplete scan", color = colors.error)
+        TestRow(sessionTitle(file), stamp(file)) { review(file,false) }
+    }
 }
 
 @Composable
@@ -99,7 +169,7 @@ private fun DiscoveryPanel(link: AdapterLink, run: (String) -> Unit) {
         TextButton(onClick = { log = !log }) { Text(if (log) "Hide raw replies" else "Raw replies") }
         if (log) ReportText(link.transcript)
     }
-    if (link.saved.isNotBlank()) {
+    if (link.saved.isNotBlank() && link.report.isBlank()) {
         SectionLabel("Last saved discovery")
         ReportText(link.saved)
     }
@@ -107,10 +177,6 @@ private fun DiscoveryPanel(link: AdapterLink, run: (String) -> Unit) {
 
 @Composable
 private fun ExperimentalOverview(open: (String) -> Unit, run: (String) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ToolIcon(R.drawable.ic_flask_conical, tint = colors.primary)
-        Text("ECU research", style = MaterialTheme.typography.headlineSmall)
-    }
     Text("Parked tests only. Signal meanings are unverified.", color = colors.onSurfaceVariant)
     SectionLabel("Full survey")
     Text("Read standard and Hyundai commands into one private archive. Includes ECU identifiers.",
@@ -188,8 +254,14 @@ private fun ColumnScope.RunningTest(link: AdapterLink) {
 }
 
 @Composable
-internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> Unit, recordings: () -> Unit) {
-    val experimental = screen == "Experimental"
+internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> Unit, review: (String, Boolean) -> Unit,
+                                 showDrive: () -> Unit) {
+    var candidates by rememberSaveable { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        link.startDiagnosticDrive()
+    }
+    LaunchedEffect(link.liveSession) { if (link.liveSession) showDrive() }
     val sixOnly = 1 shl LabTest.Six.ordinal
     val standardTests = ((1 shl LabTest.entries.size)-1) and sixOnly.inv()
     var selectedTests by rememberSaveable { mutableIntStateOf(standardTests) }
@@ -202,7 +274,8 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
     val open: (String) -> Unit = { panel = it }
     fun back() {
         when {
-            panel in setOf("Discovery","Benchmark results","Polling tests") -> panel = "Scanner tools"
+            panel in setOf("Engine and emissions","Other modules","Research targets") -> panel = "ECU research"
+            panel in setOf("Discovery","Capabilities","Benchmark results","Polling tests","Raw replies") -> panel = "Scanner tools"
             panel.isNotEmpty() -> panel = ""
             else -> home()
         }
@@ -213,12 +286,13 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
         Text(if (link.recording || link.pendingStart) screen else panel.ifEmpty { screen },
             Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
         if (!link.recording && !link.pendingStart && !link.scanning)
-            IconButton(onClick = recordings) { ToolIcon(R.drawable.ic_files, "Test history") }
+            IconButton(onClick = { review("", false) }) { ToolIcon(R.drawable.ic_files, "Diagnostic history") }
     }
     HorizontalDivider()
     if (link.pendingStart) Text("Waiting for scanner…")
     else if (link.recording) Column(Modifier.fillMaxSize().padding(top = 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) { RunningTest(link) }
+    else if (panel == "Raw replies") RawReplies(link.window, Modifier.fillMaxSize())
     else key(panel) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -226,11 +300,27 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                 color = colors.onSurfaceVariant)
             when (panel) {
                 "Scanner tools" -> {
+                    TestRow("Raw replies", "Recent scanner traffic") { open("Raw replies") }
+                    SectionLabel("Adaptive polling")
+                    val session = link.tuning
+                    if (ready && session!=null && 12 in link.targets && 13 in link.targets) {
+                        Text(session.tune?.summary ?: "Default polling · individual requests")
+                        Text(if (session.pair.key==null) "No verified VIN · connection only"
+                            else "Local vehicle and adapter pairing", style=MaterialTheme.typography.bodySmall)
+                        TestRow("Optimize polling", "Test 2–3 PIDs, response count, addressing and adapter timing") { run("Optimize polling") }
+                        if (session.tune!=null) {
+                            TestRow("Test longer groups", "Optional · 4–6 PIDs can stall some adapters") { run("Test longer groups") }
+                            TextButton(onClick={ link.forgetTuning(); panel="" }) { Text("Restore default polling") }
+                        }
+                    } else if (ready) Text("Default polling · optimization needs one CAN ECU with headers, RPM and speed.")
+                    SectionLabel("Manual tests")
+                    if (link.active) TestRow("Capabilities", "Vehicle, adapter and request history") { open("Capabilities") }
                     TestRow("ECU discovery", "Protocol, supported parameters and raw replies") { open("Discovery") }
                     TestRow("Polling tests", "Benchmark polling and run an optional extended ECU survey") { open("Polling tests") }
                     TestRow("Sampling benchmark", "RPM and paired readings · up to 30 seconds") { run("Benchmark") }
                     if (link.lastBenchmark.isNotBlank()) TestRow("Last benchmark") { open("Benchmark results") }
                 }
+                "Capabilities" -> ReportText(link.capabilityReport())
                 "Polling tests" -> {
                     val small = MaterialTheme.typography.bodySmall
                     Text("Parked only · single ECU · 11-bit CAN", style = MaterialTheme.typography.titleMedium)
@@ -258,8 +348,15 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                     Button(onClick={ run("Polling tests") }, enabled=ready && 12 in link.targets && 13 in link.targets,
                         modifier=Modifier.fillMaxWidth()) { Text("Run tests · ${length/60}m ${length%60}s" + if (LabTest.Survey in suite) " + survey" else "") }
                     if (ready && (12 !in link.targets || 13 !in link.targets)) Text("Speed and RPM must be advertised.")
-                    Text("Keep this screen open. Results and raw replies are saved under Recordings → Tests. Select all files to export the ZIP.",style=small)
+                    Text("Keep this screen open. Results and raw replies are saved under Recordings → Diagnostics. Select all files to export the ZIP.",style=small)
                     if (link.lastBenchmark.isNotBlank()) TestRow("Last benchmark") { open("Benchmark results") }
+                }
+                "ECU research" -> {
+                    if (link.eon) ToggleRow("Compare Hyundai readings during trips", link.compareEon,
+                        !link.scanning, link::toggleComparison)
+                    else Text("Trip comparison requires a matching Eon calibration.")
+                    if (link.eon && link.compareEon) Text("Comparison uses individual requests and disables trip optimization.")
+                    ExperimentalOverview(open, run)
                 }
                 "Discovery" -> DiscoveryPanel(link, run)
                 "Benchmark results" -> ReportText(link.lastBenchmark)
@@ -276,21 +373,10 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                         TestRow(test.title, test.description) { run(test.title) }
                     }
                 }
-                "Readiness", "Freeze frame", "Identification" -> {
-                    val prefix = when (panel) {
-                        "Readiness" -> listOf("0101")
-                        "Freeze frame" -> listOf("02", "06")
-                        else -> listOf("09")
-                    }
-                    val rows = link.latestSnapshot.split("\n\n").drop(1)
-                        .filter { row -> prefix.any { row.startsWith(it) } }
-                    ReportText(rows.joinToString("\n\n").ifEmpty { "Not captured. Run a before drive scan." })
-                }
                 else -> {
-                    if (link.taskScreen == screen && link.requestCount > 0 && link.active)
+                    if (link.taskScreen == screen && link.requestCount > 0 && link.active && !link.scanning)
                         Text(link.status, color = colors.primary)
-                    if (experimental) ExperimentalOverview(open, run) else DiagnosticOverview(link, open, run)
-                    TestRow("Recordings", "Review and export saved tests", action = recordings)
+                    DiagnosticOverview(link, open, run, review)
                 }
             }
         }
@@ -300,32 +386,57 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
         AlertDialog(onDismissRequest = { chosen = "" }, title = { Text(chosen) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (!ready) Text("Connect to the ECU from Home first.")
-                else {
+                else if (chosen == "Record drive") {
+                    Text("Start while parked. Use the normal Live data controls to stop and save once parked again. Return here for the after-drive scan.")
+                    Text(if (link.eon && link.compareEon) "Hyundai comparison enabled" else "Automatic polling")
+                    if (link.gpsEnabled) Text("This recording includes location data.")
+                } else {
+                    if (chosen in setOf("Before drive", "After drive", "Fault scan") && 13 !in link.targets)
+                        Text("A supported speed reading is required.")
                     Text("Park outdoors in neutral with the parking brake set. Keep the ignition on and stay parked until the test ends.")
-                    if (experimental) {
+                    if (test != null || chosen == "Parked recording") {
                         Text(test?.description ?: "Record raw Hyundai blocks and timestamped events until stopped.")
                         Text("Experimental readings are unverified. Files can include private identifiers.")
                         OutlinedTextField(condition, { condition = cleanLabel(it) },
                             label = { Text("Test condition (optional)") }, singleLine = true)
+                    } else if (chosen in setOf("Optimize polling","Test longer groups")) {
+                        Text("Keep the engine idling outdoors and the app open. Validated settings replace this pairing’s previous results. Reconnect if a request stalls.")
+                        if (chosen=="Test longer groups") Text("Earlier results are saved first. Skip this test if your adapter has already stalled on long requests.")
+                        else Text("Allow about two minutes on a typical adapter. Each timing trial restores defaults before the next one.")
                     } else if (chosen == "Polling tests") {
                         Text("Keep the engine idling outdoors. Stop before moving. Leave the app in the foreground. Test settings are temporary. Reconnect after any interruption.")
                         Text(if (LabTest.Survey in suite) "The survey checks the Eon calibration first. Raw exports may include VIN, serial numbers and calibration ID."
                             else "The export contains raw ECU replies and may include the calibration ID.")
-                    } else if (chosen == "Before drive") Text("Includes VIN and calibration data where available.")
+                    } else if (chosen == "Before drive") {
+                        Text("Reads faults, adapter details, VIN, calibration and advertised parameters. No codes are cleared.")
+                        ToggleRow("Also check unadvertised standard PIDs", candidates, true) { candidates = it }
+                        if (candidates) Text("Tests Mode 01 through PID 64 hex. Repeated valid replies can be logged during the diagnostic drive. Allow additional time.")
+                        if (link.cycle != null) Text("A completed scan starts a new sequence. Existing files are kept.")
+                    }
                 }
             }
         }, confirmButton = {
-            if (ready) TextButton(onClick = {
+            val needsSpeed = chosen in setOf("Before drive", "After drive", "Record drive", "Fault scan")
+            if (ready && (!needsSpeed || 13 in link.targets)) TextButton(enabled = !link.managingFiles, onClick = {
                 when (chosen) {
-                    "Before drive" -> link.startSnapshot(true)
+                    "Record drive" -> {
+                        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                            android.content.pm.PackageManager.PERMISSION_GRANTED)
+                            notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        else link.startDiagnosticDrive()
+                    }
+                    "Before drive" -> link.startSnapshot(true, candidates)
                     "After drive" -> link.startSnapshot(false)
+                    "Fault scan" -> link.startSnapshot(false, standalone = true)
                     "Benchmark" -> link.startBenchmark()
+                    "Optimize polling", "Test longer groups" -> link.optimize(chosen=="Test longer groups")
                     "Polling tests" -> link.startLab(suite)
                     "Rediscover" -> link.rediscover()
                     "Parked recording" -> link.startMarked(condition.trim())
                     else -> test?.let { link.startHyundai(it, condition.trim()) }
                 }
-                if (chosen == "Polling tests") panel = "Benchmark results"
+                if (chosen in setOf("Polling tests","Optimize polling","Test longer groups","Benchmark")) panel = "Benchmark results"
                 else if (chosen != "Rediscover") panel = ""
                 chosen = ""
             }) { Text("Parked · Start") }

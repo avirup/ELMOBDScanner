@@ -48,14 +48,17 @@ internal fun RecordingClock(link: AdapterLink, size: Boolean) {
     Text("REC $duration$file", color = colors.error, style = MaterialTheme.typography.bodySmall)
 }
 
-private class DisplayPrefs(context: Context, profile: Profile) {
-    private val prefs = context.getSharedPreferences("display-${profile.name}", Context.MODE_PRIVATE)
+private class DisplayPrefs(context: Context) {
+    // Continue using the last layout chosen before automatic polling.
+    private val legacy = context.getSharedPreferences("discovery", Context.MODE_PRIVATE)
+        .getString("profile", "Driving")
+    private val prefs = context.getSharedPreferences("display-$legacy", Context.MODE_PRIVATE)
     private fun load(key: String) = prefs.getString(key, "").orEmpty().split(",").filter { it.isNotEmpty() }
     var order by mutableStateOf(load("order"))
     var hidden by mutableStateOf(load("hidden"))
     var pins by mutableStateOf(load("pins"))
     var graphs by mutableStateOf(if (prefs.contains("graphs")) load("graphs") else
-        profile.displayOrder(profile.weights.keys.toList()).take(2))
+        listOf("010C", "010D"))
 
     fun save() {
         prefs.edit().putString("order", order.joinToString(","))
@@ -68,7 +71,7 @@ private class DisplayPrefs(context: Context, profile: Profile) {
 private fun List<String>.toggle(id: String) = if (id in this) this - id else this + id
 
 @Composable
-internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Unit) {
+internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Unit, diagnostics: () -> Unit) {
     val context = LocalContext.current
     val type = MaterialTheme.typography
     val busy = link.recording || link.pendingStart
@@ -77,19 +80,22 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var panel by rememberSaveable { mutableStateOf("") }
-    var expanded by remember { mutableStateOf(false) }
-    val prefs = remember(link.profile) { DisplayPrefs(context, link.profile) }
+    val prefs = remember { DisplayPrefs(context) }
     val connected = link.active && link.ecuResponding && link.targets.isNotEmpty()
-    val available = remember(link.targets, link.profile) {
-        val commands = (link.targets.ifEmpty { names.keys.toList() }).map { "01" + hex(it) } + "ATRV"
-        link.profile.displayOrder(commands).flatMap {
-            if (it == "0114" || it == "0101") listOf(it, "$it.1") else listOf(it)
-        }
+    val available = remember(link.selectable, link.liveSession, link.active) {
+        val commands = (if (link.active) link.selectable else names.keys.toList()).map { "01" + hex(it) } + "ATRV"
+        displaySignals(commands) + calculated.values.filter {
+            it.request != "GEAR" && (it.request != "DIST" || link.liveSession) && commands.containsAll(it.dependencies)
+        }.map { it.request }
     }
     val ordered = (prefs.order + available).distinct().filter { it in available }.sortedBy { it !in prefs.pins }
     DisposableEffect(link) {
         link.viewLive(true)
         onDispose { link.viewLive(false) }
+    }
+    LaunchedEffect(available, prefs.pins, prefs.hidden, prefs.graphs, tab) {
+        val demand = if (tab == 1) prefs.graphs else prefs.pins - prefs.hidden.toSet()
+        link.dashboardPreview(demand.filter { it in available }.flatMap { outputs.getValue(it).dependencies }.toSet())
     }
     fun back() { if (panel.isNotEmpty()) panel = "" else home() }
     BackHandler(enabled = panel.isNotEmpty()) { back() }
@@ -115,27 +121,13 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
             DisplayEditor(ordered, prefs, panel == "Graph selection", Modifier.weight(1f))
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    OutlinedButton(onClick = { expanded = true }, enabled = !busy,
-                        shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
-                        Text(link.profile.title, Modifier.weight(1f))
-                        Text("▾")
-                    }
-                    DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                        Profile.entries.forEach { p ->
-                            DropdownMenuItem(text = { Text(p.title) }, onClick = {
-                                expanded = false
-                                link.chooseProfile(p)
-                            })
-                        }
-                    }
-                }
-                if (tab != 2) TextButton(onClick = {
+                Text("Automatic polling", Modifier.weight(1f))
+                TextButton(onClick = {
                     panel = if (tab == 1) "Graph selection" else "Display order"
                 }) { Text(if (tab == 1) "Select" else "Arrange") }
             }
             TabRow(tab, containerColor = colors.background) {
-                listOf("Values", "Graphs", "Raw").forEachIndexed { i, label ->
+                listOf("Values", "Graphs").forEachIndexed { i, label ->
                     Tab(selected = i == tab, onClick = { tab = i }, text = { Text(label) })
                 }
             }
@@ -143,9 +135,8 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
                 Text(if (link.scanning) "Checking ECU…" else "Connect the scanner and ECU from Home.",
                     Modifier.padding(vertical = 12.dp), color = colors.onSurfaceVariant)
             }
-            key(link.profile, tab) {
+            key(tab) {
                 if (!connected && !busy) Spacer(Modifier.weight(1f))
-                else if (tab == 2) RawReplies(link.window, Modifier.weight(1f))
                 else {
                     val ids = ordered.filter { if (tab == 1) it in prefs.graphs else it !in prefs.hidden }
                     if (tab == 0) Row(Modifier.padding(vertical = 9.dp)) {
@@ -156,11 +147,12 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
                     }
                     val now = clock()
                     LazyColumn(Modifier.weight(1f)) {
-                        if (tab == 0 && link.liveSession) item { FuelLive(link,now) }
                         if (ids.isEmpty()) item { Text("Select parameters to display.") }
                         items(ids, key = { it }) { id ->
                             val signal = link.window.signals[id] ?: Signal(signalName(id))
-                            SignalRow(signal, tab == 1, now)
+                            val expiry = outputs.getValue(id).expiryMs
+                            val fresh = connected && !link.reconnecting && now - signal.updated <= expiry
+                            SignalRow(if (fresh) signal else signal.copy(current = "—"), tab == 1, now)
                             HorizontalDivider()
                         }
                     }
@@ -169,21 +161,16 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
         }
         if (busy) {
             RecordingClock(link, true)
-            if (link.compareEon) {
-                val received = researchBlocks.count { (link.validCounts[it] ?: 0) > 0 }
-                val flags = link.window.signals["2104"]
-                val byte = flags?.takeIf { clock() - it.updated < 8000 }?.current ?: "—"
-                val gap = link.window.flagsInterval.takeIf { it > 0 }?.let { " · %.1f s".format(it/1000.0) }.orEmpty()
-                Text("Hyundai · $received/5 blocks    2104 b4 · $byte$gap", style = type.bodySmall)
-                val state = link.window.accessories(clock())
-                Text("Inferred · AC ${state?.ac.onOff()} · Fan ${state?.fan.onOff()}", style = type.bodySmall)
-            }
             if (link.phoneStatus.isNotBlank()) Text(link.phoneStatus, style = type.bodySmall)
             if (link.quality.isNotBlank()) Text(link.quality, style = type.bodySmall)
             Text(if (link.reconnecting) "Scanner interrupted · retrying" else link.status,
                 style = type.bodySmall, color = colors.onSurfaceVariant)
         } else if (link.lastSession.isNotBlank()) {
             Text(link.lastSession, color = colors.primary, style = type.bodySmall)
+            if (BuildConfig.DIAGNOSTICS && panel.isEmpty() && link.taskTitle == "Diagnostic drive" &&
+                link.cycle?.let { it.drive.isNotEmpty() && !it.complete } == true) {
+                TextButton(onClick = diagnostics) { Text("Continue to after-drive scan") }
+            }
         }
         Button(onClick = {
             if (panel.isNotEmpty()) panel = ""
@@ -217,7 +204,7 @@ internal fun RecordingSettings(link: AdapterLink, enabled: Boolean) {
         denied = !link.gpsEnabled
         link.saveOptions()
     }
-    SectionLabel("Driving and Fuel analysis")
+    SectionLabel("Automatic trips")
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     ToggleRow("Start when engine runs", link.autoStart, enabled) {
         link.autoStart = it
@@ -234,7 +221,10 @@ internal fun RecordingSettings(link: AdapterLink, enabled: Boolean) {
     Text("Auto-start tries the selected scanner when Dashboard or Live data opens and checks RPM once connected. Allow notifications for the Stop and save control.",
         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     SectionLabel("ECU data")
-    ToggleRow("Compare Hyundai readings", link.compareEon, enabled, link::toggleComparison)
+    if (link.tuning?.tune!=null) Text(
+        if (link.eon && link.compareEon) "Hyundai comparison uses single requests."
+        else "Adaptive polling active for this vehicle and scanner.",
+        style=MaterialTheme.typography.bodySmall)
     ToggleRow("Save raw replies", link.saveRaw, enabled) { link.saveRaw = it; link.saveOptions() }
     SectionLabel("Phone sensors")
     ToggleRow("GPS", link.gpsEnabled, enabled) {
@@ -279,7 +269,7 @@ private fun DisplayEditor(ids: List<String>, prefs: DisplayPrefs, graphs: Boolea
                 prefs.hidden = emptyList()
                 prefs.pins = emptyList()
                 prefs.save()
-            }) { Text("Restore profile priorities") }
+            }) { Text("Restore default order") }
             Text("Display changes leave recording priorities unchanged.", style = MaterialTheme.typography.bodySmall)
         }
         items(ids, key = { it }) { id ->
@@ -372,7 +362,7 @@ private fun Trace(points: List<TrendPoint>, now: Long, modifier: Modifier) {
 private val timeFormat = DateTimeFormatter.ofPattern("HH:mm:ss.SSS").withZone(ZoneId.systemDefault())
 
 @Composable
-private fun RawReplies(window: LiveWindow, modifier: Modifier) {
+internal fun RawReplies(window: LiveWindow, modifier: Modifier) {
     val rows = window.raw
     LazyColumn(modifier) {
         items(rows) { tx ->

@@ -19,17 +19,17 @@ internal enum class LabTest(val title: String, val detail: String) {
 
 private val blockSizes = mapOf("2101" to 38,"2102" to 38,"2103" to 8,"2104" to 8,"2105" to 5,
     "2110" to 25,"2111" to 27,"2112" to 25,"2113" to 56,"2114" to 13)
-private val doubleByte = setOf("03","0C","10","14","1F","21","31","42","43","44","5E")
-private val canLine = Regex("[0-9A-F]{3}([0-9A-F]{2}){2,8}")
 
-// Accept one complete 11-bit ISO-TP message. Reject extra responders, stale lines,
+private val canLine = Regex("(?:[0-9A-F]{3}|18DAF1[0-9A-F]{2})([0-9A-F]{2}){2,8}")
+
+// Accept one complete CAN ISO-TP message. Reject extra responders, stale lines,
 // missing frames and truncated groups even when the first PID looks correct.
-private fun labMessage(raw: String): Pair<String,String>? {
+internal fun labMessage(raw: String): Pair<String,String>? {
     val lines = raw.lines().map { it.filterNot(Char::isWhitespace).uppercase() }.filter { it.isNotEmpty() }
     if (lines.isEmpty() || lines.any { !canLine.matches(it) }) return null
-    val id = lines.first().take(3)
-    if (id.toInt(16) !in 0x7E8..0x7EF || lines.any { !it.startsWith(id) }) return null
-    val first = lines.first().drop(3)
+    val id = lines.first().take(if (lines.first().length % 2 == 0) 8 else 3)
+    if ((id.length == 3 && id.toInt(16) !in 0x7E8..0x7EF) || lines.any { !it.startsWith(id) || (it.length-id.length)%2 != 0 }) return null
+    val first = lines.first().drop(id.length)
     if (first[0] == '0') {
         val len = first[1].digitToInt(16)
         if (len !in 1..7 || lines.size != 1 || first.length < 2+len*2) return null
@@ -40,14 +40,16 @@ private fun labMessage(raw: String): Pair<String,String>? {
     if (len !in 8..64 || lines.size != 1 + ceil((len-6)/7.0).toInt()) return null
     val data = StringBuilder(first.drop(4))
     for (i in 1..lines.lastIndex) {
-        val part = lines[i].drop(3)
+        val part = lines[i].drop(id.length)
         if (!part.startsWith(hex(0x20+i)) || (i < lines.lastIndex && part.length != 16)) return null
         data.append(part.drop(2))
     }
     return if (data.length >= len*2) id to data.substring(0,len*2) else null
 }
 
-internal fun labDecode(cmd: String, raw: String, expected: String?): List<Reading> {
+internal fun labDecode(cmd: String, raw: String, expected: String?) = decodeCan(cmd,raw,expected,false)
+
+internal fun decodeCan(cmd: String, raw: String, expected: String?, extras: Boolean): List<Reading> {
     if (cmd.startsWith("AT")) return diagnosticReadings(cmd,raw)
     fun bad(reason: String) = listOf(Reading(cmd,"Unknown","","",reason))
     val error = raw.trim().uppercase()
@@ -70,11 +72,13 @@ internal fun labDecode(cmd: String, raw: String, expected: String?): List<Readin
     var rest = body.drop(2)
     val decoded = mutableListOf<Reading>()
     for (pid in pids) {
-        val width = when (pid) { "01" -> 4; in doubleByte -> 2; else -> 1 }
+        val width = measurements["01$pid"]?.bytes ?: return bad("Unsupported PID")
         if (!rest.startsWith(pid) || rest.length < 2+width*2) return bad("Incomplete or reordered PIDs")
-        val item = readings("01$pid","41"+rest.take(2+width*2)).firstOrNull()
+        val fields = readings("01$pid","41"+rest.take(2+width*2))
+        val item = fields.firstOrNull()
         if (item?.quality != "valid") return bad("Unsupported PID")
         decoded.add(item.copy(source=id))
+        if (extras) decoded.addAll(fields.drop(1).map { it.copy(source=id) })
         rest = rest.drop(2+width*2)
     }
     return if (rest.isEmpty() && decoded.isNotEmpty()) decoded else bad("Unexpected payload")
@@ -99,7 +103,7 @@ private fun inactive(tx: Transaction): Boolean {
 // Schedule only the benchmark. Never infer unsupported from a steady speed or a zero sensor.
 internal class LabSchedule(private val commands: List<String>, blocks: Boolean,
                            private val trim: Boolean, private val deadline: Boolean) {
-    private val poll = Polling(commands, Profile.Fuel)
+    private val poll = BenchmarkPolling(commands)
     private val cycle = if (blocks) blockCycle else emptyList()
     private val all = (commands + cycle).distinct()
     private val last = mutableMapOf<String,Long>()
@@ -311,7 +315,7 @@ internal class PollingLab(private val tests: Set<LabTest>, private val seconds: 
             }
             if (LabTest.Blocks in tests) {
                 parked()
-                if (protocol in setOf("6","A6") && ecu=="7E8" && ask("0904").samples.singleOrNull()?.value=="GSHA-CI48FS04500") {
+                if (protocol in setOf("6","A6") && ecu=="7E8" && ask("0904").samples.singleOrNull()?.value==Definitions.EON_CAL) {
                     header = true
                     if (setting("ATSH7E0")) {
                         stage("PHYSICAL","RPM via 7E0",listOf("010C"))

@@ -28,11 +28,11 @@ internal fun AdapterLink.stationaryForEdit(now: Long): Boolean {
     return ecuResponding && speed.fresh(now, 2500) && speed.current.toDoubleOrNull() == 0.0
 }
 
-private fun AdapterLink.gear(now: Long, ratios: List<Double>): Pair<String, Int> {
+private fun AdapterLink.gear(now: Long, ratios: List<Double>): String {
     val rpm = window.signals["010C"]
     val speed = window.signals["010D"]
-    val unknown = "—" to 0
-    if (rpm == null || speed == null || !rpm.fresh(now, 2000) || !speed.fresh(now, 2000)) return unknown
+    val unknown = "—"
+    if (rpm == null || speed == null || speed.source != rpm.source || !rpm.fresh(now, 2000) || !speed.fresh(now, 2000)) return unknown
     val recent = speed.points.takeLast(2)
     if (recent.size != 2 || now - recent.first().ms > 4000) return unknown
     val gears = recent.map { point ->
@@ -43,14 +43,7 @@ private fun AdapterLink.gear(now: Long, ratios: List<Double>): Pair<String, Int>
     val g = gears.last()
     val revs = rpm.current.toDouble()
     if (gears.first() != g || matchedGear(revs, speed.current.toDouble(), ratios) != g) return unknown
-    val map = window.signals["010B"]?.takeIf { it.fresh(now, 2500) }?.current?.toDoubleOrNull()
-    val shift = when {
-        map == null -> 0
-        g < ratios.size && revs >= 2600 && map in 32.0..72.0 && revs * ratios[g] / ratios[g-1] >= 1400 -> 1
-        g > 1 && revs < 1350 && map > 62 -> -1
-        else -> 0
-    }
-    return g.toString() to shift
+    return g.toString()
 }
 
 @Composable
@@ -68,52 +61,21 @@ internal fun InstrumentFace(tile: Tile, style: DashStyle, link: AdapterLink, gar
         else -> style.accent
     })
     val m = tile.metric
-    val signal = link.window.signals[m.command]
-    val connected = link.active && link.ecuResponding && !link.reconnecting
-    val age = when (m) {
-        Metric.Rpm, Metric.Speed -> 2500L
-        Metric.Map, Metric.Throttle, Metric.Load -> 8000L
-        else -> 30000L
-    }
+    val available = m.available(link.selectable, ratios.isNotEmpty(), !link.active) && (m != Metric.Distance || link.liveSession)
+    val signal = if (available) link.window.signals[m.command] else null
+    val connected = available && link.active && link.ecuResponding && !link.reconnecting
+    val age = outputs[m.command]?.expiryMs ?: 0L
     val value = signal?.takeIf { connected && it.fresh(now, age) }?.current?.toDoubleOrNull()
     val ratio = value?.let { ((it - m.low) / (m.high - m.low)).coerceIn(0.0, 1.0).toFloat() }
     val gear = if (connected && m == Metric.Gear) link.gear(now, ratios) else null
     val label = when (m) {
-        in Metric.AirRate..Metric.Pulse -> {
-            val fuel = if (m <= Metric.AirIdle) link.airFuel else link.injectorFuel
-            if (!link.liveSession) "—" else when (m) {
-                Metric.AirAvg, Metric.InjAvg -> fuel.average
-                Metric.AirUsed, Metric.InjUsed -> fuel.litres
-                Metric.AirIdle, Metric.InjIdle -> fuel.idle
-                else -> if (!connected || !fuel.fresh(now)) null else when (m) {
-                    Metric.Pulse -> fuel.pulse
-                    Metric.AirRate, Metric.InjRate -> fuel.rate
-                    else -> fuel.instant
-                }
-            }?.let { if (m in listOf(Metric.AirUsed,Metric.InjUsed,Metric.AirIdle,Metric.InjIdle))
-                "%.3f".format(Locale.US,it) else it.display2() } ?: "—"
-        }
         Metric.Vehicle -> garage.name
         Metric.Clock -> android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date())
         Metric.Duration -> if (link.liveSession) {
             val t = ((now - link.startedAt) / 1000).coerceAtLeast(0)
             "%02d:%02d:%02d".format(t / 3600, t / 60 % 60, t % 60)
         } else "—"
-        Metric.Gear -> gear?.first ?: "—"
-        Metric.AcTime, Metric.FanTime, Metric.AcDuty, Metric.FanDuty -> with(link.activityStats) {
-            when {
-                !link.liveSession || coveredMs == 0L -> "—"
-                m == Metric.AcTime -> duration(acMs)
-                m == Metric.FanTime -> duration(fanMs)
-                m == Metric.AcDuty -> duty(acMs)
-                else -> duty(fanMs)
-            }
-        }
-        Metric.Ac, Metric.Fan -> {
-            val state = if (connected && link.liveSession) link.window.accessories(now) else null
-            (if (m == Metric.Ac) state?.ac else state?.fan).onOff()
-        }
-        Metric.Flags -> signal?.takeIf { connected && link.liveSession && now - it.updated <= 8000 }?.current ?: "—"
+        Metric.Gear -> gear ?: "—"
         else -> value?.let { "%.${m.decimals}f".format(Locale.US, it) } ?: "—"
     }
     val sport = style == DashStyle.Sport
@@ -129,7 +91,12 @@ internal fun InstrumentFace(tile: Tile, style: DashStyle, link: AdapterLink, gar
             if (paint.measureText(s) > width) paint.textSize *= width / paint.measureText(s)
             drawContext.canvas.nativeCanvas.drawText(s, x, y - (paint.ascent()+paint.descent())/2, paint)
         }
-        val title = if (m == Metric.Vehicle) garage.plate else m.label.uppercase()
+        val title = when {
+            m == Metric.Vehicle -> garage.plate
+            m == Metric.Gear && ratios.isEmpty() -> "CALIBRATE GEAR"
+            !available -> "UNAVAILABLE"
+            else -> m.label.uppercase()
+        }
         val styleOfFace = if (m.numeric) tile.kind else Instrument.Number
         when (styleOfFace) {
             Instrument.Dial -> {
@@ -260,12 +227,7 @@ internal fun InstrumentFace(tile: Tile, style: DashStyle, link: AdapterLink, gar
                 }, if(hero) h*.96f else h*.62f,ink,w*numberWidth,sport)
                 if (hero) text(m.unit,w*.5f,h*.895f,h*.117f,muted)
                 else if (hasUnit) text(m.unit,w*.85f,h*.69f,h*.205f,accent,w*.21f)
-                if (gear != null && gear.second != 0) {
-                    val y = if (sport) h*.4f else h*.59f
-                    val dy = gear.second * d*.045f
-                    drawLine(ink,Offset(w*.75f,y+dy),Offset(w*.82f,y-dy),d*.035f)
-                    drawLine(ink,Offset(w*.82f,y-dy),Offset(w*.89f,y+dy),d*.035f)
-                }
+
             }
         }
     }

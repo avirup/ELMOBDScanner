@@ -1,7 +1,7 @@
 package com.avirup.elmobdscanner
 
 // Complete classic SAE Mode 01 pages through torque data. Only used while parked.
-// Existing live polling still follows discovery and its profile weights.
+// Normal polling uses the discovered standard measurements.
 internal val extraPids = mapOf(
     0x02 to "Freeze DTC", 0x08 to "STFT bank 2", 0x09 to "LTFT bank 2",
     0x12 to "Secondary air", 0x1D to "Oxygen sensors (four banks)", 0x1E to "Auxiliary input",
@@ -17,38 +17,48 @@ internal val extraPids = mapOf(
     0x63 to "Reference torque", 0x64 to "Torque curve"
 )
 
-internal fun standardPid(id: Int, data: String, source: String): List<Reading> {
-    val label = names[id] ?: extraPids[id] ?: "PID ${hex(id)}"
-    fun bad() = listOf(Reading(label, source, "", "", "Unexpected data length"))
-    if (id % 32 == 0) return if (data.length == 8)
-        listOf(Reading("Support ${hex(id)}", source, data, "bitmap")) else bad()
-    if (id in names) {
-        val expected = when (id) {
-            1 -> 4
-            3, 12, 16, 20, 31, 33, 49, 66, 67, 68, 94 -> 2
-            else -> 1
-        }
-        if (data.length != expected * 2) return bad()
-        return readings("01"+hex(id), "41"+hex(id)+data).map { it.copy(source = source) }
-    }
-    val size = when (id) {
+private fun surveyWidth(id: Int) = when (id) {
         0x64 -> 5
         in 0x24..0x2B, in 0x34..0x3B, 0x41, 0x4F, 0x50 -> 4
         2, in 0x15..0x1B, 0x22, 0x23, 0x32, in 0x3C..0x3F, 0x4D, 0x4E,
         in 0x53..0x59, 0x5D, 0x63 -> 2
         else -> 1
     }
+
+// The survey decoder remains the authority for compound and bit-packed fields.
+internal val surveyDefinitions by lazy {
+    (1..0x64).filter { it % 32 != 0 && it !in names }.flatMap { id ->
+        val size = surveyWidth(id)
+        standardPid(id, "00".repeat(size), "definition").mapIndexed { i, r ->
+            Measurement("survey.${hex(id)}.$i", "01"+hex(id), r.signal, r.unit, size, 3000,
+                confidence=if (r.quality=="valid") Confidence.Standard else Confidence.Raw,
+                formula="standardPid(${hex(id)}) field $i")
+        }
+    }
+}
+
+internal fun standardPid(id: Int, data: String, source: String): List<Reading> {
+    val label = names[id] ?: extraPids[id] ?: "PID ${hex(id)}"
+    fun bad() = listOf(Reading(label, source, "", "", "Unexpected data length"))
+    if (id % 32 == 0) return if (data.length == 8)
+        listOf(Reading("Support ${hex(id)}", source, data, "bitmap")) else bad()
+    if (id in names) {
+        val expected = measurements.getValue("01"+hex(id)).bytes
+        if (data.length != expected * 2) return bad()
+        return readings("01"+hex(id), "41"+hex(id)+data).map { it.copy(source = source) }
+    }
+    val size = surveyWidth(id)
     if (data.length != size * 2) return bad()
     val b = data.chunked(2).map { it.toInt(16) }
     val a = b[0]
     val word = 256*a + b.getOrElse(1) { 0 }
     fun sample(n: Number, unit: String, name: String = label) = Reading(name,source,number(n.toDouble()),unit)
     fun trim(n: Int, name: String) = if (n == 255) Reading(name,source,"","%","Unavailable")
-        else sample((n-128)*100.0/128,"%",name)
+        else sample(measurements.getValue("0106").scale!!.apply(n),"%",name)
     return when (id) {
         in 0x15..0x1B -> {
             val name = "Oxygen sensor ${id-0x13}"
-            listOf(sample(a/200.0,"V",name),trim(b[1],"$name trim"))
+            listOf(sample(measurements.getValue("0114").scale!!.apply(a),"V",name),trim(b[1],"$name trim"))
         }
         in 0x24..0x2B, in 0x34..0x3B -> {
             val name = "Wideband sensor ${id%16-3}"
@@ -66,7 +76,7 @@ internal fun standardPid(id: Int, data: String, source: String): List<Reading> {
             sample(b[2],"mA","Max O₂ current"), sample(b[3]*10,"kPa","Max MAP"))
         else -> listOf(when (id) {
             2 -> Reading(label,source,if (word == 0) "None" else dtc(data),"")
-            8,9,0x2D -> sample((a-128)*100.0/128,"%")
+            8,9,0x2D -> sample(measurements.getValue("0106").scale!!.apply(a),"%")
             0x22 -> sample(word*0.079,"kPa")
             0x23,0x59 -> sample(word*10,"kPa")
             0x32 -> sample(word.toShort()/4.0,"Pa")
@@ -75,7 +85,7 @@ internal fun standardPid(id: Int, data: String, source: String): List<Reading> {
             in 0x3C..0x3F -> sample(word/10.0-40,"°C","Catalyst "+listOf("B1S1","B2S1","B1S2","B2S2")[id-0x3C])
             0x41 -> Reading(label,source,readiness(data),"")
             0x46 -> sample(a-40,"°C")
-            0x2C,0x47,0x48,0x4A,0x4B,0x4C,0x5A,0x5B -> sample(a*100.0/255,"%")
+            0x2C,0x47,0x48,0x4A,0x4B,0x4C,0x5A,0x5B -> sample(measurements.getValue("0104").scale!!.apply(a),"%")
             0x4D,0x4E -> sample(word,"min")
             0x50 -> sample(a*10,"g/s")
             0x5D -> sample(word/128.0-210,"°")

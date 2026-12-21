@@ -81,10 +81,10 @@ internal fun TripAnalysis(link: AdapterLink, name: String, factor: Double?) {
     var output by remember { mutableStateOf("") }
     TextButton(onClick = { open = !open }) { Text(if (open) "Hide trip diagnostics" else "Experimental trip diagnostics") }
     if (!open) return
-    TextButton(onClick = { options = !options }) {
+    if (name.startsWith("Eon-")) TextButton(onClick = { options = !options }) {
         Text(if (options) "Hide model inputs" else "Optional fuel, gear and power models")
     }
-    if (options) {
+    if (options && name.startsWith("Eon-")) {
         Text("Leave inputs blank for recorded metrics only. Optional E20 model assumes 13.5 AFR, 0.75 kg/L and constant VE. Ignores enrichment and fuel cut.",
             style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(ve, { ve = it }, label = { Text("Volumetric efficiency %") }, enabled = !busy)
@@ -96,9 +96,11 @@ internal fun TripAnalysis(link: AdapterLink, name: String, factor: Double?) {
         OutlinedTextField(efficiency, { efficiency = it }, label = { Text("Brake thermal efficiency %") },
             supportingText = { Text("Optional power and torque model. Requires VE.") }, enabled = !busy)
         val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("dashboard", 0)
-        val saved = prefs.getString("ratios", initialRatios) ?: initialRatios
+        val plate = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("garage", 0)
+            .getString("plate", "WB02AB2767")
+        val saved = prefs.getString("verified-ratios-$plate", "").orEmpty()
         if (parseRatios(saved)?.size == 5) TextButton(enabled = !busy, onClick = { gears = saved }) {
-            Text("Use dashboard ratios · verify fifth gear")
+            Text("Use dashboard ratios for $plate")
         }
         OutlinedTextField(gears, { gears = it }, label = { Text("RPM per km/h · gears 1–5") },
             supportingText = { Text("Five comma-separated values, highest first") }, enabled = !busy)

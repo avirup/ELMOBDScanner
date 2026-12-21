@@ -10,7 +10,7 @@ internal enum class Instrument(val title: String) {
     Number("Number"), Dial("Analogue dial"), Strip("Segmented bar"), Trend("Trend")
 }
 
-internal enum class Metric(val label: String, val command: String, val unit: String = "",
+internal enum class Metric(private val fallback: String, val command: String, private val fallbackUnit: String = "",
                            val low: Int = 0, val high: Int = 100, val decimals: Int = 0) {
     Speed("Speed", "010D", "km/h", high = 180),
     Rpm("Engine speed", "010C", "rpm", high = 7000),
@@ -35,9 +35,28 @@ internal enum class Metric(val label: String, val command: String, val unit: Str
     AirUsed("SD used", "", "L"), AirIdle("SD idle", "", "L"),
     InjRate("Inj fuel", "", "L/h"), InjNow("Inj economy", "", "km/L"), InjAvg("Inj average", "", "km/L"),
     InjUsed("Inj used", "", "L"), InjIdle("Inj idle", "", "L"), Pulse("Pulse candidate", "", "ms"),
-    Gear("Gear", ""), Vehicle("Vehicle", ""), Clock("Time", ""), Duration("Recording", "");
+    Vacuum("Manifold vacuum", "VAC", "kPa", -100, 110, 1),
+    Distance("Trip distance", "DIST", "km", 0, 500, 2),
+    Gear("Gear", "GEAR"), Vehicle("Vehicle", ""), Clock("Time", ""), Duration("Recording", "");
 
-    val numeric get() = command.isNotEmpty() && command != "2104"
+    // Keep legacy enum names so loading an old tile never resets its layout.
+    val label get() = outputs[command]?.shortName ?: fallback
+    val unit get() = outputs[command]?.unit ?: fallbackUnit
+    val numeric get() = command in outputs && this != Gear
+    val dependencies get() = outputs[command]?.dependencies.orEmpty()
+
+    fun confidence(calibrated: Boolean) = when (this) {
+        Vehicle, Clock, Duration -> Confidence.ValidatedCalculation
+        Gear -> if (calibrated) Confidence.ValidatedCalculation else Confidence.Experimental
+        Flags -> Confidence.Raw
+        in Ac..Pulse -> Confidence.Experimental
+        else -> outputs[command]?.confidence ?: Confidence.Unsupported
+    }
+
+    @JvmOverloads fun available(targets: List<Int>, calibrated: Boolean, offline: Boolean = targets.isEmpty()) =
+        confidence(calibrated).displayable && dependencies.all {
+            it == "ATRV" || offline || it.drop(2).toInt(16) in targets
+        }
 }
 
 internal data class Tile(val metric: Metric, val kind: Instrument, val x: Int, val y: Int,
@@ -139,11 +158,9 @@ internal class DashGrid(val wide: Boolean) {
     }
 }
 
-// Fifth is provisional, based on a brief driver-confirmed shift near 63 km/h.
-internal const val initialRatios = "165,90,56,39,32"
 internal fun parseRatios(text: String): List<Double>? {
     val values = text.split(',').map { it.trim().toDoubleOrNull() ?: return null }
-    return values.takeIf { it.size in 4..5 && it.all { n -> n in 10.0..300.0 } &&
+    return values.takeIf { it.size in 2..8 && it.all { n -> n in 10.0..300.0 } &&
         it.zipWithNext().all { (a,b) -> a > b * 1.13 } }
 }
 

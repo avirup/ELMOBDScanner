@@ -22,27 +22,60 @@ internal data class FuelConfig(
     }
 }
 
+internal val fuelOutputs = listOf(
+    Measurement("fuel.model.rate", "FUEL", "Fuel rate", "L/h", 0, 3000,
+        confidence=Confidence.Experimental, origin=Origin.Calculated, vehicles="Hyundai Eon",
+        formula="Air mass / AFR / fuel density or injector duty × total injector flow, corrected"),
+    Measurement("fuel.model.instant", "FUEL", "Instant economy", "km/L", 0, 3000,
+        confidence=Confidence.Experimental, origin=Origin.Calculated, vehicles="Hyundai Eon",
+        formula="Speed / rate while moving"),
+    Measurement("fuel.model.average", "FUEL", "Average economy", "km/L", 0, 3000,
+        confidence=Confidence.Experimental, origin=Origin.Calculated, vehicles="Hyundai Eon",
+        formula="Paired distance / paired litres"),
+    Measurement("fuel.model.litres", "FUEL", "Fuel used", "L", 0, 3000,
+        confidence=Confidence.Experimental, origin=Origin.Calculated, vehicles="Hyundai Eon",
+        formula="Integral of fuel rate"),
+    Measurement("fuel.model.idle", "FUEL", "Idle fuel", "L", 0, 3000,
+        confidence=Confidence.Experimental, origin=Origin.Calculated, vehicles="Hyundai Eon",
+        formula="Integral of fuel rate while stationary"),
+    Measurement("fuel.model.seconds", "FUEL", "Coverage", "s", 0, 3000,
+        confidence=Confidence.Experimental, origin=Origin.Calculated, vehicles="Hyundai Eon",
+        formula="Time with usable fuel rate"),
+    Measurement("fuel.model.paired", "FUEL", "Paired coverage", "s", 0, 3000,
+        confidence=Confidence.Experimental, origin=Origin.Calculated, vehicles="Hyundai Eon",
+        formula="Time with paired speed and fuel rate"),
+    Measurement("fuel.model.pulse", "FUEL", "Candidate pulse", "ms", 0, 3000,
+        confidence=Confidence.Experimental, origin=Origin.Calculated, vehicles="Hyundai Eon",
+        formula="Three matching injection words × configured time scale"),
+    Measurement("fuel.model.opening", "FUEL", "Opening per injector", "s", 0, 3000,
+        confidence=Confidence.Experimental, origin=Origin.Calculated, vehicles="Hyundai Eon",
+        formula="Integral of estimated injector duty"),
+    Measurement("fuel.model.interval", "FUEL", "2102 interval", "s", 0, 3000,
+        confidence=Confidence.Experimental, origin=Origin.Calculated, vehicles="Hyundai Eon",
+        formula="Difference between consecutive pulse timestamps"),
+).associateBy { it.label }
+
 internal data class FuelStats(
     val time: Long = -1, val rate: Double? = null, val instant: Double? = null,
     val litres: Double? = null, val idle: Double? = null, val average: Double? = null,
     val seconds: Double = 0.0, val paired: Double = 0.0,
     val pulse: Double? = null, val opening: Double? = null, val interval: Double? = null
 ) {
-    fun fresh(now: Long) = time >= 0 && now - time in 0L..(if (pulse == null) 3000L else 5000L)
     fun readings(source: String): List<Reading> = buildList {
-        fun addValue(label: String, v: Double?, unit: String) {
-            if (v != null) add(Reading(label, source, number(v), unit, "estimated"))
+        fun addValue(label: String, v: Double?) {
+            val field = fuelOutputs.getValue(label)
+            if (v != null) add(Reading(field.label, source, number(v), field.unit, "estimated"))
         }
-        addValue("Fuel rate",rate,"L/h")
-        addValue("Instant economy",instant,"km/L")
-        addValue("Average economy",average,"km/L")
-        addValue("Fuel used",litres,"L")
-        addValue("Idle fuel",idle,"L")
-        addValue("Coverage",seconds,"s")
-        addValue("Paired coverage",paired,"s")
-        addValue("Candidate pulse",pulse,"ms")
-        addValue("Opening per injector",opening,"s")
-        addValue("2102 interval",interval,"s")
+        addValue("Fuel rate",rate)
+        addValue("Instant economy",instant)
+        addValue("Average economy",average)
+        addValue("Fuel used",litres)
+        addValue("Idle fuel",idle)
+        addValue("Coverage",seconds)
+        addValue("Paired coverage",paired)
+        addValue("Candidate pulse",pulse)
+        addValue("Opening per injector",opening)
+        addValue("2102 interval",interval)
     }
 }
 
@@ -62,7 +95,7 @@ private class FuelTotal(val injector: Boolean) {
         val amount = ((last.rate ?: 0.0) + (rate ?: 0.0)) * dt / 7200.0
         val oldSpeed = speed
         val paired = if (oldSpeed != null && kph != null) {
-            distance += (oldSpeed + kph) * dt / 7200.0
+            distance += distanceKm(oldSpeed,kph,dt)
             pairedLitres += amount
             dt
         } else 0.0
@@ -84,6 +117,7 @@ private class FuelTotal(val injector: Boolean) {
 
 // Only actual samples advance each integral. 2102 never gets repeated at the RPM rate.
 internal class FuelEngine(val config: FuelConfig) {
+    private val spec = Definitions.eon.engine!!
     private val air = FuelTotal(false)
     private val inj = FuelTotal(true)
     val density get() = air.stats
@@ -98,7 +132,7 @@ internal class FuelEngine(val config: FuelConfig) {
         air.gap()
         inj.gap()
     }
-    fun accept(t: Long, cmd: String, source: String, signal: String, value: String, quality: String): String? {
+    fun accept(t: Long, cmd: String, source: String, signal: String, value: String, quality: String, deferCalculation: Boolean = false): String? {
         if (cmd == "2102" && (source == "Unknown" || (source == "7E8" && value.isEmpty()))) {
             count = 0
             inj.gap()
@@ -121,20 +155,20 @@ internal class FuelEngine(val config: FuelConfig) {
                 inj.gap(); return null
             }
             val fraction = rpm * (pulse - config.delay) / 120000.0
-            inj.sample(t,speed,config.flow?.let { fraction * 3 * it * .06 * config.injectionFactor },pulse,fraction)
+            inj.sample(t,speed,config.flow?.let { fraction * spec.cylinders * it * .06 * config.injectionFactor },pulse,fraction)
             return "Injector"
         }
         if (quality != "valid" || cmd !in inputsWanted) return null
         val v = value.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
         inputs[cmd] = t to v
-        if (cmd != "010C" && cmd != "010B") return null
+        if (deferCalculation || (cmd != "010C" && cmd != "010B")) return null
         val rpm = current("010C",2000) ?: return null
         if (rpm <= 0) { gap(); return null }
         val map = current("010B",3000) ?: return null
         val iat = current("010F",60000) ?: return null
         if (map !in 1.0..120.0 || iat !in -40.0..150.0 || rpm > 9000) return null
-        val rho = map / (.28705 * (iat + 273.15))
-        air.sample(t,speed,rho * .000814 * rpm * 30 * config.ve / 100 / 13.5 / .75 * config.airFactor)
+        val rho = densityAt(map,iat)
+        air.sample(t,speed,spec.litresPerSecond(spec.massFlow(rho,rpm),config.ve) * 3600 * config.airFactor)
         return "Speed-density"
     }
     fun result(source: String) = if (source == "Injector") injection else density
@@ -153,21 +187,32 @@ internal fun replayFuel(file: File, config: FuelConfig, out: Writer? = null): Fu
     val gaps = if (markers.isFile) markers.readLines().filter { it.endsWith("\"Scanner gap\"") || it.endsWith("Scanner gap") }
         .mapNotNull { it.split(',').getOrNull(1)?.toLongOrNull() }.sorted() else emptyList()
     var i = 0
-    file.forEachLine { line ->
-        if (!line.startsWith("\"20")) return@forEachLine
-        val r = line.split("\",\"",limit=11)
-        if (r.size != 11) return@forEachLine
-        val t = r[2].toLongOrNull() ?: return@forEachLine
+    // Recorded groups place MAP immediately before RPM. Look ahead one row
+    // so replay performs the same single integration as the live writer.
+    var pending: List<String>? = null
+    fun consume(r: List<String>, defer: Boolean) {
+        val t = r[2].toLongOrNull() ?: return
         if (start < 0) start = r[1].toLongOrNull() ?: t
-        if (t < last) return@forEachLine
+        if (t < last) return
         while (i < gaps.size && gaps[i] <= t) { engine.gap(); i++ }
         if (last >= 0 && t-last > 8000) engine.gap()
         last = t
-        val model = engine.accept(t,r[4],r[5],r[6],r[7],r[9]) ?: return@forEachLine
+        val model = engine.accept(t,r[4],r[5],r[6],r[7],r[9],defer) ?: return
         if (out != null) with(engine.result(model)) {
             out.write("${t-start},$model," + listOf(rate,instant,average,litres,idle,seconds,paired,pulse,opening,interval)
                 .joinToString(",") { it?.let(::number).orEmpty() } + "," + config.encode().replace('|',',') + "\n")
         }
     }
+    file.forEachLine { line ->
+        if (!line.startsWith("\"20")) return@forEachLine
+        val row = line.split("\",\"", limit = 11)
+        if (row.size != 11) return@forEachLine
+        pending?.let { prev ->
+            consume(prev, prev[4] == "010B" && row[4] == "010C" &&
+                prev[1] == row[1] && prev[2] == row[2] && prev[5] == row[5])
+        }
+        pending = row
+    }
+    pending?.let { consume(it, false) }
     return engine
 }

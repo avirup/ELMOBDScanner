@@ -19,12 +19,10 @@ internal val comparisonRefs = mapOf(
 )
 
 internal fun eonFields(cmd: String, bytes: List<Int>): List<Reading> {
-    val fields = hyundaiFields.getValue(cmd)
+    val fields = Definitions.eon.fields.getValue(cmd)
     val samples = mutableListOf<Reading>()
     if (cmd in setOf("2101","2102") && bytes.size != 38)
         return listOf(Reading("Unexpected layout", "7E8", "", "", "Raw only"))
-    if (cmd == "2101") samples += Field("ECU voltage candidate",32,8,"V",factor=17.37,divisor=255.0)
-        .decode(bytes,"7E8")!!
     for (field in fields) {
         val sample = field.decode(bytes,"7E8") ?: continue
         val doubtful = when (cmd) {
@@ -36,10 +34,8 @@ internal fun eonFields(cmd: String, bytes: List<Int>): List<Reading> {
         samples += if (doubtful) sample.copy(quality="legacy-unverified") else sample
     }
     // Three independent little-endian words. Neither their meaning nor their time scale is confirmed.
-    if (cmd == "2102") for (i in 0..2) {
-        val offset = 22 + 2*i
-        samples += Reading("Injection word ${i+1}", "7E8",
-            (bytes[offset]+256*bytes[offset+1]).toString(), "counts", "unscaled")
+    if (cmd == "2102") for (field in Definitions.injectionWords) {
+        field.decode(bytes,"7E8")?.let { samples += it.copy(quality="unscaled") }
     }
     return samples
 }
@@ -98,10 +94,10 @@ internal class ComparisonLog(private val bytes: Writer, private val pairs: Write
 
 // Insert a closely timed reference + block after each four ordinary polling slots.
 // A weak adapter can drop individual blocks without starving the original schedule.
-internal fun recordEon(commands: List<String>, profile: Profile, compare: Boolean,
+internal fun recordTrip(commands: List<String>, compare: Boolean,
     stopped: () -> Boolean, status: (String) -> Unit, now: () -> Long,
-    request: (String,String) -> Transaction) {
-    val poll = Polling(commands, profile)
+    tuning: TuneSession?, demand: ()->Set<String>, additional: Set<String>, request: (String,String) -> Transaction) {
+    val poll = TunedSchedule(commands, tuning, demand)
     var addressed = false
     fun setup(cmd: String) = request(cmd,"setup").samples.singleOrNull()?.value
     fun restore() {
@@ -111,7 +107,7 @@ internal fun recordEon(commands: List<String>, profile: Profile, compare: Boolea
     try {
         if (compare && !stopped() && setup("ATDPN") in setOf("6","A6") && !stopped()) {
             val cal = request("0904","setup").samples.singleOrNull { it.source == "7E8" }
-            if (cal?.value == "GSHA-CI48FS04500" && !stopped()) {
+            if (cal?.value == Definitions.EON_CAL && !stopped()) {
                 addressed = true
                 if (setup("ATSH7E0") != "OK" || (!stopped() &&
                         request("010C","live").samples.none { it.source == "7E8" && it.quality == "valid" })) restore()
@@ -121,12 +117,20 @@ internal fun recordEon(commands: List<String>, profile: Profile, compare: Boolea
         val researchRefs = listOf("010C", "010D", "0104", "0111", "010B")
         val index = mutableMapOf<String,Int>()
         val misses = mutableMapOf<String,Int>()
+        val extra = ArrayDeque(additional.filterNot { it in commands })
+        var nextExtra = now() + 3000
         var turn = 0
         var step = 0
         while (!stopped()) {
             val cmd = poll.next(now())
             if (cmd == null) { Thread.sleep(100); continue }
             poll.accept(request(cmd,"live"))
+            if (!stopped() && extra.isNotEmpty() && now() >= nextExtra) {
+                val id = extra.removeFirst()
+                val result = request(id, "diagnostic-live")
+                if (result.received) extra.addLast(id)
+                nextExtra = now() + 3000
+            }
             if (!addressed || stopped() || ++turn % 4 != 0) continue
             val block = blockCycle[step++ % blockCycle.size]
             if (block !in researchBlocks && (misses[block] ?: 0) >= 3) continue

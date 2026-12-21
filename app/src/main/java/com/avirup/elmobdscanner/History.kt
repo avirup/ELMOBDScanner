@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,23 +25,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-
-private val localStamp = DateTimeFormatter.ofPattern("dd MMM yyyy · HH:mm:ss").withZone(ZoneId.systemDefault())
-
-private fun stamp(name: String): String = runCatching {
-    val utc = name.substringAfter("Eon-").substringBefore("Z")
-    localStamp.format(Instant.parse(utc.substringBefore('T') + "T" + utc.substringAfter('T').replace('-', ':') + "Z"))
-}.getOrDefault(name)
-
-private fun sessionTitle(name: String): String {
-    if (name.endsWith("Z.csv")) return "Live recording"
-    val suffix = name.removeSuffix(".csv").substringAfter("Z-")
-    return Profile.entries.find { it.name == suffix }?.title
-        ?: suffix.replace("hyundai-", "Experimental · ").replace('_', ' ').replaceFirstChar { it.uppercase() }
-}
 
 @Composable
 private fun DriveEvents(file: File) {
@@ -79,7 +63,7 @@ private fun TripDetails(name: String) {
     val data = metrics
     when {
         data == null -> Text("Reading trip…")
-        data.isEmpty() -> Text("No valid engine readings for ECU 7E8.")
+        data.isEmpty() -> Text("Trip summary unavailable. Open Graphs to review individual signals.")
         else -> {
             val stats = data.toMap()
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -113,17 +97,6 @@ private fun DiscoveryArchive(link: AdapterLink) {
     ReportText(link.saved)
 }
 
-internal data class Recording(val name: String, val parts: List<RecordingPart>,
-                             val limited: List<RecordingPart>, val duration: String?) {
-    val category = when {
-        !isTrip(name) -> "Tests"
-        name.endsWith("-Driving.csv") || name.endsWith("-Fuel.csv") -> "Drives"
-        else -> "Logs"
-    }
-    val date = stamp(name).substringBefore(" · ")
-    val time = stamp(name).substringAfter(" · ")
-}
-
 internal fun sizeLabel(bytes: Long) = when {
     bytes >= 1_000_000 -> "%.2f MB".format(bytes / 1e6)
     bytes >= 1000 -> "%.1f KB".format(bytes / 1e3)
@@ -132,7 +105,8 @@ internal fun sizeLabel(bytes: Long) = when {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage, exit: () -> Unit) {
+internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
+                           initial: String, exportGroup: Boolean, exit: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("recording-labels", 0) }
     var labels by remember { mutableStateOf(prefs.all) }
@@ -140,26 +114,27 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage, ex
     fun notes(name: String) = labels["notes:$name"] as? String ?: ""
     val sessions = link.sessions
     var revision by remember { mutableIntStateOf(0) }
-    val records by produceState<List<Recording>?>(null, sessions, revision) {
+    val records by produceState<RecordingIndex?>(null, sessions, revision) {
         value = withContext(Dispatchers.IO) {
-            sessions.filter(::isRecording).mapNotNull { name ->
+            RecordingIndex(sessions.filter(::isRecording).mapNotNull { name ->
                 val parts = link.exportParts(name).map { RecordingPart(it) }
                 val main = parts.firstOrNull() ?: return@mapNotNull null
                 Recording(name, parts, link.exportParts(name, true).map { RecordingPart(it) },
                     durationLabel(main.file))
-            }
+            })
         }
     }
-    var selected by rememberSaveable { mutableStateOf("") }
+    var selected by rememberSaveable { mutableStateOf(initial) }
+    var groupExport by rememberSaveable { mutableStateOf(exportGroup) }
     var tool by rememberSaveable { mutableStateOf("") }
-    var exporting by rememberSaveable { mutableStateOf(false) }
+    var exporting by rememberSaveable { mutableStateOf(exportGroup) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
-    val tabs = listOf("All", "Drives", "Logs", "Tests")
+    val tabs = listOf("All", "Drives", "Diagnostics")
     var filter by rememberSaveable { mutableIntStateOf(when (origin) {
-        "Experimental", "Diagnostics" -> 3
-        "Live data" -> if (link.profile == Profile.Engine || link.profile == Profile.Electrical) 2 else 1
+        "Diagnostics" -> 2
+        "Live data" -> 1
         else -> 0
     }) }
     val scroll = key(filter, search) { rememberLazyListState() }
@@ -167,6 +142,7 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage, ex
         when {
             tool.isNotEmpty() -> tool = ""
             exporting -> exporting = false
+            selected.isNotEmpty() && initial.isNotEmpty() -> exit()
             selected.isNotEmpty() -> selected = ""
             else -> exit()
         }
@@ -189,11 +165,12 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage, ex
         }
     }
     HorizontalDivider()
-    val all = records
-    if (all == null) {
+    val index = records
+    if (index == null) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
         return
     }
+    val all = index.recordings
     if (tool == "Storage") {
         StorageScreen(link, all, ::title) { deleted ->
             val editor = prefs.edit()
@@ -205,11 +182,10 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage, ex
         return
     }
     if (selected.isEmpty()) {
-        val matches = all.filter {
-            (filter == 0 || tabs[filter] == it.category) &&
-                "${stamp(it.name)} ${title(it.name)} ${notes(it.name)} ${it.name}".contains(search.trim(), true)
+        val matches = index.rows(tabs[filter], search) {
+            "${stamp(it.name)} ${title(it.name)} ${notes(it.name)} ${it.name} ${sessionTitle(it.name)}"
         }
-        val discovery = filter in listOf(0, 3) && link.saved.isNotBlank() && "ECU discovery".contains(search.trim(), true)
+        val discovery = filter in listOf(0, 2) && link.saved.isNotBlank() && "ECU discovery".contains(search.trim(), true)
         TabRow(filter, containerColor = colors.background) {
             tabs.forEachIndexed { i, label ->
                 Tab(filter == i, onClick = { filter = i }, text = { Text(label, style = MaterialTheme.typography.bodySmall) })
@@ -217,15 +193,20 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage, ex
         }
         OutlinedTextField(search, { search = it }, singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            trailingIcon = { if (search.isNotEmpty()) TextButton(onClick = { search = "" }) { Text("Clear") } },
             label = { Text("Search date, name or notes") })
         LazyColumn(Modifier.fillMaxSize(), state = scroll) {
-            if (discovery) item { TestRow("ECU discovery", "Latest saved scan") { selected = "Discovery" } }
+
             if (matches.isEmpty() && !discovery) item {
                 SectionLabel(if (search.isBlank()) "No recordings in this category" else "No matching recordings")
             }
-            matches.groupBy { it.date }.forEach { (day, group) ->
+            matches.groupBy { it.date }.forEach { (day, rows) ->
                 item { SectionLabel(day) }
-                items(group, key = { it.name }) { r ->
+                items(rows, key = { it.name }) { r ->
+                    val group = index.linked(r.name).takeIf { it.lastOrNull() == r }.orEmpty()
+                    val drive = group.getOrNull(1) ?: r
+                    val result = link.recordingResult(drive.name)
+                    val incomplete = result?.let { it.contains("interrupt",true) || it.contains("partial",true) || it.contains("low storage",true) } == true
                     Row(Modifier.fillMaxWidth().combinedClickable(
                         onClick = { link.clearExportStatus(); selected = r.name },
                         onLongClick = { link.clearExportStatus(); selected = r.name; editing = true }
@@ -233,21 +214,30 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage, ex
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         ToolIcon(when (r.category) {
                             "Drives" -> R.drawable.ic_route
-                            "Tests" -> R.drawable.ic_flask_conical
+                            "Diagnostics" -> R.drawable.ic_scan_line
                             else -> R.drawable.ic_activity
                         }, size = 21)
                         Column(Modifier.weight(1f)) {
-                            Text(title(r.name), style = MaterialTheme.typography.titleMedium)
-                            Text(listOfNotNull(r.time, r.duration).joinToString(" · "),
-                                color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            val heading = if (group.isNotEmpty() && title(r.name) == sessionTitle(r.name))
+                                "Diagnostic drive" else title(r.name)
+                            Text(heading, style = MaterialTheme.typography.titleMedium)
+                            val details = listOfNotNull(drive.time, drive.duration, if (group.isNotEmpty()) "3 steps" else null,
+                                if (drive.hasGps) "GPS" else null, if (drive.hasMotion) "Motion" else null)
+                            Text(details.joinToString(" · "), color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall)
+                            if (incomplete) Text("Partial recording", color = colors.error, style = MaterialTheme.typography.bodySmall)
+                            val note = notes(r.name).ifBlank { notes(drive.name) }
+                            if (note.isNotBlank()) Text(note, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall)
                         }
-                        Text(if (r.parts.size == 1) "1 file" else "${r.parts.size} files",
+                        Text(sizeLabel(if (group.isEmpty()) r.bytes else group.sumOf { it.bytes }),
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         ToolIcon(R.drawable.ic_chevron_right, size = 16)
                     }
                     HorizontalDivider()
                 }
             }
+            if (discovery) item { TestRow("ECU discovery", "Latest saved scan") { selected = "Discovery" } }
         }
         return
     }
@@ -261,13 +251,15 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage, ex
         return
     }
     val name = r.name
+    val linked = index.linked(name)
     if (tool.isNotEmpty()) {
         val options = all.associate { it.parts.first().file to (title(it.name) + " · " + stamp(it.name)) }
         RecordingCharts(r.parts.first().file, options, tool == "Compare")
         return
     }
     if (exporting) {
-        RecordingExport(link, r, title(name))
+        val group = groupExport && linked.isNotEmpty()
+        RecordingExport(link, if (group) linked else listOf(r), if (group) "Diagnostic drive" else title(name))
         return
     }
     if (editing) {
@@ -291,7 +283,8 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage, ex
     }
     if (deleting) AlertDialog(onDismissRequest = { deleting = false },
         title = { Text("Delete recording?") },
-        text = { Text("Permanently delete “${title(name)}”, its notes and all associated files from this phone? Exported copies will remain.") },
+        text = { Text("Permanently delete “${title(name)}”, its notes and associated files from this phone? " +
+            if (linked.isEmpty()) "Exported copies will remain." else "The other two steps will remain as separate recordings.") },
         confirmButton = {
             TextButton(onClick = {
                 deleting = false
@@ -307,58 +300,86 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage, ex
                 }
             }) { Text("Delete", color = colors.error) }
         }, dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } })
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title(name), style = MaterialTheme.typography.headlineSmall)
-        Text(stamp(name), color = colors.onSurfaceVariant)
-        if (title(name) != sessionTitle(name)) Text(sessionTitle(name))
-        link.recordingResult(name)?.let { Text(it, color = colors.onSurfaceVariant) }
-        if (isTrip(name)) TripDetails(name)
-        else r.duration?.let { InfoRow("Recorded span", it) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = { tool = "Graphs" }, modifier = Modifier.weight(1f)) { Text("Graphs") }
-            OutlinedButton(onClick = { tool = "Compare" }, modifier = Modifier.weight(1f)) { Text("Compare") }
-        }
-        if (r.parts.size == 1 && r.limited.isEmpty()) {
-            val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-                if (uri != null) link.export(listOf(r.parts.first().file), uri)
-            }
-            OutlinedButton(enabled = !link.managingFiles, modifier = Modifier.fillMaxWidth(), onClick = {
-                link.clearExportStatus()
-                save.launch(name)
-            }) { Text("Save CSV · ${sizeLabel(r.parts.first().bytes)}") }
-            Text("May include vehicle identifiers. Opening Files disconnects Bluetooth.",
-                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            if (link.exportStatus.isNotBlank()) Text(link.exportStatus)
-        } else TestRow("Export", "${r.parts.size} available · ${sizeLabel(r.parts.sumOf { it.bytes })}") {
-            link.clearExportStatus()
-            exporting = true
-        }
-        TestRow("Driver notes", notes(name).ifBlank { "Add a note" }) { editing = true }
-        if (isTrip(name) || "-hyundai-Markers" in name) DriveEvents(r.parts.first().file)
-        if (isTrip(name)) {
-            FuelReview(r.parts.first().file)
-            TripAnalysis(link, name, garage.factor)
-            var raw by rememberSaveable { mutableStateOf(false) }
-            TextButton(onClick = { raw = !raw }) { Text(if (raw) "Hide raw CSV" else "Preview raw CSV") }
-            if (raw) {
-                val preview by produceState("Loading…", name) {
-                    value = withContext(Dispatchers.IO) { link.readReport(name, true) }
+    key(name) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (linked.isNotEmpty()) {
+                SectionLabel("Diagnostic drive")
+                TabRow(linked.indexOf(r), containerColor = colors.background) {
+                    linked.forEachIndexed { i, step ->
+                        Tab(selected = step == r, onClick = { selected = step.name; link.clearExportStatus() },
+                            text = { Text(listOf("Before","Drive","After")[i]) })
+                    }
                 }
-                ReportText(preview)
+                OutlinedButton(onClick = {
+                    groupExport = true
+                    exporting = true
+                    link.clearExportStatus()
+                }, modifier = Modifier.fillMaxWidth()) { Text("Export all three steps") }
             }
-        } else Results(link, name)
-        TextButton(enabled = !link.managingFiles, onClick = { deleting = true }) {
-            Text("Delete recording", color = colors.error)
+            Text(title(name), style = MaterialTheme.typography.headlineSmall)
+            Text(stamp(name), color = colors.onSurfaceVariant)
+            if (title(name) != sessionTitle(name)) Text(sessionTitle(name))
+            link.recordingResult(name)?.let { Text(it, color = colors.onSurfaceVariant) }
+            if (isTrip(name)) TripDetails(name)
+            else r.duration?.let { InfoRow("Recorded span", it) }
+            if (isTrip(name) || "-hyundai-" in name || name.endsWith("-benchmark.csv")) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = { tool = "Graphs" }, modifier = Modifier.weight(1f)) { Text("Graphs") }
+                    OutlinedButton(onClick = { tool = "Compare" }, modifier = Modifier.weight(1f)) { Text("Compare") }
+                }
+            }
+            if (!isTrip(name) && r.parts.size == 1 && r.limited.isEmpty()) {
+                val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+                    if (uri != null) link.export(listOf(r.parts.first().file), uri)
+                }
+                OutlinedButton(enabled = !link.managingFiles, modifier = Modifier.fillMaxWidth(), onClick = {
+                    link.clearExportStatus()
+                    save.launch(name)
+                }) { Text("Save CSV · ${sizeLabel(r.parts.first().bytes)}") }
+                Text("May include vehicle identifiers. Opening Files disconnects Bluetooth.",
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                if (link.exportStatus.isNotBlank()) Text(link.exportStatus)
+            } else TestRow(if (linked.isEmpty()) "Export" else "Export this step", "${r.parts.size} available · ${sizeLabel(r.parts.sumOf { it.bytes })}") {
+                link.clearExportStatus()
+                groupExport = false
+                exporting = true
+            }
+            TestRow("Driver notes", notes(name).ifBlank { "Add a note" }) { editing = true }
+            if (isTrip(name) || "-hyundai-Markers" in name) DriveEvents(r.parts.first().file)
+            if (isTrip(name)) {
+                if (name.startsWith("Eon-")) FuelReview(r.parts.first().file)
+                TripAnalysis(link, name, garage.factor)
+                var raw by rememberSaveable { mutableStateOf(false) }
+                TextButton(onClick = { raw = !raw }) { Text(if (raw) "Hide raw CSV" else "Preview raw CSV") }
+                if (raw) {
+                    val preview by produceState("Loading…", name) {
+                        value = withContext(Dispatchers.IO) { link.readReport(name, true) }
+                    }
+                    ReportText(preview)
+                }
+            } else {
+                Results(link, name)
+                if ("-hyundai-" !in name && !name.endsWith("-benchmark.csv")) {
+                    TestRow("View recorded signals") { tool = "Graphs" }
+                    TestRow("Compare readings") { tool = "Compare" }
+                }
+            }
+            TextButton(enabled = !link.managingFiles, onClick = { deleting = true }) {
+                Text(if (linked.isEmpty()) "Delete recording" else "Delete this step", color = colors.error)
+            }
         }
     }
 }
 
 @Composable
-private fun RecordingExport(link: AdapterLink, recording: Recording, title: String) {
+private fun RecordingExport(link: AdapterLink, steps: List<Recording>, title: String) {
+    val recording = steps.first()
+    val grouped = steps.size > 1
+    var numericOnly by rememberSaveable { mutableStateOf(false) }
     var filtered by rememberSaveable { mutableStateOf(false) }
-    val parts = if (filtered) recording.limited else recording.parts
-    var chosen by rememberSaveable { mutableStateOf(arrayListOf(recording.name)) }
+    val parts = if (filtered) recording.limited else steps.flatMap { it.parts }
+    var chosen by rememberSaveable { mutableStateOf(if (grouped) ArrayList(parts.map { it.file.name }) else arrayListOf(recording.name)) }
     val files = parts.map { it.file }.filter { it.name in chosen }
     val single = files.singleOrNull()
     val format = when {
@@ -367,9 +388,10 @@ private fun RecordingExport(link: AdapterLink, recording: Recording, title: Stri
         else -> single.exportName.substringAfterLast('.').uppercase()
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) result.data?.data?.let { link.export(files, it) }
+        if (result.resultCode == Activity.RESULT_OK) result.data?.data?.let { link.export(files, it, numericOnly) }
     }
     fun select(names: List<String>) {
+        numericOnly = false
         chosen = ArrayList(names)
         link.clearExportStatus()
     }
@@ -377,7 +399,7 @@ private fun RecordingExport(link: AdapterLink, recording: Recording, title: Stri
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
             Text(title, style = MaterialTheme.typography.headlineSmall)
             Text(stamp(recording.name), color = colors.onSurfaceVariant)
-            if (recording.limited.isNotEmpty()) {
+            if (!grouped && recording.limited.isNotEmpty()) {
                 ToggleRow("Omit VIN, serial and tester requests", filtered, !link.managingFiles) {
                     filtered = it
                     select(listOf(recording.name))
@@ -385,36 +407,56 @@ private fun RecordingExport(link: AdapterLink, recording: Recording, title: Stri
                 Text("Other replies and condition labels may still identify the vehicle.",
                     style = MaterialTheme.typography.bodySmall)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Files", Modifier.weight(1f), color = colors.primary)
-                TextButton(enabled = !link.managingFiles, onClick = { select(listOf(recording.name)) }) { Text("Main only") }
-                if (parts.any { it.file.isMotionLog() }) TextButton(enabled = !link.managingFiles,
-                    onClick = { select(parts.filterNot { it.file.isMotionLog() }.map { it.file.name }) }) { Text("No motion") }
-                val all = files.size == parts.size
-                TextButton(enabled = !link.managingFiles, onClick = {
-                    select(if (all) emptyList() else parts.map { it.file.name })
-                }) { Text(if (all) "Clear all" else "Select all") }
-            }
-            for (part in parts) {
-                val name = part.file.name
-                val checked = name in chosen
-                Row(Modifier.fillMaxWidth().clickable(enabled = !link.managingFiles) {
-                    select(if (checked) chosen - name else chosen + name)
-                }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Checkbox(checked, onCheckedChange = null)
-                    Column(Modifier.weight(1f)) {
-                        Text(part.description, style = MaterialTheme.typography.titleMedium)
-                        Text(part.file.exportName.substringAfter("Z-"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
-                    Text(sizeLabel(part.bytes), style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!grouped && isTrip(recording.name)) {
+                    FilterChip(selected = numericOnly, onClick = {
+                        select(listOf(recording.name))
+                        numericOnly = true
+                    }, enabled = !link.managingFiles, label = { Text("Measurements") })
                 }
-                HorizontalDivider()
+                for (preset in ExportChoice.entries) {
+                    if (grouped && preset == ExportChoice.Main) continue
+                    val ids = preset.select(parts, recording.name)
+                    if (ids.isEmpty() || (preset == ExportChoice.NoPhone && ids.size == parts.size) ||
+                        (preset == ExportChoice.All && parts.size == 1)) continue
+                    FilterChip(selected = !numericOnly && chosen.toSet() == ids.toSet(), enabled = !link.managingFiles,
+                        onClick = { select(ids) }, label = { Text(preset.label) })
+                }
+                TextButton(onClick = { select(emptyList()) }, enabled = !link.managingFiles) { Text("Clear") }
             }
-            InfoRow("${files.size} selected", sizeLabel(parts.filter { it.file in files }.sumOf { it.bytes }))
-            if (files.any { it.extension == "gz" }) Text("On-device size · motion files expand to CSV for export", style = MaterialTheme.typography.bodySmall)
-            else if (files.size > 1) Text("Size before compression", style = MaterialTheme.typography.bodySmall)
-            Text("Files can include location or vehicle identifiers. Opening Files disconnects Bluetooth.",
+            if (numericOnly) {
+                SectionLabel("Measurements CSV")
+                Text("Numeric standard readings with elapsed time, latency, source, PID and unit. Excludes timestamps, raw replies, identifiers, estimates, GPS and motion files.")
+                Text("Speed and other readings can still reveal driving patterns.", color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall)
+            } else {
+                for (part in parts) {
+                    if (grouped) steps.find { it.parts.first() == part }?.let { step ->
+                        SectionLabel(sessionTitle(step.name) + " · " + step.time)
+                    }
+                    val name = part.file.name
+                    val checked = name in chosen
+                    Row(Modifier.fillMaxWidth().clickable(enabled = !link.managingFiles) {
+                        select(if (checked) chosen - name else chosen + name)
+                    }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Checkbox(checked, onCheckedChange = null)
+                        Column(Modifier.weight(1f)) {
+                            Text(part.description, style = MaterialTheme.typography.titleMedium)
+                            Text(part.file.exportName.substringAfter("Z-"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                        Text(sizeLabel(part.bytes), style = MaterialTheme.typography.bodySmall)
+                    }
+                    HorizontalDivider()
+                }
+                InfoRow("${files.size} selected", sizeLabel(parts.filter { it.file in files }.sumOf { it.bytes }))
+                if (files.any { it.extension == "gz" }) Text("On-device size · motion files expand to CSV for export", style = MaterialTheme.typography.bodySmall)
+                else if (files.size > 1) Text("Size before compression", style = MaterialTheme.typography.bodySmall)
+                Text("Original files can include location and vehicle identifiers.",
+                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+            Text("Opening Files disconnects Bluetooth.",
                 color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         if (link.exportStatus.isNotBlank()) Text(link.exportStatus)
@@ -427,6 +469,8 @@ private fun RecordingExport(link: AdapterLink, recording: Recording, title: Stri
                 }
                 val suffix = if (filtered) "-filtered" else ""
                 val filename = when {
+                    numericOnly -> "measurements.csv"
+                    single == null && grouped -> recording.name.removeSuffix("-before.csv") + "-diagnostics.zip"
                     single == null -> recording.name.removeSuffix(".csv") + suffix + ".zip"
                     single.name == recording.name -> single.nameWithoutExtension + suffix + ".csv"
                     else -> single.exportName

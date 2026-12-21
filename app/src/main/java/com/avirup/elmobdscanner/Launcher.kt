@@ -24,7 +24,6 @@ private enum class Destination(val title: String, val icon: Int) {
     Dashboard("Dashboard", R.drawable.ic_gauge),
     Live("Live data", R.drawable.ic_activity),
     Diagnostics("Diagnostics", R.drawable.ic_scan_line),
-    Tests("Experimental", R.drawable.ic_flask_conical),
     Recordings("Recordings", R.drawable.ic_files),
     Vehicle("Vehicle", R.drawable.ic_car_front),
     Settings("Settings", R.drawable.ic_settings)
@@ -141,19 +140,32 @@ private fun Tiles(order: List<Destination>, open: (Destination) -> Unit) {
 internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> Unit, settings: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("launcher", Context.MODE_PRIVATE) }
-    fun migrate(value: String) = if (value == "Trips" || value == "Reports") "Recordings" else value
+    fun migrate(value: String) = when (value) {
+        "Trips", "Reports" -> "Recordings"
+        "Experimental", "Tests" -> "Diagnostics"
+        else -> value
+    }
     var order by remember {
         val stored = prefs.getString("tiles", "").orEmpty().split(",").map(::migrate)
-        val tiles = Destination.entries
+        val tiles = Destination.entries.filter { BuildConfig.DIAGNOSTICS || it != Destination.Diagnostics }
         mutableStateOf((stored.mapNotNull { key -> tiles.find { it.name == key } } + tiles).distinct())
     }
     val garage = remember { Garage(context) }
-    val destinations = listOf("Home", "Dashboard", "Live data", "Recordings", "Vehicle", "Diagnostics", "Experimental")
+    val destinations = listOf("Home", "Dashboard", "Live data", "Recordings", "Vehicle") + if (BuildConfig.DIAGNOSTICS) listOf("Diagnostics") else emptyList()
     var startup by remember { mutableStateOf(prefs.getString("startup", "Home")?.let(::migrate)?.takeIf { it in destinations } ?: "Home") }
     var awake by remember { mutableStateOf(prefs.getBoolean("awake", true)) }
     var screen by rememberSaveable { mutableStateOf(if (link.liveSession) "Live data" else startup) }
     var origin by rememberSaveable { mutableStateOf("Home") }
-    val recordings = { origin = screen; screen = "Recordings" }
+    var selectedRecording by rememberSaveable { mutableStateOf("") }
+    var exportSequence by rememberSaveable { mutableStateOf(false) }
+    fun review(name: String, export: Boolean) {
+        origin = screen
+        selectedRecording = name
+        exportSequence = export
+        link.clearExportStatus()
+        screen = "Recordings"
+    }
+    val recordings = { review("", false) }
     val panel = connection(link, requestAccess, settings) {
         screen = if (link.recording || link.pendingStart) link.taskScreen else "Select scanner"
     }
@@ -187,11 +199,11 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
                 ConnectionPanel(link, panel) { screen = if (link.recording || link.pendingStart) link.taskScreen else "Connection" }
                 Tiles(order, launch)
             } else if (screen == "Recordings") {
-                HistoryScreen(link, origin, garage) { screen = origin }
-            } else if (screen == "Diagnostics" || screen == "Experimental") {
-                DiagnosticWorkspace(link, screen, home, recordings)
+                HistoryScreen(link, origin, garage, selectedRecording, exportSequence) { screen = origin }
+            } else if (screen == "Diagnostics") {
+                if (BuildConfig.DIAGNOSTICS) DiagnosticWorkspace(link, screen, home, ::review) { screen = "Live data" } else LaunchedEffect(Unit) { home() }
             } else if (screen == "Live data") {
-                LiveData(link, home, recordings)
+                LiveData(link, home, recordings) { screen = "Diagnostics" }
             } else {
                 Row(Modifier.heightIn(min = 72.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = home) { ToolIcon(R.drawable.ic_arrow_left, "Home") }
@@ -217,7 +229,7 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
                                 Action("Pair new device", true, settings)
                             }
                         }
-                        "Vehicle" -> VehicleScreen(garage)
+                        "Vehicle" -> VehicleScreen(garage, if (link.active) link.eon else garage.name.equals("Eon",true))
                         "Settings" -> {
                             SectionLabel("Startup and display")
                             PreferenceMenu("Open on launch", startup, destinations) {
@@ -231,9 +243,6 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
                             Text("Recording and parked tests always keep the display awake.", style = type.bodySmall,
                                 color = colors.onSurfaceVariant)
                             SectionLabel("Recording defaults")
-                            PreferenceMenu("Profile", link.profile.title, Profile.entries.map { it.title }) { title ->
-                                link.chooseProfile(Profile.entries.first { it.title == title })
-                            }
                             var showOptions by rememberSaveable { mutableStateOf(false) }
                             TestRow("Recording options", expanded = showOptions) {
                                 showOptions = !showOptions
@@ -268,7 +277,7 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
                                     HorizontalDivider()
                                 }
                                 TextButton(onClick = {
-                                    order = Destination.entries.toList()
+                                    order = Destination.entries.filter { it.title in destinations }
                                     prefs.edit().remove("tiles").apply()
                                 }) { Text("Restore original tile order") }
                             }
