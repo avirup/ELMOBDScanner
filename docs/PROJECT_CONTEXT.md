@@ -184,6 +184,8 @@ Use the primary CSV name as a session identifier. Associate vehicle, ECU and ada
 
 ## Consolidated diagnostics
 
+Follow the [Phase 4F implementation plan](PHASE_4F_IMPLEMENTATION_PLAN.md) for the expanded scope. It adds reviewed offline definition updates, evidence across independent drives, personal approval for every new dashboard measurement and mixed-workload polling optimization. Approved sources can fill compatible widgets without moving tiles. The 65% estimate above describes the earlier consolidation audit only. The expanded plan is pending implementation.
+
 The desired landing screen offers Quick fault scan, New diagnostic session, Vehicle capabilities, Previous sessions and Advanced tools. Advanced tools include adapter benchmarks, manufacturer diagnostics, experimental measurements, recording with markers and raw response inspection.
 
 The six-step workflow below is the **target**. Each step should use previous evidence and tell the driver what is still needed.
