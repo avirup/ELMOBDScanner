@@ -23,6 +23,8 @@ internal data class Pairing @JvmOverloads constructor(
             }
             val ecu = payloads.map { it.first }.distinct().singleOrNull() ?: return null
             if ((ecu.length == 3) != (bus in listOf("6","8"))) return null
+            // Header and support-map checks are sufficient for conservative grouping.
+            if (address.isBlank()) return Pairing(ecu,null,bus=bus)
             val vin = labMessage(ask("0902"))?.takeIf { it.first == ecu && it.second.startsWith("490201") }
                 ?.second?.drop(6)?.chunked(2)?.map { it.toInt(16).toChar() }?.joinToString("")
             val cal = labMessage(ask("0904"))?.takeIf { it.first == ecu && it.second.startsWith("4904") }?.second
@@ -79,7 +81,7 @@ internal data class Tune(val strategy: Strategy, val costs: Map<String,Int>) {
             val costs = text.substringAfter('|').split(',').associate { part ->
                 val cmd = part.substringBefore(':')
                 val ms = part.substringAfter(':').toInt()
-                require(cmd.matches(Regex("01([0-9A-F]{2}){1,6}")) && members(cmd).all { it in available && it in measurements } && ms in 1..5000)
+                require(cmd.matches(Regex("01([0-9A-F]{2}){1,6}")) && members(cmd).distinct().size == members(cmd).size && members(cmd).all { it in available && it in measurements } && ms in 1..5000)
                 cmd to ms
             }
             require("010C" in costs)
@@ -90,6 +92,7 @@ internal data class Tune(val strategy: Strategy, val costs: Map<String,Int>) {
 
 // Only settings tested by the parked optimizer are sent. Never replay stored AT text.
 internal class TuneSession(val pair: Pairing, initial: Tune?, private val persist: (Tune?)->Unit) {
+    val memory = PollMemory()
     @Volatile var tune = initial
         private set
     private var applied = Strategy.Standard
@@ -98,13 +101,16 @@ internal class TuneSession(val pair: Pairing, initial: Tune?, private val persis
         persist(value)
     }
     fun failed(wire: String) {
-        val old = tune ?: return
-        // With ordinary timing remove just the failed grouping and larger
-        // requests. A timing or addressing failure invalidates the whole strategy.
-        val size = members(wire).size
-        if (old.strategy==Strategy.Standard && size>1) {
-            save(old.copy(costs=old.costs.filterKeys { it!=wire && members(it).size<=size }))
-        } else save(null)
+        if (!wire.startsWith("01")) return
+        val cmd = wire.withoutCount()
+        val old = tune
+        if (members(cmd).size > 1) {
+            memory.rejected += cmd
+            if (old != null && cmd in old.costs) save(old.copy(costs=old.costs - cmd))
+        } else if (old != null && old.strategy != Strategy.Standard) {
+            // A single failing under a timing/addressing override warrants a reset.
+            save(null)
+        }
     }
     // The single socket owner changes mode before handing the link to another task.
     fun configure(active: Boolean, send: (String)->String) {
@@ -125,72 +131,188 @@ internal class TuneSession(val pair: Pairing, initial: Tune?, private val persis
     }
 }
 
-// Schedule by age relative to demand. Charge each group once, and discount
-// members that were just sampled. Never extrapolate from size to a new PID list.
-internal class TunedSchedule(private val commands: List<String>, private val session: TuneSession?,
-                             private val visible: () -> Set<String>) {
+internal fun String.withoutCount() = if (startsWith("01") && length%2 == 1) dropLast(1) else this
+
+// Shared by preview and the trip writer, which take turns owning the socket.
+internal class PollMemory {
+    val rejected = mutableSetOf<String>()
+    val retired = mutableSetOf<String>()
+    val snapshots = mutableMapOf<String,Transaction>()
+    val costs = mutableMapOf<String,Double>()
+    val failures = mutableMapOf<String,Int>()
+    val retry = mutableMapOf<String,Long>()
+
+    fun restore(records: Map<String,Evidence>) {
+        for ((cmd,e) in records) {
+            if (cmd in measurements && cmd !in criticalPids && e.unsupported) retired += cmd
+            if (cmd.startsWith("01") && members(cmd).size > 1 &&
+                e.outcome in setOf("timeout","negative reply","no data","unverified")) rejected += cmd.withoutCount()
+        }
+    }
+
+    fun verified(plan: Tune) {
+        rejected.removeAll(plan.costs.keys)
+        for (cmd in plan.costs.keys) costs.remove(cmd)
+    }
+}
+
+internal val criticalPids = listOf("010C","010D","010B")
+private val families = listOf(criticalPids, listOf("0111","0104","010E"), listOf("0106","0114","0103"),
+    listOf("0105","010F","0142"), listOf("0143","0145","012E"), listOf("011F","0133"),
+    listOf("0110","015E","0149"), listOf("0107","010A","0144"))
+
+internal fun groupCommand(ids: List<String>) = "01"+ids.joinToString("") { it.takeLast(2) }
+
+// Only Mode 01, non-static catalogue entries. Never probe a fourth PID here.
+internal fun automaticGroups(available: Collection<String>, demand: Set<String>): List<List<String>> {
+    val result = families.map { group -> group.filter { it in available } }.filter { it.size >= 2 }
+    val unused = available.filter { id -> id.startsWith("01") && id in measurements &&
+        id !in snapshotCommands && result.none { id in it } && id !in criticalPids }
+    return result + unused.sortedWith(compareBy<String> { it !in demand }
+        .thenBy { measurements.getValue(it).intervalMs }).chunked(3).filter { it.size >= 2 }
+}
+
+internal class TunedSchedule @JvmOverloads constructor(
+    private val commands: List<String>, private val session: TuneSession?,
+    private val memory: PollMemory = session?.memory ?: PollMemory(),
+    private val visible: () -> Set<String>
+) {
     private var started: Long? = null
     private val last = mutableMapOf<String,Long>()
-    private val retry = mutableMapOf<String,Long>()
-    private val failures = mutableMapOf<String,Int>()
-    private val costs = mutableMapOf<String,Double>()
-    private val defaults = Tune(Strategy.Standard, emptyMap())
+    private var criticalDue = 0.0
+    private var criticalRun = 0
+    private var consecutiveFast = 0
+    private var fallback: List<String> = emptyList()
+
     fun next(now: Long): String? {
-        val tune = session?.tune ?: defaults
-        if (started==null) started=now
-        val waiting = (now-started!!)/1600.0
+        val tune = session?.tune
+        if (started == null) started = now
         val shown = visible()
+        val waiting = (now-started!!)/1600.0
         val due = commands.associateWith { id ->
-            val definition = measurements[id] ?: return@associateWith -1.0
-            val period = definition.period(id in shown)
-            val age = last[id]?.let { (now-it).toDouble()/period } ?: (1.0+300.0/period+waiting)
+            val def = measurements[id] ?: return@associateWith -1.0
+            if (id in memory.retired || id in memory.snapshots || now < (memory.retry[id] ?: 0L))
+                return@associateWith -1.0
+            val period = def.period(id in shown)
+            val elapsed = last[id]?.let { now-it } ?: return@associateWith 1.0+300.0/period+waiting
             when {
-                now < (retry[id] ?: 0L) || (id in snapshotCommands && last.containsKey(id)) -> -1.0
-                age < 0.85 && period > 300 -> 0.0
-                // Under load give slow signals a chance before their value expires.
-                last[id]?.let { now - it >= definition.expiryMs * 0.8 } == true -> age + 5.0
-                else -> age
+                period > 300 && elapsed < period*.85 -> 0.0
+                elapsed >= def.expiryMs*.8 -> elapsed.toDouble()/period+5
+                else -> elapsed.toDouble()/period
             }
         }
-        val base = tune.costs["010C"]?.toDouble() ?: 150.0
+        val eligible = commands.filter { due.getValue(it) >= 0 }
+        val options = linkedSetOf<String>()
+        if (session != null && tune == null) {
+            for (family in automaticGroups(eligible,shown)) {
+                // Keep the primary triple intact. Split slow groups when only one member is due.
+                val useful = family.filter { due.getValue(it)>0 || it in criticalPids }
+                for (size in useful.size downTo 2) {
+                    val cmd = groupCommand(useful.take(size))
+                    if (cmd !in memory.rejected) { options += cmd; break }
+                }
+            }
+        }
+        tune?.costs?.keys?.filterTo(options) { it !in memory.rejected && members(it).all(eligible::contains) }
+        options += eligible
+        fun wire(cmd: String) = if (tune?.strategy == Strategy.Count && cmd in tune.costs) cmd+"1" else cmd
+        if (fallback.isNotEmpty()) {
+            val ids = fallback
+            fallback = emptyList()
+            for (size in ids.size-1 downTo 1) {
+                val cmd = groupCommand(ids.take(size))
+                if (cmd in options) return wire(cmd)
+            }
+        }
+        val base = memory.costs["010C"] ?: tune?.costs?.get("010C")?.toDouble() ?: 170.0
+        fun cost(cmd: String) = memory.costs[cmd] ?: tune?.costs?.get(cmd)?.toDouble() ?: base
         var best: String? = null
         var score = 0.0
-        for (cmd in (tune.costs.keys + commands)) {
+        var primary: String? = null
+        var primaryScore = -1.0
+        val allCritical = criticalPids.all { it in eligible }
+        for (cmd in options) {
             val ids = members(cmd)
-            if (ids.any { (due[it] ?: -1.0)<0 }) continue
-            val ms = costs[cmd] ?: tune.costs[cmd]?.toDouble() ?: base
-            // Weight the oldest member most heavily, with a smaller bonus
-            // for each additional useful signal in the same response.
             val oldest = ids.maxOf { due.getValue(it) }
-            val value = (oldest*.55 + ids.sumOf { due.getValue(it) }*.45) / ms.coerceIn(base*.5,base*3)
-            if (value>score) { score=value; best=cmd }
+            val useful = ids.sumOf { due.getValue(it) }
+            val ms = cost(cmd).coerceAtLeast(1.0)
+            val value = (oldest*.55 + useful*.45) / ms
+            if (allCritical && ids.containsAll(criticalPids) && ms < 3*base) {
+                // Prefer a validated extension when it delivers more useful values per ms.
+                val benefit = (3.0 + ids.filterNot { it in criticalPids }.sumOf { due.getValue(it).coerceIn(0.0,1.0) }) / ms
+                if (benefit > primaryScore) { primaryScore = benefit; primary = cmd }
+            }
+            if (value > score) { score = value; best = cmd }
         }
-        return best?.let { if (tune.strategy==Strategy.Count && it in tune.costs) it+"1" else it }
+        val group = primary
+        // On adapters limited to pairs or singles, do not queue background work
+        // when another slot would put the oldest critical reading over a second.
+        if (group == null && best != null && consecutiveFast < 3) {
+            val oldest = criticalPids.filter { it in eligible }.minByOrNull { last[it] ?: Long.MIN_VALUE }
+            if (oldest != null && oldest !in members(best)) {
+                val age = now - (last[oldest] ?: started!!)
+                if (age + cost(best) + cost(oldest) >= 950 && age >= 500) {
+                    val urgent = options.filter { oldest in members(it) }
+                        .minByOrNull { cost(it) / members(it).count(criticalPids::contains) }
+                    if (urgent != null) return wire(urgent)
+                }
+            }
+        }
+        if (group != null) {
+            val other = best
+            val nextCost = other?.let(::cost) ?: base
+            val age = now - (criticalPids.mapNotNull(last::get).minOrNull() ?: now)
+            // Reserve up to two consecutive slots, then service overdue background work.
+            if (criticalRun < 2 && (now+nextCost*.55 >= criticalDue || age+nextCost+cost(group) >= 900))
+                return wire(group)
+            if (other != null && members(other).any { it in criticalPids }) {
+                if (criticalRun < 2) return wire(group)
+                val background = options.filter { c -> members(c).none { it in criticalPids } }
+                    .maxByOrNull { c -> members(c).sumOf { due.getValue(it) } / cost(c) }
+                if (background != null && members(background).any { due.getValue(it)>0 }) return wire(background)
+                return wire(group)
+            }
+        }
+        // With only fast signals available, the response can end in the same
+        // millisecond that the next decision starts. Zero age is still eligible.
+        return (best ?: group ?: options.firstOrNull { cmd ->
+            members(cmd).any { it in criticalPids }
+        })?.let(::wire)
     }
+
     fun accept(tx: Transaction) {
-        val cmd = tx.command.let { if (it.length%2==1 && it.startsWith("01")) it.dropLast(1) else it }
+        val cmd = tx.command.withoutCount()
+        val ids = members(cmd)
         val ms = (tx.endMs-tx.startMs).coerceAtLeast(1).toDouble()
-        costs[cmd] = (costs[cmd] ?: ms)*.8 + ms*.2
-        if (session?.tune != null && !tx.received && tx.command.startsWith("01") &&
-            (tx.command.length>4 || session.tune?.strategy!=Strategy.Standard)) {
-            session.failed(tx.command)
+        val average = (memory.costs[cmd] ?: ms)*.8 + ms*.2
+        memory.costs[cmd] = average
+        if (!tx.received && ids.size > 1) {
+            session?.failed(cmd)
+            fallback = ids
             return
         }
-        for (id in members(cmd)) {
+        consecutiveFast = if (ids.any { it in criticalPids }) consecutiveFast+1 else 0
+        if (tx.received && ids.containsAll(criticalPids)) {
+            criticalRun++
+            val period = maxOf(300.0,average*1.45)
+            criticalDue = if ("010C" !in last) tx.startMs+period
+                else criticalDue.coerceIn(tx.startMs-period,tx.startMs+period) + period
+        } else criticalRun = 0
+        if (!tx.received && cmd.startsWith("01")) session?.failed(cmd)
+        for (id in ids) {
             if (tx.received) {
                 last[id]=tx.endMs
-                failures.remove(id)
-                retry.remove(id)
+                if (id in snapshotCommands && tx.samples.size == 1) memory.snapshots[id] = tx
+                memory.failures.remove(id)
+                memory.retry.remove(id)
             } else {
-                val n = (failures[id] ?: 0)+1
-                failures[id]=n
-                val critical = id == "010C" || id == "010D"
-                if (!critical && id !in last && n >= 3 && tx.samples.any { it.quality == "NO DATA" }) {
-                    retry[id] = Long.MAX_VALUE
-                    continue
-                }
-                val limit = if (critical) 2000L else 60000L
-                retry[id] = tx.endMs + (2000L shl (n-1).coerceAtMost(5)).coerceAtMost(limit)
+                val n = (memory.failures[id] ?: 0)+1
+                memory.failures[id]=n
+                val essential = id == "010C" || id == "010D"
+                if (!essential && id !in last && n >= 3 && tx.samples.any { it.quality == "NO DATA" })
+                    memory.retired += id
+                val limit = if (essential) 2000L else 60000L
+                memory.retry[id] = tx.endMs + (2000L shl (n-1).coerceAtMost(5)).coerceAtMost(limit)
             }
         }
     }

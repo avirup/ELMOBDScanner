@@ -11,6 +11,9 @@ internal val driveBlocks = observedBlocks + researchBlocks
 internal val blockCycle = listOf("2101","2103","2101","2110","2111","2101","2112","2114","2101","2105","2113")
     .flatMap { listOf("2104",it,"2102") }
 
+// Keep full coverage in parked research and the legacy benchmark control.
+private val tripBlocks = blockCycle.chunked(3).filterNot { it[1] in setOf("2105","2113","2114") }.flatten()
+
 internal val comparisonRefs = mapOf(
     "2104" to listOf("010B"),
     "2101" to listOf("010C", "010B", "0142", "0105", "010F"),
@@ -94,10 +97,11 @@ internal class ComparisonLog(private val bytes: Writer, private val pairs: Write
 
 // Insert a closely timed reference + block after each four ordinary polling slots.
 // A weak adapter can drop individual blocks without starving the original schedule.
-internal fun recordTrip(commands: List<String>, compare: Boolean,
+@JvmOverloads internal fun recordTrip(commands: List<String>, compare: Boolean,
     stopped: () -> Boolean, status: (String) -> Unit, now: () -> Long,
-    tuning: TuneSession?, demand: ()->Set<String>, additional: Set<String>, request: (String,String) -> Transaction) {
-    val poll = TunedSchedule(commands, tuning, demand)
+    tuning: TuneSession?, demand: ()->Set<String>, additional: Set<String>,
+    memory: PollMemory = tuning?.memory ?: PollMemory(), request: (String,String) -> Transaction) {
+    val poll = TunedSchedule(commands, tuning, memory, demand)
     var addressed = false
     fun setup(cmd: String) = request(cmd,"setup").samples.singleOrNull()?.value
     fun restore() {
@@ -132,7 +136,7 @@ internal fun recordTrip(commands: List<String>, compare: Boolean,
                 nextExtra = now() + 3000
             }
             if (!addressed || stopped() || ++turn % 4 != 0) continue
-            val block = blockCycle[step++ % blockCycle.size]
+            val block = tripBlocks[step++ % tripBlocks.size]
             if (block !in researchBlocks && (misses[block] ?: 0) >= 3) continue
             val options = (if (block == "2102") listOf("010C","010D","010C","0114","010C","0106","010C","012E","010C","0103") else comparisonRefs[block] ?: researchRefs).filter { it in commands }
             if (options.isNotEmpty()) {

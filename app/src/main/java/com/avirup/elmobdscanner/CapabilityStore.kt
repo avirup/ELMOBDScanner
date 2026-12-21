@@ -4,8 +4,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-internal data class Evidence(val outcome: String, val checks: Long, val successes: Long,
-                             val elapsed: Long, val misses: Int, val checked: Long) {
+internal data class Evidence @JvmOverloads constructor(val outcome: String, val checks: Long, val successes: Long,
+                             val elapsed: Long, val misses: Int, val checked: Long, val worstMs: Long = 0) {
     val unsupported get() = misses >= 3
 }
 
@@ -38,7 +38,8 @@ internal class Observations(private val ecu: String?, previous: Map<String,Evide
         val success = outcome == "validated" || outcome == "experimental"
         entries[cmd] = Evidence(outcome,(old?.checks ?: 0L)+1,(old?.successes ?: 0L)+if(success) 1 else 0,
             (old?.elapsed ?: 0L) + (tx.endMs-tx.startMs).coerceAtLeast(0),
-            if (outcome=="no data") (old?.misses ?: 0)+1 else 0,tx.utc.toEpochMilli())
+            if (outcome=="no data") (old?.misses ?: 0)+1 else 0,tx.utc.toEpochMilli(),
+            maxOf(old?.worstMs ?: 0L,tx.endMs-tx.startMs))
         changed.add(cmd)
         // A valid ordered group verifies its members. Its latency belongs to
         // the whole request, so keep the group as the only timing observation.
@@ -55,16 +56,37 @@ internal class Observations(private val ecu: String?, previous: Map<String,Evide
 }
 
 // Only hashed identifiers and capability metadata. Raw frames stay in the session files.
-// The existing tune preference uses the same pairing key and remains the sole executable plan.
-internal class CapabilityStore(context: Context) : SQLiteOpenHelper(context,"capabilities.db",null,1) {
+// Plans are written only by the parked optimizer and runtime fallback.
+internal class CapabilityStore(context: Context) : SQLiteOpenHelper(context,"capabilities.db",null,2) {
     override fun onCreate(db: SQLiteDatabase) {
+        createPlans(db)
         db.execSQL("CREATE TABLE vehicle(id TEXT PRIMARY KEY, seen INTEGER)")
         db.execSQL("CREATE TABLE adapter(id TEXT PRIMARY KEY, firmware TEXT, seen INTEGER)")
         db.execSQL("CREATE TABLE ecu(id TEXT PRIMARY KEY, vehicle TEXT, address TEXT, bus TEXT, calibration TEXT, packageId TEXT, advertised TEXT, seen INTEGER)")
         db.execSQL("CREATE TABLE pairing(id TEXT PRIMARY KEY, ecu TEXT, adapter TEXT, firmware TEXT, seen INTEGER)")
-        db.execSQL("CREATE TABLE evidence(pair TEXT, command TEXT, outcome TEXT, checks INTEGER, successes INTEGER, elapsed INTEGER, misses INTEGER, checked INTEGER, PRIMARY KEY(pair,command))")
+        db.execSQL("CREATE TABLE evidence(pair TEXT, command TEXT, outcome TEXT, checks INTEGER, successes INTEGER, elapsed INTEGER, misses INTEGER, checked INTEGER, worstMs INTEGER DEFAULT 0, PRIMARY KEY(pair,command))")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = error("Unknown capability schema")
+    private fun createPlans(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE plans(pair TEXT PRIMARY KEY, settings TEXT, updated INTEGER)")
+    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            createPlans(db)
+            db.execSQL("ALTER TABLE evidence ADD COLUMN worstMs INTEGER DEFAULT 0")
+        }
+    }
+
+    fun loadPlan(key: String, legacy: String?): String? = transaction { db ->
+        db.rawQuery("SELECT settings FROM plans WHERE pair=?",arrayOf(key)).use { c ->
+            if (c.moveToFirst()) return@transaction c.getString(0)
+        }
+        if (legacy != null) db.execSQL("INSERT INTO plans VALUES(?,?,?)",arrayOf(key,legacy,System.currentTimeMillis()))
+        legacy
+    }
+
+    fun savePlan(key: String, plan: Tune?) {
+        writableDatabase.execSQL("REPLACE INTO plans VALUES(?,?,?)",arrayOf(key,plan?.encode(),System.currentTimeMillis()))
+    }
 
     private fun <T> transaction(work: (SQLiteDatabase)->T): T {
         val db = writableDatabase
@@ -84,9 +106,9 @@ internal class CapabilityStore(context: Context) : SQLiteOpenHelper(context,"cap
         val key = p.key ?: return@transaction emptyMap()
         db.execSQL("REPLACE INTO pairing VALUES(?,?,?,?,?)",arrayOf(key,ecu,p.adapterId,p.firmware,now))
         buildMap {
-            db.rawQuery("SELECT command,outcome,checks,successes,elapsed,misses,checked FROM evidence WHERE pair=?",arrayOf(key)).use { c ->
+            db.rawQuery("SELECT command,outcome,checks,successes,elapsed,misses,checked,worstMs FROM evidence WHERE pair=?",arrayOf(key)).use { c ->
                 while (c.moveToNext()) put(c.getString(0),Evidence(c.getString(1),c.getLong(2),
-                    c.getLong(3),c.getLong(4),c.getInt(5),c.getLong(6)))
+                    c.getLong(3),c.getLong(4),c.getInt(5),c.getLong(6),c.getLong(7)))
             }
         }
     }
@@ -94,8 +116,8 @@ internal class CapabilityStore(context: Context) : SQLiteOpenHelper(context,"cap
         val values = batch.snapshot()
         batch.changed.forEach { cmd ->
             val e = values.getValue(cmd)
-            db.execSQL("REPLACE INTO evidence VALUES(?,?,?,?,?,?,?,?)",
-                arrayOf(key,cmd,e.outcome,e.checks,e.successes,e.elapsed,e.misses,e.checked))
+            db.execSQL("REPLACE INTO evidence VALUES(?,?,?,?,?,?,?,?,?)",
+                arrayOf(key,cmd,e.outcome,e.checks,e.successes,e.elapsed,e.misses,e.checked,e.worstMs))
         }
     }
 }

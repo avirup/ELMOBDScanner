@@ -221,9 +221,12 @@ internal fun RecordingSettings(link: AdapterLink, enabled: Boolean) {
     Text("Auto-start tries the selected scanner when Dashboard or Live data opens and checks RPM once connected. Allow notifications for the Stop and save control.",
         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     SectionLabel("ECU data")
-    if (link.tuning?.tune!=null) Text(
-        if (link.eon && link.compareEon) "Hyundai comparison uses single requests."
-        else "Adaptive polling active for this vehicle and scanner.",
+    if (link.tuning != null) Text(
+        when {
+            link.eon && link.compareEon -> "Hyundai comparison uses single requests."
+            link.tuning?.tune != null -> "Optimized polling for this vehicle and scanner."
+            else -> "Automatic grouping · up to three PIDs per request."
+        },
         style=MaterialTheme.typography.bodySmall)
     ToggleRow("Save raw replies", link.saveRaw, enabled) { link.saveRaw = it; link.saveOptions() }
     SectionLabel("Phone sensors")

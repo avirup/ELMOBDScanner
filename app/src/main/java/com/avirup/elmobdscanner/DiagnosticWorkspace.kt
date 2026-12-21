@@ -304,15 +304,16 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                     SectionLabel("Adaptive polling")
                     val session = link.tuning
                     if (ready && session!=null && 12 in link.targets && 13 in link.targets) {
-                        Text(session.tune?.summary ?: "Default polling · individual requests")
+                        Text(session.tune?.summary ?: "Automatic grouping · up to three PIDs")
                         Text(if (session.pair.key==null) "No verified VIN · connection only"
                             else "Local vehicle and adapter pairing", style=MaterialTheme.typography.bodySmall)
+                        TestRow("Verify polling", "30 seconds · readings per second and longest gaps") { run("Verify polling") }
                         TestRow("Optimize polling", "Test 2–3 PIDs, response count, addressing and adapter timing") { run("Optimize polling") }
                         if (session.tune!=null) {
                             TestRow("Test longer groups", "Optional · 4–6 PIDs can stall some adapters") { run("Test longer groups") }
                             TextButton(onClick={ link.forgetTuning(); panel="" }) { Text("Restore default polling") }
                         }
-                    } else if (ready) Text("Default polling · optimization needs one CAN ECU with headers, RPM and speed.")
+                    } else if (ready) Text("Individual requests · optimization needs one CAN ECU with headers, RPM and speed.")
                     SectionLabel("Manual tests")
                     if (link.active) TestRow("Capabilities", "Vehicle, adapter and request history") { open("Capabilities") }
                     TestRow("ECU discovery", "Protocol, supported parameters and raw replies") { open("Discovery") }
@@ -399,6 +400,8 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                         Text("Experimental readings are unverified. Files can include private identifiers.")
                         OutlinedTextField(condition, { condition = cleanLabel(it) },
                             label = { Text("Test condition (optional)") }, singleLine = true)
+                    } else if (chosen == "Verify polling") {
+                        Text("Idle outdoors for 30 seconds. This checks the current standard polling schedule with RPM, speed and MAP prioritized. Failed groups can fall back during the test.")
                     } else if (chosen in setOf("Optimize polling","Test longer groups")) {
                         Text("Keep the engine idling outdoors and the app open. Validated settings replace this pairing’s previous results. Reconnect if a request stalls.")
                         if (chosen=="Test longer groups") Text("Earlier results are saved first. Skip this test if your adapter has already stalled on long requests.")
@@ -430,13 +433,14 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                     "After drive" -> link.startSnapshot(false)
                     "Fault scan" -> link.startSnapshot(false, standalone = true)
                     "Benchmark" -> link.startBenchmark()
+                    "Verify polling" -> link.verifySchedule()
                     "Optimize polling", "Test longer groups" -> link.optimize(chosen=="Test longer groups")
                     "Polling tests" -> link.startLab(suite)
                     "Rediscover" -> link.rediscover()
                     "Parked recording" -> link.startMarked(condition.trim())
                     else -> test?.let { link.startHyundai(it, condition.trim()) }
                 }
-                if (chosen in setOf("Polling tests","Optimize polling","Test longer groups","Benchmark")) panel = "Benchmark results"
+                if (chosen in setOf("Polling tests","Optimize polling","Test longer groups","Verify polling","Benchmark")) panel = "Benchmark results"
                 else if (chosen != "Rediscover") panel = ""
                 chosen = ""
             }) { Text("Parked · Start") }

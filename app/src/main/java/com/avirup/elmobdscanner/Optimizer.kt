@@ -67,6 +67,7 @@ internal class Optimizer(private val session: TuneSession, private val extended:
         fun commit(plan: Tune) {
             parked()
             if (stopped()) throw Halt("Stopped")
+            session.memory.verified(plan)
             session.save(plan)
             log.appendLine("Selected · ${plan.summary}")
             checkpoint(log.toString())
@@ -86,7 +87,7 @@ internal class Optimizer(private val session: TuneSession, private val extended:
                     if (cmd in plan.costs) continue
                     checkpoint("Testing $cmd · previous settings retained if interrupted\n$log")
                     val ms = trial(plan.strategy,listOf(cmd),12)?.get(cmd) ?: break
-                    val prev = plan.costs.getValue(group(n-1))
+                    val prev = plan.costs[group(n-1)] ?: break
                     if (ms*(n-1)>=prev*n*.95) {
                         log.appendLine("$cmd · insufficient gain over ${n-1} PIDs")
                         break
@@ -100,9 +101,8 @@ internal class Optimizer(private val session: TuneSession, private val extended:
             val accepted = linkedMapOf("010C" to base)
             val groups = mutableSetOf<String>()
             for (n in 2..minOf(3,primary.size)) groups += group(n)
-            for (set in listOf("11040E","061403","050F42","43452E","1F33","105E49","070A44")) {
-                val ids = set.chunked(2).filter { "01$it" in commands }
-                if (ids.size>=2) groups += "01"+ids.joinToString("")
+            for (family in automaticGroups(commands,emptySet())) {
+                for (n in 2..family.size) groups += groupCommand(family.take(n))
             }
             // Use the same workload for both sides. A slow single PID must
             // not make unrelated groups look artificially fast.

@@ -2,6 +2,20 @@
 
 See the [Eon field findings through Alpha 26](docs/EON_FINDINGS.md) for measured polling rates, survey coverage and unresolved signals.
 
+## Phase 4B · Adaptive polling
+
+All scanner tools are available in the demo. A single CAN responder with headers enables automatic groups of up to three standard PIDs. No benchmark or VIN is required for this. Other connections use individual requests. Group selection uses advertised measurements, dashboard and graph demand, elapsed time, observed latency and recent failures.
+
+The scheduler reserves sampling opportunities for RPM, speed and MAP while allowing background work. A malformed, incomplete or wrong-source group falls back to smaller eligible groups and then individual requests. A stalled transport needs a fresh connection before another request. Recording attempts recovery automatically. A preview timeout requires reconnecting from Home.
+
+Use **Diagnostics → Scanner tools** while parked outdoors with the parking brake set, in neutral and the engine idling.
+
+1. **Verify polling** measures the current standard schedule for 30 seconds with RPM, speed and MAP prioritized. Review PID values per second, per-signal frequency, longest gaps, failed requests and group counts. The test stops on movement. Separate safety checks consume time without adding to throughput.
+2. **Optimize polling** checks groups and timing strategies. Repeat **Verify polling** to compare the results.
+3. **Test longer groups** is optional. Only exact four-to-six-PID combinations validated by the parked optimizer can enter ordinary polling. Skip this test on the original Eon scanner because six-PID requests previously stalled it twice.
+
+Preview and recording share connection-level static readings and rejected requests. Cached rows in a new log use the connection-snapshot stage and do not represent fresh samples. The Eon comparison drive omits 2105, 2113 and 2114. Parked research retains them. Actual rates depend on the vehicle, scanner and workload.
+
 ## Phase 4A · Measurement definitions and capabilities
 
 Open **Diagnostics → Scanner tools → Capabilities** after connecting. The report shows advertised PIDs, the selected definition package, validated readings, grouped requests and the latest outcome, check count, mean request latency and verification time. An advertised PID is a claim from the ECU. Validation requires a decoded response. Three consecutive NO DATA replies hide a command from normal selection until it succeeds again. A group failure applies only to that group.
@@ -19,7 +33,7 @@ The versioned catalogue keeps stable measurement IDs separate from the wire comm
 
 - Generic trips use the OBD prefix. Older Eon CSV files and saved widget positions remain readable. Unsupported tiles show unavailable. The logger writes vacuum and distance as calculated-v1 rows. Distance uses ECU speed and skips gaps over ten seconds or a disconnect. A historical summary may choose GPS when it has better coverage.
 - The Eon package requires CAN protocol 6, ECU 7E8 and calibration GSHA-CI48FS04500. When comparison is enabled, a complete 2101 reply can supply RPM, MAP, coolant, intake temperature or throttle if its standard reading is missing or stale. Comparison adds no new requests for these alternatives. Uncalibrated fuel models, accessory inferences and injection candidates stay out of normal instruments. Shift advice remains hidden.
-- With Diagnostics enabled, a single identified CAN ECU can use local capability history. SQLite stores separate vehicle, ECU, adapter, pairing and request records. The existing optimizer preference uses the same pairing key and remains the authority for timing changes. Vehicle and Bluetooth identifiers are hashed in this database. Original logs can contain identifiers.
+- With Diagnostics enabled, a single identified CAN ECU can use local capability history. SQLite stores separate vehicle, ECU, adapter, pairing and request records. SQLite also stores validated polling plans under the pairing key. Existing optimizer preferences migrate on first use. Vehicle and Bluetooth identifiers are hashed in this database. Original logs can contain identifiers.
 - A missing or unusable VIN prevents reuse of vehicle-specific results across connections. Unsupported or ambiguous identification falls back to generic discovery. Disabling Diagnostics skips pairing and tuning. A recognized calibration can select definitions without establishing a vehicle identity.
 
 ## Batch 3 · User experience (4F–4H, unreleased, Alpha 26 base)
@@ -42,7 +56,7 @@ The active sequence uses the optimizer’s local pairing key. Without a verified
 
 ## Batch 1 · Core stabilization (unreleased, Alpha 26 base)
 
-Dashboard preview, Live data and trip recording share one automatic schedule. Visible dashboard widgets, visible pins on Values and selected Graphs increase demand. A layout or tab change updates priorities while recording. Slow readings such as barometric pressure retain their limits. Static readings are sampled once per schedule. Initially unproductive noncritical commands back off and can be suppressed for the schedule after three failures ending in NO DATA. RPM and speed remain eligible for retries.
+Dashboard preview, Live data and trip recording share one automatic schedule. Visible dashboard widgets, visible pins on Values and selected Graphs increase demand. A layout or tab change updates priorities while recording. Slow readings such as barometric pressure retain their limits. Static readings are sampled once per connection during routine polling. Initially unproductive noncritical commands back off and can be suppressed for the schedule after three failures ending in NO DATA. RPM and speed remain eligible for retries.
 
 The measurement catalogue defines standard PID widths, units, intervals and expiry. Live screens show a dash for stale, invalid and ambiguous readings. Experimental Hyundai signals and fuel models remain available for analysis. Old widgets keep their positions and can be replaced. Gear requires verified ratios for the identified vehicle or saved registration under **Dashboard → Gear calibration** and consistent RPM and speed samples. Shift advice is withheld.
 
@@ -54,11 +68,11 @@ Use **Diagnostics → Scanner tools → Optimize polling** while parked outdoors
 
 - The standard trial measures supported singles and specific two- and three-PID combinations. Each retained group must return complete ordered data from the same ECU on all eight attempts and beat its separate requests by over 10%. The optimizer tests one-response hints, physical addressing on 11-bit CAN, adaptive timing 2 and fixed waits of 100, 60 and 40 ms. It selects one strategy. A candidate must improve total measured request time by over 10% twice, with no tested request regressing by more than 15%. These thresholds are engineering choices. Fast waits affect ELM response collection only. The host still waits for the prompt.
 - **Test longer groups** is optional. It tries four through six in order using the saved strategy and a validated three-PID base. Each step needs 12 complete responses and over 5% more values per second than its predecessor. Each successful step is saved before the next. A missing prompt interrupts the run and requires reconnection. The previous Eon adapter stalled twice on six, so skip this trial on that pairing.
-- The diagnostics build reads Mode 09 identity during eligible discovery. The local preference key hashes the Bluetooth address, firmware response, protocol, support maps, ECU, VIN and available calibration ID. These identity queries stay out of the discovery transcript. Missing or unusable VIN limits tuning to the connection. No cloud lookup. A new pairing starts with default polling. Re-run the optimizer after hardware changes. **Restore default polling** removes the current pairing's plan.
+- The diagnostics build reads Mode 09 identity during eligible discovery. The local pairing key hashes the Bluetooth address, firmware response, protocol, support maps, ECU, VIN and available calibration ID. These identity queries stay out of the discovery transcript. Missing or unusable VIN limits tuning to the connection. No cloud lookup. A new pairing starts with default polling. Re-run the optimizer after hardware changes. **Restore default polling** removes the current pairing's plan.
 - Adaptive polling uses fresh demand from dashboard widgets and Live Data pins or graphs, age and observed latency. Trips use the same schedule unless **Compare Hyundai readings** is on. Switch comparison off under **Diagnostics → ECU research** to use optimization during trips. Comparison retains its original reference sampling and physical addressing. Group members share timestamps and carry their individual commands in the CSV. The stage includes the wire request, for example `live-010C0D0B`. Count a timestamped group once for throughput. Fuel calculations process the grouped inputs together.
-- A malformed group falls back to smaller tested requests or singles. A failure with a custom timing, addressing or count strategy disables that plan. This version requires one identifiable ISO 15765-4 responder with headers (ELM protocols 6–9). Ambiguous or other protocols retain default polling. A successful test is specific to its measured PID combinations.
+- A malformed group falls back to smaller tested requests or singles. A failed group is removed independently. A single PID failure under custom timing, addressing or count settings restores defaults. This version requires one identifiable ISO 15765-4 responder with headers (ELM protocols 6–9). Ambiguous or other protocols retain default polling. A successful test is specific to its measured PID combinations.
 
-Diagnostics is enabled by default. Building with `-Pdiagnostics=false` removes Diagnostics and Experimental from navigation, skips tuning identity reads and ignores saved tuning. This is a build-time entitlement boundary. No billing or purchase verification is included.
+Diagnostics is enabled by default. Building with `-Pdiagnostics=false` removes Diagnostics and Experimental from navigation, skips tuning identity reads and ignores saved tuning. Automatic groups of up to three remain available in this test configuration. The demo has no billing or subscription checks.
 
 ## Release history
 
