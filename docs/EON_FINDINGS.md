@@ -1,5 +1,7 @@
 # Hyundai Eon field findings through Alpha 26
 
+See the [22 December block map and polling decisions](EON_BLOCKS_AND_POLLING.md) for multi-drive evidence, road timings and retirement recommendations.
+
 **Evidence through 21 December 2026** · 2012 Eon D-Lite+ BS IV, 814 cc MPI petrol, five-speed manual. Results apply to this ECU, adapter and phone combination.
 
 **The most useful polling result was 80 complete three-PID replies in 80 attempts.** Grouping RPM, speed and MAP delivered about 14.8 readings per second in total, or 4.9 updates per second for each signal. Both six-PID attempts timed out. The expanded engine survey found no additional nonblank blocks among 258 new requests.
