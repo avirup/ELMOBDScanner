@@ -8,12 +8,12 @@ internal data class Signal(
     val name: String, val unit: String = "", val current: String = "—",
     val low: Double? = null, val high: Double? = null,
     val points: List<TrendPoint> = emptyList(), val updated: Long = 0L, val source: String? = null,
-    val count: Long = 0, val average: Double? = null, val issue: String? = null
+    val count: Long = 0, val average: Double? = null, val issue: String? = null, val expiryLimit: Long = Long.MAX_VALUE
 ) {
     fun status(now: Long, expiry: Long): String? = when {
         updated == 0L -> "Waiting"
         issue != null -> issue
-        now - updated > expiry -> "Stale"
+        now - updated > minOf(expiry,expiryLimit) -> "Stale"
         current == "—" -> "Unavailable"
         else -> null
     }
@@ -34,6 +34,7 @@ internal data class Signal(
         }
         return copy(
             source = valid?.source ?: source, updated = ms, unit = valid?.unit ?: unit,
+            expiryLimit = Long.MAX_VALUE,
             current = valid?.value ?: "—", issue = problem,
             low = if (n == null) low else minOf(low ?: n, n),
             high = if (n == null) high else maxOf(high ?: n, n),
@@ -93,6 +94,7 @@ internal class LiveWindow {
     }
 
     fun endTrip() {
+        signals.filterValues { it.source?.startsWith("Approved ")==true }.keys.forEach(signals::remove)
         derived = DerivedStream()
         tripOnly.forEach(signals::remove)
         signals.remove("ECON")
@@ -108,6 +110,20 @@ internal class LiveWindow {
     fun preview(tx: Transaction) {
         accept(tx)
         derived.process(tx,false).forEach(::accept)
+    }
+
+    fun withdraw(field: KnowledgeField) {
+        val pid = field.reference?.pid ?: return
+        if (signals[pid]?.source=="Approved "+field.key) signals.remove(pid)
+    }
+
+    fun approved(tx: Transaction, expiry: Long) {
+        val old=signals[tx.command]
+        if (old!=null && old.source?.startsWith("Approved ")!=true &&
+            old.status(tx.endMs,measurements.getValue(tx.command).expiryMs)==null) return
+        val sample=tx.samples.single()
+        signals[tx.command]=(old?.takeIf { it.source==sample.source } ?: Signal(sample.signal))
+            .sample(sample,tx.endMs,tx.command).copy(expiryLimit=expiry)
     }
 
     fun alternative(tx: Transaction) {

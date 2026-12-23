@@ -6,6 +6,31 @@ See the [Phase 4F implementation plan](docs/PHASE_4F_IMPLEMENTATION_PLAN.md) for
 
 See the [Eon field findings through Alpha 26](docs/EON_FINDINGS.md) for measured polling rates, survey coverage and unresolved signals.
 
+## Milestone 4 · Research feedback loop
+
+Open **Diagnostics → Research review** to select recordings, replay a versioned interpretation, inspect missing evidence, approve or reject an interpretation and prepare a privacy-filtered research ZIP. The [workflow guide](docs/VEHICLE_KNOWLEDGE.md#milestone-4--research-review) explains validation rides and the [Eon example update](docs/eon-research-v2.json).
+
+## Milestone 3 · Research acquisition
+
+**Diagnostics → Polling optimization** shows the last live preview, parked verification and optimization. Keep the vehicle parked outdoors with the engine idling. Optimization checks complete replies, alternate PID order, adapter settings and grouped reads. It compares 30 seconds of the current mixed schedule with 30 seconds of the candidate. A failed candidate, increased critical gap, throughput drop over 2% or interruption leaves the previous settings in place. Long groups are separate, progressive trials. Skip them on scanners that stalled in prior tests.
+
+**Targeted experiments** requires the matching Eon engine calibration. Pick one or more existing engine blocks and optional standard references. Start with 2101 alone and automatic references for a comparable five-signal workload. Individual controls, grouped responses and block time are reported separately. Setup and restore are charged once to the block comparison. Other blocks are research observations only. The benchmark keeps raw replies. In the CSV, each trial ID links the before, block and after stages. The larger of the two reference time differences must be within one second for a synchronized set. A parked trial's critical gaps reflect the chosen workload.
+
+For drives, enable comparison under **Diagnostics → ECU research**. The selection lasts until app restart. Leave raw retention enabled for block and pair files. Standard reads use independent groups of up to three PIDs with fallback under the physical engine address. The scheduler rotates references, budgets time for blocks using measured latency and critical freshness, backs off failures and retires a block after three consecutive unusable responses for that connection. On a slow adapter, a block may receive no slots. No imported package can request extra traffic.
+
+Drive exports include a performance summary. The valid PID rate counts standard values once per successful wire request, excluding secondary fields. Critical deadlines use background catalogue targets. Drive reference skew uses the nearest preceding selected reference. The parked test uses the widest separation across both reference sets. Timing checks do not validate a field's physical meaning.
+
+## Phase 4E · Reliable acquisition
+
+A live trip keeps one foreground service and one writer during scanner recovery. The notification Stop action belongs to that trip. With automatic reconnection enabled and a verified pairing, the writer retries after delays of 1, 3, 6 and 10 seconds within a 60-second recovery window. It repeats discovery and requires the same vehicle–adapter key before accepting ECU data. With an unknown identity, changed pairing, disabled recovery or exhausted retries, it saves the partial trip. A powered adapter or a lost reply does not establish engine state.
+
+- Each socket accepts one outstanding request. Its reader timestamps the prompt. A timeout retires the connection. A valid zero and consecutive identical values from separate requests remain legitimate observations.
+- ECU, sensor and event UTC timestamps use a single session anchor and Android elapsed realtime. Use elapsed time to calculate intervals. Grouped fields share one request and response time. GPS and motion samples must advance their own channel clock.
+- Phone sensors can continue during scanner gaps. The recorder marks interruptions and resets ECU integration and comparison references. Historical ECU distance and fuel calculations exclude marked gaps. GPS coverage may differ.
+- After Android kills the process, reopen the app to check the interrupted trip. It retains complete CSV rows, including quoted multiline replies, and removes torn tails before exposing the trip. It never appends a new ride to the interrupted file. Samples still in memory at termination may be lost.
+
+**Parked acceptance check on the Realme** — Record with GPS and motion enabled, lock the screen, then reopen the app. While parked, cycle Bluetooth off and on and confirm one recording with a gap and no extra polling loop. Check the notification stop action during retry, repeat with automatic reconnection disabled, and verify a partial recording after adapter removal. Test forced process termination on a disposable recording. Reopen twice and check that export, timestamps and row counts remain stable. Repeat a phone-only run with Bluetooth off.
+
 ## Phase 4D · Unified recording and storage
 
 Open **Live data → Recording settings** or the recording controls in Settings. Vehicle measurements, GPS, accelerometer and gyroscope are independent. To record without an adapter, turn off Vehicle measurements and select at least one phone source. Starting phone-only capture disconnects any scanner. A diagnostic drive always uses the scanner. Use **Mark** in Live data to timestamp an event while parked.
@@ -304,3 +329,5 @@ Benchmarks use their own fixed sequence regardless of profile. Use B04 as a star
 4. Open the UTF-8 CSV with a reader supporting quoted multiline fields. Import command and source as text to preserve leading zeros. Rows include UTC response time, request and response milliseconds since boot, latency, command, source, signal, value, unit, quality and raw response. Multiple replies share a transaction timestamp and raw response. Unknown source numbers indicate reply order only. Failed readings have blank values.
 
 See the [field checklist](docs/EON_INTEGRATION.md#phase-1-field-checklist) and [roadmap](docs/SRS.md#part-xii--implementation-plan).
+
+[Vehicle knowledge and JSON import guide](docs/VEHICLE_KNOWLEDGE.md)

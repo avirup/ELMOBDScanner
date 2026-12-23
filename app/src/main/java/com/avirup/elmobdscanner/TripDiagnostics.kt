@@ -10,7 +10,9 @@ internal fun isTrip(name: String) = (name.startsWith("Eon-") && name.endsWith("Z
 
 private data class Point(val t: Double, val v: Double)
 
-private fun File.enginePoints(accept: (String, Point) -> Unit) {
+private fun File.enginePoints(onGap: () -> Unit, accept: (String, Point) -> Unit) {
+    val gaps = scannerGaps(this)
+    var gap = 0
     var ecu: String? = null
     forEachLine { row ->
     if (!row.hasSamplePrefix()) return@forEachLine
@@ -18,7 +20,12 @@ private fun File.enginePoints(accept: (String, Point) -> Unit) {
     if (c.size != 11 || c[4] !in measurements || c[4] == "ATRV" || c[9] != "valid") return@forEachLine
     if (ecu == null && c[4] in setOf("010C","010D")) ecu = c[5]
     if (c[5] != ecu) return@forEachLine
-    val t = c[2].toDoubleOrNull() ?: return@forEachLine
+    val ms = c[2].toLongOrNull() ?: return@forEachLine
+    while (gap < gaps.size && gaps[gap] <= ms) {
+        onGap()
+        gap++
+    }
+    val t = ms.toDouble()
     val v = c[7].toDoubleOrNull() ?: return@forEachLine
     accept(c[4], Point(t / 1000, v))
     }
@@ -42,7 +49,7 @@ private fun fmt(n: Double) = "%.2f".format(java.util.Locale.US, n)
 private fun File.revolutions(): Double {
     var last: Point? = null
     var revs = 0.0
-    enginePoints { cmd, p ->
+    enginePoints({ last = null }) { cmd, p ->
         if (cmd == "010C") {
             last?.let { if (p.t - it.t in 0.0..3.0) revs += (it.v + p.v) * (p.t - it.t) / 120 }
             last = p
@@ -92,7 +99,13 @@ internal fun tripReport(file: File, settings: TripSettings): String {
     var stationary = 0.0
     var recoveryStart: Double? = null
     val recovery = Stats()
-    file.enginePoints { cmd, p ->
+    file.enginePoints({
+        points.clear()
+        previousRun = false
+        recoveryStart = null
+        gear = -1
+        hot = false
+    }) { cmd, p ->
         val last = points.put(cmd,p)
         val dt = last?.let { p.t - it.t } ?: 0.0
         fun recent(key: String, seconds: Double) = points[key]?.takeIf { p.t - it.t <= seconds }?.v
@@ -285,7 +298,7 @@ internal fun tripSummary(file: File): List<Pair<String, String>> {
     var rpm: Double? = null
     var coolant: Double? = null
     var voltage: Double? = null
-    file.enginePoints { cmd, p ->
+    file.enginePoints({ obd.last = null }) { cmd, p ->
         if (first == null) first = p.t
         end = p.t
         when (cmd) {

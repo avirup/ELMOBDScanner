@@ -1,6 +1,6 @@
 # ELMOBDScanner project context
 
-**Read this first when resuming development.** This snapshot covers the project through Phase 4D (`be0ac5c`) and the subsequent Phase 4F audit. Update the status section as work lands. Keep field observations separate from implementation claims and performance targets.
+**Read this first when resuming development.** This snapshot covers the Phase 4E acquisition changes and the Phase 4F plan. Update the status section as work lands. Keep field observations separate from implementation claims and performance targets.
 
 ## Product and purpose
 
@@ -36,7 +36,7 @@ Earlier documents describe the scope at the time they were written. The current 
 | 4B | Adaptive polling and pairing-specific plans | Implemented |
 | 4C | Dashboard and Live Data integration | Implemented |
 | 4D | Unified recording, session storage and fuel replay | Implemented |
-| 4E | Connection and recording reliability | Existing safeguards. Full audit pending |
+| 4E | Connection and recording reliability | Implemented with focused checks. Realme and scanner validation pending |
 | 4F | Consolidated diagnostics | About 65% by qualitative code review |
 | 4G | Recording history, analysis and export | Partial implementation from earlier batches |
 | 4H | UI consistency and performance | Partial implementation from earlier batches |
@@ -213,7 +213,7 @@ Continue from the existing repository. Keep verification proportionate to the ch
 
 ### Priorities for the next development sessions
 
-1. Audit 4E against actual code. Exercise Bluetooth loss, adapter removal, ignition cycles, background and screen-off capture, Android process termination and partial-file recovery. Check for duplicate loops, corrupted logs and invented samples.
+1. Verify [Phase 4E acquisition](../README.md#phase-4e--reliable-acquisition) on the Realme. Exercise Bluetooth loss, adapter removal, ignition cycles, background and screen-off capture, Android process termination and partial-file recovery. Check for duplicate loops, corrupted logs and invented samples.
 2. Validate sustained adaptive performance. Reuse pairing evidence safely and measure gaps during mixed recording.
 3. Complete the six-step workflow and reporting. Build on the three existing steps and keep ordinary trips independent of research.
 4. Review history, export and storage on long journeys. Confirm that historical settings and measurements remain accessible.

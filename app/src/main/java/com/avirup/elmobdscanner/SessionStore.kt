@@ -8,7 +8,7 @@ import java.time.Instant
 
 // The immutable primary CSV name is the session key. All sidecars share its stem.
 // Files remain independently recoverable even if the secondary index is lost.
-internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "sessions.db", null, 1) {
+internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "sessions.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE catalogues(id INTEGER PRIMARY KEY, manifest TEXT NOT NULL UNIQUE)")
         db.execSQL("""CREATE TABLE sessions(
@@ -16,8 +16,13 @@ internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "sessi
             vehicle TEXT, adapter TEXT, ecu TEXT, calibration TEXT, pairing TEXT,
             options TEXT, definitions INTEGER REFERENCES catalogues(id), fuel TEXT, calibration_state TEXT,
             baseline TEXT, followup TEXT, gaps INTEGER, air_seconds REAL, injector_seconds REAL)""")
+        createKnowledgeTables(db)
+        createReviewTables(db)
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createKnowledgeTables(db)
+        if (oldVersion < 3) createReviewTables(db)
+    }
 
     fun begin(name: String, start: Instant, pair: Pairing?, options: String,
               packages: List<DefinitionPackage>, config: FuelConfig?) {
@@ -36,6 +41,7 @@ internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "sessi
             put("name",name)
             put("started",start.toString())
             put("vehicle",pair?.vehicleId)
+            put("bus",pair?.bus)
             put("adapter",pair?.adapterId)
             put("ecu",pair?.ecu)
             put("calibration",pair?.calibration)

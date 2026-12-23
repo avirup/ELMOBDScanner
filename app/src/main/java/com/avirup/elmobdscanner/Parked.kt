@@ -9,11 +9,11 @@ import java.util.concurrent.ConcurrentLinkedQueue
 internal data class Marker(val name: String, val utc: Instant, val elapsedMs: Long, val sessionMs: Long)
 
 // Timestamp on tap, then write on the scanner worker. Marker rows never consume a polling slot.
-internal class MarkerLog(private val start: Long) {
+internal class MarkerLog(private val clock: CaptureClock) {
     private val pending = ConcurrentLinkedQueue<Marker>()
 
-    fun mark(name: String, now: Long = SystemClock.elapsedRealtime(), utc: Instant = Instant.now()): Marker {
-        return Marker(name, utc, now, now - start).also { pending.add(it) }
+    fun mark(name: String, now: Long = SystemClock.elapsedRealtime(), utc: Instant = clock.utc(now)): Marker {
+        return Marker(name, utc, now, now - clock.startMs).also { pending.add(it) }
     }
 
     fun drain(file: File) {

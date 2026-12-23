@@ -1,0 +1,31 @@
+{
+  "schema": 1, "minDecoder": 1, "id": "eon.research", "version": 2,
+  "source": "Eon captures and OBDb Hyundai-i10 cb7ebfa (RPM), see docs/HYUNDAI.md",
+  "licence": "CC BY-SA 4.0",
+  "protocol": "6", "ecu": "7E8", "calibration": "GSHA-CI48FS04500",
+  "fields": [
+    {
+      "id": "rpm.check", "version": 2, "label": "RPM comparison",
+      "request": "2101", "length": 38, "blankFill": 0, "bit": 56, "width": 16,
+      "order": "LE", "signed": false, "factor": 1, "divisor": 4, "offset": 0,
+      "unit": "rpm", "min": 0, "max": 8500, "freshnessMs": 1500, "confidence": "B",
+      "reference": {"pid": "010C", "tolerance": 100, "skewMs": 350, "conditions": ["warm-idle", "raised-rpm"]},
+      "validation": "Compare with time-aligned 010C at idle and raised RPM."
+    },
+    {
+      "id": "word1", "version": 1, "label": "First injection candidate word",
+      "request": "2102", "length": 38, "blankFill": 0, "bit": 176, "width": 16,
+      "order": "LE", "signed": false, "factor": 1, "divisor": 1, "offset": 0,
+      "unit": "counts", "min": 0, "max": 65535, "freshnessMs": 3000, "confidence": "E",
+      "validation": "Compare against independent injector data before assigning physical units."
+    },
+    {
+      "id": "state", "version": 1, "label": "Accessory state candidate",
+      "request": "2104", "length": 8, "bit": 32, "width": 8,
+      "order": "BE", "signed": false, "factor": 1, "divisor": 1, "offset": 0,
+      "unit": "code", "min": 0, "max": 255, "freshnessMs": 3000, "confidence": "D",
+      "validation": "Compare with independently marked accessory changes.",
+      "notes": "Retain every byte. No AC or fan interpretation asserted."
+    }
+  ]
+}

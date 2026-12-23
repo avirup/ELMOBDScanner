@@ -17,7 +17,7 @@ internal enum class LabTest(val title: String, val detail: String) {
     Six("Six PIDs only", "Separate trial after the RPM baseline. Some adapters stop responding. Selecting this clears the other tests.")
 }
 
-private val blockSizes = mapOf("2101" to 38,"2102" to 38,"2103" to 8,"2104" to 8,"2105" to 5,
+internal val blockSizes = mapOf("2101" to 38,"2102" to 38,"2103" to 8,"2104" to 8,"2105" to 5,
     "2110" to 25,"2111" to 27,"2112" to 25,"2113" to 56,"2114" to 13)
 
 private val canLine = Regex("(?:[0-9A-F]{3}|18DAF1[0-9A-F]{2})([0-9A-F]{2}){2,8}")

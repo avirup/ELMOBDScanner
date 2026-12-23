@@ -130,7 +130,7 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
             DisplayEditor(ordered, prefs, panel == "Graph selection", Modifier.weight(1f))
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Automatic polling", Modifier.weight(1f))
+                Text(if (link.fullHyundai) "Full Hyundai capture" else "Automatic polling", Modifier.weight(1f))
                 TextButton(onClick = {
                     panel = if (tab == 1) "Graph selection" else "Display order"
                 }) { Text(if (tab == 1) "Select" else "Arrange") }
@@ -185,6 +185,12 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
                     link.mark("User marker")
                 }) { Text("Mark · ${link.userMarkerCount}") }
             }
+            link.captureProgress?.let { progress ->
+                val now=clock()
+                Text(progress.headline(now),style=type.titleSmall,
+                    color=if (progress.missing(now).isEmpty()) colors.primary else colors.error)
+                Text(progress.details(),style=type.bodySmall)
+            }
             if (link.phoneStatus.isNotBlank()) Text(link.phoneStatus, style = type.bodySmall)
             if (link.quality.isNotBlank()) Text(link.quality, style = type.bodySmall)
             Text(if (link.reconnecting) "Scanner interrupted · retrying" else link.status,
@@ -229,7 +235,8 @@ internal fun RecordingSettings(link: AdapterLink, enabled: Boolean) {
         link.saveOptions()
     }
     SectionLabel("Recording")
-    ToggleRow("Vehicle measurements",link.vehicleEnabled,enabled) {
+    if (BuildConfig.DIAGNOSTICS) FullCaptureSetting(link,enabled)
+    ToggleRow("Vehicle measurements",link.vehicleEnabled,enabled && !link.fullHyundai) {
         link.vehicleEnabled = it
         link.saveOptions()
     }
@@ -279,12 +286,13 @@ internal fun RecordingSettings(link: AdapterLink, enabled: Boolean) {
         SectionLabel("Advanced")
         if (link.tuning != null) Text(
             when {
-                link.eon && link.compareEon -> "Hyundai comparison uses single requests."
+                link.fullHyundai -> "Full Hyundai capture overrides targeted selections."
+                link.eon && link.compareEon -> "Hyundai comparison uses adaptive groups of up to three PIDs."
                 link.tuning?.tune != null -> "Optimized polling for this vehicle and scanner."
                 else -> "Automatic grouping · up to three PIDs per request."
             },
             style=MaterialTheme.typography.bodySmall)
-        ToggleRow("Preserve raw ECU responses", link.saveRaw, enabled) { link.saveRaw = it; link.saveOptions() }
+        ToggleRow("Preserve raw ECU responses", link.fullHyundai || link.saveRaw, enabled && !link.fullHyundai) { link.saveRaw = it; link.saveOptions() }
     }
     InfoRow("Free storage", "%.1f GB".format(LocalContext.current.filesDir.usableSpace / 1e9))
     Text(if (enabled) "Live recordings continue with the screen off or another app open."
@@ -421,4 +429,11 @@ internal fun RawReplies(window: LiveWindow, modifier: Modifier) {
             HorizontalDivider()
         }
     }
+}
+
+@Composable
+internal fun FullCaptureSetting(link: AdapterLink, enabled: Boolean) {
+    ToggleRow("Full Hyundai capture",link.fullHyundai,enabled,link::setFullCapture)
+    if (link.fullHyundai) Text("Eon only · raw replies on. Start while parked. Wait for 8/8 recent and the two blank probes. If identity fails, only standard OBD is recorded.",
+        style=MaterialTheme.typography.bodySmall)
 }

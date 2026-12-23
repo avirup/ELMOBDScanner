@@ -2,6 +2,10 @@ package com.avirup.elmobdscanner
 
 import android.Manifest
 import android.app.*
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -18,6 +22,16 @@ class RecordingService : Service() {
     private var lock: PowerManager.WakeLock? = null
     private val channel = "live-recording"
     private val id = 19
+    private var owner: String? = null
+    private var listening = false
+    private val radio = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (owner != link.serviceToken || !link.liveSession || link.phoneOnlySession) return
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> link.radioOff()
+            }
+        }
+    }
     private val notifications get() = getSystemService(NotificationManager::class.java)
 
     private fun notification(): Notification {
@@ -25,11 +39,12 @@ class RecordingService : Service() {
         val open = PendingIntent.getActivity(this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), flags)
         val stop = PendingIntent.getService(this, 1,
-            Intent(this, RecordingService::class.java).setAction("stop"), flags)
+            Intent(this, RecordingService::class.java).setAction("stop")
+                .setData(android.net.Uri.parse("recording://stop/$owner")), flags)
         return Notification.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_activity)
             .setContentTitle("Recording trip")
-            .setContentText(if (link.reconnecting) "Scanner interrupted · retrying" else link.status)
+            .setContentText(if (link.reconnecting) "Scanner interrupted · retrying" else link.captureProgress?.headline(SystemClock.elapsedRealtime()) ?: link.status)
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, "Stop and save", stop).build())
             .build()
@@ -52,10 +67,12 @@ class RecordingService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == "stop") {
-            link.stopRecording()
+            if (intent.data?.lastPathSegment == link.serviceToken) link.stopRecording()
             return START_NOT_STICKY
         }
-        if (lock != null) return START_NOT_STICKY
+        if (intent?.getStringExtra("token") != link.serviceToken) return START_NOT_STICKY
+        if (owner == link.serviceToken && lock != null) return START_NOT_STICKY
+        owner = link.serviceToken
         try {
             notifications.createNotificationChannel(NotificationChannel(channel, "Live recording",
                 NotificationManager.IMPORTANCE_LOW))
@@ -67,7 +84,12 @@ class RecordingService : Service() {
                     PackageManager.PERMISSION_GRANTED) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
                 startForeground(id, notification(), type)
             } else startForeground(id, notification())
-            lock = getSystemService(PowerManager::class.java).newWakeLock(
+            if (!listening) {
+                registerReceiver(radio, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+                listening = true
+            }
+            handler.removeCallbacks(refresh)
+            if (lock == null) lock = getSystemService(PowerManager::class.java).newWakeLock(
                 PowerManager.PARTIAL_WAKE_LOCK, "ELMOBDScanner:recording").apply { acquire() }
             handler.postDelayed(refresh, 5000)
         } catch (_: RuntimeException) {
@@ -79,6 +101,8 @@ class RecordingService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(refresh)
+        if (listening) unregisterReceiver(radio)
+        if (owner == link.serviceToken && link.liveSession && !link.stopping) link.serviceFailed()
         lock?.let { if (it.isHeld) it.release() }
         super.onDestroy()
     }

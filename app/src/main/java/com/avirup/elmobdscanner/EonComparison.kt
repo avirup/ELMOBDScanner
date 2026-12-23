@@ -11,9 +11,6 @@ internal val driveBlocks = observedBlocks + researchBlocks
 internal val blockCycle = listOf("2101","2103","2101","2110","2111","2101","2112","2114","2101","2105","2113")
     .flatMap { listOf("2104",it,"2102") }
 
-// Keep full coverage in parked research and the legacy benchmark control.
-private val tripBlocks = blockCycle.chunked(3).filterNot { it[1] in setOf("2105","2113","2114") }.flatten()
-
 internal val comparisonRefs = mapOf(
     "2104" to listOf("010B"),
     "2101" to listOf("010C", "010B", "0142", "0105", "010F"),
@@ -67,6 +64,7 @@ internal class ComparisonLog(private val bytes: Writer, private val pairs: Write
             (0..63).joinToString(",") { "b$it" } + "\n")
         pairs.write("response_utc,block_ms,block,signal,candidate,unit,reference_pid,reference_ms,reference,age_ms,delta,quality\n")
     }
+    fun gap() = refs.clear()
     fun add(tx: Transaction, stage: String) {
         val cmd = tx.command
         if (cmd.startsWith("01")) {
@@ -95,13 +93,16 @@ internal class ComparisonLog(private val bytes: Writer, private val pairs: Write
     }
 }
 
-// Insert a closely timed reference + block after each four ordinary polling slots.
+// Research uses the same scheduler, isolated from functional-address tuning.
 // A weak adapter can drop individual blocks without starving the original schedule.
 @JvmOverloads internal fun recordTrip(commands: List<String>, compare: Boolean,
     stopped: () -> Boolean, status: (String) -> Unit, now: () -> Long,
     tuning: TuneSession?, demand: ()->Set<String>, additional: Set<String>,
-    memory: PollMemory = tuning?.memory ?: PollMemory(), request: (String,String) -> Transaction) {
-    val poll = TunedSchedule(commands, tuning, memory, demand)
+    memory: PollMemory = tuning?.memory ?: PollMemory(),
+    research: ResearchPlan = ResearchPlan(activeBlocks,emptyList()), request: (String,String) -> Transaction) {
+    val local = if (compare && tuning!=null) TuneSession(tuning.pair,null) {} else tuning
+    val poll = TunedSchedule(commands, local, if (compare && local!=null) local.memory else memory, demand)
+    val budget = ResearchBudget(research,commands)
     var addressed = false
     fun setup(cmd: String) = request(cmd,"setup").samples.singleOrNull()?.value
     fun restore() {
@@ -118,40 +119,29 @@ internal class ComparisonLog(private val bytes: Writer, private val pairs: Write
             }
         }
         if (compare) status(if (addressed) "Recording · standard + Hyundai" else "Recording · standard only (comparison unavailable)")
-        val researchRefs = listOf("010C", "010D", "0104", "0111", "010B")
-        val index = mutableMapOf<String,Int>()
-        val misses = mutableMapOf<String,Int>()
         val extra = ArrayDeque(additional.filterNot { it in commands })
         var nextExtra = now() + 3000
-        var turn = 0
-        var step = 0
+        fun standard(cmd: String): Transaction {
+            val tx = request(cmd,"live")
+            poll.accept(tx)
+            if (addressed) budget.observe(tx)
+            return tx
+        }
         while (!stopped()) {
             val cmd = poll.next(now())
             if (cmd == null) { Thread.sleep(100); continue }
-            poll.accept(request(cmd,"live"))
+            val reading = standard(cmd)
             if (!stopped() && extra.isNotEmpty() && now() >= nextExtra) {
                 val id = extra.removeFirst()
                 val result = request(id, "diagnostic-live")
                 if (result.received) extra.addLast(id)
                 nextExtra = now() + 3000
             }
-            if (!addressed || stopped() || ++turn % 4 != 0) continue
-            val block = tripBlocks[step++ % tripBlocks.size]
-            if (block !in researchBlocks && (misses[block] ?: 0) >= 3) continue
-            val options = (if (block == "2102") listOf("010C","010D","010C","0114","010C","0106","010C","012E","010C","0103") else comparisonRefs[block] ?: researchRefs).filter { it in commands }
-            if (options.isNotEmpty()) {
-                val i = index.getOrDefault(block,0)
-                val ref = options[i % options.size]
-                index[block] = i+1
-                if (ref != cmd) poll.accept(request(ref,"live"))
-            }
+            if (!addressed || stopped() || !reading.received) continue
+            val (block,ref) = budget.slot(now()) ?: continue
+            if (ref!=null && !standard(ref).received) continue
             if (stopped()) break
-            val tx = request(block,"hyundai-live")
-            misses[block] = if (tx.received) 0 else misses.getOrDefault(block,0)+1
-            if (misses.getOrDefault("2101",0) >= 3 && misses.getOrDefault("2102",0) >= 3) {
-                restore()
-                status("Recording · standard only (Hyundai replies lost)")
-            }
+            budget.accept(request(block,"hyundai-live"))
         }
     } catch (e: TransportLost) {
         // A new socket is reset by discovery. Never send another command on a lost prompt.

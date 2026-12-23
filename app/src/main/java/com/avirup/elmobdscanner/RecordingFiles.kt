@@ -60,7 +60,7 @@ internal fun compressMotion(csv: File, cache: File): Boolean {
 internal fun isRecording(name: String): Boolean {
     val suffix = name.substringAfter("Z-", "").removeSuffix(".csv")
     return name.endsWith(".csv") && (isTrip(name) || suffix.startsWith("hyundai-") ||
-        suffix in setOf("before", "after", "faults", "benchmark", "polling-tests", "combined-tests", "optimizer", "verification"))
+        suffix in setOf("before", "after", "faults", "benchmark", "polling-tests", "combined-tests", "optimizer", "research", "verification"))
 }
 
 internal data class RecordingPart(val file: File, val bytes: Long = file.length()) {

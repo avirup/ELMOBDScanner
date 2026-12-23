@@ -9,13 +9,13 @@ import android.os.*
 import java.io.Closeable
 import java.io.File
 import java.io.Writer
-import java.time.Instant
 
 // Sensor timestamps and Location.elapsedRealtimeNanos share Android's boot clock with OBD.
 internal class PhoneRecorder(
     private val context: Context,
     private val folder: File,
     private val prefix: String,
+    private val clock: CaptureClock,
     private val report: (String) -> Unit
 ) : SensorEventListener, LocationListener, Closeable {
     private val sensors = context.getSystemService(SensorManager::class.java)
@@ -23,12 +23,26 @@ internal class PhoneRecorder(
     private val worker = HandlerThread("Eon-sensors").apply { start() }
     private val handler = Handler(worker.looper)
     private val startNs = SystemClock.elapsedRealtimeNanos()
-    private val origin = Instant.now()
+    private val times = SampleTimes()
     private val streams = mutableMapOf<String, Writer>()
-    private var lastFlush = startNs
+    private val checkpoint = object : Runnable {
+        override fun run() = synchronized(this@PhoneRecorder) {
+            if (!closed) {
+                try {
+                    streams.values.forEach { it.flush() }
+                    handler.postDelayed(this, 1000)
+                } catch (_: java.io.IOException) {
+                    storageFailure()
+                }
+            }
+            Unit
+        }
+    }
     private var gps = "GPS off"
     private val motion = mutableListOf<String>()
     private var closed = false
+    @Volatile var failed = false
+        private set
 
     private fun open(name: String, columns: String) {
         val writer = File(folder, "$prefix-$name.csv").bufferedWriter()
@@ -39,6 +53,7 @@ internal class PhoneRecorder(
 
     @Synchronized
     fun start(useGps: Boolean, accelerometer: Boolean, gyroscope: Boolean, hz: Int) {
+        handler.postDelayed(checkpoint,1000)
         sampleNs = 1_000_000_000L / hz.coerceIn(1, 100)
         try {
             for ((type, name, unit) in listOf(
@@ -65,6 +80,7 @@ internal class PhoneRecorder(
             gps = "GPS permission denied"
             publish()
         } catch (_: Exception) {
+            failed = true
             close()
             report("Phone logging unavailable · OBD continues")
         }
@@ -82,16 +98,19 @@ internal class PhoneRecorder(
         if (closed || ns < startNs) return
         try {
             val stream = streams[name] ?: return
+            if (!times.accept(name, ns)) return
             val row = fields.joinToString(",") { it?.toString().orEmpty() }
-            stream.write("${origin.plusNanos(ns - startNs)},${ns / 1_000_000.0},$row\r\n")
-            if (ns - lastFlush >= 1_000_000_000L) {
-                streams.values.forEach { it.flush() }
-                lastFlush = ns
-            }
+            stream.write("${clock.sensorUtc(ns)},${ns / 1_000_000.0},$row\r\n")
+            if (name == "gps") stream.flush()
         } catch (_: java.io.IOException) {
-            close()
-            report("Phone storage error · OBD continues")
+            storageFailure()
         }
+    }
+
+    private fun storageFailure() {
+        failed = true
+        close()
+        report("Phone storage error")
     }
 
     private var sampleNs = 0L
@@ -99,8 +118,8 @@ internal class PhoneRecorder(
 
     override fun onSensorChanged(event: SensorEvent) {
         val name = if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) "accel" else "gyro"
-        // Android can deliver faster than requested. Keep the original 100 Hz mode uncapped.
-        if (sampleNs > 10_000_000L) {
+        if (event.timestamp < startNs) return
+        if (sampleNs > 0) {
             val next = nextSample[name] ?: event.timestamp
             if (event.timestamp < next) return
             nextSample[name] = if (event.timestamp - next > sampleNs) event.timestamp + sampleNs else next + sampleNs
@@ -127,13 +146,23 @@ internal class PhoneRecorder(
     @Deprecated("Legacy Android callback")
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
+    // Drain callbacks already on the sensor looper before closing or compressing files.
+    fun finish() {
+        val drained = java.util.concurrent.CountDownLatch(1)
+        if (handler.post { close(); drained.countDown() }) {
+            if (!drained.await(2, java.util.concurrent.TimeUnit.SECONDS)) failed = true
+        }
+        close()
+    }
+
     @Synchronized
     override fun close() {
         if (closed) return
         closed = true
-        sensors.unregisterListener(this)
+        handler.removeCallbacks(checkpoint)
+        runCatching { sensors.unregisterListener(this) }
         runCatching { locations.removeUpdates(this) }
         worker.quitSafely()
-        streams.values.forEach { runCatching { it.close() } }
+        streams.values.forEach { runCatching { it.close() }.onFailure { failed = true } }
     }
 }

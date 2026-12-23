@@ -23,6 +23,7 @@ internal fun sessionTitle(name: String): String {
         "combined-tests" -> "Polling tests and ECU survey"
         "polling-tests" -> "Polling tests"
         "verification" -> "Polling verification"
+        "research" -> "Research benchmark"
         "optimizer" -> "Polling optimization"
         "benchmark" -> "Sampling benchmark"
         else -> {

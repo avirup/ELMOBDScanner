@@ -27,7 +27,13 @@ internal fun readings(command: String, raw: String): List<Reading> {
         if (volts != null) return listOf(Reading(label, "Adapter", volts.dropLast(1).trim(), "V"))
     } else {
         val size = definition?.bytes ?: return listOf(Reading(label, "Unknown", "", "", "unknown PID"))
-        val frames = lines.mapNotNull { frame(it, pid, size) }
+        val decoded = lines.mapNotNull { frame(it, pid, size) }
+        // Two headerless responders cannot safely be collapsed into one ECU.
+        if (decoded.size > 1 && decoded.any { it.source == null })
+            return listOf(Reading(label,"Unknown","","","Ambiguous responders"))
+        val frames = decoded.distinct()
+        if (frames.groupBy { it.source }.any { it.value.size > 1 })
+            return listOf(Reading(label,"Unknown","","","Conflicting replies"))
         if (frames.isNotEmpty()) return frames.mapIndexed { index, frame ->
             val source = frame.source ?: "Unknown ${index + 1}"
             definition.decode(frame.payload, source)
@@ -54,7 +60,7 @@ internal data class Transaction(
     val command: String, val startMs: Long, val endMs: Long,
     val raw: String, val samples: List<Reading>, val utc: Instant = Instant.now()
 ) {
-    fun appendTo(writer: Writer, stage: String) {
+    @JvmOverloads fun appendTo(writer: Writer, stage: String, flush: Boolean = true) {
         for ((index,sample) in samples.withIndex()) {
             val first = if (writer is SessionCsv) writer.first(this) else index == 0
             val fields = listOf(if (first || writer !is SessionCsv) utc else "", startMs, endMs,
@@ -64,7 +70,7 @@ internal data class Transaction(
                 "\"" + it.toString().replace("\"", "\"\"") + "\""
             })
         }
-        writer.flush()
+        if (flush) writer.flush()
     }
 
     companion object {

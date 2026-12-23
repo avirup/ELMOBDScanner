@@ -99,6 +99,7 @@ private fun DiagnosticOverview(link: AdapterLink, open: (String) -> Unit, run: (
     if (ready) {
         Text(link.selected?.label.orEmpty() + " · " + link.protocol, style = MaterialTheme.typography.bodySmall)
         Text("${link.targets.size} readings · " + when {
+            link.fullHyundai -> "Full Hyundai capture"
             link.eon && link.compareEon -> "Hyundai comparison"
             link.tuning?.tune != null -> "Optimized polling"
             else -> "Default polling"
@@ -140,7 +141,10 @@ private fun DiagnosticOverview(link: AdapterLink, open: (String) -> Unit, run: (
     }
     SectionLabel("Scans and tools")
     TestRow("Fault scan", "Read codes, readiness and freeze frames without clearing faults") { run("Fault scan") }
-    TestRow("Scanner tools", "Discovery, polling optimization and benchmarks") { open("Scanner tools") }
+    TestRow("Polling optimization", "Grouping, reference timing and research benchmarks") { open("Polling optimization") }
+    TestRow("Scanner tools", "Discovery, raw replies and manual tests") { open("Scanner tools") }
+    TestRow("Vehicle knowledge", "Import reviewed JSON, inspect confidence and restore versions") { open("Vehicle knowledge") }
+    TestRow("Research review", "Replay recordings, review evidence and export a research ZIP") { open("Research review") }
     TestRow("ECU research", "Experimental surveys, modules and marked tests") { open("ECU research") }
     val snapshot = link.latestSnapshot
     if (snapshot.isNotEmpty() && snapshot.lineSequence().first() !in cycle?.files.orEmpty()) {
@@ -299,8 +303,14 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
             if (!ready) Text(if (link.scanning) link.status else link.failure ?: "Connect from Home to run tests.",
                 color = colors.onSurfaceVariant)
             when (panel) {
-                "Scanner tools" -> {
-                    TestRow("Raw replies", "Recent scanner traffic") { open("Raw replies") }
+                "Vehicle knowledge" -> KnowledgePanel(link)
+                "Research review" -> ResearchReview(link) { open("Vehicle knowledge") }
+                "Polling optimization" -> {
+                    TestRow("Targeted experiments", "Choose blocks and standard references") { open("Targeted experiments") }
+                    if (link.lastPreview.isNotBlank()) {
+                        SectionLabel("Last live preview")
+                        Text(link.lastPreview,style=MaterialTheme.typography.bodySmall)
+                    }
                     SectionLabel("Adaptive polling")
                     val session = link.tuning
                     if (ready && session!=null && 12 in link.targets && 13 in link.targets) {
@@ -314,6 +324,10 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                             TextButton(onClick={ link.forgetTuning(); panel="" }) { Text("Restore default polling") }
                         }
                     } else if (ready) Text("Individual requests · optimization needs one CAN ECU with headers, RPM and speed.")
+                    if (link.lastBenchmark.isNotBlank()) TestRow("Last benchmark") { open("Benchmark results") }
+                }
+                "Scanner tools" -> {
+                    TestRow("Raw replies", "Recent scanner traffic") { open("Raw replies") }
                     SectionLabel("Manual tests")
                     if (link.active) TestRow("Capabilities", "Vehicle, adapter and request history") { open("Capabilities") }
                     TestRow("ECU discovery", "Protocol, supported parameters and raw replies") { open("Discovery") }
@@ -352,11 +366,45 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                     Text("Keep this screen open. Results and raw replies are saved under Recordings → Diagnostics. Select all files to export the ZIP.",style=small)
                     if (link.lastBenchmark.isNotBlank()) TestRow("Last benchmark") { open("Benchmark results") }
                 }
+                "Targeted experiments" -> {
+                    FullCaptureSetting(link,!link.scanning)
+                    if (link.eon) {
+                        val plan = link.researchPlan
+                        SectionLabel("Manufacturer blocks")
+                        Text(if (link.fullHyundai) "Selections below apply to parked tests only. Trips capture all ten blocks." else "Selections apply to this parked test and comparison drives until the app restarts.")
+                        for (id in activeBlocks) {
+                            val on = id in plan.blocks
+                            val label = when (id) {
+                                "2101" -> "Engine equivalents"
+                                "2102" -> "Injection candidates"
+                                "2104" -> "Accessory state candidate"
+                                else -> "Unmapped payload"
+                            }
+                            ToggleRow("$id · $label", on, !on || plan.blocks.size>1) {
+                                link.researchPlan=plan.copy(blocks=if (it) plan.blocks+id else plan.blocks-id)
+                            }
+                        }
+                        SectionLabel("Standard references")
+                        Text("Leave all off for automatic pairing. Parked tests measure before and after each block. Trips rotate references as capacity allows.")
+                        for (id in referenceChoices.filter { it.drop(2).toInt(16) in link.targets }) {
+                            ToggleRow(id+" · "+measurements.getValue(id).label,id in plan.references,true) {
+                                link.researchPlan=plan.copy(references=if (it) plan.references+id else plan.references-id)
+                            }
+                        }
+                        TextButton(onClick={ link.researchPlan=ResearchPlan(activeBlocks,emptyList()) }) { Text("Restore automatic selection") }
+                        Button(onClick={ run("Research benchmark") }, enabled=ready && 12 in link.targets && 13 in link.targets) {
+                            Text("Benchmark selected blocks")
+                        }
+                    } else Text("Block testing requires the matching Eon calibration. Standard polling optimization is available for other supported vehicles.")
+                    if (link.lastBenchmark.isNotBlank()) TestRow("Last benchmark") { open("Benchmark results") }
+                }
                 "ECU research" -> {
-                    if (link.eon) ToggleRow("Compare Hyundai readings during trips", link.compareEon,
+                    FullCaptureSetting(link,!link.scanning)
+                    TestRow("Targeted experiments","Choose manufacturer blocks and synchronized references") { open("Targeted experiments") }
+                    if (link.eon && !link.fullHyundai) ToggleRow("Compare Hyundai readings during trips", link.compareEon,
                         !link.scanning, link::toggleComparison)
-                    else Text("Trip comparison requires a matching Eon calibration.")
-                    if (link.eon && link.compareEon) Text("Comparison uses individual requests and disables trip optimization.")
+                    else if (!link.fullHyundai) Text("Trip comparison requires a matching Eon calibration.")
+                    if (!link.fullHyundai && link.eon && link.compareEon) Text("Comparison uses adaptive groups of up to three PIDs under the engine ECU address.")
                     val trips = link.sessions.filter { it.startsWith("Eon-") && isTrip(it) }
                     if (trips.isNotEmpty()) {
                         SectionLabel("Experimental fuel models")
@@ -400,7 +448,7 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                 if (!ready) Text("Connect to the ECU from Home first.")
                 else if (chosen == "Record drive") {
                     Text("Start while parked. Use the normal Live data controls to stop and save once parked again. Return here for the after-drive scan.")
-                    Text(if (link.eon && link.compareEon) "Hyundai comparison enabled" else "Automatic polling")
+                    Text(if (link.fullHyundai) "Full Hyundai capture" else if (link.eon && link.compareEon) "Hyundai comparison enabled" else "Automatic polling")
                     if (link.gpsEnabled) Text("This recording includes location data.")
                 } else {
                     if (chosen in setOf("Before drive", "After drive", "Fault scan") && 13 !in link.targets)
@@ -411,12 +459,14 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                         Text("Experimental readings are unverified. Files can include private identifiers.")
                         OutlinedTextField(condition, { condition = cleanLabel(it) },
                             label = { Text("Test condition (optional)") }, singleLine = true)
+                    } else if (chosen == "Research benchmark") {
+                        Text("Keep the engine idling outdoors. Selected blocks and reference groups will be read repeatedly. Raw replies and calibration are saved. No settings are promoted.")
                     } else if (chosen == "Verify polling") {
                         Text("Idle outdoors for 30 seconds. This checks the current standard polling schedule with RPM, speed and MAP prioritized. Failed groups can fall back during the test.")
                     } else if (chosen in setOf("Optimize polling","Test longer groups")) {
                         Text("Keep the engine idling outdoors and the app open. Validated settings replace this pairing’s previous results. Reconnect if a request stalls.")
-                        if (chosen=="Test longer groups") Text("Earlier results are saved first. Skip this test if your adapter has already stalled on long requests.")
-                        else Text("Allow about two minutes on a typical adapter. Each timing trial restores defaults before the next one.")
+                        if (chosen=="Test longer groups") Text("Each candidate must pass two 30-second mixed runs. Skip this test if your adapter has already stalled on long requests.")
+                        else Text("Allow several minutes including two 30-second mixed runs. Each timing trial restores defaults before the next one.")
                     } else if (chosen == "Polling tests") {
                         Text("Keep the engine idling outdoors. Stop before moving. Leave the app in the foreground. Test settings are temporary. Reconnect after any interruption.")
                         Text(if (LabTest.Survey in suite) "The survey checks the Eon calibration first. Raw exports may include VIN, serial numbers and calibration ID."
@@ -444,6 +494,7 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                     "After drive" -> link.startSnapshot(false)
                     "Fault scan" -> link.startSnapshot(false, standalone = true)
                     "Benchmark" -> link.startBenchmark()
+                    "Research benchmark" -> link.startResearch()
                     "Verify polling" -> link.verifySchedule()
                     "Optimize polling", "Test longer groups" -> link.optimize(chosen=="Test longer groups")
                     "Polling tests" -> link.startLab(suite)
@@ -451,7 +502,7 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                     "Parked recording" -> link.startMarked(condition.trim())
                     else -> test?.let { link.startHyundai(it, condition.trim()) }
                 }
-                if (chosen in setOf("Polling tests","Optimize polling","Test longer groups","Verify polling","Benchmark")) panel = "Benchmark results"
+                if (chosen in setOf("Research benchmark","Polling tests","Optimize polling","Test longer groups","Verify polling","Benchmark")) panel = "Benchmark results"
                 else if (chosen != "Rediscover") panel = ""
                 chosen = ""
             }) { Text("Parked · Start") }

@@ -11,6 +11,10 @@ internal fun verifyPolling(commands: List<String>, session: TuneSession, stopped
         return speed?.source == session.pair.ecu && speed.quality == "valid" && speed.value.toDoubleOrNull() == 0.0
     }
     if (!parked()) return "Stopped · stationary speed required"
+    val rpm = request("010C").samples.singleOrNull()
+    if (rpm?.source!=session.pair.ecu || rpm.quality!="valid" || (rpm.value.toDoubleOrNull() ?: 0.0)<=0)
+        return "Stopped · running engine required"
+    val stats = AcquisitionStats(criticalPids.filter { it in commands })
     val start = now()
     val counts = mutableMapOf<String,Int>()
     val last = mutableMapOf<String,Long>()
@@ -31,9 +35,18 @@ internal fun verifyPolling(commands: List<String>, session: TuneSession, stopped
             break
         }
         val tx = request(cmd)
+        stats.add(tx)
         schedule.accept(tx)
         sinceSpeed++
-        if (!tx.received) { failures++; continue }
+        if (!tx.received) {
+            failures++
+            if ("010D" in members(cmd)) { reason="Stopped · stationary check lost"; break }
+            continue
+        }
+        if ("010C" in members(cmd) && (tx.logical().first { it.command=="010C" }.samples.first().value.toDoubleOrNull() ?: 0.0)<=0) {
+            reason="Stopped · engine stopped"
+            break
+        }
         val ids = members(cmd)
         if ("010D" in ids) {
             val speed = tx.logical().first { it.command == "010D" }.samples.singleOrNull()
@@ -56,6 +69,7 @@ internal fun verifyPolling(commands: List<String>, session: TuneSession, stopped
             val gap = maxOf(gaps[id] ?: 0L,end-(last[id] ?: start))
             appendLine("${measurements.getValue(id).label} · %.2f Hz · longest gap %d ms".format((counts[id] ?: 0)/seconds,gap))
         }
+        append(stats.report().substringAfter("\n"))
         appendLine("Successful grouped requests")
         appendLine(groups.entries.joinToString("\n") { "${it.key} × ${it.value}" }.ifEmpty { "None" })
     }

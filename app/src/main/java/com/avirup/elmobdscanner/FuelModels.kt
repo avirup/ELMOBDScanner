@@ -212,9 +212,7 @@ internal fun replayFuel(file: File, config: FuelConfig, out: Writer? = null): Fu
     out?.write("elapsed_ms,model,rate_lph,instant_kml,average_kml,litres,idle_litres,covered_s,paired_s,pulse_ms,open_s_per_injector,interval_s,ve_pct,flow_cc_min,delay_ms,ms_per_count,air_factor,injection_factor\n")
     var start = -1L
     var last = -1L
-    val markers = File(file.parentFile?.parentFile,"diagnostic-reports/${file.nameWithoutExtension}-events.csv")
-    val gaps = if (markers.isFile) markers.readLines().filter { it.endsWith("\"Scanner gap\"") || it.endsWith("Scanner gap") }
-        .mapNotNull { it.split(',').getOrNull(1)?.toLongOrNull() }.sorted() else emptyList()
+    val gaps = scannerGaps(file)
     var i = 0
     // Recorded groups place MAP immediately before RPM. Look ahead one row
     // so replay performs the same single integration as the live writer.
@@ -267,4 +265,10 @@ internal fun recordedFuelConfig(file: File): FuelConfig? {
         }
     }
     return null
+}
+
+internal fun scannerGaps(file: File): List<Long> {
+    val markers = File(file.parentFile?.parentFile,"diagnostic-reports/${file.nameWithoutExtension}-events.csv")
+    return if (markers.isFile) markers.readLines().filter { it.endsWith("\"Scanner gap\"") || it.endsWith("Scanner gap") }
+        .mapNotNull { it.split(',').getOrNull(1)?.toLongOrNull() }.sorted() else emptyList()
 }
