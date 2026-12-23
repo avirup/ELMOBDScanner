@@ -1,6 +1,6 @@
 # Initial connection, Dashboard and Live Data
 
-**Revision 3 · 23 December 2026 · Frozen requirements**
+**Revision 4 · 23 December 2026 · Frozen requirements**
 
 This document defines the agreed behaviour for everyday operation across vehicles and adapters. It is a planning baseline. Implementation status is tracked separately. In later planning discussions, revise this file in place and append the date, decision and affected sections to the revision history. Preserve the baseline until a change is explicitly agreed.
 
@@ -35,13 +35,50 @@ If communication works but identification fails, show **Scanner connected** with
 
 ### 2.2 Establish ECU communication and match local records
 
-1. Establish the vehicle protocol with automatic selection when needed. Request response headers where supported. Use `0100` to confirm a valid ECU response and obtain the first standard Mode 01 support bitmap. Keep different responders separate.
-2. Read the protocol and available ECU addresses. Request VIN (`0902`) and calibration ID (`0904`) where available. Missing optional identity fields must not block basic operation. If the ECU is silent but Bluetooth is healthy, show **Scanner linked · ECU not responding** and offer **Retry ECU**.
-3. Consult local records for the vehicle, ECU and adapter. Match the scanner identity and firmware, vehicle identity, responding ECU, protocol, calibration and available support maps. A changed scanner gets its own polling history. Never assign vehicle-specific history or registration from a Bluetooth name, shared calibration or ECU address alone.
-4. On a new, changed or uncertain match, follow advertised continuation bits through `0120`, `0140`, `0160` and subsequent standard ranges only as indicated. Stop at the end of the chain. Reuse cached maps for a reliably matched, unchanged combination. Refresh inconsistent maps. Without a reliable VIN, keep pairing-specific tuning session-only.
-5. Load compatible local definitions and any previously validated polling settings. Otherwise use conservative defaults. Show **Connected** as soon as basic operation is ready. The same process applies to every make and model.
+**Target five seconds for basic capability discovery. End automatic discovery at ten seconds.** Older protocols and slow adapters may need extra time for identification and support maps. A driver should be able to see validated readings while these requests finish. Apply the same rules to all makes and adapters.
 
-**Time limit.** The automatic basic capability check after scanner connection and protocol negotiation has a five-second ceiling. Include optional identity and map reads in this budget. Stop scheduling requests before the deadline. Retain valid partial results, leave unfinished items unknown and recover an outstanding transport operation separately. Do not promise a five-second end-to-end Bluetooth connection. No separate scan prompt or second validation pass.
+#### When ordinary operation starts
+
+1. Request response headers where supported. For a known scanner, the last successful protocol is a hint. Try it first where appropriate and fall back to automatic selection within the same negotiation budget. A scanner may have moved to another car.
+2. Use a valid Mode 01 `0100` response to confirm ECU communication and obtain the first support bitmap. Keep each responder's address and maps separate. If Bluetooth is healthy but no valid ECU response arrives, show **Scanner linked · ECU not responding** and offer **Retry ECU** without requiring a new pairing.
+3. As soon as a valid map identifies a usable source, show **Connected** and enable Dashboard, Live Data and ordinary recording. Request the visible, advertised measurements immediately using conservative settings. Show **Waiting** until the first valid sample for each measurement. An advertised bit alone cannot supply a value. If the first map contains no usable measurement, continue through advertised ranges within the budget and show availability honestly.
+4. Read protocol information and request VIN (`0902`) and calibration ID (`0904`) where available. Allow missing optional identity fields. Keep the Home design and identity rules in section 1. No scan popup, vehicle form, benchmark or second validation pass is required.
+5. As more information arrives, update eligible measurements and compatible widgets in place. Keep user ordering, graph history, recording identifiers and timestamps intact. Never restart a recording to apply discovery results.
+
+#### First connection and returning combinations
+
+| Situation | Required behaviour |
+|---|---|
+| New, changed or uncertain combination | Follow advertised continuation bits for each responder through `0120`, `0140`, `0160` and subsequent standard ranges. Stop each chain when its continuation bit clears or the budget expires. Save verified results with their source. |
+| Reliably matched combination | Verify scanner identity and firmware, vehicle identity, protocol, ECU address, available calibration and current support information. Reuse consistent cached maps and compatible previously validated polling settings. Refresh missing or inconsistent ranges within the remaining budget. |
+| Different scanner or firmware | Retain independently verified vehicle information. Start with conservative polling until the new combination has its own verified settings. |
+| Missing VIN or conflicting evidence | Keep pairing-specific tuning session-only without a reliable VIN. Withhold unverified names, plates, history and saved tuning. A Bluetooth name, shared calibration or ECU address alone cannot identify a car. |
+
+Load verified manufacturer definitions only when their applicability is established. Recheck live readings on every connection. Cached support never supplies a current value. For a known combination, aim for the first requested live measurement within 2–4 seconds of opening Bluetooth where hardware permits.
+
+#### Timing and recovery
+
+| Stage | Normal target | Limit and fallback |
+|---|---|---|
+| Bluetooth connection | 1–3 s | 15 s per open attempt. Follow the bounded recovery in section 2.1. |
+| Scanner identification | 1–2 s | 5 s per identification attempt. Skip unfinished optional fields on a responsive scanner. Use section 2.1 for communication failure. |
+| Protocol negotiation | 1–3 s | 30 s including fallback to automatic selection. Offer **Retry ECU** if the scanner remains responsive. |
+| Basic capability discovery | Within 5 s | 10 s total after negotiation, including identity, cache lookup and continuation reads. |
+| Local capability lookup | Under 100 ms | After 500 ms proceed with conservative defaults. |
+| First requested live measurement | Under 1 s from readiness | At 3 s indicate a pending or failed reading according to the actual response. Keep other valid readings available. |
+
+Measure elapsed time with a monotonic clock. Start the discovery budget when protocol negotiation completes. If `0100` triggers automatic protocol selection, the first valid reply completes negotiation and supplies the first map. Reuse that reply. If the protocol is already established, include the initial map read in discovery. Stage limits overlap and do not define a total connection guarantee.
+
+| Elapsed discovery time | Scheduling rule |
+|---|---|
+| 0–2 s | Prioritize the first map, responder identification and requested live readings. Start the local lookup as identity evidence becomes available. |
+| 2–5 s | Interleave remaining basic identity and advertised map reads with live polling. Finish immediately if all required work is complete. |
+| 5–10 s | Continue only unfinished basic requests that fit the remaining time. Yield to essential monitoring, live deadlines and recording. Crossing five seconds alone causes no warning, reset or disconnect. |
+| At 10 s | Cancel queued discovery work and finalize partial results. Keep healthy polling and recording running. Leave unqueried or unresolved ranges **unknown**. Never count them as failures or overwrite verified maps with empty results. |
+
+Use one deadline across all responders, requests and retries. Scrolling, changing screens and starting a recording cannot extend it. After the deadline, learn from ordinary requests and revisit missing ranges on a later connection. Do not start a second automatic sweep.
+
+Distinguish a discovery deadline from a transport timeout. Bound each discovery request by the remaining budget. If a command is outstanding at expiry, close the discovery window on time and isolate any late reply. Wait for a verified clean prompt or recover the transport before sending another command. Never attribute a late reply to a live measurement. Mark actual communication gaps and preserve the session and eligible phone recording during recovery.
 
 ### 2.3 Learn during use
 
@@ -167,6 +204,8 @@ One scheduler combines five sources of demand across all vehicles and adapters. 
 | Recording | Independent sampling requirements for enabled measurements throughout the session, including during navigation and with the screen off |
 | Diagnostics | Explicit diagnostic operations through the shared connection, subject to section 6 |
 
+During the connection window, the same scheduler interleaves basic discovery requests under section 2.2. Keep one outstanding scanner command at a time. Defer optional discovery whenever it would delay required sampling.
+
 Resolve calculations into their required inputs before combining requests. Trip distance reuses speed history. Manifold vacuum needs frequent MAP and occasional barometric pressure readings. Clock, elapsed time and phone sensors consume no ECU requests.
 
 For each input, use the highest requested rate across consumers. For example, a 4 Hz tachometer and a 2 Hz recording target require 4 Hz of RPM acquisition. Save every genuine acquired RPM sample once with its actual timestamp. Removing the tachometer leaves the 2 Hz recording target in effect unless another consumer needs more. Treat the recording target as a minimum independent of visibility, subject to available capacity.
@@ -240,7 +279,7 @@ Keep active capability benchmarking, aggressive timing trials, extended grouping
 
 ## 7. Acceptance checks
 
-1. A new vehicle can reach Dashboard and Live Data without a scan popup, a vehicle form or a separate test. A slow ECU cannot extend the basic capability check past five seconds.
+1. A new vehicle can reach Dashboard and Live Data without a scan popup, a vehicle form or a separate test. Measure negotiation, first valid reading and discovery completion separately. Aim for five seconds after negotiation and stop automatic discovery by ten seconds.
 2. An unidentified but responsive scanner can proceed. A silent ECU can be retried independently. An unplugged scanner cannot leave live readings marked fresh.
 3. Changing cars on one scanner never carries over an unrelated plate or tuning. Changing scanners on one car preserves verified vehicle identity and separates polling settings.
 4. A vehicle with limited PID support retains its layout and displays only reliable values. An experimental definition cannot appear in the ordinary picker or recording.
@@ -251,11 +290,15 @@ Keep active capability benchmarking, aggressive timing trials, extended grouping
 9. Reveal an otherwise empty category, add an unsupported measurement and turn the picker option off. The row stays visible as **Unavailable** without repeated polling. Experimental definitions remain hidden.
 10. Check each dashboard design in both orientations with an unavailable source. Its widget keeps its layout, shows **—** and hides its needle. A fresh zero displays as zero. Restoring support repopulates the widget and Live Data row automatically.
 11. Remove a displayed measurement during recording. Confirm required logging continues without duplicate samples or a second polling loop.
-
 12. Scroll rapidly through Live Data and stop. Check that priorities settle after approximately 300 ms, expanded rows lose their boost off screen and existing graph history survives.
 13. Request RPM at 4 Hz on Dashboard and 2 Hz for recording. Verify a single 4 Hz target, then 2 Hz after leaving Dashboard with no other RPM demand. Turn off the screen and verify recording continues.
 14. With a slow adapter, verify background rates fall first, supported readings continue receiving service and rates recover with capacity. Compare displayed rates with actual sample timestamps.
 15. Simulate a rejected triple and pair. Verify individual requests still work, a timeout requires recovery first and changing adapters prevents reuse of unverified larger groups.
+
+16. Delay an optional identity reply until second seven. Confirm a supported live reading appears before discovery finishes, the five-second mark causes no reset and the delayed result updates the same session.
+17. Leave a continuation range unresolved at ten seconds. Verify queued discovery stops, earlier results remain usable and the missing range stays unknown. A late reply cannot satisfy the next request. Verify transport recovery before polling resumes after a timeout.
+18. Reconnect a known combination and verify consistent cached ranges are reused. Change the vehicle, firmware or responding ECU and confirm conservative fallback. A slow cache lookup must not block ordinary operation.
+19. Start recording during discovery and change screens. Verify a single command stream, unchanged deadline, continuous session and no duplicate samples. Repeat with a silent ECU and confirm **Retry ECU** remains available when Bluetooth is healthy.
 
 ## Revision history
 
@@ -264,3 +307,4 @@ Keep active capability benchmarking, aggressive timing trials, extended grouping
 | 1 | 22 December 2026 | Freeze the automatic connection flow, existing Home design, eligible measurements, phone defaults and Diagnostics boundary. Future planning updates belong in this file. |
 | 2 | 23 December 2026 | Simplify Live Data to one ordered list with inline graphs, preserve unavailable dashboard widgets and separate display choices from recording. Updated sections 2.3, 5 and 7. |
 | 3 | 23 December 2026 | Define shared polling demand, Live Data priorities, refresh targets, adaptive grouping and capacity limits. Updated sections 2.3, 5.5–5.8 and 7. |
+| 4 | 23 December 2026 | Adopt progressive discovery with a five-second target and ten-second maximum after negotiation. Clarify readiness, cache reuse, timing, recovery and shared polling. Updated sections 2.2, 5.5 and 7. |
