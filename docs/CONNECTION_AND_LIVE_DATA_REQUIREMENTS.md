@@ -1,6 +1,6 @@
 # Initial connection, Dashboard and Live Data
 
-**Revision 1 · 22 December 2026 · Frozen requirements**
+**Revision 3 · 23 December 2026 · Frozen requirements**
 
 This document defines the agreed behaviour for everyday operation across vehicles and adapters. It is a planning baseline. Implementation status is tracked separately. In later planning discussions, revise this file in place and append the date, decision and affected sections to the revision history. Preserve the baseline until a change is explicitly agreed.
 
@@ -45,7 +45,7 @@ If communication works but identification fails, show **Scanner connected** with
 
 ### 2.3 Learn during use
 
-- Read measurements when required by visible widgets, selected Live Data items, calculations, engine status or active logging. Validate each response as it arrives. Do not query every advertised PID at startup.
+- Read measurements when required by visible widgets, configured Live Data rows at the priorities in section 5.6, calculations, engine status or active logging. Validate each response as it arrives. Do not query every advertised PID at startup.
 - Share one connection, scheduler and measurement stream. Reuse a sample across consumers. Group supported requests conservatively where appropriate, falling back from three to two to individual PIDs. Use larger groups only when previously validated for this combination in Diagnostics.
 - Record timing and failures from normal requests. Treat a failed group separately from its members. Back off repeated misses, preserve legitimate zeroes and recover communication after a timeout. Navigation must not restart recording or create another polling loop.
 
@@ -114,16 +114,125 @@ A denied or revoked location permission, disabled location services or missing f
 
 ## 5. Display and recording behaviour
 
-- **Dashboard** preserves all three widget designs, customizable portrait and landscape layouts and saved widget positions. Refresh the display independently of ECU acquisition. Never write animated or interpolated needle positions as observations.
-- **Live Data** remains portrait. Offer all eligible readings, selection, pinning, ordering, graphs, current/minimum/maximum/average values where meaningful, freshness, source and observed update rate. Prioritize selected readings.
-- **Ordinary recording** accepts the four source classes in section 3. Record actual samples with timestamps, units, source and validity. Keep user recording selections independent of screen navigation. A hidden widget must not stop required logging.
+### 5.1 Dashboard
 
-| State | User experience |
+Preserve Modern Digital, Motorsport and OEM Classic. Each design keeps independent portrait and landscape layouts. Users can add, remove, move, resize and restyle widgets while parked. Keep editing controls out of the driving view. Retain the clock, connection status and shared Record/Stop control.
+
+Keep every default and customized widget in place when a measurement becomes unavailable, including after a vehicle change. Preserve its dimensions, colours, label and unit. Show **—** in the value field and hide the analogue needle. Never substitute another measurement, remove the widget or reflow the layout automatically. Resume in place when a valid reading returns.
+
+Render smooth gauge movement independently of ECU acquisition. Draw needles above the gauge numerals. Never record animated or interpolated positions as observations.
+
+### 5.2 Live Data
+
+Use one vertically scrolling portrait list in the user's chosen order. Remove the Values and Graphs tabs, separate graph picker, pinning and All/Pinned/Selected filters.
+
+- A compact numeric row shows the name, current value, unit and a small rolling graph. Keep the graph visible when the row is collapsed.
+- Tap a row to expand it inline. Tap again to collapse it. Several rows can stay expanded for comparison.
+- Show a larger 60-second graph, minimum, average and maximum where meaningful. Include source, parameter identifier where applicable, observed update rate and time since the last valid sample. Show gaps in the trace when samples are missing.
+- For non-numeric measurements, show the current state and expand to recent state changes and source details.
+
+### 5.3 Customize Live Data
+
+**Edit** lets users add or remove measurements and drag rows into any order across categories. Save the list and order across sessions. **Restore default order** sorts the current rows without adding or removing any. **Restore default measurements** restores the original list and order.
+
+Use categories and search in **Add measurements**. Hide unavailable measurements and categories with no available entries by default. **Show unavailable measurements** reveals those categories and their known ordinary definitions, even when the connected vehicle lacks support. Users can add such a row. It shows **Unavailable** and stays in place after the picker option is turned off. Update the row automatically when its source becomes available.
+
+The option never exposes experimental or unverified definitions, authorizes probing unknown identifiers or overrides sensor permissions. Adding a placeholder does not enable data collection.
+
+### 5.4 Reading states
+
+Apply each state to the affected source. For example, losing the ECU connection does not disable the phone clock.
+
+| State | Live Data | Dashboard |
+|---|---|---|
+| Advertised, awaiting first reading | Waiting | — |
+| Fresh reading, including a genuine zero | Value | Value |
+| Temporarily stale | Dimmed last value | Dimmed last value |
+| Unsupported or unavailable | Unavailable | — |
+| Sensor disabled | Disabled | — |
+| Permission missing | Permission required | — |
+| Source disconnected | Disconnected | — |
+
+Exclude stale and missing values from current calculations. Clear the previous value on disconnection or vehicle change. Never substitute zero for missing data.
+
+### 5.5 Shared polling and recording
+
+One scheduler combines five sources of demand across all vehicles and adapters. Everyday use requires no polling profile, frequency control or performance mode.
+
+| Source | When it contributes |
 |---|---|
-| Advertised, awaiting first sample | Allow selection and request on demand. Show a waiting state |
-| Valid and fresh | Show the measurement, including a genuine zero |
-| Stale or temporarily missing | Indicate the gap and exclude it from current calculations |
-| Unsupported or ineligible | Hide from normal selection. Preserve any existing widget with an unavailable indication |
+| Essential monitoring | Minimal connection and engine-state checks while connected, including on Home, Settings and recording history |
+| Dashboard | Visible widgets on the active layout. Recalculate on layout or orientation changes. During editing, keep demand stable until edits are applied |
+| Live Data | Only while the list is active, using the priorities in section 5.6 |
+| Recording | Independent sampling requirements for enabled measurements throughout the session, including during navigation and with the screen off |
+| Diagnostics | Explicit diagnostic operations through the shared connection, subject to section 6 |
+
+Resolve calculations into their required inputs before combining requests. Trip distance reuses speed history. Manifold vacuum needs frequent MAP and occasional barometric pressure readings. Clock, elapsed time and phone sensors consume no ECU requests.
+
+For each input, use the highest requested rate across consumers. For example, a 4 Hz tachometer and a 2 Hz recording target require 4 Hz of RPM acquisition. Save every genuine acquired RPM sample once with its actual timestamp. Removing the tachometer leaves the 2 Hz recording target in effect unless another consumer needs more. Treat the recording target as a minimum independent of visibility, subject to available capacity.
+
+When the screen turns off, release display demand. Keep essential monitoring and active recording. Without recording, minimize or suspend idle polling. On ECU loss, suspend ECU polling until communication recovers. Preserve the recording session, mark gaps and continue eligible phone sampling.
+
+Both screens control the same recording through **Record/Stop**. Keep recording preferences in Settings and research capture in Diagnostics. Ordinary recording accepts the four source classes in section 3. Record actual samples with timestamps, units, source and validity. Removing a row or widget, changing layouts, expanding graphs or navigating between screens must preserve recording selections and required background sampling.
+
+### 5.6 Live Data priorities
+
+| Priority | Row position | Sampling rule |
+|---|---|---|
+| P1 | Expanded and visible | Highest appropriate rate for that measurement |
+| P2 | Visible and collapsed | Normal display rate |
+| P3 | Immediately above or below the visible area | Reduced rate between visible and background targets |
+| P4 | Other configured rows | Low background rate to retain some graph history |
+| None | Absent from the list | No Live Data demand |
+
+Wait approximately 300 ms after scrolling settles before reallocating requests. An expanded row scrolled out of view keeps its expanded state but takes the priority of its new position. Reuse acquired history when expanding a graph. Preserve sparse intervals and gaps without manufacturing samples. Skip known unsupported requests even when a placeholder is visible.
+
+### 5.7 Initial refresh targets
+
+These proposed rates are in Hz. They guide scheduling under available capacity. Use the visible column as a starting point for Dashboard widgets. A tachometer or speedometer can request 4–5 Hz. The background column applies to P4 rows while Live Data is open. Recording has its own targets.
+
+| Measurement | Expanded | Visible | Background |
+|---|---:|---:|---:|
+| RPM | 6 | 4 | 1 |
+| Speed | 5 | 4 | 1 |
+| MAP, throttle | 5 | 3 | 0.5 |
+| Engine load, ignition timing | 4 | 2 | 0.5 |
+| Oxygen voltage | 5 | 2 | 0.5 |
+| Short-term fuel trim, direct fuel rate | 4 | 2 | 0.5 |
+| ECU voltage | 3 | 1 | 0.2 |
+| Coolant and intake temperatures | 1 | 0.5 | 0.1 |
+| Fuel level | 0.5 | 0.1 | 0.03 |
+| Barometric pressure | 0.2 | 0.05 | 0.02 |
+| Engine runtime | 0.2 | 0.1 | 0.03 |
+
+Read static information once as needed and reuse it while the connection and identity remain valid. Display the observed update rate in row details. Expanding a slowly changing measurement should respect its own target.
+
+### 5.8 Scheduling, grouping and capacity
+
+Calculate each next deadline from the last successful sample and effective target interval using monotonic time. Allow for observed request latency. Prefer due or nearly due inputs from the same compatible ECU when grouping reduces transaction cost. Avoid forcing slow inputs to run at the fastest member's rate.
+
+| Candidate request | Measurements |
+|---|---|
+| `010C0D0B` | RPM, speed, MAP |
+| `0111040E` | Throttle, load, ignition timing |
+| `01061403` | Short-term fuel trim, oxygen sensor, fuel status |
+| `01050F42` | Coolant, intake temperature, ECU voltage |
+| `0143452E` | Absolute load, relative throttle, purge |
+| `011F33` | Runtime, barometric pressure |
+
+These examples are conditional on support, response compatibility and demand. Build groups dynamically. Validate each returned measurement. After repeated group failures, fall back from three PIDs to two and then individual requests. Recover transport timeouts before sending another request. Back off temporary failures and retire confirmed unsupported inputs for the matching configuration. A failed group alone cannot establish that its members are unsupported.
+
+Use larger groups, expected-response counts or aggressive timing only with compatible results previously verified in Diagnostics for the matched scanner and ECU. Revert to conservative operation if performance deteriorates. Learn passively from ordinary traffic without adding a benchmark to connection.
+
+Track successful request latency, valid measurements per transaction, timeouts, invalid replies, sample ages and maximum gaps against current demand. If the scanner cannot keep up, reduce rates in this order, protecting essential checks and avoiding indefinite starvation of supported readings.
+
+1. Background rows (P4).
+2. Nearby rows (P3).
+3. Slowly changing visible measurements.
+4. Non-critical recording targets.
+5. Fast visible and expanded measurements when unavoidable.
+
+Recompute shared targets after reductions so a lower display priority cannot cancel an independent recording requirement. Restore rates as capacity recovers. Preserve actual timestamps and gaps whenever targets cannot be met.
 
 ## 6. Diagnostics boundary
 
@@ -137,9 +246,21 @@ Keep active capability benchmarking, aggressive timing trials, extended grouping
 4. A vehicle with limited PID support retains its layout and displays only reliable values. An experimental definition cannot appear in the ordinary picker or recording.
 5. A fresh installation with location permission records GPS during recording, with motion sensors off. Without permission, the clock and ECU recording still work. Revoking permission stops GPS collection. Explicitly disabling GPS survives restart.
 6. Switching screens preserves one recording and one polling loop. Gaps, stopped engines and stationary running are distinguishable in recorded data.
+7. Expand two Live Data rows together, collapse one and confirm its small graph remains visible. Both graphs use the shared stream and preserve gaps.
+8. Reorder rows across categories and reopen the app. Restore default order and verify the same rows remain. Restore default measurements separately.
+9. Reveal an otherwise empty category, add an unsupported measurement and turn the picker option off. The row stays visible as **Unavailable** without repeated polling. Experimental definitions remain hidden.
+10. Check each dashboard design in both orientations with an unavailable source. Its widget keeps its layout, shows **—** and hides its needle. A fresh zero displays as zero. Restoring support repopulates the widget and Live Data row automatically.
+11. Remove a displayed measurement during recording. Confirm required logging continues without duplicate samples or a second polling loop.
+
+12. Scroll rapidly through Live Data and stop. Check that priorities settle after approximately 300 ms, expanded rows lose their boost off screen and existing graph history survives.
+13. Request RPM at 4 Hz on Dashboard and 2 Hz for recording. Verify a single 4 Hz target, then 2 Hz after leaving Dashboard with no other RPM demand. Turn off the screen and verify recording continues.
+14. With a slow adapter, verify background rates fall first, supported readings continue receiving service and rates recover with capacity. Compare displayed rates with actual sample timestamps.
+15. Simulate a rejected triple and pair. Verify individual requests still work, a timeout requires recovery first and changing adapters prevents reuse of unverified larger groups.
 
 ## Revision history
 
 | Revision | Date | Decision |
 |---|---|---|
 | 1 | 22 December 2026 | Freeze the automatic connection flow, existing Home design, eligible measurements, phone defaults and Diagnostics boundary. Future planning updates belong in this file. |
+| 2 | 23 December 2026 | Simplify Live Data to one ordered list with inline graphs, preserve unavailable dashboard widgets and separate display choices from recording. Updated sections 2.3, 5 and 7. |
+| 3 | 23 December 2026 | Define shared polling demand, Live Data priorities, refresh targets, adaptive grouping and capacity limits. Updated sections 2.3, 5.5–5.8 and 7. |
