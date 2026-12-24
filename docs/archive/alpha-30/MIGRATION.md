@@ -1,6 +1,8 @@
 # Migration and rollback
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
+>
+> **Revised plan:** [30H3](IMPLEMENTATION_PLAN.md#30h3--remove-vehicle-knowledge-and-start-clean) starts clean instead of migrating. This page applies again to data created after 30H3.
 
 ## Before changing storage
 

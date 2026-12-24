@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-**Planning baseline** — Alpha 29. The [30A design review](DIAGNOSTICS_UI.md) is complete. [30C](IMPLEMENTATION_PLAN.md#30c--independent-diagnostic-acquisition) is implemented. [30D storage](STORAGE_INVENTORY.md) is implemented. [30E matching](VEHICLE_MATCHING.md) is implemented. [30F outcomes and ranking](VEHICLE_MATCHING.md#30f-implementation) are implemented. The [30G workspace](DIAGNOSTICS_UI.md#30g-implementation) is implemented. 30H is next. Device checks remain open. Start with [current status](../DEVELOPMENT_STATUS.md) and check [decisions](../DECISIONS.md).
+**Planning baseline** — Alpha 29. The [30A design review](DIAGNOSTICS_UI.md) is complete. [30C](IMPLEMENTATION_PLAN.md#30c--independent-diagnostic-acquisition) is implemented. [30D storage](STORAGE_INVENTORY.md) is implemented. [30E matching](VEHICLE_MATCHING.md) is implemented. [30F outcomes and ranking](VEHICLE_MATCHING.md#30f-implementation) are implemented. The [30G workspace](DIAGNOSTICS_UI.md#30g-implementation) is implemented. [30H1](IMPLEMENTATION_PLAN.md#30h1--vehicle-file-format) is next. Device checks remain open. Start with [current status](../DEVELOPMENT_STATUS.md) and check [decisions](../DECISIONS.md).
 
 | Read when | Document |
 |---|---|
@@ -11,6 +11,7 @@
 | Designing persistence | [Research database](RESEARCH_DATABASE.md) and [migration](MIGRATION.md) |
 | Choosing blocks for a new vehicle | [Matching and ranking](VEHICLE_MATCHING.md) |
 | Planning a capture | [Experiments](EXPERIMENT_ENGINE.md) |
+| Adding or changing a car | [Vehicle files](VEHICLE_FILES.md) |
 | Updating interpretations | [Definition updates](DEFINITION_UPDATES.md) |
 | Starting or finishing a batch | [Implementation ledger](IMPLEMENTATION_PLAN.md) and [acceptance checks](ACCEPTANCE_CRITERIA.md) |
 

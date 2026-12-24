@@ -9,7 +9,7 @@ See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](T
 | Item | State |
 |---|---|
 | Latest code | Alpha 30G on `work`. The app still reports `0.1.0-alpha29`, code 29 |
-| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes, and [T01, T04 and T09](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) for the new Diagnostics screens. The next batch is 30H |
+| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes, and [T01, T04 and T09](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) for the new Diagnostics screens. The next batch is [30H1](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h1--vehicle-file-format), after you agree the request limits |
 | Normal build | Compiles |
 | Diagnostics-disabled build | Compiles |
 | Android lint | Fails with 10 errors and 22 warnings ([B11](#smaller-bugs)) |
@@ -33,7 +33,7 @@ None has been checked on a phone or car. "Fix with" is the batch that reaches th
 | B2 | A diagnostic drive can slow later trips | High | Fixed in code | Verify on device | Small |
 | B4 | Fault codes are decoded on CAN cars only | High for older cars | Fixed in code | Verify on device | Medium |
 | B5 | Approved readings never reach the dashboard | Medium | Read | Alpha 31 | Medium |
-| B6 | The vehicle profile has a car-specific default | Medium | Read | Next code change | Small |
+| B6 | The vehicle profile has a car-specific default | Low | Read | 30H3 | Small |
 | B7 | A recording that ends at once may crash the app | Medium | Read | 30K at the latest | Small |
 
 ### B1. One failed group slows polling permanently
@@ -81,10 +81,10 @@ You can approve a reading in Research review, but in practice:
 
 ### B6. The vehicle profile has a car-specific default
 
-A new install can start with details of the development car instead of an empty profile.
+**Corrected on 24 December 2026.** A fresh install already starts with an empty profile. The development car's details appear only on a phone that has Eon recordings and has never saved its profile. One Eon-only recording option also falls back to them.
 
-- **Suggestion:** make every default in the vehicle profile empty, and keep whatever is already saved on the phone. Do this in the very next code change. It is a two-line fix and needs no batch.
-- **Done when:** a fresh install shows an empty profile, and an upgraded phone keeps its own.
+- **Fix:** 30H3 removes these defaults with the other Eon code. Save the vehicle profile once before that update, or its name and registration will be blank afterwards.
+- **Done when:** the source has no vehicle details, and a saved profile is unchanged by the update.
 - See [decision 018](TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026).
 
 ### B7. A recording that ends at once may crash the app
@@ -99,11 +99,11 @@ Android requires a foreground service to show its notification soon after it sta
 | ID | Problem | Sure | Fix with |
 |---|---|---|---|
 | B8 | If two ECUs answer, grouping and identity are switched off, and a reading both send shows as "Ambiguous" | 30E separates support by responder and keeps automatic pairing off | Alpha 32 for ECU selection |
-| B9 | The Vehicle screen always says "D-Lite+ · October 2012" (`Vehicle.kt:94`) and 814 cc, whichever car is connected | Read | Alpha 32, or with B6 |
+| B9 | The Vehicle screen always says "D-Lite+ · October 2012" (`Vehicle.kt:94`) and 814 cc, whichever car is connected | Read | 30H3 |
 | B10 | The Diagnostics-disabled build cannot reconnect during a trip because it has no saved identity (`AdapterLink.kt:395`) | Read | Alpha 32, check in 30K |
 | B11 | Lint fails on 10 `produceState` calls. The ones I read are correct, so these look like false alarms from the lint rule | Reproduced | 30K |
 | B13 | Vehicle details, fuel log and service records cannot be exported or backed up | Read | Not planned. I suggest Alpha 32 |
-| B14 | VIN, freeze frame and monitor replies from older protocols still show as unavailable when headers are on. Fault codes and readiness work | Reproduced | 30H, or with the first older car |
+| B14 | VIN, freeze frame and monitor replies from older protocols still show as unavailable when headers are on. Fault codes and readiness work | Reproduced | 30H2, or with the first older car |
 | B15 | Request history has no size limit. A simulated 30,000 rows took about 5 MB | Reproduced | 30I |
 
 ### Already fixed
@@ -132,7 +132,7 @@ These are suggestions. Do each one inside the batch that already changes that co
 | R4 | Replace text-based navigation in `DiagnosticWorkspace.kt` and remove duplicate benchmark and experiment routes | Each task now has one page, and Back returns to the screen that opened it | Done in 30G | Medium |
 | R5 | Split `CapturePipeline.request()` into decode, record and publish | One long function handles every mode, so a change for one test can affect a normal trip | Alpha 31 | Medium |
 | R6 | Remove unused code such as `finishDiagnostics` in `LiveWindow` | It suggests features that do not exist. Keep the fallback functions if Alpha 31 will use them | Alpha 31 | Small |
-| R7 | Move the Eon constants, engine size and names into the vehicle definition | Needed for other cars | Alpha 32 | Medium |
+| R7 | Move the Eon constants, engine size and names into the vehicle definition | Needed for other cars. Extended by decision 022 to every vehicle detail | 30H | Large |
 | R8 | Extract remaining transport and preview code from `AdapterLink.kt` after 30E moved matching and plan restoration | It is the file most changes collide in | Alpha 32 and 33 | Large |
 | R9 | Give the core its own package with no Android imports | Makes the rules in the architecture enforceable | As files move | Medium |
 | R10 | Break up the 300 lines longer than 120 characters when touching them | Easier to review | As files change | Small |
@@ -156,10 +156,10 @@ These remain open. The steps are in the [acceptance matrix](archive/alpha-30/ACC
 
 These follow the order you chose.
 
-1. Fix B6 on its own, before anyone else installs the app.
+1. Save your vehicle profile once on the phone. Agree the [request limits](archive/alpha-30/VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send) for vehicle files.
 2. Verify T06 and B1/B2 on a device.
 3. Do checks 1 to 4 on the phone. They have not been done, and 30G has since rebuilt the Diagnostics screens. If a check fails, compare with the 30F build to see which batch caused it.
 4. Walk through the [30G checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) with one real before, drive and after session.
-5. Check T07 on a second adapter and a different car, and T08 on the car. Then continue with 30H.
+5. Check T07 on a second adapter and a different car, and T08 on the car. Record the Eon results you want to compare with. Then start 30H1.
 
 **After each batch:** update this file with what was fixed, what was actually checked, what remains open and the next action. Move fixed bugs to "Already fixed" with the batch name.

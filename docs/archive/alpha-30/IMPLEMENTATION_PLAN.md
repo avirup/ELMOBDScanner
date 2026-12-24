@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-Baseline Alpha 29. **30A reviewed and 30B–30G implemented. 30H is next.** Batches 30H–30K remain pending. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
+Baseline Alpha 29. **30A reviewed and 30B–30G implemented. 30H1 is next.** Batches 30H–30K remain pending. 30H was [revised](#30h--vehicle-files-and-experiment-engine) to remove all vehicle-specific code. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
 
 | Batch | Depends on | Scope and completion evidence | Status |
 |---|---|---|---|
@@ -13,10 +13,12 @@ Baseline Alpha 29. **30A reviewed and 30B–30G implemented. 30H is next.** Batc
 | 30E | D | Matching and safe shortlist. [T07](ACCEPTANCE_CRITERIA.md#30e-verification) | Implemented, device checks open |
 | 30F | E | Response classification and ranking. [T08](ACCEPTANCE_CRITERIA.md#30f-verification) | Implemented, device checks open |
 | 30G | B–F | Consolidated workspace and guided flow. [T01, T04 and T09](ACCEPTANCE_CRITERIA.md#30g-verification) | Implemented, device checks open |
-| 30H | F, G | Block browser and configurable experiments. T03, T05, T10, T14 | Pending |
+| 30H1 | F, G | Vehicle file format 2 and the Eon file. T12, T17 | Pending · request limits to be agreed first |
+| 30H2 | 30H1 | One test runner and block browser. T03, T05, T10, T14, T18 | Pending |
+| 30H3 | 30H2 | Remove vehicle knowledge and start clean. T15, T19, T20 | Pending |
 | 30I | D, H | Persistent investigations and evidence. T06, T11, T13 | Pending |
 | 30J | I | Definition updates and replay compatibility. T11–T13 | Pending |
-| 30K | A–J | Integration, field validation and release decision. T01–T16 | Pending |
+| 30K | A–J | Integration, field validation and release decision. T01–T20 | Pending |
 
 ## 30A · Review before implementation
 
@@ -54,21 +56,50 @@ DiagnosticPages.kt replaces text routes with typed pages, a Back path and one Te
 
 Two faults that would have made the new report wrong are fixed here. A second ECU no longer discards readiness and warning light replies in a fault scan. Partial tests now repair their own CSV files.
 
-## 30H · Experiment engine
+## 30H · Vehicle files and experiment engine
 
-Expose candidate detail, response history and reference selection. Adapt existing manufacturer runners, EonComparison and benchmarks to [frozen test plans](EXPERIMENT_ENGINE.md). Add bounded modes, timing summaries, explicit skips, markers and safe fallback. Verify actual requests match plan. No arbitrary command input or automatic installation of a faster source.
+Revised on 24 December 2026. The app must hold nothing specific to one vehicle, and older data does not need to be kept ([decisions 022 to 024](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026)). Read [vehicle files](VEHICLE_FILES.md) first. The three steps are separate deliveries. Each one builds, works and is pushed before the next begins.
+
+### 30H1 · Vehicle file format
+
+1. Confirm the request limits in [vehicle files](VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send) with the owner. Then change AGENTS.md so that vehicle files may list read requests within the app's fixed limits. Until that change, the old rule applies.
+2. Build the format 2 parser, checks, storage, matching and import screen. Nothing sends a request from a file yet.
+3. Write the Eon file from the code tables. Compare both decoders on the same sample replies.
+
+The built-in Eon tables stay in use during this step. Checks: T12, T17.
+
+### 30H2 · One test runner
+
+1. Build one runner that takes a [frozen test plan](EXPERIMENT_ENGINE.md) made from the matched file and the driver's choices.
+2. Provide the modes once, compare, markers and drive. Include reference selection, timing summaries, skip reasons, stop rules and safe fallback.
+3. Show the block browser with details, earlier replies and references. Move every research screen from 30G to the new runner.
+4. Check that the requests sent match the plan. Run the made-up car and the Eon file through every mode.
+
+No typed commands. No automatic use of a faster source. Checks: T03, T05, T10, T14, T18.
+
+### 30H3 · Remove vehicle knowledge and start clean
+
+1. Delete the old runners and tables listed in [vehicle files](VEHICLE_FILES.md#where-each-piece-of-code-goes). Remove format 1.
+2. Move engine size, cylinders and fuel values to the vehicle profile. They start empty. Fuel estimates stay off until they are entered. This closes B6 and B9.
+3. Use neutral names for files, screens and code. Recordings start with `Trip`, `Test` or `Phone`.
+4. Start new databases and a new recordings folder. Do not include any reader for the old ones.
+5. On first start, say that older recordings and research cannot be opened. Offer to save the old files as one ZIP or delete them. Delete nothing until the driver chooses.
+6. Keep settings, dashboard layouts, the vehicle profile, fuel log and service records, because their format does not change. Drop dashboard items that no longer exist.
+7. Run the search in [Done when](VEHICLE_FILES.md#done-when) and explain every remaining line.
+
+The change in step 4 replaces the preservation rule in AGENTS.md for this one release. Restore it afterwards for data in the new format. Checks: T15, T19, T20.
 
 ## 30I · Investigation history
 
-Link RecordingRepository, DiagnosticCycle, ResearchReview and RideReplay through stable investigation and run IDs. Resume an unfinished investigation without rescanning. Show missing conditions and conflicting evidence. Check deduplication, deletion, partial files and filtered export. Keep original files authoritative.
+Link recordings, guided sessions, research review and replay through stable investigation and run IDs. Resume an unfinished investigation without rescanning. Show missing conditions and conflicting evidence. Check deduplication, deletion, partial files and filtered export. Keep original files authoritative. Limit the growth of request history (B15). Only the new storage from 30H3 needs support.
 
 ## 30J · Versioned updates
 
-Audit VehicleKnowledge, KnowledgePanel, package persistence, local reviews and replay against [update rules](DEFINITION_UPDATES.md). Preserve decoder 1 compatibility. Validate staging, review diffs, activation, suspension and rollback. Keep approved versions and unknown data traceable. Defer network distribution.
+30H1 delivers import, checks, version history and restore. This batch adds the full comparison between two versions, renewed approval after a changed meaning, suspension, and replay of saved recordings with a chosen version. Follow the [update rules](DEFINITION_UPDATES.md). Format 1 is not supported. Defer network distribution.
 
 ## 30K · Stabilization
 
-Review all retained paths and the disabled build. Exercise migration, cancellations, exports, ordinary regression and device trials. Record evidence and explicit gaps in [status](../DEVELOPMENT_STATUS.md). Verify app identity, signing continuity and version before release. Defer release if evidence or data safety remains insufficient.
+Review all retained paths and the disabled build. Exercise the clean start, cancellations, exports, ordinary regression and device trials, with the Eon file and with no file. Record evidence and explicit gaps in [status](../../BUGS_AND_REFACTORS.md). Verify app identity, signing continuity and version before release. Defer release if evidence or data safety remains insufficient.
 
 ## Handoff after each batch
 

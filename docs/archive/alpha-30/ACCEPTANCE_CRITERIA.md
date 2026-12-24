@@ -22,6 +22,10 @@
 | T14 | Compare baseline with faster incomplete groups and switch adapters | Incomplete replies fail validation. Safe fallback and pairing isolation. No experimental ordinary traffic |
 | T15 | Build default and diagnostics-disabled variants, run ordinary capture and return from Diagnostics | Home, preview, recording, recovery and exports work independently. No inaccessible actions or diagnostic dependency |
 | T16 | Long screen-off run on Realme, adapter removal, ignition cycle and process death | Document actual timestamps, recovery, missing intervals, saved files and duplicates. No claims beyond observed conditions |
+| T17 | Import valid, oversized, malformed and unsafe vehicle files. Decode the same Eon samples with the code tables and the Eon file | Unsafe files are refused with nothing saved. Values agree, or each difference is explained. Import sends no requests |
+| T18 | Run every test mode for the Eon and for a made-up car with another address, calibration and block length | Same app for both. Sent requests equal the confirmed plan. A changed calibration or a moving car stops the test |
+| T19 | Connect the Eon and an unknown car without a file. Search the source for vehicle details | Same standard requests for both. Every remaining search result is explained |
+| T20 | First start over an older installation: save the ZIP, delete, cancel, interrupt and repeat | Nothing is deleted without a choice. Profile, fuel log, service records and layouts remain. New recordings work in every case |
 
 For code changes run `bash gradlew :app:assembleDebug`. For the alternate build use `bash gradlew :app:assembleDebug -Pdiagnostics=false`. Keep output identities clear and restore the default build before distributing an APK. No new test infrastructure is required for this plan.
 

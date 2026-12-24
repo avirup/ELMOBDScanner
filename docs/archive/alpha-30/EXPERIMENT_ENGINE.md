@@ -1,6 +1,8 @@
 # Focused experiments and evidence
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
+>
+> **Revised plan:** tests, blocks and references come from [vehicle files](VEHICLE_FILES.md). The runner contains no vehicle details.
 
 ## Plan before acquisition
 

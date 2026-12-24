@@ -92,7 +92,7 @@ These results describe one car, one adapter and the test conditions of December 
 
 ## Where it is going
 
-The order below is your decision of 24 December 2026 to keep the current plan.
+The order below is your decision of 24 December 2026. You later changed Alpha 30H so that no vehicle-specific code remains.
 
 | Stage | What you get | State |
 |---|---|---|
@@ -102,7 +102,8 @@ The order below is your decision of 24 December 2026 to keep the current plan.
 | Alpha 30E | Vehicle matching and reviewed request shortlist | Implemented, T07 device checks open |
 | Alpha 30F | Diagnostic response history and ranked parked comparisons | Implemented, T08 device checks open |
 | Alpha 30G | Diagnostics grouped into five destinations, with a guided report | Implemented, T01, T04 and T09 device checks open |
-| Alpha 30H to 30K | Experiment engine, investigations, definition updates, then stabilisation | Planned |
+| Alpha 30H | Everything specific to one car moves out of the app into [vehicle files](archive/alpha-30/VEHICLE_FILES.md), with one test runner for all cars. Older recordings cannot be opened afterwards | Planned in three steps, next |
+| Alpha 30I to 30K | Investigations, definition updates, then stabilisation | Planned |
 | Alpha 31 | One rule for which readings may be shown, including approved Hyundai fallbacks | Planned |
 | Alpha 32 | Faster discovery with readings appearing as they are found, several cars, and cars without a VIN | Planned |
 | Alpha 33 | One polling schedule shared by preview and recording | Planned |

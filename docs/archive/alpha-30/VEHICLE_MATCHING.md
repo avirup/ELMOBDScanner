@@ -1,6 +1,8 @@
 # New vehicle selection and ranking
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
+>
+> **Revised plan:** the fixed Eon target described below is replaced by the match in a [vehicle file](VEHICLE_FILES.md) during 30H.
 
 The catalogue answers which reviewed requests might apply. Local observations establish what this ECU answered. Pairing evidence describes how efficiently this scanner obtained those answers. Keep all three questions separate.
 
