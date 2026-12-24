@@ -178,7 +178,7 @@ internal fun ResearchReview(link: AdapterLink, definitions: ()->Unit) {
     }
     confirm?.let { field ->
         AlertDialog(onDismissRequest={ confirm=null },title={ Text("Approve "+field.measurement.label+"?") },
-            text={ Text("Confirm you verified the meaning, units, tolerance and independent validation ride. This authorizes a fallback for "+field.reference?.pid+" when this package is enabled and matching data is captured.") },
+            text={ Text("Confirm you verified the meaning, units, tolerance and independent validation ride. This saves your approval. For now the reading stays in Diagnostics and does not replace "+field.reference?.pid+" on the dashboard.") },
             confirmButton={ TextButton(onClick={ confirm=null; decide(field,Decision.Approve) }) { Text("Confirm and approve") } },
             dismissButton={ TextButton(onClick={ confirm=null }) { Text("Cancel") } })
     }

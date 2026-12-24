@@ -1,6 +1,6 @@
 # ELMOBDScanner: idea and capabilities
 
-This document says what the app is for, what it can do today and what is planned. It describes the source at `1755b6c` (Alpha 30C, 24 December 2026).
+This document says what the app is for, what it can do today and what is planned. It describes the source through Alpha 30G (24 December 2026).
 
 - [Technical decisions and architecture](TECHNICAL_DECISIONS.md) explains how it is built and why.
 - [Status, bugs and refactors](BUGS_AND_REFACTORS.md) says what is wrong and what comes next.
@@ -39,13 +39,13 @@ The project started with a ₹299 DETACHI adapter and a 2012 Hyundai Eon D-Lite+
 | Area | Built | Limits |
 |---|---|---|
 | **Connection** | Pairs with Bluetooth Classic adapters, identifies the adapter, finds the protocol and lists what the ECU says it supports | No BLE or Wi-Fi adapters. Live readings wait until discovery finishes |
-| **Polling** | Requests up to three readings at once on CAN cars and adapts to what is on screen and how fast replies arrive. A parked optimizer can find better settings | One failed group can reduce speed permanently ([B1](BUGS_AND_REFACTORS.md#b1-one-failed-group-slows-polling-permanently)) |
+| **Polling** | Requests up to three readings at once on CAN cars and adapts to what is on screen and how fast replies arrive. A parked optimizer can find better settings | One failed group can reduce speed until the next connection ([B1](BUGS_AND_REFACTORS.md#b1-one-failed-group-slows-polling-permanently)) |
 | **Dashboard** | Modern Digital, Motorsport and OEM Classic styles, each with separate portrait and landscape layouts. Widgets can be added, moved and resized | Editing is blocked while moving or recording |
 | **Live data** | Values, 60-second graphs, raw replies, pins and ordering | Being replaced by one simpler list in a later release |
 | **Trips** | Records with the screen off. Optional GPS and motion sensors, automatic start and stop, reconnection for up to 60 seconds and recovery after a crash | Reconnection needs a car that reports its VIN |
 | **History** | Search, notes, graphs, comparison of two trips, storage management, CSV and ZIP export with filters | Vehicle, fuel and service records have no export |
-| **Fault scan** | Stored, pending and permanent codes, readiness, freeze frames, monitor results and ECU identity | CAN and three-slot legacy replies. Older protocols need hardware checks |
-| **Guided diagnosis** | Before drive, drive, after drive, then a comparison of codes, readiness and voltage | Needs a consistent vehicle identity to resume later |
+| **Fault scan** | Stored, pending and permanent codes, readiness, freeze frames, monitor results and ECU identity | Results are listed for each ECU, and a missing reply is never shown as a clean result. Older protocols need hardware checks |
+| **Guided diagnosis** | Six steps from identifying the car to a report. The report lists new and disappeared codes, readiness changes, voltage and trip totals. Unfinished sessions are offered again on the Diagnostics screen | Needs a consistent vehicle identity to resume later |
 | **ECU research** | Hyundai Eon surveys, marked parked tests, comparison drives and full capture | Matching Eon calibration only |
 | **Vehicle knowledge** | Import a reviewed JSON definition, replay old trips against it, review the evidence and approve or reject it. Share a filtered research ZIP | An approved reading does not reach the dashboard yet ([B5](BUGS_AND_REFACTORS.md#b5-approved-readings-never-reach-the-dashboard)) |
 | **Vehicle and fuel** | One vehicle profile, odometer, fuel log with full-tank mileage, service reminders | One car only |
@@ -101,7 +101,8 @@ The order below is your decision of 24 December 2026 to keep the current plan.
 | **Alpha 30D** | **Local research database** | Implemented, T06 device checks open |
 | Alpha 30E | Vehicle matching and reviewed request shortlist | Implemented, T07 device checks open |
 | Alpha 30F | Diagnostic response history and ranked parked comparisons | Implemented, T08 device checks open |
-| Alpha 30G to 30K | Simpler Diagnostics screens, experiment engine, investigations, definition updates, then stabilisation | Planned |
+| Alpha 30G | Diagnostics grouped into five destinations, with a guided report | Implemented, T01, T04 and T09 device checks open |
+| Alpha 30H to 30K | Experiment engine, investigations, definition updates, then stabilisation | Planned |
 | Alpha 31 | One rule for which readings may be shown, including approved Hyundai fallbacks | Planned |
 | Alpha 32 | Faster discovery with readings appearing as they are found, several cars, and cars without a VIN | Planned |
 | Alpha 33 | One polling schedule shared by preview and recording | Planned |

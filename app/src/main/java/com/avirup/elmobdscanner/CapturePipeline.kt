@@ -112,7 +112,8 @@ internal class CapturePipeline(
             val outcome = if (BuildConfig.DIAGNOSTICS &&
                 (operation.diagnostic || stage != "setup" || wire.startsWith("ATSH")))
                 batch.observe(exchange,stage,operation.diagnostic) else null
-            val original = if (outcome != null && outcome in rejectedReplies && fields.any { it.value.isNotEmpty() } &&
+            val original = if (outcome != null && outcome in rejectedReplies &&
+                !(scan != null && fields.attributed()) && fields.any { it.value.isNotEmpty() } &&
                 (wire.startsWith("01") || wire.startsWith("21") || wire.startsWith("22")))
                 exchange.copy(samples=listOf(Reading(wire,"Unknown","","",outcome.name)))
             else exchange

@@ -28,6 +28,13 @@ internal class DiagnosticsController(
         cycle = key?.let { DiagnosticCycle.restore(history.getString("cycle-$it", null), sessions) }
     }
 
+    // The newest unfinished session in saved files. It can belong to a car or scanner
+    // that is not connected now, so it is for reading only.
+    fun unfinished(sessions: List<String>): DiagnosticCycle? = cycle?.takeUnless { it.complete } ?:
+        history.all.filterKeys { it.startsWith("cycle-") }.values
+            .mapNotNull { DiagnosticCycle.restore(it as? String, sessions) }
+            .filter { !it.complete }.maxByOrNull { it.before.substringAfter('-') }
+
     private fun saveCycle(value: DiagnosticCycle?) {
         cycle = value
         pairing()?.key?.let { key ->
@@ -50,32 +57,64 @@ internal class DiagnosticsController(
     }
 
     var researchPlan by mutableStateOf(ResearchPlan(activeBlocks, emptyList()))
-    fun startResearch(plan: ResearchPlan) = dispatcher.request(CaptureOperation.Research(plan.frozen()))
-
     fun toggleComparison(value: Boolean) {
         if (dispatcher.occupied || !BuildConfig.DIAGNOSTICS) return
         compareEon = value
         history.edit().putBoolean("researchComparison", value).apply()
     }
 
-    fun startHyundai(test: Experiment, condition: String) = dispatcher.request(CaptureOperation.Manufacturer(test, condition))
-    fun startMarked(condition: String) = dispatcher.request(CaptureOperation.Marked(condition))
-    fun startSnapshot(before: Boolean, candidates: Boolean = false, standalone: Boolean = false) =
-        dispatcher.request(CaptureOperation.Snapshot(when {
-            standalone -> CaptureOperation.Scan.QUICK
-            before -> CaptureOperation.Scan.BEFORE
-            else -> CaptureOperation.Scan.AFTER
-        }, candidates))
-    fun startDiagnosticDrive(guided: Boolean, streams: DiagnosticStreams = DiagnosticStreams()): Admission {
+    // Builds the immutable operation for a confirmed setup. Null when no research mode is selected.
+    fun operation(setup: TestSetup, parked: ResearchPlan): OperationRequest? = when (setup.action) {
+        TestAction.FaultScan -> CaptureOperation.Snapshot(CaptureOperation.Scan.QUICK, false)
+        TestAction.Before -> CaptureOperation.Snapshot(CaptureOperation.Scan.BEFORE, setup.candidates)
+        TestAction.After -> CaptureOperation.Snapshot(CaptureOperation.Scan.AFTER, false)
+        TestAction.GuidedDrive -> drive(true, setup.streams)
+        TestAction.ResearchDrive -> drive(false, setup.streams)
+        TestAction.Rediscover -> OperationRequest.Rediscover
+        TestAction.Blocks -> CaptureOperation.Research(parked.frozen())
+        TestAction.Markers -> CaptureOperation.Marked(setup.condition.trim())
+        TestAction.Experiment -> CaptureOperation.Manufacturer(requireNotNull(setup.experiment), setup.condition.trim())
+        TestAction.Benchmark -> CaptureOperation.Benchmark
+        TestAction.PollingTests -> CaptureOperation.Lab(PollingLab(setup.tests.toSet()))
+        TestAction.Verify -> CaptureOperation.Verify
+        TestAction.Optimize -> CaptureOperation.Optimize(false)
+        TestAction.LongGroups -> CaptureOperation.Optimize(true)
+    }
+
+    private fun drive(guided: Boolean, streams: DiagnosticStreams): CaptureOperation? {
         val mode = when {
             fullHyundai -> CaptureOperation.DriveMode.FULL
             compareEon && pairing()?.definitions === Definitions.eon -> CaptureOperation.DriveMode.COMPARISON
             else -> CaptureOperation.DriveMode.STANDARD
         }
-        if (!guided && mode == CaptureOperation.DriveMode.STANDARD) return dispatcher.deny(Refusal.PLAN)
+        if (!guided && mode == CaptureOperation.DriveMode.STANDARD) return null
         val plan = if (mode == CaptureOperation.DriveMode.COMPARISON) researchPlan.frozen()
             else ResearchPlan(activeBlocks, emptyList())
-        return dispatcher.request(CaptureOperation.Drive(guided, mode, streams, plan))
+        return CaptureOperation.Drive(guided, mode, streams, plan)
+    }
+
+    // Explains a disabled Start. Sends nothing and reserves nothing.
+    fun refusal(setup: TestSetup, parked: ResearchPlan): Refusal? {
+        val op = operation(setup, parked) ?: return Refusal.PLAN
+        return dispatcher.refusal(op)
+    }
+
+    fun start(setup: TestSetup, parked: ResearchPlan): Admission {
+        val op = operation(setup, parked) ?: return dispatcher.deny(Refusal.PLAN)
+        val previous = requested
+        // Starting can call back before request returns.
+        requested = setup
+        return dispatcher.request(op).also { if (it is Admission.Denied) requested = previous }
+    }
+    private var requested: TestSetup? = null
+
+    var outcome by mutableStateOf<TestOutcome?>(null)
+        private set
+    fun dismissOutcome() { outcome = null }
+
+    // A start that still waits for the preview reply has sent nothing.
+    fun cancelPending() {
+        if (dispatcher.pending?.diagnostic == true) dispatcher.cancelPending()
     }
 
     private fun ResearchPlan.frozen() = copy(blocks = blocks.toList(), references = references.toList())
@@ -112,18 +151,19 @@ internal class DiagnosticsController(
             compare = op is CaptureOperation.Marked || (drive != null && drive.mode != CaptureOperation.DriveMode.STANDARD))
     }
 
-    fun startBenchmark() = dispatcher.request(CaptureOperation.Benchmark)
-    fun startLab(tests: Set<LabTest>) = dispatcher.request(CaptureOperation.Lab(PollingLab(tests.toSet())))
-    fun verifySchedule() = dispatcher.request(CaptureOperation.Verify)
-    fun optimize(extended: Boolean) = dispatcher.request(CaptureOperation.Optimize(extended))
-
-    fun rediscover() = dispatcher.request(OperationRequest.Rediscover)
-
+    private var cancelled = false
     fun stop() {
+        cancelled = endsItself
         dispatcher.active?.takeIf { it.options.operation.diagnostic }?.stopRecording()
     }
 
+    // Stopping a test with its own end point loses its result. Drives and marked
+    // recordings run until stopped.
+    val endsItself get() = dispatcher.active?.options?.let { it.timed || it.test != null || it.scan != null } == true
+
     fun started(full: Boolean) {
+        outcome = null
+        cancelled = false
         window.clear()
         progress = if (full) CaptureProgress() else null
     }
@@ -137,6 +177,27 @@ internal class DiagnosticsController(
         val config = current.options
         val name = current.name
         val cycleAtStart = config.initialCycle
+        val setup = requested
+        requested = null
+        val headline = when {
+            current.partial -> current.endReason
+            config.scan != null -> "Scan complete"
+            config.guided && !run.driveComplete -> "No usable readings · this step is not complete"
+            config.timed -> run.result.lineSequence().firstOrNull().orEmpty()
+            config.test != null || config.marked -> run.result.lineSequence().drop(1).firstOrNull().orEmpty()
+            else -> current.endReason
+        }
+        // Some runners return their stop reason as a report instead of failing.
+        val short = current.partial || run.result.lineSequence().any { it.startsWith("Stopped") } ||
+            config.test != null && !headline.startsWith("Finished") ||
+            config.marked && !headline.startsWith("Parked recording stopped") ||
+            config.guided && !run.driveComplete || headline.endsWith("settings retained")
+        outcome = TestOutcome(setup, setup?.title ?: config.operation.title, name.takeIf { it in sessions }, when {
+            name !in sessions -> TestEnd.Failed
+            !short -> TestEnd.Saved
+            cancelled -> TestEnd.Cancelled
+            else -> TestEnd.Partial
+        }, headline)
         if (current.partial || name !in sessions) return null
         if (run.driveComplete && cycleAtStart != null && connected) saveCycle(cycleAtStart.copy(drive = name))
         if (config.scan != null) {
@@ -168,6 +229,7 @@ internal class DiagnosticsController(
 
     fun filesRemoved(removed: Set<String>, deleted: Set<String>) {
         if (cycle?.files?.any { it in removed } == true) saveCycle(null)
+        if (outcome?.file in removed) outcome = null
         if (deleted.isEmpty()) return
         val edit = history.edit()
         if (latestSnapshot.lineSequence().first() in deleted) {

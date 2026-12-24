@@ -100,6 +100,13 @@ internal class OperationDispatcher(
         return Admission.Denied(reason)
     }
 
+    // The same checks as request, without reserving the slot or reporting a denial.
+    fun refusal(op: OperationRequest): Refusal? = when {
+        active != null -> Refusal.ACTIVE
+        pending != null -> Refusal.PENDING
+        else -> state().refusal(op)
+    }
+
     fun request(op: OperationRequest): Admission {
         if (active != null) return deny(Refusal.ACTIVE)
         if (pending != null) return deny(Refusal.PENDING)

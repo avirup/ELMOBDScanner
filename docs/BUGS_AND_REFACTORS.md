@@ -1,6 +1,6 @@
 # Status, bugs and refactors
 
-This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Implementation status includes 30F.
+This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Implementation status includes 30G.
 
 See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](TECHNICAL_DECISIONS.md).
 
@@ -8,8 +8,8 @@ See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](T
 
 | Item | State |
 |---|---|
-| Latest code | Alpha 30F on `work`. The app still reports `0.1.0-alpha29`, code 29 |
-| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes. 30G covers the Diagnostics workspace |
+| Latest code | Alpha 30G on `work`. The app still reports `0.1.0-alpha29`, code 29 |
+| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes, and [T01, T04 and T09](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) for the new Diagnostics screens. The next batch is 30H |
 | Normal build | Compiles |
 | Diagnostics-disabled build | Compiles |
 | Android lint | Fails with 10 errors and 22 warnings ([B11](#smaller-bugs)) |
@@ -67,7 +67,7 @@ Before 30D, when one combined request such as `010C0D0B` fails once, the app nev
 
 ### B5. Approved readings never reach the dashboard
 
-Research review says approval "authorizes a fallback". In practice:
+You can approve a reading in Research review, but in practice:
 
 - `CapturePipeline.kt:154` works out the fallback values and then discards them.
 - Ordinary trips do not request Hyundai blocks or load your approved definitions.
@@ -75,7 +75,8 @@ Research review says approval "authorizes a fallback". In practice:
 
 [Decision 017](TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) says approval should work, so this is a missing feature rather than wrong wording.
 
-- **Suggestion:** build the single route described in the [suggested architecture](TECHNICAL_DECISIONS.md#suggested-architecture). Until Alpha 31, change the dialog to say the reading stays in Diagnostics for now.
+- **30G:** the approval dialog now says the reading stays in Diagnostics for now.
+- **Suggestion:** build the single route described in the [suggested architecture](TECHNICAL_DECISIONS.md#suggested-architecture).
 - **Done when:** an approved reading appears with a label when the standard one is missing, and disappears when the standard one returns or conflicts.
 
 ### B6. The vehicle profile has a car-specific default
@@ -101,8 +102,9 @@ Android requires a foreground service to show its notification soon after it sta
 | B9 | The Vehicle screen always says "D-Lite+ · October 2012" (`Vehicle.kt:94`) and 814 cc, whichever car is connected | Read | Alpha 32, or with B6 |
 | B10 | The Diagnostics-disabled build cannot reconnect during a trip because it has no saved identity (`AdapterLink.kt:395`) | Read | Alpha 32, check in 30K |
 | B11 | Lint fails on 10 `produceState` calls. The ones I read are correct, so these look like false alarms from the lint rule | Reproduced | 30K |
-| B12 | The Home screen shows the old label "Phase 3C" (`Launcher.kt:294`) | Read | 30G, or with B6 |
 | B13 | Vehicle details, fuel log and service records cannot be exported or backed up | Read | Not planned. I suggest Alpha 32 |
+| B14 | VIN, freeze frame and monitor replies from older protocols still show as unavailable when headers are on. Fault codes and readiness work | Reproduced | 30H, or with the first older car |
+| B15 | Request history has no size limit. A simulated 30,000 rows took about 5 MB | Reproduced | 30I |
 
 ### Already fixed
 
@@ -112,6 +114,10 @@ Android requires a foreground service to show its notification soon after it sta
 | Starting an unavailable test did nothing and gave no reason | 30B |
 | Diagnostic drives used the ordinary GPS and motion settings | 30C |
 | Diagnostic drives used the ordinary polling loop | 30C, apart from B2 |
+| When two ECUs answered a fault scan, readiness and the warning light were discarded as a conflict | 30G. Each ECU's reply is kept if every reading names its source. Comparisons and timing tests still need one ECU |
+| Every partial scan or parked test reported "CSV recovery failed", because the repair accepted only trips. An incomplete last row was left in place | 30G. The repair covers every recording type |
+| An optimizer run that found nothing better reported "Optimization complete · null" | 30G |
+| B12 · Settings showed the old label "Phase 3C" | 30G |
 
 I also fed 200,000 malformed replies to the main decoders. None caused a crash.
 
@@ -123,7 +129,7 @@ These are suggestions. Do each one inside the batch that already changes that co
 |---|---|---|---|---|
 | R2 | Mark stored request results by source | Removes B2 | 30D | Small |
 | R3 | Move shared decoding out of `PollingLab.kt` and `Diagnostics.kt` | Shared code now lives in `ResponseDecoding.kt` | Done in 30F | Small |
-| R4 | Replace text-based navigation in `DiagnosticWorkspace.kt` (566 lines) and remove duplicate benchmark and experiment routes | Back leads to fixed places, and one task has several entrances | 30G, already planned | Medium |
+| R4 | Replace text-based navigation in `DiagnosticWorkspace.kt` and remove duplicate benchmark and experiment routes | Each task now has one page, and Back returns to the screen that opened it | Done in 30G | Medium |
 | R5 | Split `CapturePipeline.request()` into decode, record and publish | One long function handles every mode, so a change for one test can affect a normal trip | Alpha 31 | Medium |
 | R6 | Remove unused code such as `finishDiagnostics` in `LiveWindow` | It suggests features that do not exist. Keep the fallback functions if Alpha 31 will use them | Alpha 31 | Small |
 | R7 | Move the Eon constants, engine size and names into the vehicle definition | Needed for other cars | Alpha 32 | Medium |
@@ -152,7 +158,8 @@ These follow the order you chose.
 
 1. Fix B6 on its own, before anyone else installs the app.
 2. Verify T06 and B1/B2 on a device.
-3. Do checks 1 to 4 on the phone before 30G rebuilds the Diagnostics screens. Problems found later will be harder to trace.
-4. Check T07 on a second adapter and a different car. Check T08 on the car, then continue with 30G.
+3. Do checks 1 to 4 on the phone. They have not been done, and 30G has since rebuilt the Diagnostics screens. If a check fails, compare with the 30F build to see which batch caused it.
+4. Walk through the [30G checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) with one real before, drive and after session.
+5. Check T07 on a second adapter and a different car, and T08 on the car. Then continue with 30H.
 
 **After each batch:** update this file with what was fixed, what was actually checked, what remains open and the next action. Move fixed bugs to "Already fixed" with the batch name.

@@ -209,7 +209,7 @@ internal class Optimizer(private val session: TuneSession, private val extended:
                 }
             }
             commit(best)
-            return "Optimization complete · ${session.tune?.summary}\n$log"
+            return "Optimization complete · ${session.tune?.summary ?: "default polling kept"}\n$log"
         } catch (e: Halt) {
             return "${e.reason} · last verified settings retained\n$log"
         }

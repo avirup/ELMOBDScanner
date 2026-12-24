@@ -17,7 +17,7 @@ Updated through 1755b6c on the Alpha 29 baseline. All Kotlin names below are in 
 | CapturePipeline, Telemetry, DerivedStream, FuelModels | Timestamp and decode replies, split grouped measurements, feed writers and calculation state. SessionCsv suppresses repeated wire metadata. Diagnostic samples go to DiagnosticsController.window. Ordinary samples update LiveWindow and engine state. |
 | RecordingSession, RecordingWriter, PhoneRecorder | Own token, clock, checkpoint, stop, finalization, CSV writers, selected phone streams and compression. Phone-only capture uses no scanner. |
 | RecordingRepository, RecordingFiles, RecordingIndex | Publish completed files, repair interrupted logs, read summaries, select export parts and delete recordings. DiagnosticsController clears affected references after deletion. |
-| DiagnosticWorkspace, DiagnosticCycle, ResearchReview, KnowledgePanel | Present guided steps and tools, manage local research, replay and package review. DiagnosticWorkspace submits tests to DiagnosticsController. Launcher and LiveData read its state. |
+| DiagnosticWorkspace, DiagnosticPages, DiagnosticPreflight, VehicleDiagnostics, DiagnosticTools, ScanReport, DiagnosticCycle, ResearchReview, KnowledgePanel | Present guided steps and tools, manage local research, replay and package review. DiagnosticWorkspace submits tests to DiagnosticsController. Launcher and LiveData read its state. |
 
 ## Data and failure paths
 

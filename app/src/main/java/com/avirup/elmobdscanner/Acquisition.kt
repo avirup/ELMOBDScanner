@@ -54,7 +54,7 @@ internal fun repairCsvTail(file: File): Long {
 }
 
 internal fun recoverRecording(logs: File, reports: File, name: String): Long {
-    require(File(name).name == name && isTrip(name))
+    require(File(name).name == name && isRecording(name))
     val base = name.removeSuffix(".csv")
     val files = listOf(File(logs,name)) +
         listOf("gps","accel","gyro").map { File(logs,"$base-$it.csv") } +

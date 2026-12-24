@@ -93,6 +93,7 @@ class AdapterLink(private val context: Context) {
     internal val selectable get() = targets.filter { "01"+hex(it) !in excluded }
     private val pairingStore = PairingStore(store,history) { main.post { storageError = true } }
     private var vehicleMatch by mutableStateOf<VehicleMatch?>(null)
+    internal val match get() = vehicleMatch
     private var blockHistory by mutableStateOf(emptyMap<String,List<BlockEvidence>>())
     private val ranking get() = rankBlocks(vehicleMatch?.manufacturer.orEmpty(),
         diagnostics.researchPlan.references,blockHistory)

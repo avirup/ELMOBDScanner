@@ -77,3 +77,17 @@ Normal and Diagnostics-disabled debug APKs built with JDK 17, Gradle 8.9 and And
 | B4 and R3 | Shared decoders handled CAN counted codes and three-slot ISO 9141, KWP and J1850 samples. Tests included stored, pending, permanent, no codes, legacy source attribution, headerless fallback, optional checksum and incomplete data. |
 
 On Android, verify history refresh after capture and deletion, the displayed order against the wire log, adapter changes, transport loss and retry, and real legacy ECU headers. Continue T06 recovery, export and rollback checks before enabling new discovery writes.
+
+## 30G verification
+
+Normal and Diagnostics-disabled debug APKs built with JDK 21, Gradle 8.9 and Android SDK 35 on the 642fcbd baseline plus 30G. JDK 17 was not available. Temporary Robolectric and JVM fixtures ran the compiled screens, controller, transport and recording code against a simulated adapter. All 13 passed on the final code. Two were rerun after a fault in the simulated adapter was corrected. No phone, adapter or car was used. No automated suite is retained under decision 015. Lint reports the same 10 false-positive errors and 22 warnings as before.
+
+| Check | Observed | Still open on a device |
+|---|---|---|
+| T01 | Every destination opened with and without a connection, and Back returned to the page that opened it. Browsing sent no commands. A quick scan left the guided session unchanged. Diagnostic history opened offline. | Large text, small screens and landscape. Export through the system file picker. |
+| T04 | Recreating the screen during a drive kept the same session. Stay kept recording. Stopping twice saved one drive file. Losing the adapter saved a partial drive and kept the guided step open. Reconnecting the same pairing continued it. | Background and return, screen off, notification Stop, real reconnect. |
+| T09 | A before, drive and after session produced a report with one new and one disappeared code. In direct comparisons, a missing after-drive reply was reported as not comparable and never as cleared. Two ECUs were listed separately with their own codes, readiness and warning light. Cancelled and moving-car scans were saved as incomplete. | A real three-step session, a car with more than one ECU, and an older protocol. |
+
+The fixtures also started Verify, Optimize, the sampling benchmark, baseline polling tests, the Eon comparison, full survey, instrument cluster check, marked recording and Rediscover from their new pages. Each one finished and saved a file, except Rediscover, which refreshed discovery and sent only AT, 01 and 09 commands. The optional condition field was hidden in the survey fixture, because its blinking cursor prevents the test tool from settling. A plain Material dialog did the same.
+
+Not run: longer groups, phone sensors, the remaining module and engine checks, and typing a test condition. Try each once while parked.

@@ -163,6 +163,8 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
     var origin by rememberSaveable { mutableStateOf("Home") }
     var selectedRecording by rememberSaveable { mutableStateOf("") }
     var exportSequence by rememberSaveable { mutableStateOf(false) }
+    // Kept here so that opening a recording returns to the page that linked it.
+    val diagnosticPages = rememberSaveable(saver = DiagnosticNavigation.Saver) { DiagnosticNavigation() }
     fun review(name: String, export: Boolean) {
         origin = screen
         selectedRecording = name
@@ -210,9 +212,12 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
             } else if (screen == "Recordings") {
                 HistoryScreen(link, origin, garage, selectedRecording, exportSequence) { screen = origin }
             } else if (screen == "Diagnostics") {
-                if (BuildConfig.DIAGNOSTICS) DiagnosticWorkspace(link, screen, home, ::review) { screen = "Live data" } else LaunchedEffect(Unit) { home() }
+                if (BuildConfig.DIAGNOSTICS) DiagnosticWorkspace(link, diagnosticPages, home, ::review) { screen = "Live data" } else LaunchedEffect(Unit) { home() }
             } else if (screen == "Live data") {
-                LiveData(link, home, recordings) { screen = "Diagnostics" }
+                LiveData(link, home, recordings) {
+                    diagnosticPages.reset(DiagnosticPage.Vehicle)
+                    screen = "Diagnostics"
+                }
             } else {
                 Row(Modifier.heightIn(min = 72.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = home) { ToolIcon(R.drawable.ic_arrow_left, "Home") }
@@ -291,7 +296,7 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
                                 }) { Text("Restore original tile order") }
                             }
                             SectionLabel("ELMOBDScanner · $version")
-                            Text("Phase 3C", style = type.bodySmall, color = colors.onSurfaceVariant)
+                            Text("Alpha 30G build", style = type.bodySmall, color = colors.onSurfaceVariant)
                         }
                         else -> {
                             SectionLabel(panel.title)

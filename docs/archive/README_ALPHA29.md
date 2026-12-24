@@ -1,6 +1,6 @@
 # ELMOBDScanner
 
-> **Archived.** Kept for history. Start with the [current documents](README.md).
+> **Archived.** Kept for history. Start with the [current documents](README.md). Alpha 30G moved everything that was under **Scanner tools**. See the [new locations](alpha-30/DIAGNOSTICS_UI.md#30g-implementation).
 
 Start with [development status](DEVELOPMENT_STATUS.md), [project context](PROJECT_CONTEXT.md) and the [requirements index](REQUIREMENTS.md). See [repository guidance](../../AGENTS.md) for handoffs and the [Alpha 30 plan](alpha-30/README.md) for independent Diagnostics.
 

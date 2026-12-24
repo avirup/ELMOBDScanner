@@ -18,7 +18,7 @@ The [implemented architecture](ARCHITECTURE.md) describes the current boundaries
 
 Alpha 29 handoff reported a successful debug build, signing certificate match to Alpha 28 and simulated checks for duplicate stop/finalization and grouped CSV output. These were temporary checks with stand-ins. No current device or throughput results are asserted.
 
-**Next action** — [30F outcomes and ranking](alpha-30/IMPLEMENTATION_PLAN.md#30f--outcomes-and-ranking). [Inventory and host checks](alpha-30/STORAGE_INVENTORY.md) complete. Verify T06 recovery, export and rollback on Android before new discovery writes. See [known issues](KNOWN_ISSUES.md).
+**Next action** — [30H experiment engine](alpha-30/IMPLEMENTATION_PLAN.md#30h--experiment-engine), after the [30G device checks](alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification). Verify T06 recovery, export and rollback on Android before new discovery writes. See [known issues](KNOWN_ISSUES.md).
 
 Resume prompt for a new chat
 

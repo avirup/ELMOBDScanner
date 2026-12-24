@@ -86,6 +86,12 @@ internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "sessi
         writableDatabase.delete("sessions","name=?",arrayOf(name))
     }
 
+    // Diagnostic drives share the trip file name. Only the recorded origin tells them apart.
+    fun diagnosticNames(): Set<String> = readableDatabase.rawQuery(
+        "SELECT session FROM runs WHERE origin IN ('diagnostic','optimizer')",null).use { c ->
+        buildSet { while (c.moveToNext()) add(c.getString(0)) }
+    }
+
     fun describe(name: String): String? = readableDatabase.query("sessions",
         arrayOf("started","ended","vehicle","adapter","ecu","options","calibration_state","outcome"),
         "name=?",arrayOf(name),null,null,null).use { c ->

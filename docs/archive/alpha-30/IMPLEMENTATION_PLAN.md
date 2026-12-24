@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-Baseline Alpha 29. **30A reviewed and 30B–30F implemented. 30G is next.** Batches 30G–30K remain pending. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
+Baseline Alpha 29. **30A reviewed and 30B–30G implemented. 30H is next.** Batches 30H–30K remain pending. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
 
 | Batch | Depends on | Scope and completion evidence | Status |
 |---|---|---|---|
@@ -12,7 +12,7 @@ Baseline Alpha 29. **30A reviewed and 30B–30F implemented. 30G is next.** Batc
 | 30D | C | Research database foundation. T06 | Implemented, device checks open |
 | 30E | D | Matching and safe shortlist. [T07](ACCEPTANCE_CRITERIA.md#30e-verification) | Implemented, device checks open |
 | 30F | E | Response classification and ranking. [T08](ACCEPTANCE_CRITERIA.md#30f-verification) | Implemented, device checks open |
-| 30G | B–F | Consolidated workspace and guided flow. T01, T04, T09 | Pending |
+| 30G | B–F | Consolidated workspace and guided flow. [T01, T04 and T09](ACCEPTANCE_CRITERIA.md#30g-verification) | Implemented, device checks open |
 | 30H | F, G | Block browser and configurable experiments. T03, T05, T10, T14 | Pending |
 | 30I | D, H | Persistent investigations and evidence. T06, T11, T13 | Pending |
 | 30J | I | Definition updates and replay compatibility. T11–T13 | Pending |
@@ -50,7 +50,9 @@ Diagnostic captures classify wire transactions and retain attempts and latency. 
 
 ## 30G · Consolidated UI
 
-Replace string-based navigation in DiagnosticWorkspace with stable destinations. Move existing actions before removing duplicates. Connect controller state, diagnostic history filters and offline views. Complete guided comparisons and the text-only running screen. Verify the basic scan and all exit paths against 30A. Preserve ordinary Home and dashboard designs.
+DiagnosticPages.kt replaces text routes with typed pages, a Back path and one TestSetup for each confirmed test. DiagnosticsController turns that setup into one operation and records how it ended. [Each old entry has one new location](DIAGNOSTICS_UI.md#30g-implementation). ScanReport.kt compares saved scans for each ECU and keeps missing replies apart from cleared codes. Diagnostic history includes diagnostic drives, which also stay under Drives. Home, Dashboard, Live data and Recordings keep their designs.
+
+Two faults that would have made the new report wrong are fixed here. A second ECU no longer discards readiness and warning light replies in a fault scan. Partial tests now repair their own CSV files.
 
 ## 30H · Experiment engine
 

@@ -40,7 +40,8 @@ internal fun sessionTitle(name: String): String {
 }
 
 internal data class Recording(val name: String, val parts: List<RecordingPart>,
-                             val limited: List<RecordingPart>, val duration: String?) {
+                             val limited: List<RecordingPart>, val duration: String?,
+                             val diagnostic: Boolean = false) {
     val category = if (isTrip(name)) "Drives" else "Diagnostics"
     val date = stamp(name).substringBefore(" · ")
     val time = stamp(name).substringAfter(" · ")
@@ -85,7 +86,7 @@ internal class RecordingIndex(val recordings: List<Recording>) {
                 category == "Drives" -> isTrip(r.name) && description(r).contains(term,true)
                 linked.isNotEmpty() -> linked.last() == r && ("Diagnostic drive".contains(term,true) ||
                     linked.any { description(it).contains(term,true) })
-                else -> (category == "All" || category == r.category) && description(r).contains(term,true)
+                else -> (category == "All" || category == r.category || category == "Diagnostics" && r.diagnostic) && description(r).contains(term,true)
             }
         }
     }

@@ -97,3 +97,9 @@ internal class ResponseHistory {
 
 internal val rejectedReplies = setOf(Reply.WRONG_RESPONDER,Reply.CONFLICT,Reply.TRUNCATED,Reply.MALFORMED,
     Reply.FILLER,Reply.NO_DATA,Reply.UNAVAILABLE,Reply.BUSY)
+
+// Fault scans address every ECU at once. Several ECUs answering is normal when each
+// reading names its own source. Comparisons and timing tests still need one ECU.
+internal fun List<Reading>.attributed() = isNotEmpty() &&
+    all { it.quality in setOf("valid","unscaled") && !it.source.startsWith("Unknown") } &&
+    groupBy { it.source to it.signal }.values.all { it.size == 1 }

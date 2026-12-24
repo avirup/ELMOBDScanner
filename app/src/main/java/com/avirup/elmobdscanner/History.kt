@@ -116,11 +116,12 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
     var revision by remember { mutableIntStateOf(0) }
     val records by produceState<RecordingIndex?>(null, sessions, revision) {
         value = withContext(Dispatchers.IO) {
+            val tests = runCatching { link.sessionStore.diagnosticNames() }.getOrDefault(emptySet())
             RecordingIndex(sessions.filter(::isRecording).mapNotNull { name ->
                 val parts = link.exportParts(name).map { RecordingPart(it) }
                 val main = parts.firstOrNull() ?: return@mapNotNull null
                 Recording(name, parts, link.exportParts(name, true).map { RecordingPart(it) },
-                    durationLabel(main.file))
+                    durationLabel(main.file), name in tests)
             })
         }
     }
@@ -153,7 +154,7 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
         Text(when {
             tool.isNotEmpty() -> tool
             exporting -> "Export"
-            selected.isEmpty() -> "Recordings"
+            selected.isEmpty() -> if (origin == "Diagnostics" && filter == 2) "Diagnostic history" else "Recordings"
             selected == "Discovery" -> "ECU discovery"
             else -> "Recording"
         }, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
@@ -206,7 +207,7 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
                     val group = index.linked(r.name).takeIf { it.lastOrNull() == r }.orEmpty()
                     val drive = group.getOrNull(1) ?: r
                     val result = link.recordingResult(drive.name)
-                    val incomplete = result?.let { it.contains("interrupt",true) || it.contains("partial",true) || it.contains("low storage",true) } == true
+                    val incomplete = result?.let { text -> listOf("interrupt","partial","low storage","incomplete scan").any { text.contains(it,true) } } == true
                     Row(Modifier.fillMaxWidth().combinedClickable(
                         onClick = { link.clearExportStatus(); selected = r.name },
                         onLongClick = { link.clearExportStatus(); selected = r.name; editing = true }
@@ -252,6 +253,13 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
     }
     val name = r.name
     val linked = index.linked(name)
+    if (tool == "Diagnostic report") {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            GuidedReport(link, linked.map { it.name }) { selected = it; tool = "" }
+        }
+        return
+    }
     if (tool.isNotEmpty()) {
         val options = all.associate { it.parts.first().file to (title(it.name) + " · " + stamp(it.name)) }
         RecordingCharts(r.parts.first().file, options, tool == "Compare")
@@ -311,6 +319,7 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
                             text = { Text(listOf("Before","Drive","After")[i]) })
                     }
                 }
+                TestRow("Diagnostic report", "Faults, readiness and drive totals from all three steps") { tool = "Diagnostic report" }
                 OutlinedButton(onClick = {
                     groupExport = true
                     exporting = true

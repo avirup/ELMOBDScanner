@@ -56,4 +56,29 @@ Source files are in the [application package](../../../app/src/main/java/com/avi
 | Polling optimization and Scanner tools | Polling optimization owns preview statistics, sampling benchmark, configurable polling tests, verification, optimization, longer groups and default restoration. All Last benchmark links share one result. Return to the invoking screen. |
 | Launcher.kt review and History.kt | Diagnostic history uses the existing Diagnostics filter. Retain search, titles, notes, linked steps, raw previews, graphs, comparisons, individual and grouped exports, storage management and confirmed deletion. Keep one copy of each recording. |
 
-DiagnosticWorkspace opens a confirmation before dispatch. AdapterLink.startSnapshot selects QUICK for standalone scans. The snapshot completion path updates guided progress only for BEFORE and AFTER. History reads local recording parts. Duplicate benchmark and experiment routes and fixed Back targets remain for 30G. In 30B, DiagnosticsController took over snapshot routing and OperationDispatcher gained typed denials. In 30C, drive preflight offers independent GPS, accelerometer and gyroscope switches. All reset to off for each drive. Verify zero browse-triggered commands and guided progress on the integrated build.
+DiagnosticWorkspace opens a confirmation before dispatch. AdapterLink.startSnapshot selects QUICK for standalone scans. The snapshot completion path updates guided progress only for BEFORE and AFTER. History reads local recording parts. In 30B, DiagnosticsController took over snapshot routing and OperationDispatcher gained typed denials. In 30C, drive preflight offers independent GPS, accelerometer and gyroscope switches. All reset to off for each drive. Verify zero browse-triggered commands and guided progress on the integrated build.
+
+## 30G implementation
+
+Pages are listed in DiagnosticPages.kt. Back returns to the page that opened the current one, including after viewing a recording.
+
+| Alpha 30F entry | Location now |
+|---|---|
+| Fault scan | Diagnostics → Quick fault scan. Opens its confirmation in Vehicle diagnostics |
+| Before drive, Record drive, After drive, Start again, End sequence | Vehicle diagnostics |
+| Diagnostic report | Vehicle diagnostics → View report. Also in Recordings for a linked three-step session |
+| Scanner tools → Capabilities, raw replies, Rediscover, saved discovery | Vehicle capabilities |
+| Scanner tools → Polling tests, Sampling benchmark, Verify, Optimize, Test longer groups, Restore defaults | Polling optimization |
+| Blocks and references | ECU research. Polling optimization links to the same page |
+| Full Hyundai capture and comparison switches, research drive | ECU research |
+| Full survey, markers, Eon comparison, engine and other modules | ECU research |
+| Research review, Vehicle knowledge, research targets, experimental fuel models | ECU research |
+| Last benchmark | One page, linked from Polling optimization and the block editor |
+
+**Before Start** — Every test shows its purpose, vehicle, preparation, stopping rule, saved data and exclusions. Start is disabled with a reason when the test cannot run. Closing the confirmation starts nothing.
+
+**While running** — Text only. Back offers Stay or Stop and save. Back while waiting for the scanner cancels the start, because nothing has been sent.
+
+**Afterwards** — The result is shown as saved, partial, cancelled or failed. View results, Export and Retry follow where they apply. Retry opens the confirmation again. As before, the app disconnects after a partial result because the adapter state is uncertain.
+
+**Continue investigation** — Appears for an unfinished guided session with saved files. It continues only when the same vehicle and scanner are connected. Otherwise its last step can be read offline.
