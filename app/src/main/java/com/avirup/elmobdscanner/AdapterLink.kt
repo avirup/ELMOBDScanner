@@ -45,8 +45,6 @@ class AdapterLink(private val context: Context) {
     val stopping get() = session?.stopping == true
     val pendingStart get() = dispatcher.pending != null
     internal val control: RecordingControl? get() = session?.takeIf { it.options.operation.background }
-    internal var live by mutableStateOf(emptyMap<String, Transaction>())
-        private set
     private val recordings = RecordingRepository(context.applicationContext)
     val sessions get() = recordings.sessions
     val exportStatus get() = recordings.exportStatus
@@ -69,18 +67,14 @@ class AdapterLink(private val context: Context) {
     internal fun forgetTuning() = discovery.forgetTuning()
     fun retryDiscovery() = discovery.retryDiscovery()
 
-    internal fun prepareDiscovery() {
-        main.removeCallbacks(heartbeat)
-        ecuResponding = false
-        engineRunning = null
-        missingRpm = 0
-        live = emptyMap()
-    }
-
-    internal fun discoveryReady() {
-        ecuResponding = true
-        resetPreview()
-    }
+    internal val preview = LivePreview(discovery, dispatcher, this)
+    internal val live get() = preview.live
+    internal val window get() = preview.window
+    internal val lastPreview get() = preview.lastPreview
+    val engineRunning get() = preview.engineRunning
+    val ecuResponding get() = preview.ecuResponding
+    internal fun dashboardPreview(commands: Set<String>) = preview.dashboardPreview(commands)
+    fun viewLive(enabled: Boolean) = preview.viewLive(enabled)
 
     var validCounts by mutableStateOf(emptyMap<String, Int>())
         private set
@@ -99,8 +93,6 @@ class AdapterLink(private val context: Context) {
         private set
     internal var lastSession by mutableStateOf(history.getString("sessionResult", "").orEmpty())
         private set
-    private var runningSamples = 0
-    private var autoArmed = true
     internal val sessionStore = recordings.sessionStore
     internal var recovery: CompletableFuture<Acquisition?>? = null
         private set
@@ -120,9 +112,7 @@ class AdapterLink(private val context: Context) {
         val old = connection
         connection = null
         active = false
-        engineRunning = null
-        ecuResponding = false
-        main.removeCallbacks(heartbeat)
+        preview.transportLost()
         old?.close()
     }
 
@@ -146,7 +136,7 @@ class AdapterLink(private val context: Context) {
                 if (session?.stop !== stop || stop.get()) return@post
                 dropTransport()
                 window.clear()
-                live = emptyMap()
+                preview.clearLive()
                 recovery = attempt
                 status = "Scanner interrupted · retrying"
                 main.postDelayed({
@@ -177,10 +167,6 @@ class AdapterLink(private val context: Context) {
     var bluetoothOn by mutableStateOf(false)
         private set
     var failure by mutableStateOf<String?>(null)
-        private set
-    var engineRunning by mutableStateOf<Boolean?>(null)
-        private set
-    var ecuResponding by mutableStateOf(false)
         private set
 
     fun refresh() {
@@ -227,7 +213,7 @@ class AdapterLink(private val context: Context) {
         history.edit().putString("scanner", adapter.device.address).apply()
         failure = null
         selected = adapter
-        live = emptyMap()
+        preview.clearLive()
         reply = ""
         discovery.clearReport()
         status = "Ready to connect"
@@ -235,7 +221,7 @@ class AdapterLink(private val context: Context) {
 
     fun connect() {
         if (recording && (recovery == null || stopping)) return
-        if (!liveSession) { autoArmed = true; runningSamples = 0 }
+        if (!liveSession) preview.arm()
         val device = selected?.device ?: return
         if (active) return
         failure = null
@@ -251,7 +237,7 @@ class AdapterLink(private val context: Context) {
             return
         }
         connection = link
-        live = emptyMap()
+        preview.clearLive()
         discovery.connecting()
         active = true
         status = "Connecting via Bluetooth Classic…"
@@ -275,17 +261,6 @@ class AdapterLink(private val context: Context) {
         )
     }
 
-    // The launcher and the live viewer share a single serial request slot.
-    // A pending recording takes ownership only after its previous prompt arrives.
-    private val reader = java.util.concurrent.Executors.newSingleThreadExecutor()
-    internal var pollBusy = false
-        private set
-    private var preview: TunedSchedule? = null
-    private var previewStats: AcquisitionStats? = null
-    internal var lastPreview by mutableStateOf("")
-        private set
-    private var viewing = false
-    private val heartbeat = Runnable { pollOnce() }
     private var lastScreen by mutableStateOf("Live data")
     private var lastTitle by mutableStateOf("")
     val taskScreen get() = dispatcher.pending?.screen ?: lastScreen
@@ -305,105 +280,8 @@ class AdapterLink(private val context: Context) {
         markers = listOf(marker) + markers.take(9)
     }
 
-    internal val window = LiveWindow()
     var sessionBytes by mutableLongStateOf(0L)
         private set
-
-    @Volatile private var dashboardMetrics = emptySet<String>()
-
-    internal fun dashboardPreview(commands: Set<String>) {
-        if (commands == dashboardMetrics) return
-        dashboardMetrics = commands
-    }
-
-    fun viewLive(enabled: Boolean) {
-        if (!enabled) dashboardMetrics = emptySet()
-        if (!enabled) runningSamples = 0
-        viewing = enabled
-        if (enabled && vehicleEnabled && autoStart && visible && !active && !liveSession && !needsAccess && bluetoothOn &&
-            selected != null) connect()
-        if (!recording && !pendingStart) resetPreview()
-    }
-
-    internal fun resetPreview() {
-        main.removeCallbacks(heartbeat)
-        preview = null
-        previewStats?.let { lastPreview = it.report() }
-        previewStats = null
-        if (!ecuResponding || recording || scanning) return
-        if (viewing) {
-            previewStats = AcquisitionStats(criticalPids.filter { it.drop(2).toInt(16) in targets })
-            preview = TunedSchedule(targets.map { "01" + hex(it) } + "ATRV", tuning, discovery.polling) { dashboardMetrics }
-            discovery.polling.snapshots.values.filter { it.command !in window.signals }.forEach(window::accept)
-        }
-        if (viewing || 12 in targets) main.post(heartbeat)
-    }
-
-    private var missingRpm = 0
-
-    private fun updateEngine(tx: Transaction) {
-        discovery.accept(tx)
-        if (tx.command != "010C") return
-        engineRunning = tx.samples.firstOrNull { it.quality == "valid" }
-            ?.value?.toDoubleOrNull()?.let { it > 0 }
-        if (engineRunning == null) missingRpm++ else missingRpm = 0
-        ecuResponding = missingRpm < 3
-        if (!ecuResponding && recording && !liveSession && !stopping) stopRecording()
-        if (!recording && !pendingStart && visible && vehicleEnabled && autoStart && autoArmed && viewing) {
-            val rpm = tx.samples.firstOrNull { it.quality == "valid" }?.value?.toDoubleOrNull()
-            runningSamples = if (rpm != null && rpm >= 450) runningSamples + 1 else 0
-            if (runningSamples >= 2 && !managingFiles) startRecording()
-        }
-    }
-
-    private fun pollOnce() {
-        val link = connection ?: return
-        if (scanning || recording || pollBusy || !ecuResponding) return
-        val plan = preview
-        val start = SystemClock.elapsedRealtime()
-        val command = if (plan == null) {
-            if (12 !in targets) return
-            "010C"
-        } else plan.next(start) ?: run { main.postDelayed(heartbeat, 250); return }
-        val lease = link.acquire(ScannerOwner.PREVIEW) ?: return
-        pollBusy = true
-        val session = tuning
-        val fast = plan != null && session != null
-        val previewAccess = Acquisition(lease, emptyList(), session, discovery.polling)
-        reader.execute {
-            val tx = try {
-                previewAccess.configure(fast)
-                val reply = lease.exchange(command, 5_000)
-                Transaction(command, reply.sentMs, reply.receivedMs, "${reply.raw}>",
-                    if (fast && command.startsWith("01")) decodeCan(command, reply.raw, session!!.pair.ecu, true)
-                    else readings(command, reply.raw))
-            } catch (_: IOException) {
-                null
-            } finally {
-                lease.release()
-            }
-            main.post {
-                if (connection !== link) return@post
-                pollBusy = false
-                if (tx == null) {
-                    if (fast) session?.failed(command)
-                    disconnect("Scanner timed out. Reconnect to try again.")
-                    return@post
-                }
-                val parts = if (!tx.received && members(command).size>1) emptyList() else tx.logical()
-                if (plan!=null && plan===preview) previewStats?.add(tx)
-                plan?.accept(tx)
-                for (part in parts) updateEngine(part)
-                if (recording) return@post
-                if (plan != null && preview === plan) parts.forEach(window::preview)
-                if (pendingStart) {
-                    if (dispatcher.previewFinished() is Admission.Denied) resetPreview()
-                } else if (ecuResponding) {
-                    main.postDelayed(heartbeat, if (viewing) 15L else 3000L)
-                }
-            }
-        }
-    }
 
     var vehicleEnabled by mutableStateOf(history.getBoolean("vehicleEnabled",true))
     var reconnectEnabled by mutableStateOf(history.getBoolean("reconnectEnabled",true))
@@ -442,7 +320,7 @@ class AdapterLink(private val context: Context) {
         guidedReady = diagnostics.cycle?.drive == "",
         paired = tuning != null,
         eon = eon,
-        previewBusy = pollBusy,
+        previewBusy = preview.pollBusy,
         storageAvailable = context.filesDir.usableSpace >= RecordingWriter.MIN_FREE_BYTES,
         locationGranted = locationGranted
     )
@@ -492,13 +370,10 @@ class AdapterLink(private val context: Context) {
         } catch (_: RuntimeException) {
             dispatcher.complete(current)
             lease?.release()
-            resetPreview()
+            preview.resetPreview()
             return Admission.Denied(Refusal.SERVICE)
         }
-        main.removeCallbacks(heartbeat)
-        preview = null
-        autoArmed = false
-        runningSamples = 0
+        preview.captureStarted()
         lastScreen = op.screen
         lastTitle = op.title
         startedAt = current.clock.startMs
@@ -508,7 +383,7 @@ class AdapterLink(private val context: Context) {
         sessionBytes = 0
         phoneStatus = ""
         quality = ""
-        live = emptyMap()
+        preview.clearLive()
         validCounts = emptyMap()
         if (op.diagnostic) {
             diagnostics.started(config.full)
@@ -530,20 +405,19 @@ class AdapterLink(private val context: Context) {
                 if (op.diagnostic) diagnostics.window.accept(tx) else {
                     window.accept(tx)
                     derived.forEach(window::accept)
-                    updateEngine(tx)
-                    live = live + (tx.command to tx)
+                    preview.recorded(tx)
                     if (tx.received) validCounts = validCounts + (tx.command to (validCounts.getOrDefault(tx.command, 0) + 1))
                 }
             } },
             sensors = { message -> update { phoneStatus = message } },
             progress = { progress -> update { diagnostics.updateProgress(progress) } },
-            gap = { update { dropTransport(); window.clear(); live = emptyMap() } },
+            gap = { update { dropTransport(); window.clear(); preview.clearLive() } },
             storageError = { update { discovery.storageFailed() } }
         )
         val initial = lease?.let { Acquisition(it, config.commands, config.initialSession, config.initialMemory) }
         val execution = CaptureExecution(current, feedback, fuel, Observations(config.initialSession?.pair?.ecu,
             if (config.operation == CaptureOperation.Trip) discovery.evidence else emptyMap()),
-            discovery.store, ::recover) { dashboardMetrics }
+            discovery.store, ::recover) { preview.dashboardMetrics }
         thread(name = "ELM-capture") {
             try {
                 execution.execute(initial)
@@ -576,7 +450,7 @@ class AdapterLink(private val context: Context) {
         if (current.autoStopped || !visible || current.partial || !ecuResponding) {
             disconnect()
             status = current.endReason
-        } else resetPreview()
+        } else preview.resetPreview()
     }
 
     fun stopRecording() { session?.stopRecording() }
@@ -631,16 +505,9 @@ class AdapterLink(private val context: Context) {
             return
         }
         val old = connection ?: return
-        main.removeCallbacks(heartbeat)
         discovery.clearVehicle(disconnected = true)
         failure = message.takeUnless { it == "Disconnected" }
-        ecuResponding = false
-        engineRunning = null
-        missingRpm = 0
-        pollBusy = false
-        dispatcher.cancelPending()
-        preview = null
-        window.clear()
+        preview.disconnected()
         connection = null
         active = false
         status = message

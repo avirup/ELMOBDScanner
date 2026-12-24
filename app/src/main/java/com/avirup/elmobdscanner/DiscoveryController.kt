@@ -181,12 +181,12 @@ internal class DiscoveryController(
     }
 
     internal fun forgetTuning() {
-        if (!host.recording && !host.pendingStart && !host.pollBusy && !scanning) {
+        if (!host.recording && !host.pendingStart && !host.preview.pollBusy && !scanning) {
             tuning?.save(null)
             polling.rejected.clear()
             tuning?.memory?.rejected?.clear()
             host.status = "Default polling restored"
-            host.resetPreview()
+            host.preview.resetPreview()
         }
     }
 
@@ -198,10 +198,10 @@ internal class DiscoveryController(
 
     fun scan(): Admission {
         val link = host.connection ?: return Admission.Denied(Refusal.CONNECTION)
-        if (host.reply.isBlank() || scanning || (host.recording && host.recovery == null) || host.pollBusy)
+        if (host.reply.isBlank() || scanning || (host.recording && host.recovery == null) || host.preview.pollBusy)
             return Admission.Denied(Refusal.LEASE)
         val lease = link.acquire(ScannerOwner.DISCOVERY) ?: return Admission.Denied(Refusal.LEASE)
-        host.prepareDiscovery()
+        host.preview.prepareDiscovery()
         protocol = ""
         targets = emptyList()
         recordings.clearScanExportStatus()
@@ -234,7 +234,7 @@ internal class DiscoveryController(
                 val ranked = runCatching { recordings.sessionStore.blockEvidence(match.pair) }
                 val (session,memory,prior,legacy,failed) = pairingStore.restore(match)
                 update {
-                    host.window.clear()
+                    host.preview.window.clear()
                     storageError = failed || ranked.isFailure
                     blockHistory = ranked.getOrDefault(emptyMap())
                     polling = memory
@@ -252,7 +252,7 @@ internal class DiscoveryController(
                     targets = advertised.filter { it in names }
                     if (advertised.isNotEmpty()) {
                         protocol = summary.lineSequence().first().removePrefix("Protocol: ")
-                        host.discoveryReady()
+                        host.preview.discoveryReady()
                         saved = "${java.util.Date()} · ${host.selected?.label}\n$summary\n\n$transcript"
                         history.edit().putString("last", saved).apply()
                         recordings.clearScanExportStatus()

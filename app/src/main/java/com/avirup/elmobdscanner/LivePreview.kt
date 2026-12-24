@@ -1,0 +1,182 @@
+package com.avirup.elmobdscanner
+
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.io.IOException
+
+internal class LivePreview(
+    private val discovery: DiscoveryController,
+    private val dispatcher: OperationDispatcher,
+    private val host: AdapterLink
+) {
+    private val main = Handler(Looper.getMainLooper())
+    internal var live by mutableStateOf(emptyMap<String, Transaction>())
+        private set
+    var engineRunning by mutableStateOf<Boolean?>(null)
+        private set
+    var ecuResponding by mutableStateOf(false)
+        private set
+    private var runningSamples = 0
+    private var autoArmed = true
+    // The launcher and the live viewer share a single serial request slot.
+    // A pending recording takes ownership only after its previous prompt arrives.
+    private val reader = java.util.concurrent.Executors.newSingleThreadExecutor()
+    internal var pollBusy = false
+        private set
+    private var preview: TunedSchedule? = null
+    private var previewStats: AcquisitionStats? = null
+    internal var lastPreview by mutableStateOf("")
+        private set
+    private var viewing = false
+    private val heartbeat = Runnable { pollOnce() }
+    internal val window = LiveWindow()
+
+    fun clearLive() { live = emptyMap() }
+
+    fun recorded(tx: Transaction) {
+        updateEngine(tx)
+        live = live + (tx.command to tx)
+    }
+
+    fun arm() {
+        autoArmed = true
+        runningSamples = 0
+    }
+
+    fun captureStarted() {
+        main.removeCallbacks(heartbeat)
+        preview = null
+        autoArmed = false
+        runningSamples = 0
+    }
+
+    fun transportLost() {
+        engineRunning = null
+        ecuResponding = false
+        main.removeCallbacks(heartbeat)
+    }
+
+    fun disconnected() {
+        transportLost()
+        missingRpm = 0
+        pollBusy = false
+        dispatcher.cancelPending()
+        preview = null
+        window.clear()
+    }
+
+    internal fun prepareDiscovery() {
+        main.removeCallbacks(heartbeat)
+        ecuResponding = false
+        engineRunning = null
+        missingRpm = 0
+        live = emptyMap()
+    }
+
+    internal fun discoveryReady() {
+        ecuResponding = true
+        resetPreview()
+    }
+
+    @Volatile var dashboardMetrics = emptySet<String>()
+        private set
+
+    internal fun dashboardPreview(commands: Set<String>) {
+        if (commands == dashboardMetrics) return
+        dashboardMetrics = commands
+    }
+
+    fun viewLive(enabled: Boolean) {
+        if (!enabled) dashboardMetrics = emptySet()
+        if (!enabled) runningSamples = 0
+        viewing = enabled
+        if (enabled && host.vehicleEnabled && host.autoStart && host.visible && !host.active && !host.liveSession && !host.needsAccess && host.bluetoothOn &&
+            host.selected != null) host.connect()
+        if (!host.recording && !host.pendingStart) resetPreview()
+    }
+
+    internal fun resetPreview() {
+        main.removeCallbacks(heartbeat)
+        preview = null
+        previewStats?.let { lastPreview = it.report() }
+        previewStats = null
+        if (!ecuResponding || host.recording || discovery.scanning) return
+        if (viewing) {
+            previewStats = AcquisitionStats(criticalPids.filter { it.drop(2).toInt(16) in discovery.targets })
+            preview = TunedSchedule(discovery.targets.map { "01" + hex(it) } + "ATRV", discovery.tuning, discovery.polling) { dashboardMetrics }
+            discovery.polling.snapshots.values.filter { it.command !in window.signals }.forEach(window::accept)
+        }
+        if (viewing || 12 in discovery.targets) main.post(heartbeat)
+    }
+
+    private var missingRpm = 0
+
+    private fun updateEngine(tx: Transaction) {
+        discovery.accept(tx)
+        if (tx.command != "010C") return
+        engineRunning = tx.samples.firstOrNull { it.quality == "valid" }
+            ?.value?.toDoubleOrNull()?.let { it > 0 }
+        if (engineRunning == null) missingRpm++ else missingRpm = 0
+        ecuResponding = missingRpm < 3
+        if (!ecuResponding && host.recording && !host.liveSession && !host.stopping) host.stopRecording()
+        if (!host.recording && !host.pendingStart && host.visible && host.vehicleEnabled && host.autoStart && autoArmed && viewing) {
+            val rpm = tx.samples.firstOrNull { it.quality == "valid" }?.value?.toDoubleOrNull()
+            runningSamples = if (rpm != null && rpm >= 450) runningSamples + 1 else 0
+            if (runningSamples >= 2 && !host.managingFiles) host.startRecording()
+        }
+    }
+
+    private fun pollOnce() {
+        val link = host.connection ?: return
+        if (discovery.scanning || host.recording || pollBusy || !ecuResponding) return
+        val plan = preview
+        val start = SystemClock.elapsedRealtime()
+        val command = if (plan == null) {
+            if (12 !in discovery.targets) return
+            "010C"
+        } else plan.next(start) ?: run { main.postDelayed(heartbeat, 250); return }
+        val lease = link.acquire(ScannerOwner.PREVIEW) ?: return
+        pollBusy = true
+        val session = discovery.tuning
+        val fast = plan != null && session != null
+        val previewAccess = Acquisition(lease, emptyList(), session, discovery.polling)
+        reader.execute {
+            val tx = try {
+                previewAccess.configure(fast)
+                val reply = lease.exchange(command, 5_000)
+                Transaction(command, reply.sentMs, reply.receivedMs, "${reply.raw}>",
+                    if (fast && command.startsWith("01")) decodeCan(command, reply.raw, session!!.pair.ecu, true)
+                    else readings(command, reply.raw))
+            } catch (_: IOException) {
+                null
+            } finally {
+                lease.release()
+            }
+            main.post {
+                if (host.connection !== link) return@post
+                pollBusy = false
+                if (tx == null) {
+                    if (fast) session?.failed(command)
+                    host.disconnect("Scanner timed out. Reconnect to try again.")
+                    return@post
+                }
+                val parts = if (!tx.received && members(command).size>1) emptyList() else tx.logical()
+                if (plan!=null && plan===preview) previewStats?.add(tx)
+                plan?.accept(tx)
+                for (part in parts) updateEngine(part)
+                if (host.recording) return@post
+                if (plan != null && preview === plan) parts.forEach(window::preview)
+                if (host.pendingStart) {
+                    if (dispatcher.previewFinished() is Admission.Denied) resetPreview()
+                } else if (ecuResponding) {
+                    main.postDelayed(heartbeat, if (viewing) 15L else 3000L)
+                }
+            }
+        }
+    }
+
+}
