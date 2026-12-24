@@ -133,7 +133,7 @@ These are suggestions. Do each one inside the batch that already changes that co
 | R5 | Split `CapturePipeline.request()` into decode, record and publish | One long function handles every mode, so a change for one test can affect a normal trip | Alpha 31 | Medium |
 | R6 | Remove unused code such as `finishDiagnostics` in `LiveWindow` | It suggests features that do not exist. Keep the fallback functions if Alpha 31 will use them | Alpha 31 | Small |
 | R7 | Move the Eon constants, engine size and names into the vehicle definition | Needed for other cars. Extended by decision 022 to every vehicle detail | 30H | Large |
-| R8 | Extract remaining transport and preview code from `AdapterLink.kt` after 30E moved matching and plan restoration | It is the file most changes collide in | Alpha 32 and 33 | Large |
+| R8 | Move the remaining four parts out of `AdapterLink.kt`: discovery, live preview, starting recordings, and connecting. See the [plan](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h1b--finish-the-adapterlink-refactor) | It is the file most changes collide in, and 30H2 to 30H4 all change it | 30H1b | Large |
 | R9 | Give the core its own package with no Android imports | Makes the rules in the architecture enforceable | As files move | Medium |
 | R10 | Break up the 300 lines longer than 120 characters when touching them | Easier to review | As files change | Small |
 
@@ -160,6 +160,6 @@ These follow the order you chose.
 2. Verify T06 and B1/B2 on a device.
 3. Do checks 1 to 4 on the phone. They have not been done, and 30G has since rebuilt the Diagnostics screens. If a check fails, compare with the 30F build to see which batch caused it.
 4. Walk through the [30G checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) with one real before, drive and after session.
-5. Check T07 on a second adapter and a different car, ideally a petrol Nexon so its [vehicle file](archive/alpha-30/VEHICLE_FILES.md#the-nexon-petrol-file) can be filled in, and T08 on the car. Record the Eon results you want to compare with. Then start 30H1.
+5. Check T07 on a second adapter and a different car, ideally a petrol Nexon so its [vehicle file](archive/alpha-30/VEHICLE_FILES.md#the-nexon-petrol-file) can be filled in, and T08 on the car. Record the Eon results you want to compare with. Also note how connecting, live readings and a short recording behave, as a baseline for the [AdapterLink refactor](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h1b--finish-the-adapterlink-refactor). 30H1 does not have to wait for these.
 
 **After each batch:** update this file with what was fixed, what was actually checked, what remains open and the next action. Move fixed bugs to "Already fixed" with the batch name.

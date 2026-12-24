@@ -14,12 +14,13 @@ Baseline Alpha 29. **30A reviewed and 30B–30G implemented. 30H1 is next.** Bat
 | 30F | E | Response classification and ranking. [T08](ACCEPTANCE_CRITERIA.md#30f-verification) | Implemented, device checks open |
 | 30G | B–F | Consolidated workspace and guided flow. [T01, T04 and T09](ACCEPTANCE_CRITERIA.md#30g-verification) | Implemented, device checks open |
 | 30H1 | F, G | Vehicle file format 2, the Eon file and a Nexon petrol draft. T12, T17 | Pending · matching levels and request limits approved |
-| 30H2 | 30H1 | One test runner and block browser. T03, T05, T10, T14, T18 | Pending |
+| 30H1b | 30H1 | Finish the AdapterLink refactor, with no change in behaviour. T02, T04, T05, T15, T16, T22 | Pending |
+| 30H2 | 30H1b | One test runner and block browser. T03, T05, T10, T14, T18 | Pending |
 | 30H3 | 30H2 | Remove vehicle knowledge and start clean. T15, T19, T20 | Pending |
 | 30H4 | 30H1, 30H3 | Choose a vehicle on Home and warn about a mismatch. T02, T07, T15, T21 | Pending |
 | 30I | D, H | Persistent investigations and evidence. T06, T11, T13 | Pending |
 | 30J | I | Definition updates and replay. T11–T13 | Pending |
-| 30K | A–J | Integration, field validation and release decision. T01–T21 | Pending |
+| 30K | A–J | Integration, field validation and release decision. T01–T22 | Pending |
 
 ## 30A · Review before implementation
 
@@ -59,7 +60,7 @@ Two faults that would have made the new report wrong are fixed here. A second EC
 
 ## 30H · Vehicle files and experiment engine
 
-Revised on 24 December 2026. The app must hold nothing specific to one vehicle, and older data does not need to be kept ([decisions 022 to 031](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026)). Read [vehicle files](VEHICLE_FILES.md) first. The format must suit any car, not only the Eon. The four steps are separate deliveries. Each one builds, works and is pushed before the next begins.
+Revised on 24 December 2026. The app must hold nothing specific to one vehicle, and older data does not need to be kept ([decisions 022 to 032](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026)). Read [vehicle files](VEHICLE_FILES.md) first. The format must suit any car, not only the Eon. The five steps are separate deliveries. Each one builds, works and is pushed before the next begins.
 
 ### 30H1 · Vehicle file format
 
@@ -71,6 +72,31 @@ Revised on 24 December 2026. The app must hold nothing specific to one vehicle, 
 6. Write four made-up cars: another CAN address, 29-bit CAN, an older protocol and an electric car. If one needs a change to the format, make it now.
 
 The built-in Eon tables stay in use during this step. Checks: T12, T17.
+
+### 30H1b · Finish the AdapterLink refactor
+
+`AdapterLink.kt` went from 1,707 lines at Alpha 26 to 841 at 30G. Recordings, scanner access, admission, recording sessions and vehicle matching have already moved out. Move the remaining four parts now, because 30H2 to 30H4 all change this file. This step changes structure only. The app must behave exactly as before.
+
+One commit for each part, in this order. Class names are proposals.
+
+| Order | Part | What moves | New owner |
+|---|---|---|---|
+| 1 | Discovery and the connected vehicle | `scan()`, the match, supported readings, evidence, exclusions, polling restore, saved report and capability report | `DiscoveryController` |
+| 2 | Live preview and engine check | `pollOnce()`, `resetPreview()`, the heartbeat, preview statistics, `updateEngine()` and the automatic start trigger | `LivePreview` |
+| 3 | Starting and finishing a recording | `beginCapture()`, `completeCapture()`, `cancelCapture()` and the recording options | `CaptureController` |
+| 4 | Connecting and reconnecting | `connect()`, `select()`, `recover()`, `linkFailed()`, `dropTransport()`, `disconnect()` and Bluetooth state | `ConnectionController` |
+
+`AdapterLink` stays as the single entry point for screens and the recording service. It passes calls on and exposes state. It holds no thread, scanner request or schedule.
+
+**Rules**
+
+- Each value has one owner that changes it, on the main thread. Bluetooth, database and file work stay off it.
+- Keep every check that ignores late replies from an old connection. Keep one scanner owner and one outstanding request.
+- Keep the timings: the 60-second reconnect window and its delays, the request timeouts, and the three-second limit when stopping.
+- Move the remaining Eon code unchanged. 30H3 deletes it.
+- Do not fix B1, B7 or B10 here. Do not merge the two polling schedules or show readings during discovery. Those change behaviour and stay in their own batches.
+
+**Checks: T02, T04, T05, T15, T16, T22.** Record the simulated adapter's requests before the first commit and compare after each one. Build both variants each time. Reconnection also needs a real drive before 30H3 starts. If a part fails, revert only its commit.
 
 ### 30H2 · One test runner
 

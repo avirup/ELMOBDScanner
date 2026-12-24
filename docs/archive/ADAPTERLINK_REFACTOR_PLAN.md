@@ -1,6 +1,8 @@
 # Refactoring AdapterLink for progressive discovery and shared polling
 
 > **Archived.** Kept for history. Start with the [current documents](README.md).
+>
+> **Where this stands:** steps 1 to 3 are done, except for starting and finishing a recording. The rest of the structural work is planned as [30H1b](alpha-30/IMPLEMENTATION_PLAN.md#30h1b--finish-the-adapterlink-refactor). The behaviour changes in steps 4 to 6 stay in Alpha 31 to 34.
 
 **Implementation sequence · Original baseline `9987d3c` · Updated through Alpha 29**
 
