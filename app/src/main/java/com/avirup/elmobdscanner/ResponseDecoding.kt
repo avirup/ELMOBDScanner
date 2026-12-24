@@ -110,7 +110,11 @@ private fun describe(command: String, body: String): String? {
             if (protocol in setOf("1","2","3","4","5"))
                 return listOf(Reading(label,"Unknown","","","Unavailable or incomplete"))
         }
-        val values = payloads(raw, positive).mapNotNull { (source, body) ->
+        val older = protocol?.let { serialMessages(it,raw) }?.groupBy({ it.first },{ it.second })?.flatMap { (source,bodies) ->
+            val joined = if (command.startsWith("09")) joinNumbered(bodies,positive) else null
+            (joined?.let { listOf(positive + "01" + it) } ?: bodies).map { source to it }
+        }?.filter { it.second.startsWith(positive) }
+        val values = (older ?: payloads(raw, positive)).mapNotNull { (source, body) ->
             describe(command, body)?.let { Reading(label, source, it, "") }
         }
         if (values.isNotEmpty()) return values

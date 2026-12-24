@@ -1,6 +1,6 @@
 # ELMOBDScanner: idea and capabilities
 
-This document says what the app is for, what it can do today and what is planned. It describes the source through Alpha 30G (24 December 2026).
+This document says what the app is for, what it can do today and what is planned. It describes the source through Alpha 30H2 (24 December 2026).
 
 - [Technical decisions and architecture](TECHNICAL_DECISIONS.md) explains how it is built and why.
 - [Status, bugs and refactors](BUGS_AND_REFACTORS.md) says what is wrong and what comes next.
@@ -46,7 +46,7 @@ The project started with a ₹299 DETACHI adapter and a 2012 Hyundai Eon D-Lite+
 | **History** | Search, notes, graphs, comparison of two trips, storage management, CSV and ZIP export with filters | Vehicle, fuel and service records have no export |
 | **Fault scan** | Stored, pending and permanent codes, readiness, freeze frames, monitor results and ECU identity | Results are listed for each ECU, and a missing reply is never shown as a clean result. Older protocols need hardware checks |
 | **Guided diagnosis** | Six steps from identifying the car to a report. The report lists new and disappeared codes, readiness changes, voltage and trip totals. Unfinished sessions are offered again on the Diagnostics screen | Needs a consistent vehicle identity to resume later |
-| **ECU research** | Hyundai Eon surveys, marked parked tests, comparison drives and full capture | Matching Eon calibration only |
+| **ECU research** | Browse the ECU blocks listed in a vehicle file. Read them once, compare them with standard readings, mark switches, or record a drive | Needs a vehicle file that fits. Only the Eon file lists blocks so far, and the new tests have not been tried on a car. The earlier Eon tests remain until 30H3 |
 | **Vehicle knowledge** | Import a reviewed JSON definition, replay old trips against it, review the evidence and approve or reject it. Share a filtered research ZIP | An approved reading does not reach the dashboard yet ([B5](BUGS_AND_REFACTORS.md#b5-approved-readings-never-reach-the-dashboard)) |
 | **Vehicle and fuel** | One vehicle profile, odometer, fuel log with full-tank mileage, service reminders | One car only |
 | **Fuel estimates** | Two experimental models for cars without a fuel-rate reading | No tank calibration has been completed, so the figures are not measurements |
@@ -102,7 +102,7 @@ The order below is your decision of 24 December 2026. You later changed Alpha 30
 | Alpha 30E | Vehicle matching and reviewed request shortlist | Implemented, T07 device checks open |
 | Alpha 30F | Diagnostic response history and ranked parked comparisons | Implemented, T08 device checks open |
 | Alpha 30G | Diagnostics grouped into five destinations, with a guided report | Implemented, T01, T04 and T09 device checks open |
-| Alpha 30H | Everything specific to one car moves out of the app into [vehicle files](archive/alpha-30/VEHICLE_FILES.md), with one test runner for all cars. Many files come with the app. You [choose your vehicle on Home](archive/alpha-30/VEHICLE_SELECTION.md), add your own details to it, and are warned if a different one is connected. Older recordings cannot be opened afterwards | Planned in five steps, next |
+| Alpha 30H | Everything specific to one car moves out of the app into [vehicle files](archive/alpha-30/VEHICLE_FILES.md), with one test runner for all cars. Many files come with the app. You [choose your vehicle on Home](archive/alpha-30/VEHICLE_SELECTION.md), add your own details to it, and are warned if a different one is connected. Older recordings cannot be opened afterwards | 30H1 added the file format, import page, Eon file and Nexon draft. 30H1b separated the scanner controllers. 30H2 added the test runner and block browser. The old Eon tests are still there |
 | Alpha 30I to 30K | Investigations, vehicle file updates, then stabilisation | Planned |
 | Alpha 31 | One rule for which readings may be shown, including approved Hyundai fallbacks | Planned |
 | Alpha 32 | Faster discovery with readings appearing as they are found, and reconnection for cars without a VIN | Planned |

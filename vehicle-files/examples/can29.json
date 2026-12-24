@@ -1,0 +1,34 @@
+{
+  "format": 2,
+  "needs": [],
+  "id": "example.can29",
+  "version": 1,
+  "name": "Example CAN 29",
+  "source": "Made up to check the format. Not a real car.",
+  "licence": "CC0 1.0",
+  "tested": "no",
+  "covers": [
+    {"make": "Example", "model": "CAN 29"}
+  ],
+  "match": [
+    {"protocol": "7", "ecu": "18DAF110", "calibrations": ["EXAMPLE-029"]}
+  ],
+  "vehicle": {"energy": "petrol", "engineCc": 1498, "cylinders": 4},
+  "modules": [
+    {"id": "engine", "name": "Engine", "send": "18DA10F1", "reply": "18DAF110"},
+    {"id": "gearbox", "name": "Gearbox", "send": "18DA1EF1", "reply": "18DAF11D"}
+  ],
+  "requests": [
+    {"id": "gearbox", "module": "gearbox", "read": "222201", "name": "Gearbox state", "length": 4},
+    {"id": "engine", "module": "engine", "read": "22F40C", "name": "Engine speed", "length": 2, "compareWith": ["010C"]}
+  ],
+  "fields": [
+    {"id": "selector", "version": 1, "request": "gearbox", "label": "Selector", "type": "status", "bit": 4, "width": 4, "states": {"0": "P", "1": "R", "2": "N", "3": "D"}, "confidence": "D", "validation": "Move the selector while parked."},
+    {"id": "oil-old", "version": 1, "request": "gearbox", "label": "Gearbox temperature, early type", "type": "number", "bit": 16, "width": 8, "offset": -40, "when": {"bit": 8, "width": 8, "equals": 1}, "unit": "°C", "min": -40, "max": 215, "confidence": "D", "validation": "Compare after a drive."},
+    {"id": "oil-new", "version": 1, "request": "gearbox", "label": "Gearbox temperature, late type", "type": "number", "bit": 16, "width": 16, "signed": true, "divisor": 10, "when": {"bit": 8, "width": 8, "equals": 2}, "unit": "°C", "min": -40, "max": 215, "confidence": "D", "validation": "Compare after a drive."},
+    {"id": "rpm", "version": 1, "request": "engine", "label": "Engine speed", "type": "number", "bit": 0, "width": 16, "divisor": 4, "unit": "rpm", "min": 0, "max": 9000, "confidence": "B", "meaning": "engine.rpm", "validation": "Compare with 010C."}
+  ],
+  "tests": [
+    {"id": "drive", "title": "Gearbox on a drive", "mode": "drive", "requests": ["gearbox"]}
+  ]
+}

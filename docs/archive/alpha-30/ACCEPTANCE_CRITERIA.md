@@ -97,3 +97,71 @@ Normal and Diagnostics-disabled debug APKs built with JDK 21, Gradle 8.9 and And
 The fixtures also started Verify, Optimize, the sampling benchmark, baseline polling tests, the Eon comparison, full survey, instrument cluster check, marked recording and Rediscover from their new pages. Each one finished and saved a file, except Rediscover, which refreshed discovery and sent only AT, 01 and 09 commands. The optional condition field was hidden in the survey fixture, because its blinking cursor prevents the test tool from settling. A plain Material dialog did the same.
 
 Not run: longer groups, phone sensors, the remaining module and engine checks, and typing a test condition. Try each once while parked.
+
+## 30H1 verification
+
+Normal and Diagnostics-disabled debug APKs built with JDK 21, Gradle 8.9 and Android SDK 35 on the e681ffd baseline plus 30H1. JDK 17 was not available. Temporary JVM and Robolectric fixtures ran the compiled parser, storage and screen against a simulated adapter. No phone, adapter or car was used. No automated suite is retained under decision 015. Lint reports the same 10 false-positive errors as before.
+
+| Check | Observed |
+|---|---|
+| T17 refusals | Refused, each with the place named: write, clear, session, security, routine, reset and actuator services, adapter commands, broadcast and out-of-range addresses, unknown `needs`, unknown or repeated properties, oversized lists and files, hidden characters, broken JSON and format 1. In 6,000 randomly damaged files, every accepted request was still an allowed read and nothing crashed. |
+| T17 import | Five bad files were refused through the screen with nothing saved. A good file was saved only after Install. While the page was open, the simulated adapter received only the standard live readings already running. |
+| T17 Eon values | 16 numeric fields gave the same value and unit as the code tables for 3,000 random replies each. |
+| T17 Nexon | The draft is listed and searchable, matches no car and has no test. |
+| T12 storage | The same file twice changed nothing. Different content under one version, a lower version, and a changed meaning without a higher field version were refused. Restore worked for imported and bundled versions. One unreadable saved file did not hide the others. |
+| Matching | Exact, confirmed and no match behaved as specified for the Eon and the made-up cars, including a missing calibration and a wrong protocol or address. |
+| Build | An Eon file changed to contain a write request stopped the build. The APK contains two vehicle files and no internet permission. |
+| Regression | The 30G fixtures passed again. |
+
+**Differences between the Eon file and the code tables**
+
+| Difference | Reason |
+|---|---|
+| No fields for two voltages and oil temperature in `2101`, the downstream oxygen sensor in `2102`, and everything in `2105`, `2113` and `2114` | Already judged wrong. The raw bytes stay |
+| A reply of only `00` or `FF` gives no values. The code decoded some of these as zero | A blank block is not a reading |
+| `2104` values `03`, `07` and `24` show AC and fan as unknown | Their meaning is not established |
+| Injection words appear only as raw counts | The time per count is unproven |
+
+Still open on a phone: import through the system file picker, large text, and restoring a version after an app restart. On the car: the match shown for the real Eon, and "no file fits" on another car.
+
+## 30H1b verification
+
+Baseline `769a34e` on `work`. Default and Diagnostics-disabled debug builds passed before the refactor and after each extraction with JDK 17, Gradle 8.9 and SDK 35. A temporary offline Gradle init script mapped the missing Kotlin JVM plugin marker to the cached Kotlin Gradle plugin at the same version (2.0.21). No build settings changed in the repository.
+
+A temporary JVM harness ran the compiled controllers, scanner, dispatcher, recording session, execution and CSV writers with a simulated Bluetooth socket, synthetic CAN replies and stand-ins for Android services, preferences and SQLite. It advanced scheduled callbacks explicitly. T22 compared six traces and eight CSV files after each extraction with the baseline. Request order, observed statuses, final state and CSV contents apart from UTC timestamps matched on the comparison runs. One unpaced parked test skipped intermediate status updates when the writer finalized before the UI queue drained. Repeating with a short simulated response delay reproduced the baseline messages.
+
+| Check | Observed in simulation |
+|---|---|
+| T02 | A start waited for the preview prompt. A second tap was refused. Disconnect cancelled a pending start without a file. |
+| T04 | Two stops saved one trip. On the final code, live preview started a trip after two running RPM samples. Stopping through the service control and then the screen saved it once. |
+| T05 | Invoking the three-second stop callback closed a blocked request. A normal parked scan finished. On the final code, losing the link during a parked speed request saved an interrupted session with no further request. A queued preview reply from an old connection did not set engine state on its replacement. |
+| T15 | Both builds passed. The final disabled build also ran ordinary capture, blocked Stop, pending cancellation and phone-only recording. The simulated phone registered an accelerometer with compression off and sent no scanner requests. |
+| T16, T22 | With Diagnostics enabled, the same simulated vehicle reconnected after a lost request. One trip contained the gap and reconnection markers. |
+
+Device checks remain open. Verify rotation, background and notification Stop, actual sensors, storage and exports, scanner restoration, ignition cycling, repeated reconnects, a long screen-off run and process death on the phone. Check reconnection on a real drive before 30H3. The harness does not establish physical timing or Bluetooth reliability.
+
+## 30H2 verification
+
+Normal and Diagnostics-disabled debug APKs built with JDK 21, Gradle 8.9 and Android SDK 35 on the `ccb23f3` baseline plus 30H2. JDK 17 was not available. Temporary JVM and Robolectric fixtures ran the compiled app against simulated cars that answer by scanner address, as a real bus would. No phone, adapter or car was used. No automated suite is retained under decision 015. Lint reports the same 10 false-positive errors and 21 warnings as before.
+
+| Check | Observed in simulation |
+|---|---|
+| T18 every mode | The Eon and all four made-up cars finished Read once, Compare, Record with markers and Record a drive through the app. Every request belonged to the confirmed plan. Every block was read at its own address. Scanner addressing was back to normal after each test. |
+| T18 car without a calibration | The older-protocol car offered no test until it was chosen by name and its parked check passed. The check sent one block request. Blocks that had not passed a parked test were left out of the drive. Reconnecting the same car kept the result. |
+| T18 stops | A changed calibration, protocol or set of supported readings, or no reply, stopped every parked test before the first block request. Drives continued with standard readings only. A moving car or missing speed stopped a parked test. |
+| Failed check | No answer, a short or long reply, a refusal, or a reply to another request all failed the check. No answer was tried three times. The others were tried once. |
+| T03 | Tests sent only their plan and the listed safety checks. An ordinary trip on the same car sent nothing from the vehicle file. |
+| T05 | Moving, cancelling and losing the scanner each saved a partial result with its reason. Nothing restarted. |
+| T10 | Reports showed actual rates, time between a block and its reference, rejected pairs and skipped blocks. With a slow scanner, pairs more than one second apart were counted and not used. |
+| T14 | Missing, cut, mixed, short and refused replies gave no values. A rejected group was read one by one. If the ECU asked for more time during a drive, only standard readings continued. |
+| Private reads | Replies were absent from the screen, the report, earlier replies and the filtered export. They stay in the full recording. |
+| Storage | A version 1 `vehicle-files.db` opened with its imported file intact. Deleting a recording removed its earlier replies. |
+| Regression | The fixtures from earlier batches passed after updating them for the moved pages, including the older Eon tests, guided session and reconnection. |
+
+**Still open**
+
+- **Parked Eon:** run Compare engine blocks, Mark switches and accessories, and Read identification. Compare the values with the same tests under Earlier Eon tests.
+- **Eon drive:** record one drive with blocks and check that speed and RPM stay smooth.
+- **Another car:** check that an unlisted car offers no test.
+- **Older protocols:** addressing follows the ELM327 command set and has never been tried on a real older car.
+- **Phone:** large text, screen off during a drive, and export through the file picker.

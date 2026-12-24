@@ -2,7 +2,7 @@
 
 An offline Android dashboard, trip recorder and diagnostic scanner for cars, using a low-cost Bluetooth ELM327 adapter. It is being developed on a 2012 Hyundai Eon and designed to adapt to other cars.
 
-**State:** Alpha 30G, an intermediate build that still reports version Alpha 29. Expect unfinished parts. It only reads from the car. It does not clear codes or write to an ECU.
+**State:** Alpha 30H2, an intermediate build that still reports version Alpha 29. Expect unfinished parts. It only reads from the car. It does not clear codes or write to an ECU.
 
 ## Documents
 

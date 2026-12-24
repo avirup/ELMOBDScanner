@@ -26,20 +26,36 @@ internal data class Pairing @JvmOverloads constructor(
             if (address.isBlank()) return Pairing(ecu,null,bus=bus)
             val vin = labMessage(ask("0902"))?.takeIf { it.first == ecu && it.second.startsWith("490201") }
                 ?.second?.drop(6)?.chunked(2)?.map { it.toInt(16).toChar() }?.joinToString("")
-            val cal = labMessage(ask("0904"))?.takeIf { it.first == ecu && it.second.startsWith("4904") }?.second
-            val label = cal?.takeIf { it.startsWith("490401") }?.drop(6)?.chunked(2)?.map { it.toInt(16).toChar() }
-                ?.joinToString("")?.trim { it == ' ' || it == '\u0000' }?.takeIf { it.isNotEmpty() && it.all { c -> c in ' '..'~' } }
-            fun digest(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
-                .joinToString("") { hex(it.toInt() and 255) }
-            val vehicle = vin?.takeIf { it.matches(Regex("[A-HJ-NPR-Z0-9]{17}")) && it.toSet().size >= 3 }
-                ?.let { digest("vehicle|$it") }
+            val calReply = ask("0904")
+            val cal = labMessage(calReply)?.takeIf { it.first == ecu && it.second.startsWith("4904") }?.second
+            val label = calibrationOf(bus,calReply,ecu)
+            val vehicle = vehicleDigest(vin)
             val adapter = address.takeIf { it.isNotBlank() }?.let { digest("adapter|$it") }
             val id = listOf(address,firmware.trim(),bus,payloads,vin,cal).joinToString("|")
             val key = if (vehicle != null && adapter != null && firmware.isNotBlank()) "poll-v1-"+digest(id) else null
             return Pairing(ecu,key,vehicle,adapter,bus,label,firmware.trim())
         }
+
+        // Older protocols. No key, so saved polling settings and grouping stay off as before.
+        fun identifySerial(address: String, firmware: String, protocol: String, ecu: String,
+                           ask: (String)->String): Pairing? {
+            if (address.isBlank()) return null
+            // J1850 replies cannot be verified here, so nothing more is asked.
+            val readable = protocol in setOf("3","4","5")
+            val vin = if (readable) serialMessages(protocol,ask("0902"))?.takeIf { all -> all.all { it.first == ecu } }
+                ?.let { all -> joinNumbered(all.map { it.second },"4902") }
+                ?.chunked(2)?.map { it.toInt(16).toChar() }?.joinToString("")?.trimStart('\u0000') else null
+            return Pairing(ecu,null,vehicleDigest(vin),digest("adapter|$address"),protocol,
+                if (readable) calibrationOf(protocol,ask("0904"),ecu) else null,firmware.trim())
+        }
+
+        private fun vehicleDigest(vin: String?) = vin?.takeIf { it.matches(Regex("[A-HJ-NPR-Z0-9]{17}")) && it.toSet().size >= 3 }
+            ?.let { digest("vehicle|$it") }
     }
 }
+
+internal fun digest(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+    .joinToString("") { hex(it.toInt() and 255) }
 
 // A positive match authorizes only the templates already reviewed for this target.
 // Imported definitions use the same scope check but remain passive decoders.
@@ -76,13 +92,21 @@ internal data class ResearchCandidate(val command: String, val responder: String
                                       val reason: String, val references: List<String> = emptyList())
 
 internal class VehicleMatch(val summary: String, val protocol: String, val pages: List<SupportPage>,
-                            val pair: Pairing?, val advertised: Set<Int>) {
+                            val pair: Pairing?, val advertised: Set<Int>, older: Pairing? = null) {
     val commands = advertised.map { "01"+hex(it) }.toSet()
-    val identity = pair?.vehicleId?.let { VehicleIdentity.Vin(it) } ?: VehicleIdentity.Provisional(
-        if (pair?.adapterId != null && pair.firmware.isNotBlank())
-            ConfirmationScope(pair.adapterId,pair.firmware,protocol,pair.ecu,pair.calibration,pages)
+    // Also set for older protocols, where pair stays empty.
+    val known = pair ?: older
+    val identity = known?.vehicleId?.let { VehicleIdentity.Vin(it) } ?: VehicleIdentity.Provisional(
+        if (known?.adapterId != null && known.firmware.isNotBlank())
+            ConfirmationScope(known.adapterId,known.firmware,protocol,known.ecu,known.calibration,pages)
         else null
     )
+    // One car with one adapter. A change in any part starts again with no confirmation and no
+    // earlier replies. Null when the scanner could not be identified.
+    val scopeKey = known?.takeIf { it.adapterId != null && it.firmware.isNotBlank() }?.let { k ->
+        digest(listOf(k.vehicleId,k.adapterId,k.firmware,protocol,k.ecu,k.calibration,
+            pages.map { Triple(it.responder,it.base,it.bits) }.sortedBy { it.second }).joinToString("|"))
+    }
     private val responders = pages.mapNotNull { it.responder }.distinct()
     val exclusion = when {
         responders.size > 1 -> "Multiple responders · manufacturer target ambiguous"
@@ -144,5 +168,8 @@ internal fun matchVehicle(address: String, exchange: (String,Boolean) -> String)
     val single = pages.map { it.responder }.distinct().singleOrNull()
     val pair = if (single == null) null else
         Pairing.identify(address,firmware,protocol,maps) { exchange(it,true) }
-    return VehicleMatch(summary,protocol.trim().uppercase().removePrefix("A"),pages.toList(),pair,advertised.toSet())
+    val bus = protocol.trim().uppercase().removePrefix("A")
+    val older = if (single == null || bus !in setOf("1","2","3","4","5")) null else
+        Pairing.identifySerial(address,firmware,bus,single) { exchange(it,true) }
+    return VehicleMatch(summary,bus,pages.toList(),pair,advertised.toSet(),older)
 }

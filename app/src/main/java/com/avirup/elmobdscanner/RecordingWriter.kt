@@ -63,11 +63,12 @@ internal class RecordingWriter(
         return writer
     }
 
-    fun comparison(): ComparisonLog {
+    private fun sidecar(kind: String): java.io.Writer {
         reports.mkdirs()
-        fun sidecar(kind: String) = File(reports, "$prefix-$kind.csv").bufferedWriter().also { streams.add(it) }
-        return ComparisonLog(sidecar("blocks"), sidecar("pairs"))
+        return File(reports, "$prefix-$kind.csv").bufferedWriter().also { streams.add(it) }
     }
+    fun comparison() = ComparisonLog(sidecar("blocks"), sidecar("pairs"))
+    fun blockLog() = BlockLog(sidecar("blocks"), sidecar("pairs"))
 
     fun report(text: String, suffix: String = ".txt") {
         reports.mkdirs()

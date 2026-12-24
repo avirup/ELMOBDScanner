@@ -1,0 +1,32 @@
+{
+  "format": 2,
+  "needs": [],
+  "id": "example.electric",
+  "version": 1,
+  "name": "Example electric",
+  "source": "Made up to check the format. Not a real car.",
+  "licence": "CC0 1.0",
+  "tested": "no",
+  "covers": [
+    {"make": "Example", "model": "electric"}
+  ],
+  "match": [
+    {"protocol": "6", "ecu": "7EC", "calibrations": ["EXAMPLE-EV"]}
+  ],
+  "vehicle": {"energy": "electric"},
+  "modules": [
+    {"id": "battery", "name": "Battery", "send": "7E4", "reply": "7EC"}
+  ],
+  "requests": [
+    {"id": "pack", "module": "battery", "read": "220101", "name": "Battery", "length": 12, "blank": [0]},
+    {"id": "cells", "module": "battery", "read": "220102", "name": "Cell voltages", "length": 192, "blank": [255]}
+  ],
+  "fields": [
+    {"id": "charge", "version": 1, "request": "pack", "label": "Charge", "type": "number", "bit": 0, "width": 8, "divisor": 2, "unit": "%", "min": 0, "max": 100, "confidence": "B", "meaning": "battery.charge", "validation": "Compare with the dashboard."},
+    {"id": "current", "version": 1, "request": "pack", "label": "Battery current", "type": "number", "bit": 16, "width": 16, "signed": true, "divisor": 10, "unit": "A", "min": -600, "max": 600, "confidence": "B", "meaning": "battery.current", "validation": "Compare while charging."},
+    {"id": "cell", "version": 1, "request": "cells", "label": "Cell", "type": "number", "bit": 0, "width": 16, "divisor": 1000, "missing": [0, 65535], "repeat": {"count": 96, "stepBits": 16}, "unit": "V", "min": 0, "max": 5, "confidence": "D", "validation": "The total should equal pack voltage."}
+  ],
+  "tests": [
+    {"id": "cells", "title": "Read cell voltages", "mode": "once", "requests": ["pack", "cells"], "repeat": 3}
+  ]
+}

@@ -29,8 +29,10 @@ internal fun loadSeries(file: File, includeChannels: Boolean): RecordedSeries {
     val interruptions = recorded.filter { it.second == "Scanner gap" }.map { it.first }.sorted()
     var gap = 0
     val inferred = mutableListOf<Pair<Long,String>>()
-    val monitor = if (isTrip(file.name) || "-hyundai-Markers" in file.name)
+    val monitor = if (isTrip(file.name) || "-hyundai-Markers" in file.name || "Z-test-Markers" in file.name)
         DriveMonitor { ms, event -> inferred.add(ms to event) } else null
+    // The meaning of this block is known for the Eon only. The same request can mean anything on another car.
+    val eon = file.name.startsWith("Eon-")
     // Transaction writes the first ten fields before any multiline raw reply.
     file.forEachLine { line ->
         if (!line.hasSamplePrefix()) return@forEachLine
@@ -46,9 +48,9 @@ internal fun loadSeries(file: File, includeChannels: Boolean): RecordedSeries {
         }
         if (end > 0 && response - end > 8000) monitor?.gap()
         end = response
-        monitor?.accept(response, row[4], row[5], row[9], row[7])
+        if (eon || row[4] != "2104") monitor?.accept(response, row[4], row[5], row[9], row[7])
         if (!includeChannels) return@forEachLine
-        if (monitor != null && row[4] == "2104" && row[5] == "7E8" && row[9] == "unscaled") {
+        if (eon && monitor != null && row[4] == "2104" && row[5] == "7E8" && row[9] == "unscaled") {
             val state = accessoryState(flagByte(row[7])) ?: return@forEachLine
             for ((signal, active) in listOf("AC activity" to state.ac, "Cooling fan" to state.fan)) {
                 val channel = Channel("2104", "7E8", signal, "0/1", "inferred")

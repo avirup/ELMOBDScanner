@@ -1,0 +1,34 @@
+{
+  "format": 2,
+  "needs": [],
+  "id": "example.serial",
+  "version": 1,
+  "name": "Example older protocol",
+  "source": "Made up to check the format. Not a real car.",
+  "licence": "CC0 1.0",
+  "tested": "no",
+  "covers": [
+    {"make": "Example", "model": "older protocol"}
+  ],
+  "match": [
+    {"protocol": "5", "ecu": "11", "confirm": true, "check": "main"},
+    {"protocol": "3", "ecu": "11", "confirm": true, "check": "main"}
+  ],
+  "vehicle": {"energy": "petrol", "engineCc": 1086, "cylinders": 4},
+  "modules": [
+    {"id": "engine", "name": "Engine", "send": "11", "reply": "11"}
+  ],
+  "requests": [
+    {"id": "main", "module": "engine", "read": "2101", "name": "Main block", "length": 12, "compareWith": ["010C"]},
+    {"id": "part", "module": "engine", "read": "1A9B", "name": "Part number", "private": true},
+    {"id": "label", "module": "engine", "read": "1A90", "name": "Software label", "length": 10}
+  ],
+  "fields": [
+    {"id": "coolant", "version": 1, "request": "main", "label": "Coolant temperature", "type": "number", "bit": 24, "width": 8, "offset": -40, "unit": "°C", "min": -40, "max": 215, "confidence": "B", "meaning": "engine.coolant", "validation": "Compare with 0105."},
+    {"id": "switches", "version": 1, "request": "main", "label": "Switches", "type": "flags", "bit": 32, "width": 8, "flags": {"0": "AC request", "3": "Power steering", "7": "Neutral"}, "confidence": "D", "validation": "Operate each switch while parked."},
+    {"id": "software", "version": 1, "request": "label", "label": "Software", "type": "text", "bit": 0, "width": 80, "confidence": "D", "validation": "Compare with the ECU sticker."}
+  ],
+  "tests": [
+    {"id": "markers", "title": "Mark switches", "mode": "markers", "requests": ["main"]}
+  ]
+}

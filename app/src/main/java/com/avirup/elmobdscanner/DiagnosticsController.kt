@@ -78,6 +78,7 @@ internal class DiagnosticsController(
         TestAction.PollingTests -> CaptureOperation.Lab(PollingLab(setup.tests.toSet()))
         TestAction.Verify -> CaptureOperation.Verify
         TestAction.Optimize -> CaptureOperation.Optimize(false)
+        TestAction.VehicleTest -> setup.plan?.let { CaptureOperation.VehicleTest(it, setup.streams) }
         TestAction.LongGroups -> CaptureOperation.Optimize(true)
     }
 
@@ -93,14 +94,16 @@ internal class DiagnosticsController(
         return CaptureOperation.Drive(guided, mode, streams, plan)
     }
 
+    private fun missing(setup: TestSetup) = if (setup.action == TestAction.VehicleTest) Refusal.VEHICLE_FILE else Refusal.PLAN
+
     // Explains a disabled Start. Sends nothing and reserves nothing.
     fun refusal(setup: TestSetup, parked: ResearchPlan): Refusal? {
-        val op = operation(setup, parked) ?: return Refusal.PLAN
+        val op = operation(setup, parked) ?: return missing(setup)
         return dispatcher.refusal(op)
     }
 
     fun start(setup: TestSetup, parked: ResearchPlan): Admission {
-        val op = operation(setup, parked) ?: return dispatcher.deny(Refusal.PLAN)
+        val op = operation(setup, parked) ?: return dispatcher.deny(missing(setup))
         val previous = requested
         // Starting can call back before request returns.
         requested = setup
@@ -125,9 +128,11 @@ internal class DiagnosticsController(
                 scanner: String, source: TuneSession?, useEon: Boolean): CaptureOptions {
         require(op.diagnostic)
         val drive = op as? CaptureOperation.Drive
-        val streams = drive?.streams ?: DiagnosticStreams()
+        val test = op as? CaptureOperation.VehicleTest
+        val streams = drive?.streams ?: test?.streams ?: DiagnosticStreams()
         val plan = drive?.plan ?: (op as? CaptureOperation.Research)?.plan ?: ResearchPlan(activeBlocks, emptyList())
         val commands = when {
+            test != null -> test.plan.standard
             drive == null || drive.guided -> available
             else -> {
                 val refs = plan.blocks.flatMap { plan.refs(it, available) }.distinct()
@@ -159,7 +164,7 @@ internal class DiagnosticsController(
 
     // Stopping a test with its own end point loses its result. Drives and marked
     // recordings run until stopped.
-    val endsItself get() = dispatcher.active?.options?.let { it.timed || it.test != null || it.scan != null } == true
+    val endsItself get() = dispatcher.active?.options?.endsItself == true
 
     fun started(full: Boolean) {
         outcome = null
@@ -181,6 +186,7 @@ internal class DiagnosticsController(
         requested = null
         val headline = when {
             current.partial -> current.endReason
+            run.runner != null -> run.runner.headline
             config.scan != null -> "Scan complete"
             config.guided && !run.driveComplete -> "No usable readings · this step is not complete"
             config.timed -> run.result.lineSequence().firstOrNull().orEmpty()
@@ -188,9 +194,10 @@ internal class DiagnosticsController(
             else -> current.endReason
         }
         // Some runners return their stop reason as a report instead of failing.
-        val short = current.partial || run.result.lineSequence().any { it.startsWith("Stopped") } ||
+        val short = current.partial || if (run.runner != null) !run.runner.complete
+            else run.result.lineSequence().any { it.startsWith("Stopped") } ||
             config.test != null && !headline.startsWith("Finished") ||
-            config.marked && !headline.startsWith("Parked recording stopped") ||
+            config.operation is CaptureOperation.Marked && !headline.startsWith("Parked recording stopped") ||
             config.guided && !run.driveComplete || headline.endsWith("settings retained")
         outcome = TestOutcome(setup, setup?.title ?: config.operation.title, name.takeIf { it in sessions }, when {
             name !in sessions -> TestEnd.Failed
@@ -210,6 +217,7 @@ internal class DiagnosticsController(
             latestSnapshot = run.result
             history.edit().putString("standardScan", run.result).apply()
         }
+        if (run.runner != null) return headline
         if (!config.operation.background) {
             if (config.timed) {
                 lastBenchmark = "$name\n\n${run.result}"

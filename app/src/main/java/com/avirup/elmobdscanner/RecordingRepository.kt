@@ -117,7 +117,7 @@ internal class RecordingRepository(private val context: Context) {
         }.getOrDefault("No saved summary. Open the raw CSV for captured replies.")
     }
 
-    fun canFilter(name: String) = "-hyundai-All" in name && name in sessions && File(reports, name).isFile
+    fun canFilter(name: String) = ("-hyundai-All" in name || isVehicleTest(name)) && name in sessions && File(reports, name).isFile
 
     fun exportParts(name: String, filtered: Boolean = false): List<File> {
         if (name !in sessions || (filtered && !canFilter(name))) return emptyList()
