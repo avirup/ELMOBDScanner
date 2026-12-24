@@ -14,12 +14,10 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
-import android.content.Intent
 import java.io.File
 import android.net.Uri
 import java.util.concurrent.atomic.AtomicBoolean
 import android.os.SystemClock
-import java.util.UUID
 import kotlin.concurrent.thread
 
 data class PairedAdapter(val label: String, val device: BluetoothDevice)
@@ -48,16 +46,17 @@ class AdapterLink(private val context: Context) {
         private set
     var targets by mutableStateOf(emptyList<Int>())
         private set
-    var recording by mutableStateOf(false)
-        private set
-    var stopping by mutableStateOf(false)
-        private set
+    private val dispatcher = OperationDispatcher()
+    private val session get() = dispatcher.active
+    val recording get() = session != null
+    val stopping get() = session?.stopping == true
+    val pendingStart get() = dispatcher.pending != null || rediscoveryPending
+    internal val diagnosticActive get() = (session?.options?.operation ?: dispatcher.pending)?.diagnostic == true
+    internal val diagnosticWindow = LiveWindow()
+    internal val control: RecordingControl? get() = session?.takeIf { it.options.operation.background }
     internal var live by mutableStateOf(emptyMap<String, Transaction>())
         private set
-    private var stopRequested = AtomicBoolean()
     private val recordings = RecordingRepository(context.applicationContext)
-    private val reports = recordings.reports
-    private val logs = recordings.logs
     val sessions get() = recordings.sessions
     val exportStatus get() = recordings.exportStatus
     private val history = context.getSharedPreferences("discovery", Context.MODE_PRIVATE)
@@ -71,10 +70,8 @@ class AdapterLink(private val context: Context) {
         private set
 
     internal var visible = false
-    internal var liveSession by mutableStateOf(false)
-        private set
-    internal var reconnecting by mutableStateOf(false)
-        private set
+    internal val liveSession get() = control != null
+    internal val reconnecting get() = session?.state == SessionState.RECOVERING
     internal var autoStart by mutableStateOf(history.getBoolean("autoStart", true))
     internal var compressLogs by mutableStateOf(history.getBoolean("compressLogs", true))
     internal var graceMinutes by mutableStateOf(history.getInt("graceMinutes", 2))
@@ -85,10 +82,6 @@ class AdapterLink(private val context: Context) {
         private set
     private var runningSamples = 0
     private var autoArmed = true
-    @Volatile private var serviceError = false
-    internal var serviceToken = ""
-        private set
-    private val serviceIntent = Intent(context, RecordingService::class.java)
     internal var tuning by mutableStateOf<TuneSession?>(null)
         private set
     internal var cycle by mutableStateOf<DiagnosticCycle?>(null)
@@ -181,34 +174,11 @@ class AdapterLink(private val context: Context) {
             }
         }
     }
-    // Acquisition context is independent of connection ownership.
-    private data class Acquisition(
-        val lease: ScannerConnection.Lease,
-        val commands: List<String>,
-        val session: TuneSession?,
-        val memory: PollMemory
-    ) {
-        fun configure(enabled: Boolean) {
-            val strategy = if (enabled) session?.tune?.strategy ?: Strategy.Standard else Strategy.Standard
-            try {
-                lease.configure(strategy, session?.pair?.ecu.orEmpty())
-            } catch (e: IOException) {
-                if (strategy != Strategy.Standard) session?.save(null)
-                throw e
-            }
-        }
-    }
     private var recovery: CompletableFuture<Acquisition?>? = null
     val managingFiles get() = recordings.managingFiles
 
     init {
         recordings.recoverInterrupted { lastSession = it }
-    }
-
-    internal fun serviceFailed() {
-        if (!liveSession) return
-        serviceError = true
-        stopRecording()
     }
 
     internal fun radioOff() {
@@ -246,8 +216,7 @@ class AdapterLink(private val context: Context) {
         for (delay in listOf(1000L, 3000L, 6000L, 10000L)) {
             val attempt = CompletableFuture<Acquisition?>()
             main.post {
-                if (stopRequested !== stop || stop.get()) return@post
-                reconnecting = true
+                if (session?.stop !== stop || stop.get()) return@post
                 dropTransport()
                 window.clear()
                 live = emptyMap()
@@ -329,7 +298,7 @@ class AdapterLink(private val context: Context) {
     }
 
     fun select(adapter: PairedAdapter) {
-        if (active || liveSession) return
+        if (active || recording) return
         history.edit().putString("scanner", adapter.device.address).apply()
         failure = null
         selected = adapter
@@ -341,7 +310,7 @@ class AdapterLink(private val context: Context) {
     }
 
     fun connect() {
-        if (liveSession && (recovery == null || stopRequested.get())) return
+        if (recording && (recovery == null || stopping)) return
         if (!liveSession) { autoArmed = true; runningSamples = 0 }
         val device = selected?.device ?: return
         if (active) return
@@ -495,16 +464,14 @@ class AdapterLink(private val context: Context) {
         private set
     private var viewing = false
     private val heartbeat = Runnable { pollOnce() }
-    private var deferred: (() -> Unit)? = null
+    private var rediscoveryPending by mutableStateOf(false)
     var taskScreen by mutableStateOf("Live data")
         private set
     var taskTitle by mutableStateOf("")
         private set
     var requestCount by mutableStateOf(0)
         private set
-    var markedTest by mutableStateOf(false)
-        private set
-    private var markerLog: MarkerLog? = null
+    val markedTest get() = session?.options?.marked == true
     internal var markers by mutableStateOf(emptyList<Marker>())
         private set
     var latestSnapshot by mutableStateOf(history.getString("standardScan", "").orEmpty())
@@ -514,13 +481,11 @@ class AdapterLink(private val context: Context) {
 
     internal fun mark(label: String) {
         if (!recording || (!markedTest && !liveSession) || stopping) return
-        val marker = markerLog?.mark(if (liveSession) "User marker ${userMarkerCount + 1}" else label) ?: return
+        val marker = session?.events?.mark(if (liveSession) "User marker ${userMarkerCount + 1}" else label) ?: return
         userMarkerCount++
         markers = listOf(marker) + markers.take(9)
     }
 
-    var pendingStart by mutableStateOf(false)
-        private set
     internal val window = LiveWindow()
     var sessionBytes by mutableLongStateOf(0L)
         private set
@@ -622,13 +587,14 @@ class AdapterLink(private val context: Context) {
                 if (recording) return@post
                 if (plan != null && preview === plan) parts.forEach(window::preview)
                 if (!ecuResponding) {
-                    pendingStart = false
-                    deferred = null
+                    dispatcher.takePending()
+                    rediscoveryPending = false
+                } else if (rediscoveryPending) {
+                    rediscoveryPending = false
+                    scan()
                 } else if (pendingStart) {
-                    pendingStart = false
-                    val action = deferred
-                    deferred = null
-                    action?.invoke()
+                    dispatcher.takePending()?.let(::submit)
+                    if (!recording) resetPreview()
                 } else {
                     main.postDelayed(heartbeat, if (viewing) 15L else 3000L)
                 }
@@ -636,16 +602,13 @@ class AdapterLink(private val context: Context) {
         }
     }
 
-
-    var benchmarking by mutableStateOf(false)
-        private set
+    val benchmarking get() = session?.options?.timed == true
     var lastBenchmark by mutableStateOf(history.getString("benchmark", "").orEmpty())
         private set
 
     var vehicleEnabled by mutableStateOf(history.getBoolean("vehicleEnabled",true))
     var reconnectEnabled by mutableStateOf(history.getBoolean("reconnectEnabled",true))
-    internal var phoneOnlySession = false
-        private set
+    internal val phoneOnlySession get() = session?.phoneOnly == true
     val hasPhoneInput get() = gpsEnabled || accelerometer || gyroscope
     var gpsEnabled by mutableStateOf(history.getBoolean("gps", true) &&
         context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
@@ -659,14 +622,11 @@ class AdapterLink(private val context: Context) {
     internal fun setFullCapture(enabled: Boolean) {
         if (recording || pendingStart || !BuildConfig.DIAGNOSTICS) return
         fullHyundai=enabled
-        if (enabled) vehicleEnabled=true
-        history.edit().putBoolean("fullHyundai",enabled).putBoolean("vehicleEnabled",vehicleEnabled).apply()
+        history.edit().putBoolean("fullHyundai",enabled).apply()
     }
 
     internal var researchPlan by mutableStateOf(ResearchPlan(activeBlocks, emptyList()))
-    internal fun startResearch() = queue("Diagnostics","Research benchmark") {
-        if (eon && 12 in targets && 13 in targets) record(true,research=researchPlan)
-    }
+    internal fun startResearch() = submit(CaptureOperation.Research(researchPlan))
 
     fun toggleComparison(value: Boolean) {
         compareEon = value
@@ -686,751 +646,221 @@ class AdapterLink(private val context: Context) {
     }
     var phoneStatus by mutableStateOf("")
         private set
-    var diagnosing by mutableStateOf(false)
-        private set
+    val diagnosing get() = diagnosticActive && !benchmarking
     var lastDiagnostics by mutableStateOf(history.getString("diagnostics", "").orEmpty())
         private set
 
-    private fun queue(screen: String, title: String, action: () -> Unit) {
-        if (screen == "Diagnostics" && !BuildConfig.DIAGNOSTICS) return
-        if (!ecuResponding || scanning || pendingStart || recording || targets.isEmpty() || managingFiles) return
-        taskScreen = screen
-        taskTitle = title
-        if (pollBusy) {
-            deferred = action
-            pendingStart = true
-        } else action()
-    }
-
-    internal fun startHyundai(test: Experiment, condition: String) =
-        queue("Diagnostics", test.title) { record(false, "hyundai-${test.name}", test, condition) }
-
-    fun startMarked(condition: String) =
-        queue("Diagnostics", "Parked recording") { record(false, "hyundai-Markers", condition = condition) }
-
+    internal fun startHyundai(test: Experiment, condition: String) = submit(CaptureOperation.Manufacturer(test, condition))
+    fun startMarked(condition: String) = submit(CaptureOperation.Marked(condition))
     fun startSnapshot(before: Boolean, candidates: Boolean = false, standalone: Boolean = false) =
-        queue("Diagnostics", if (standalone) "Fault scan" else if (before) "Before drive" else "After drive") {
-            record(false, if (standalone) "faults" else if (before) "before" else "after", candidates = candidates)
+        submit(CaptureOperation.Snapshot(when {
+            standalone -> CaptureOperation.Scan.QUICK
+            before -> CaptureOperation.Scan.BEFORE
+            else -> CaptureOperation.Scan.AFTER
+        }, candidates))
+    internal fun startDiagnosticDrive(guided: Boolean) {
+        val mode = when {
+            fullHyundai -> CaptureOperation.DriveMode.FULL
+            compareEon && eon -> CaptureOperation.DriveMode.COMPARISON
+            else -> CaptureOperation.DriveMode.STANDARD
         }
+        if (guided) submit(CaptureOperation.Guided(mode))
+        else when (mode) {
+            CaptureOperation.DriveMode.FULL -> submit(CaptureOperation.Full)
+            CaptureOperation.DriveMode.COMPARISON -> submit(CaptureOperation.Comparison)
+            CaptureOperation.DriveMode.STANDARD -> return
+        }
+    }
+    fun startRecording() = submit(if (vehicleEnabled) CaptureOperation.Trip else CaptureOperation.Phone)
+    fun startBenchmark() = submit(CaptureOperation.Benchmark)
+    internal fun startLab(tests: Set<LabTest>) = submit(CaptureOperation.Lab(PollingLab(tests.toSet())))
+    internal fun verifySchedule() = submit(CaptureOperation.Verify)
+    internal fun optimize(extended: Boolean) = submit(CaptureOperation.Optimize(extended))
+    fun rediscover() {
+        if (!BuildConfig.DIAGNOSTICS || recording || pendingStart || scanning || !ecuResponding || managingFiles) return
+        taskScreen = "Diagnostics"
+        taskTitle = "Discovery"
+        if (pollBusy) rediscoveryPending = true else scan()
+    }
 
-    internal fun startDiagnosticDrive() {
-        if (BuildConfig.DIAGNOSTICS && cycle?.drive == "" && active && 13 in targets)
-            queue("Live data", "Diagnostic drive") { record(false, guided = true) }
+    private fun submit(op: CaptureOperation) {
+        if (rediscoveryPending) return
+        dispatcher.request(op, this, pollBusy, ::beginCapture)
+        if (dispatcher.pending === op) {
+            taskScreen = op.screen
+            taskTitle = op.title
+        }
     }
-    fun startRecording() {
-        if (vehicleEnabled) return queue("Live data", "Live data") { record(false) }
-        if (!hasPhoneInput || scanning || pendingStart || recording || managingFiles) return
-        if (connection != null) disconnect()
-        taskScreen = "Live data"
-        taskTitle = "Phone recording"
-        record(false,phoneOnly=true)
-    }
-    fun startBenchmark() = queue("Diagnostics", "Sampling benchmark") { record(true) }
-    internal fun startLab(tests: Set<LabTest>) = queue("Diagnostics", "Polling tests") {
-        record(true,lab = PollingLab(tests))
-    }
-    internal fun verifySchedule() = queue("Diagnostics","Verify polling") {
-        if (tuning != null && 13 in targets) record(true,verify=true)
-    }
-    internal fun optimize(extended: Boolean) = queue("Diagnostics","Optimize polling") {
-        if (BuildConfig.DIAGNOSTICS) tuning?.let { record(true,optimizer=Optimizer(it,extended)) }
-    }
-    fun rediscover() = queue("Diagnostics", "Discovery") { scan() }
 
-    private fun record(timed: Boolean, phase: String? = null, test: Experiment? = null, condition: String = "", lab: PollingLab? = null, optimizer: Optimizer? = null,
-                       candidates: Boolean = false, guided: Boolean = false, verify: Boolean = false, phoneOnly: Boolean = false, research: ResearchPlan? = null) {
-        if (!BuildConfig.DIAGNOSTICS && (timed || phase!=null || guided)) return
-        if ((phase == "before" || phase == "after" || phase == "faults") && 13 !in targets) return
-        val link = connection
-        if (!phoneOnly && (link == null || targets.isEmpty())) return
-        if (recording || scanning || pollBusy) return
-        phoneOnlySession = phoneOnly
-        if (timed && 0x0C !in targets) return
-        val phone = !timed && phase == null
-        if (phone && !visible) return
-        val diagnostic = !phone || guided || research != null
-        val lease = if (phoneOnly) null else link?.acquire(
-            if (diagnostic) ScannerOwner.DIAGNOSTICS else ScannerOwner.RECORDING
+    private fun beginCapture(op: CaptureOperation) {
+        val phoneOnly = op == CaptureOperation.Phone
+        if (phoneOnly && connection != null) disconnect()
+        val background = op.background
+        if (context.filesDir.usableSpace < RecordingWriter.MIN_FREE_BYTES) {
+            status = "Low storage · free up space before recording"
+            lastSession = status
+            return
+        }
+        val useEon = !phoneOnly && eon
+        val guidedMode = (op as? CaptureOperation.Guided)?.mode
+        val full = op == CaptureOperation.Full || guidedMode == CaptureOperation.DriveMode.FULL
+        val compare = full || op is CaptureOperation.Marked || op == CaptureOperation.Comparison ||
+            guidedMode == CaptureOperation.DriveMode.COMPARISON
+        val selectedPlan = if (full) ResearchPlan(activeBlocks, emptyList()) else
+            (op as? CaptureOperation.Research)?.plan ?: researchPlan
+        val gps = background && gpsEnabled &&
+            context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (phoneOnly && !gps && !accelerometer && !gyroscope) {
+            status = "Enable a phone sensor or allow location access."
+            return
+        }
+        val config = CaptureOptions(op, gps, background && accelerometer, background && gyroscope, motionHz,
+            background && compressLogs && (accelerometer || gyroscope), op.diagnostic || saveRaw,
+            reconnectEnabled, autoEnd, graceMinutes,
+            targets.sortedBy { if (it == 12 || it == 13) 0 else 1 }.map { "01" + hex(it) } + "ATRV",
+            advertisedPids.toSet(), selected?.label.orEmpty() + " · " + protocol, tuning.takeUnless { phoneOnly },
+            polling, cycle, selectedPlan.copy(blocks = selectedPlan.blocks.toList(), references = selectedPlan.references.toList()),
+            useEon, compare)
+        val fuel = if (config.marked || background && useEon) FuelEngine(context.fuelConfig()) else null
+        val current = RecordingSession(context, config, recordings, ::cancelCapture, ::radioOff) {
+            captureProgress?.headline(SystemClock.elapsedRealtime()) ?: status
+        }
+        val lease = if (phoneOnly) null else connection?.acquire(
+            if (op.diagnostic) ScannerOwner.DIAGNOSTICS else ScannerOwner.RECORDING
         ) ?: return
-        val marked = phase == "hyundai-Markers"
-        markedTest = marked
+        dispatcher.begin(current)
+        try {
+            current.startService()
+        } catch (_: RuntimeException) {
+            dispatcher.complete(current)
+            lease?.release()
+            lastSession = "Recording could not start. Check app permissions."
+            status = lastSession
+            resetPreview()
+            return
+        }
+        main.removeCallbacks(heartbeat)
+        preview = null
+        autoArmed = false
+        runningSamples = 0
+        taskScreen = op.screen
+        taskTitle = op.title
+        startedAt = current.clock.startMs
         userMarkerCount = 0
         markers = emptyList()
         requestCount = 0
-        benchmarking = timed
-        diagnosing = phase != null
-        if (phone) {
-            autoArmed = false
-            runningSamples = 0
-            quality = ""
-            serviceError = false
-            liveSession = true
-            try {
-                serviceToken = UUID.randomUUID().toString()
-                context.startForegroundService(Intent(serviceIntent).putExtra("token",serviceToken))
-            } catch (_: RuntimeException) {
-                liveSession = false
-                lease?.release()
-                lastSession = "Recording could not start. Check app permissions."
-                return
-            }
-        }
-        val useEon = !phoneOnly && eon
-        val full = phone && !phoneOnly && fullHyundai
         captureProgress = if (full) CaptureProgress() else null
-        val selectedResearch = if (full) ResearchPlan(activeBlocks,emptyList()) else research ?: researchPlan
-        val compare = full || marked || (phone && useEon && compareEon)
-        val gps = phone && gpsEnabled
-        val accel = phone && accelerometer
-        val gyro = phone && gyroscope
-        val compress = phone && compressLogs && (accel || gyro)
-        val retainRaw = full || !phone || saveRaw
-        main.removeCallbacks(heartbeat)
-        preview = null
-        if (phone) window.startTrip() else window.clear()
         sessionBytes = 0
         phoneStatus = ""
-        val stop = AtomicBoolean()
-        stopRequested = stop
-        val commands = targets.sortedBy { if (it == 12 || it == 13) 0 else 1 }
-            .map { "01" + hex(it) } + "ATRV"
+        quality = ""
         live = emptyMap()
-        recording = true
-        stopping = false
-        val clock = CaptureClock(SystemClock.elapsedRealtime(),java.time.Instant.now())
-        startedAt = clock.startMs
-        val fuel = if (marked || phone && useEon) FuelEngine(context.fuelConfig()) else null
-        val events = if (marked || phone) MarkerLog(clock) else null
-        val monitor = events?.let { log ->
-            DriveMonitor { ms, label -> log.mark(label, ms) }
-        }
-        markerLog = events
         validCounts = emptyMap()
-        status = when {
-            timed -> "Starting benchmark…"
-            phase != null -> "Reading diagnostics…"
-            else -> "Recording trip"
+        if (op.diagnostic) {
+            diagnosticWindow.clear()
+            window.clear()
+        } else {
+            window.startTrip()
+            config.cachedReadings.filter { it.command !in window.signals }.forEach(window::accept)
         }
+        status = "Starting ${op.title}…"
         recordings.clearExportStatus()
-        val guard = TripGuard(autoEnd,
-            graceMinutes * 60_000L, "010D" in commands)
-        val initialSession = tuning.takeUnless { phoneOnly }
-        val initialMemory = polling
-        val cachedReadings = if (phoneOnly) emptyList() else initialMemory.snapshots.values.toList()
-        if (phone) cachedReadings.filter { it.command !in window.signals }.forEach(window::accept)
-        val batch = Observations(initialSession?.pair?.ecu,evidence)
-        val stream = DerivedStream()
-        val initialCycle = cycle
-        val advertised = advertisedPids
-        val scannerInfo = selected?.label.orEmpty() + " · " + protocol
-        thread(name = "ELM-live") {
-            lateinit var transport: Acquisition
-            if (lease != null) transport = Acquisition(lease, commands, initialSession, initialMemory)
-            var endReason = "Recording saved"
-            var sessionName = ""
-            var autoStopped = false
-            var gaps = 0
-            var consecutiveGaps = 0
-            var attempts = 0
-            var validPids = 0
-            var misses = 0
-            var consecutiveMisses = 0
-            var captureEnd: java.time.Instant? = null
-            var closed = false
-            var scanComplete = false
-            var additional = if (guided) initialCycle?.additional.orEmpty() else emptyMap()
-            var receivedDriveData = false
-            fun update(action: () -> Unit) {
-                main.post { if ((phone || connection === link) && stopRequested === stop) action() }
-            }
-            val capture = if (full) FullCapture { progress ->
-                update { captureProgress=progress }
-            } else null
-            var eventFile: File? = null
-            var recorder: PhoneRecorder? = null
-            var bytes: java.io.BufferedWriter? = null
-            var pairs: java.io.BufferedWriter? = null
+        fun update(action: () -> Unit) {
+            main.post { if (session === current) action() }
+        }
+        val feedback = CaptureFeedback(
+            status = { message -> update { if (!stopping) status = message } },
+            count = { update { requestCount++ } },
+            size = { bytes, summary -> update { sessionBytes = bytes; quality = summary } },
+            sample = { tx, derived -> update {
+                if (op.diagnostic) diagnosticWindow.accept(tx) else {
+                    window.accept(tx)
+                    derived.forEach(window::accept)
+                    updateEngine(tx)
+                    live = live + (tx.command to tx)
+                    if (tx.received) validCounts = validCounts + (tx.command to (validCounts.getOrDefault(tx.command, 0) + 1))
+                }
+            } },
+            sensors = { message -> update { phoneStatus = message } },
+            progress = { progress -> update { captureProgress = progress } },
+            gap = { update { dropTransport(); window.clear(); live = emptyMap() } },
+            storageError = { update { storageError = true } }
+        )
+        val initial = lease?.let {
+            val local = if (op.diagnostic && background) tuning?.let { t -> TuneSession(t.pair, null) {} } else tuning
+            Acquisition(it, config.commands, local, if (op.diagnostic) PollMemory() else polling)
+        }
+        val execution = CaptureExecution(current, feedback, fuel, Observations(config.initialSession?.pair?.ecu, evidence),
+            store, ::recover) { dashboardMetrics }
+        thread(name = "ELM-capture") {
             try {
-                logs.mkdirs()
-                val startUtc = clock.origin
-                val stamp = startUtc.toString().replace(':', '-')
-                // Keep the historical Driving suffix for trip import and sidecar compatibility.
-                val prefix = (if (phoneOnly) "Phone-" else if (useEon) "Eon-" else "OBD-") + "$stamp-" + (phase ?: if (research!=null) "research" else if (verify) "verification" else if (optimizer!=null) "optimizer" else if (lab?.includeSurvey == true) "combined-tests" else if (lab != null) "polling-tests" else if (timed) "benchmark" else "Driving") +
-                    if (condition.isEmpty()) "" else "_${condition.replace(' ', '_')}"
-                val file = File(logs, "$prefix.csv")
-                if (!file.createNewFile()) throw IOException("Recording name already in use")
-                sessionName = file.name
-                if (phone && !history.edit().putString("openLog", file.name).commit())
-                    throw IOException("Cannot checkpoint recording")
-                val knowledge = if (BuildConfig.DIAGNOSTICS && initialSession != null && (research != null || compare || test != null || lab != null || phase != null || guided))
-                    runCatching { sessionStore.resolveKnowledge(initialSession.pair) }
-                        .onFailure { update { storageError = true } }.getOrNull() else null
-                val vehicle = initialSession?.pair?.vehicleId
-                val approved = if (phone && compare && knowledge!=null && vehicle!=null) runCatching {
-                    ApprovedSources(knowledge.fields.filter { it.reference!=null && sessionStore.review(vehicle,it).approved })
-                }.onFailure { update { storageError=true } }.getOrNull() else null
-                val stats = mutableMapOf<String,FieldStats>()
-                val options = buildList {
-                    knowledge?.let { add(it.tag) }
-                    if (!phoneOnly) add(if (retainRaw) "Vehicle + raw" else "Vehicle")
-                    if (gps) add("GPS")
-                    if (accel) add("Accelerometer $motionHz Hz")
-                    if (gyro) add("Gyroscope $motionHz Hz")
-                    if (full) add("Full Hyundai · " + eonSweep.joinToString())
-                    else if (compare || research!=null) add("Research " + selectedResearch.blocks.joinToString() + " · refs " + selectedResearch.references.joinToString().ifEmpty { "automatic" })
-                    if (guided) add("Diagnostic drive")
-                }.joinToString(" · ")
-                runCatching {
-                    recordings.awaitIndexRecovery()
-                    val packages = buildList {
-                        if (!phoneOnly) add(Definitions.generic)
-                        if (useEon || test != null) add(Definitions.eon)
-                        knowledge?.let { add(it.catalogue) }
-                    }
-                    sessionStore.begin(sessionName,startUtc,initialSession?.pair,options,packages,fuel?.config)
-                }.onFailure { update { storageError = true } }
-                val eventCsv = File(reports, "$prefix-events.csv")
-                eventFile = eventCsv
-                if (accel || gyro || gps) {
-                    recorder = PhoneRecorder(context, logs, prefix, clock) { message ->
-                        update { phoneStatus = message }
-                    }
-                    recorder.start(gps, accel, gyro, motionHz)
-                    if (phoneOnly && !recorder.available) {
-                        endReason = "No selected phone sensor available"
-                        stop.set(true)
-                    }
-                }
-                val performance = if (phone && !phoneOnly) AcquisitionStats(criticalPids.filter { it in commands }) else null
-                val referenceTimes = mutableMapOf<String,Long>()
-                val liveDecoder = if (compare || research!=null) ExperimentalRun(Experiment.Engine, emptyMap()) else null
-                val counts = if (research!=null || compare || test != null) CommandSummary() else null
-                val comparison = if (research!=null || (compare && retainRaw) || test in setOf(Experiment.All,Experiment.Compare,Experiment.Engine,Experiment.Legacy,Experiment.Cluster)) {
-                    reports.mkdirs()
-                    bytes = File(reports, "$prefix-blocks.csv").bufferedWriter()
-                    pairs = File(reports, "$prefix-pairs.csv").bufferedWriter()
-                    ComparisonLog(bytes, pairs)
-                } else null
-                val baseline = "previous-${test?.name}"
-                val run = test?.let {
-                    val old = history.getStringSet(baseline, emptySet()).orEmpty()
-                    ExperimentalRun(it, old.associate { entry -> entry.substringBefore('=') to entry.substringAfter('=') })
-                }
-                val share = if (test == Experiment.All) java.io.StringWriter().apply {
-                    write(Transaction.HEADER)
-                } else null
-                var result = ""
-                var sizeCheckedAt = 0L
-                val parts = listOf(file, eventCsv) + listOf("gps","accel","gyro").map { File(logs, "$prefix-$it.csv") } +
-                    listOf("blocks","pairs").map { File(reports, "$prefix-$it.csv") }
-                SessionCsv(file.bufferedWriter()).use { writer ->
-                    writer.write(Transaction.HEADER)
-                    if (phoneOnly) Transaction("SESSION", startedAt, startedAt, "", listOf(
-                        Reading("Sensors","Phone",options,"","configuration")
-                    ), startUtc).appendTo(writer,"start")
-                    if (phone) cachedReadings.forEach { cached ->
-                        // This is a start-of-trip metadata row, not a new ECU sample.
-                        cached.copy(startMs=startedAt,endMs=startedAt,utc=startUtc,
-                            raw="",samples=cached.samples.map {
-                            it.copy(quality="cached")
-                        }).appendTo(writer,"connection-snapshot")
-                    }
-                    if (fuel != null) Transaction("FUEL",startedAt,startedAt,"",listOf(
-                        Reading("Model settings", "Fuel", fuel.config.encode(), "", "configuration"),
-                        Reading("Calibration", "Fuel", fuel.config.status, "", "configuration"),
-                        Reading("VE percent", "Speed-density", number(fuel.config.ve), "%", "configuration"),
-                        Reading("Flow per injector", "Injector", fuel.config.flow?.let(::number).orEmpty(), "cc/min", "configuration"),
-                        Reading("Delay", "Injector", number(fuel.config.delay), "ms", "configuration"),
-                        Reading("Pulse scale", "Injector", number(fuel.config.scale), "ms/count", "configuration"),
-                        Reading("Correction", "Speed-density", number(fuel.config.airFactor), "x", "configuration"),
-                        Reading("Correction", "Injector", number(fuel.config.injectionFactor), "x", "configuration")
-                    ),startUtc).appendTo(writer,"fuel-v1")
-                    writer.flush()
-                    if (!phone) transport.configure(false)
-                    fun request(wire: String, stage: String, deadlineMs: Long): Transaction {
-                        val fast = phone && transport.session!=null
-                        if (phone || verify) try {
-                            transport.configure(fast && !compare || verify)
-                        } catch (_: IOException) {
-                            if (verify) throw IOException("Adapter timing rejected. Reconnect.")
-                            update { dropTransport() }
-                            throw TransportLost()
-                        }
-                        if (phase != null) update {
-                            if (!stopping) status = "${run?.stage ?: taskTitle} · $wire"
-                        }
-                        val attempted = SystemClock.elapsedRealtime()
-                        val response = try {
-                            transport.lease.exchange(wire, 10_000)
-                        } catch (_: IOException) {
-                            null
-                        }
-                        val start = response?.sentMs ?: attempted
-                        val raw = response?.raw
-                        val end = response?.receivedMs ?: SystemClock.elapsedRealtime()
-                        val fields = if ((verify || research!=null) && raw!=null && wire.startsWith("01"))
-                            decodeCan(wire,raw,initialSession!!.pair.ecu,true)
-                        else if (raw!=null && optimizer!=null) labDecode(wire,raw,initialSession!!.pair.ecu)
-                        else if (raw != null && stage == "diagnostic-live") {
-                            if (labMessage(raw)?.first == additional[wire]) surveyReading(wire, raw)
-                            else listOf(Reading(wire, "Unknown", "", "", "Missing or unexpected ECU reply"))
-                        }
-                        else if (raw!=null && fast && wire.startsWith("01")) decodeCan(wire,raw,transport.session!!.pair.ecu,true)
-                        else if (raw != null && research!=null && wire !in driveBlocks) diagnosticReadings(wire,raw)
-                        else if (raw != null && lab != null) lab.decode(wire,raw)
-                        else if (raw != null && run != null) run.decode(wire, raw)
-                        else if (raw != null && marked) liveDecoder!!.decode(wire, raw)
-                        else if (raw != null && phase != null && (wire.startsWith("01") || wire == "ATRV"))
-                            surveyReading(wire, raw)
-                        else if (raw != null && liveDecoder != null && (stage == "setup" || wire in driveBlocks))
-                            liveDecoder.decode(wire, raw)
-                        else if (raw != null && phase != null) diagnosticReadings(wire, raw)
-                        else if (raw != null) readings(wire, raw) else listOf(
-                            Reading(if (run != null || lab != null || optimizer!=null) wire else names[wire.drop(2).toIntOrNull(16)] ?: "Adapter voltage",
-                                "Unknown", "", "", if (stop.get()) "Interrupted" else "Timeout")
-                        )
-                        val original = Transaction(wire, start, end,
-                            if (raw == null) "" else "$raw>", fields, clock.utc(end))
-                        if (stage!="setup" && stage!="restore") performance?.add(original)
-                        if (compare && stage=="live") {
-                            for (id in members(wire)) if (original.received) referenceTimes[id]=end else referenceTimes.remove(id)
-                        } else if (stage=="hyundai-live" && original.usableBlock()) {
-                            selectedResearch.refs(wire,commands).mapNotNull(referenceTimes::get).maxOrNull()?.let { performance?.reference(end-it) }
-                        }
-                        if (BuildConfig.DIAGNOSTICS && optimizer==null && research==null && (stage != "setup" || wire.startsWith("ATSH"))) batch.observe(original)
-                        // A malformed group belongs to the wire request only. It is
-                        // not a missing RPM sample or a failure of every member.
-                        if (fast && stage=="live" && members(wire).size > 1 && !original.received) {
-                            stream.gap()
-                            fuel?.gap()
-                            (if (retainRaw) original else original.copy(raw="")).appendTo(writer,"group-failed")
-                            attempts++
-                            misses++
-                            update { requestCount++ }
-                            if (raw == null) {
-                                if (!compare && !stop.get()) transport.session?.failed(wire)
-                                update { dropTransport() }
-                                throw TransportLost()
-                            }
-                            return original
-                        }
-                        // Save all logical members of one prompt together before processing
-                        // side effects such as guard decisions or comparison reports.
-                        val decoded = if (fast || research!=null && original.received) original.logical().sortedBy { when(it.command) {
-                            "015E" -> 3
-                            "010C" -> 2
-                            "010B" -> 1
-                            else -> 0
-                        } } else listOf(original)
-                        for (part in decoded) {
-                            val persisted = if (retainRaw) part else part.copy(raw = "")
-                            val label = if (end > deadlineMs) "$stage-late" else if (wire!=part.command) "$stage-$wire" else stage
-                            persisted.appendTo(writer,label,flush=false)
-                        }
-                        val extra = knowledge?.decode(original,retainRaw)
-                        if (knowledge != null && extra != null)
-                            extra.appendTo(writer,knowledge.tag,flush=false)
-                        writer.flush()
-                        extra?.samples?.forEach { sample ->
-                            if (sample.signal != "Payload") stats.getOrPut(sample.signal) { FieldStats() }.accept(sample)
-                        }
-                        if (stage=="live" && approved!=null) decoded.forEach(approved::observe)
-                        if (extra!=null && approved!=null && stage=="hyundai-live" && vehicle!=null) {
-                            val fallback=approved.alternatives(extra) { field ->
-                                update { window.withdraw(field) }
-                                runCatching { sessionStore.decide(vehicle,field,Decision.Suspended) }
-                                    .onFailure { update { storageError=true } }
-                            }
-                            if (fallback.isNotEmpty()) update { fallback.forEach { (tx,expiry) -> window.approved(tx,expiry) } }
-                        }
-                        for ((index,transaction) in decoded.withIndex()) {
-                            val command=transaction.command
-                            val samples=transaction.samples
-                            val derived = if (phone && stage == "live") stream.process(transaction,true) else emptyList()
-                            derived.forEach { it.appendTo(writer,"calculated-v1") }
-                            val alternatives = if (phone && compare && useEon && stage == "hyundai-live")
-                                Definitions.alternatives(transaction) else emptyList()
-                            if (fuel != null && stage != "setup" && stage != "diagnostic-live") {
-                                for (s in samples) {
-                                    val model = fuel.accept(end,command,s.source,s.signal,s.value,s.quality,command=="010B" && decoded.any { it.command=="010C" }) ?: continue
-                                    transaction.copy(command="FUEL", raw="", samples=fuel.result(model).readings(model))
-                                        .appendTo(writer,"fuel-v1")
-                                }
-                            }
-                            if (phone && stage == "live" && command.startsWith("01") && transaction.received)
-                                validPids++
-                            if (phone && index==0 && (stage == "live" || stage == "diagnostic-live") && command.startsWith("01")) {
-                                attempts++
-                                if (!transaction.received) misses++ else if (stage == "live") receivedDriveData = true
-                                if (stage == "live") {
-                                    consecutiveMisses = if (transaction.received) 0 else consecutiveMisses + 1
-                                    if (transaction.received && "010C" !in transport.commands) consecutiveGaps = 0
-                                }
-                            }
-                            if (monitor != null && stage != "setup" && stage != "diagnostic-live") {
-                                for (sample in samples)
-                                    monitor.accept(end, command, sample.source, sample.quality, sample.value)
-                            }
-                            events?.drain(eventCsv)
-                            if ((phone || marked) && end - sizeCheckedAt >= 1000L) {
-                                sizeCheckedAt = end
-                                val size = parts.sumOf { it.length() }
-                                if (phone && logs.usableSpace < 32L * 1024 * 1024) {
-                                    endReason = "Stopped · low storage"
-                                    stop.set(true)
-                                }
-                                val elapsed = (end - startedAt).coerceAtLeast(1L)
-                                val summary = "%.1f PID/s · %d/%d missing · %d gaps".format(
-                                    validPids * 1000.0 / elapsed, misses, attempts, gaps)
-                                update { sessionBytes = size; if (phone) quality = summary }
-                            }
-                            comparison?.add(transaction,stage)
-                            counts?.add(transaction,stage)
-                            if (share != null && command !in privateCommands) transaction.appendTo(share, stage)
-                            update {
-                                if (index==0) requestCount++
-                                if (!phone && !marked) window.accept(transaction)
-                                if ((phone || marked) && stage != "setup" && stage != "diagnostic-live") {
-                                    window.accept(transaction)
-                                    derived.forEach(window::accept)
-                                    alternatives.forEach(window::alternative)
-                                    updateEngine(transaction)
-                                    live = live + (command to transaction)
-                                    if (transaction.received) {
-                                        validCounts = validCounts + (command to (validCounts.getOrDefault(command, 0) + 1))
-                                    }
-                                }
-                            }
-                            if (phone && raw == null) {
-                                if (fast && !compare && !stop.get() && stage != "diagnostic-live") transport.session?.failed(wire)
-                                update { dropTransport() }
-                                throw TransportLost()
-                            }
-                            if (phone && command == "010D" && stage == "live")
-                                guard.speed(end, samples.firstOrNull { it.quality == "valid" }?.value?.toDoubleOrNull())
-                            if (phone && command == "010C" && stage == "live") {
-                                val rpm = samples.firstOrNull { it.quality == "valid" }?.value?.toDoubleOrNull()
-                                if (rpm != null) consecutiveGaps = 0
-                                when (guard.rpm(end, rpm)) {
-                                    TripGuard.Decision.RETRY -> throw TransportLost()
-                                    TripGuard.Decision.WAIT -> {
-                                        update { status = "Engine stopped · waiting up to $graceMinutes min" }
-                                    }
-                                    TripGuard.Decision.RESUMED -> {
-                                        update { status = "Recording · engine restarted" }
-                                    }
-                                    TripGuard.Decision.FINISH -> {
-                                        endReason = "Recording saved · engine off for $graceMinutes min"
-                                        autoStopped = true
-                                        events?.mark("Automatic stop")
-                                        stop.set(true)
-                                    }
-                                    else -> Unit
-                                }
-                            }
-                        }
-                        if (phone && consecutiveMisses >= 8) throw TransportLost()
-                        if (verify && raw == null && !stop.get()) initialSession?.failed(wire)
-                        if (raw == null) throw IOException(if (stop.get()) "Link interrupted" else "$wire timed out")
-                        return original
-                    }
-                    if (phoneOnly) {
-                        update { status = "Recording phone sensors" }
-                        events?.mark("Phone recording started")
-                        while (!stop.get()) {
-                            if (recorder?.available != true) {
-                                endReason = "Recording stopped · phone sensors unavailable"
-                                break
-                            }
-                            events?.drain(eventCsv)
-                            val size = parts.sumOf { it.length() }
-                            update { sessionBytes = size }
-                            if (logs.usableSpace < 32L * 1024 * 1024) {
-                                endReason = "Stopped · low storage"
-                                break
-                            }
-                            Thread.sleep(500)
-                        }
-                        events?.mark("Phone recording stopped")
-                        val end = SystemClock.elapsedRealtime()
-                        Transaction("SESSION",end,end,"",listOf(
-                            Reading("Outcome","Phone",endReason,"","status")
-                        ),clock.utc(end)).appendTo(writer,"stop")
-                    } else if (marked) {
-                        result = file.name + "\n" + parkedCapture(stop::get) {
-                            request(it, "parked", Long.MAX_VALUE)
-                        }
-                        events?.drain(eventCsv)
-                    } else if (run != null) {
-                        result = file.name + "\n" + run.capture(stop::get) { command ->
-                            request(command, run.stage, Long.MAX_VALUE)
-                        }
-                        val prior = history.getString("$baseline-file", null)
-                        if (prior != null) result += "\nComparison baseline · $prior"
-                        reports.mkdirs()
-                        File(reports, "$prefix.txt").writeText(result)
-                        if (share != null) File(reports, file.name).writeText(share.toString())
-                        if (run.finished && run.current.isNotEmpty()) {
-                            val values = run.current.map { "${it.key}=${it.value}" }.toSet()
-                            history.edit().putStringSet(baseline, values).putString("$baseline-file", file.name).apply()
-                        }
-                    } else if (phase != null) {
-                        val scan = parkedReport(phase == "before", advertised, candidates, stop::get) {
-                            request(it, phase, Long.MAX_VALUE)
-                        }
-                        scanComplete = scan.complete
-                        additional = scan.additional
-                        result = buildString {
-                            appendLine(file.name)
-                            appendLine(scannerInfo)
-                            if (phase == "after" && scan.complete && initialCycle != null &&
-                                initialCycle.drive.isNotEmpty() && !initialCycle.complete) {
-                                appendLine("Baseline · " + initialCycle.before)
-                                appendLine("Drive · " + initialCycle.drive)
-                                appendLine(compareScans(readReport(initialCycle.before, false), scan.text))
-                            }
-                            append(scan.text)
-                        }
-                    } else if (research!=null) {
-                        result = researchTrial(research,initialSession!!.pair,commands,stop::get,{ message ->
-                            update { if (!stopping) status=message }
-                        },{ text ->
-                            reports.mkdirs()
-                            File(reports,"$prefix.txt").writeText(text)
-                        }) { cmd,stage -> request(cmd,stage,Long.MAX_VALUE) }
-                    } else if (verify) {
-                        update { status = "Checking polling for 30 seconds" }
-                        result = verifyPolling(commands,initialSession!!,stop::get,SystemClock::elapsedRealtime) {
-                            request(it,"verify",Long.MAX_VALUE)
-                        }
-                        // A missing prompt throws above. Never send a reset into a stalled stream.
-                        transport.configure(false)
-                    } else if (optimizer!=null) {
-                        result=optimizer.run(commands,stop::get,{ message ->
-                            update { if (!stopping) status=message }
-                        },{ text ->
-                            reports.mkdirs()
-                            File(reports,"$prefix.txt").writeText(text)
-                        }) { cmd,stage -> request(cmd,stage,Long.MAX_VALUE) }
-                    } else if (lab != null) {
-                        lab.saveBenchmark = { text ->
-                            reports.mkdirs()
-                            File(reports, "$prefix.txt").writeText(text)
-                        }
-                        result = lab.run(commands,stop::get,{ message ->
-                            update { if (!stopping) status = message }
-                        },SystemClock::elapsedRealtime,::request)
-                    } else if (timed) {
-                        result = if (!request("010D", "parked", Long.MAX_VALUE).stationary())
-                            "Stopped · speed unavailable or vehicle moving"
-                        else benchmark(commands, stop::get, { message ->
-                            update { if (!stopping) status = message }
-                        }, ::request)
-                    } else {
-                        while (!stop.get()) {
-                            try {
-                                if (capture!=null) fullTrip(transport.commands,transport.session,capture,stop::get,
-                                    { message -> update { if (!stopping) status=message } },
-                                    SystemClock::elapsedRealtime,{ dashboardMetrics },additional.keys) { cmd,stage ->
-                                        request(cmd,stage,Long.MAX_VALUE)
-                                    }
-                                else recordTrip(transport.commands, compare, stop::get, { message ->
-                                    update { if (!stopping) status = message }
-                                }, SystemClock::elapsedRealtime, transport.session, { dashboardMetrics }, additional.keys, transport.memory, selectedResearch) { cmd, stage ->
-                                    request(cmd, stage, Long.MAX_VALUE)
-                                }
-                                transport.configure(false)
-                            } catch (_: TransportLost) {
-                                if (stop.get()) break
-                                referenceTimes.clear()
-                                approved?.gap()
-                                gaps++
-                                consecutiveMisses = 0
-                                events?.mark("Scanner gap")
-                                events?.drain(eventCsv)
-                                guard.gap()
-                                stream.gap()
-                                comparison?.gap()
-                                monitor?.gap()
-                                fuel?.gap()
-                                update { dropTransport(); window.clear(); live = emptyMap() }
-                                val next = if (diagnostic || !reconnectEnabled || ++consecutiveGaps > 3 ||
-                                    initialSession?.pair?.key == null) null else recover(stop)
-                                if (next == null) {
-                                    if (!stop.get()) endReason = when {
-                                        diagnostic -> "Diagnostic drive interrupted · partial recording saved"
-                                        !reconnectEnabled -> "Partial recording saved · reconnect disabled"
-                                        initialSession?.pair?.key == null -> "Partial recording saved · unverified vehicle identity"
-                                        else -> "Partial recording saved · scanner unavailable"
-                                    }
-                                    stop.set(true)
-                                    break
-                                }
-                                if (!sameRecordingSource(initialSession?.pair,next.session?.pair)) {
-                                    update { dropTransport() }
-                                    endReason = "Drive interrupted · vehicle and scanner could not be verified"
-                                    stop.set(true)
-                                    break
-                                }
-                                next.memory.rejected.addAll(transport.memory.rejected)
-                                transport = next
-                                events?.mark("Scanner reconnected")
-                                events?.drain(eventCsv)
-                                update {
-                                    reconnecting = false
-                                    if (!stopping) status = "Recording resumed"
-                                }
-                            }
-                        }
-                    }
-                }
-                if (!phoneOnly) transport.lease.release()
-                if (phone && performance!=null) runCatching {
-                    reports.mkdirs()
-                    File(reports,"$prefix.txt").writeText(options + "\n" + performance.report() + capture?.summary().orEmpty())
-                }.onFailure { update { storageError = true } }
-                if (test == null && (phase != null || timed)) {
-                    reports.mkdirs()
-                    File(reports, "$prefix.txt").writeText(result)
-                }
-                if (counts != null) {
-                    File(reports,"$prefix-commands.csv").writeText(counts.csv(false))
-                    if (share != null) File(reports,"$prefix-filtered-commands.csv").writeText(counts.csv(true))
-                }
-                bytes?.close()
-                pairs?.close()
-                recorder?.finish()
-                if (recorder?.failed == true) endReason += " · incomplete phone data"
-                runCatching { events?.drain(eventCsv) }.onFailure { endReason += " · incomplete event log" }
-                if (stats.isNotEmpty()) runCatching { sessionStore.saveStats(sessionName,stats) }
-                    .onFailure { update { storageError = true } }
-                captureEnd = clock.utc(SystemClock.elapsedRealtime())
-                closed = true
-                if (compress) {
-                    update { stopping = true; status = "Saving motion logs…" }
-                    for (part in parts.filter { it.isMotionLog() && it.isFile }) {
-                        if (!compressMotion(part, context.cacheDir)) endReason += " · kept ${part.nameWithoutExtension.substringAfterLast('-')} CSV"
-                    }
-                }
-                if (!phone) update {
-                    recording = false
-                    markedTest = false
-                    markerLog = null
-                    if (phase == "before" || phase == "after" || phase == "faults") {
-                        if (scanComplete) {
-                            if (phase == "before") saveCycle(DiagnosticCycle(file.name, additional = additional))
-                            else if (phase == "after" && initialCycle != null && initialCycle.drive.isNotEmpty() && !initialCycle.complete)
-                                saveCycle(initialCycle.copy(after = file.name))
-                        }
-                        latestSnapshot = result
-                        history.edit().putString("standardScan", result).apply()
-                    }
-                    stopping = false
-                    benchmarking = false
-                    diagnosing = false
-                    window.finishDiagnostics()
-                    resetPreview()
-                    if (phase != null) {
-                        lastDiagnostics = result
-                        history.edit().putString("diagnostics", result).apply()
-                    }
-                    if (timed) {
-                        lastBenchmark = "${file.name}\n\n$result"
-                        history.edit().putString("benchmark", lastBenchmark).apply()
-                    }
-                    status = when {
-                        run != null || marked -> result.substringAfter('\n').substringBefore('\n')
-                        phase != null -> if ("Stopped" in result) "Incomplete scan · Check parked status" else "Snapshot saved"
-                        timed -> result.lineSequence().firstOrNull().orEmpty()
-                        else -> endReason
-                    }
-                }
-            } catch (e: IOException) {
-                endReason = "Recording interrupted · ${e.message}"
-                update {
-                    val operation = if (timed) "Benchmark" else "Recording"
-                    disconnect("$operation interrupted: ${e.message}")
-                }
-            } catch (_: SecurityException) {
-                endReason = "Recording interrupted · permission lost"
-                update { disconnect("Access lost. Check Bluetooth permissions.") }
+                execution.execute(initial)
             } finally {
-                runCatching { eventFile?.let { events?.drain(it) } }
-                runCatching { bytes?.close() }
-                runCatching { pairs?.close() }
-                recorder?.close()
-                if (phone && !closed && sessionName.isNotEmpty()) {
-                    runCatching { recordings.repair(sessionName) }
-                        .onFailure { endReason += " · CSV recovery failed" }
-                }
-                if (batch.changed.isNotEmpty() && (scanComplete || timed || closed && (phone || test != null || marked))) {
-                    val key = initialSession?.pair?.key
-                    if (key != null) runCatching { store.save(key,batch) }.onFailure { update { storageError = true } }
-                    val snapshot = batch.snapshot()
-                    update {
-                        if (tuning === initialSession || key != null && tuning?.pair?.key == key) {
-                            for (id in batch.changed) {
-                                if (snapshot[id]?.outcome == "validated") {
-                                    polling.retired.remove(id)
-                                    polling.failures.remove(id)
-                                    polling.retry.remove(id)
-                                }
-                            }
-                            evidence = snapshot
-                            excluded = snapshot.filterValues { it.unsupported }.keys
-                        }
-                    }
-                }
-                val files = recordings.listFiles()
-                if (phone && serviceError) endReason = "Recording interrupted · background service stopped"
-                if (sessionName in files) runCatching {
-                    sessionStore.finish(sessionName,captureEnd ?: clock.utc(SystemClock.elapsedRealtime()),
-                        if (closed) endReason else "Interrupted",gaps,fuel)
-                    if (guided && closed && receivedDriveData && initialCycle != null)
-                        sessionStore.link(initialCycle.copy(drive=sessionName))
-                    if (phase == "after" && scanComplete && initialCycle != null && !initialCycle.complete)
-                        sessionStore.link(initialCycle.copy(after=sessionName))
-                }.onFailure { update { storageError = true } }
-                if (phone) {
-                    if (!closed && endReason == "Recording saved") endReason = "Recording interrupted · check saved files"
-                    if (capture!=null) endReason += " · " + capture.summary().lineSequence().first()
-                    if (gaps > 0) endReason += " · $gaps scanner gaps"
-                    val edit = history.edit().remove("openLog").putString("sessionResult", endReason)
-                    if (sessionName in files) edit.putString("result:$sessionName", if (phoneOnly) endReason else "$endReason · $misses/$attempts OBD requests missing")
-                    edit.commit()
-                }
-                main.post {
-                    recordings.publishFiles(files)
-                    if (phone && stopRequested === stop) {
-                        if (guided && closed && receivedDriveData && initialCycle != null &&
-                            sessionName in sessions && connection != null &&
-                            (connection === link || (initialSession?.pair?.key != null &&
-                                initialSession.pair.key == tuning?.pair?.key))) {
-                            saveCycle(initialCycle.copy(drive = sessionName))
-                        }
-                        reconnecting = false
-                        liveSession = false
-                        captureProgress = null
-                        window.endTrip()
-                        recovery = null
-                        recording = false
-                        stopping = false
-                        lastSession = endReason
-                        context.stopService(serviceIntent)
-                        markerLog = null
-                        if (autoStopped || !visible || !closed || connection == null || !ecuResponding) disconnect()
-                        else resetPreview()
-                        status = endReason
-                    }
-                }
+                update { completeCapture(execution) }
             }
         }
     }
 
-    fun stopRecording() {
-        if (!recording || stopping) return
-        stopping = true
-        stopRequested.set(true)
+    private fun completeCapture(run: CaptureExecution) {
+        val current = run.session
+        val config = current.options
+        val op = config.operation
+        val name = current.name
+        val cycleAtStart = config.initialCycle
+        recordings.publishFiles(run.files)
+        current.stopService()
+        dispatcher.complete(current)
+        recovery = null
+        captureProgress = null
+        if (!op.diagnostic) window.endTrip()
+        if (op.background) lastSession = current.endReason
+        status = current.endReason
+        val key = config.initialSession?.pair?.key
+        if (run.batch.changed.isNotEmpty() && (!current.partial || config.timed) &&
+            (tuning === config.initialSession || key != null && tuning?.pair?.key == key)) {
+            evidence = run.batch.snapshot()
+            excluded = evidence.filterValues { it.unsupported }.keys
+            for (id in run.batch.changed) if (evidence[id]?.outcome == "validated") {
+                polling.retired.remove(id)
+                polling.failures.remove(id)
+                polling.retry.remove(id)
+            }
+        }
+        if (!current.partial && name in sessions) {
+            if (run.driveComplete && cycleAtStart != null && connection != null) saveCycle(cycleAtStart.copy(drive = name))
+            if (config.scan != null) {
+                if (run.scanComplete) when (config.scan) {
+                    CaptureOperation.Scan.BEFORE -> saveCycle(DiagnosticCycle(name, additional = run.additional))
+                    CaptureOperation.Scan.AFTER -> if (cycleAtStart != null && cycleAtStart.drive.isNotEmpty() &&
+                        !cycleAtStart.complete) saveCycle(cycleAtStart.copy(after = name))
+                    else -> Unit
+                }
+                latestSnapshot = run.result
+                history.edit().putString("standardScan", run.result).apply()
+            }
+            if (!op.background) {
+                if (config.timed) {
+                    lastBenchmark = "$name\n\n${run.result}"
+                    history.edit().putString("benchmark", lastBenchmark).apply()
+                } else {
+                    lastDiagnostics = run.result
+                    history.edit().putString("diagnostics", lastDiagnostics).apply()
+                }
+                status = when {
+                    config.scan != null -> if (run.scanComplete) "Snapshot saved" else "Incomplete scan · Check parked status"
+                    config.timed -> run.result.lineSequence().firstOrNull().orEmpty()
+                    else -> run.result.substringAfter('\n').substringBefore('\n')
+                }
+            }
+        }
+        if (current.autoStopped || !visible || current.partial || !ecuResponding) {
+            disconnect()
+            status = current.endReason
+        } else resetPreview()
+    }
+
+    fun stopRecording() { session?.stopRecording() }
+
+    private fun cancelCapture() {
         recovery?.let {
             it.complete(null)
             recovery = null
@@ -1438,10 +868,10 @@ class AdapterLink(private val context: Context) {
         }
         status = "Finishing current request…"
         // Do not allow a blocked adapter write to hold a stopped trip open.
-        val owner = stopRequested
+        val owner = session
         val current = connection
         main.postDelayed({
-            if (current != null && connection === current && stopRequested === owner && stopping)
+            if (current != null && connection === current && session === owner && owner?.state == SessionState.STOPPING)
                 linkFailed("Scanner request cancelled")
         }, 3000)
     }
@@ -1495,9 +925,10 @@ class AdapterLink(private val context: Context) {
     }
 
     fun disconnect(message: String = "Disconnected") {
-        if (liveSession) {
+        if (recording) {
             stopRecording()
-            linkFailed(message)
+            dropTransport()
+            status = message
             return
         }
         val old = connection ?: return
@@ -1509,18 +940,11 @@ class AdapterLink(private val context: Context) {
         missingRpm = 0
         protocol = ""
         pollBusy = false
-        pendingStart = false
-        deferred = null
-        markedTest = false
-        markerLog = null
+        dispatcher.takePending()
+        rediscoveryPending = false
         preview = null
         window.clear()
         connection = null
-        diagnosing = false
-        benchmarking = false
-        stopRequested.set(true)
-        recording = false
-        stopping = false
         targets = emptyList()
         scanning = false
         active = false

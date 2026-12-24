@@ -159,7 +159,7 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
     val destinations = listOf("Home", "Dashboard", "Live data", "Recordings", "Vehicle") + if (BuildConfig.DIAGNOSTICS) listOf("Diagnostics") else emptyList()
     var startup by remember { mutableStateOf(prefs.getString("startup", "Home")?.let(::migrate)?.takeIf { it in destinations } ?: "Home") }
     var awake by remember { mutableStateOf(prefs.getBoolean("awake", true)) }
-    var screen by rememberSaveable { mutableStateOf(if (link.liveSession) "Live data" else startup) }
+    var screen by rememberSaveable { mutableStateOf(if (link.recording) link.taskScreen else startup) }
     var origin by rememberSaveable { mutableStateOf("Home") }
     var selectedRecording by rememberSaveable { mutableStateOf("") }
     var exportSequence by rememberSaveable { mutableStateOf(false) }
@@ -184,11 +184,15 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
     BackHandler(screen != "Home", onBack = home)
     val launch: (Destination) -> Unit = {
         when {
+            it == Destination.Recordings -> recordings()
+            link.diagnosticActive -> screen = "Diagnostics"
             it == Destination.Dashboard && (!link.recording || link.liveSession) && !link.pendingStart -> screen = "Dashboard"
             link.recording || link.pendingStart -> screen = link.taskScreen
-            it == Destination.Recordings -> recordings()
             else -> screen = it.title
         }
+    }
+    LaunchedEffect(link.diagnosticActive, screen) {
+        if (link.diagnosticActive && screen != "Diagnostics" && screen != "Recordings") screen = "Diagnostics"
     }
     key(screen) {
         if (screen == "Dashboard") {

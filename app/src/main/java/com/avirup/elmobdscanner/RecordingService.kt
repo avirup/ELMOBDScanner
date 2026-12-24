@@ -17,7 +17,7 @@ class ScannerApp : Application() {
 
 // The service and any recreated activities share exactly one scanner and writer.
 class RecordingService : Service() {
-    private val link get() = (application as ScannerApp).link
+    private val current get() = (application as ScannerApp).link.control
     private val handler = Handler(Looper.getMainLooper())
     private var lock: PowerManager.WakeLock? = null
     private val channel = "live-recording"
@@ -26,9 +26,10 @@ class RecordingService : Service() {
     private var listening = false
     private val radio = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (owner != link.serviceToken || !link.liveSession || link.phoneOnlySession) return
+            val session = current ?: return
+            if (owner != session.token || session.phoneOnly) return
             when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
-                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> link.radioOff()
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> session.radioOff()
             }
         }
     }
@@ -44,7 +45,7 @@ class RecordingService : Service() {
         return Notification.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_activity)
             .setContentTitle("Recording trip")
-            .setContentText(if (link.reconnecting) "Scanner interrupted · retrying" else link.captureProgress?.headline(SystemClock.elapsedRealtime()) ?: link.status)
+            .setContentText(current?.notification.orEmpty())
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, "Stop and save", stop).build())
             .build()
@@ -52,7 +53,7 @@ class RecordingService : Service() {
 
     private val refresh = object : Runnable {
         override fun run() {
-            if (!link.liveSession) {
+            if (current?.token != owner) {
                 stopSelf()
                 return
             }
@@ -62,25 +63,26 @@ class RecordingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!link.liveSession) {
+        val session = current
+        if (session == null) {
             stopSelf()
             return START_NOT_STICKY
         }
         if (intent?.action == "stop") {
-            if (intent.data?.lastPathSegment == link.serviceToken) link.stopRecording()
+            if (intent.data?.lastPathSegment == session.token) session.stopRecording()
             return START_NOT_STICKY
         }
-        if (intent?.getStringExtra("token") != link.serviceToken) return START_NOT_STICKY
-        if (owner == link.serviceToken && lock != null) return START_NOT_STICKY
-        owner = link.serviceToken
+        if (intent?.getStringExtra("token") != session.token) return START_NOT_STICKY
+        if (owner == session.token && lock != null) return START_NOT_STICKY
+        owner = session.token
         try {
             notifications.createNotificationChannel(NotificationChannel(channel, "Live recording",
                 NotificationManager.IMPORTANCE_LOW))
             if (Build.VERSION.SDK_INT >= 29) {
-                var type = if (!link.phoneOnlySession) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-                    else if (Build.VERSION.SDK_INT >= 34 && !link.gpsEnabled)
+                var type = if (!session.phoneOnly) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                    else if (Build.VERSION.SDK_INT >= 34 && !session.gps)
                         ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-                if (link.gpsEnabled && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+                if (session.gps && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
                     PackageManager.PERMISSION_GRANTED) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
                 startForeground(id, notification(), type)
             } else startForeground(id, notification())
@@ -93,7 +95,7 @@ class RecordingService : Service() {
                 PowerManager.PARTIAL_WAKE_LOCK, "ELMOBDScanner:recording").apply { acquire() }
             handler.postDelayed(refresh, 5000)
         } catch (_: RuntimeException) {
-            link.serviceFailed()
+            session.serviceFailed()
             stopSelf()
         }
         return START_NOT_STICKY
@@ -102,7 +104,7 @@ class RecordingService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(refresh)
         if (listening) unregisterReceiver(radio)
-        if (owner == link.serviceToken && link.liveSession && !link.stopping) link.serviceFailed()
+        current?.takeIf { owner == it.token && !it.stopping }?.serviceFailed()
         lock?.let { if (it.isHeld) it.release() }
         super.onDestroy()
     }

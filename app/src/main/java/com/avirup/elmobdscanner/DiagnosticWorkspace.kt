@@ -93,7 +93,7 @@ private fun DiagnosticOverview(link: AdapterLink, open: (String) -> Unit, run: (
     val next = cycle?.files?.size ?: 0
     val steps = listOf("Before drive", "Record drive", "After drive")
     val hints = listOf("Check vehicle identity, faults and available readings.",
-        "Start while parked. Stop and save in Live data when the drive ends.",
+        "Start while parked. Stop and save here when the drive ends.",
         "Park and scan again to compare faults, readiness and voltage.")
     SectionLabel("Diagnostic drive")
     if (ready) {
@@ -101,7 +101,6 @@ private fun DiagnosticOverview(link: AdapterLink, open: (String) -> Unit, run: (
         Text("${link.targets.size} readings · " + when {
             link.fullHyundai -> "Full Hyundai capture"
             link.eon && link.compareEon -> "Hyundai comparison"
-            link.tuning?.tune != null -> "Optimized polling"
             else -> "Default polling"
         }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     } else if (link.ecuResponding) Text("A speed reading is required for parked scans.")
@@ -201,7 +200,7 @@ private fun ExperimentalOverview(open: (String) -> Unit, run: (String) -> Unit) 
 private fun MarkerPad(link: AdapterLink) {
     var custom by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf(false) }
-    val signals = link.window.signals
+    val signals = link.diagnosticWindow.signals
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         for ((id, unit) in listOf("010C" to "rpm", "0142" to "V", "0105" to "°C")) {
             val n = signals[id]?.current?.toDoubleOrNull()
@@ -240,13 +239,22 @@ private fun ColumnScope.RunningTest(link: AdapterLink) {
     RecordingClock(link, link.markedTest)
     Text(link.taskTitle, style = MaterialTheme.typography.headlineSmall)
     Text("${link.requestCount} requests · ${link.status}", color = colors.onSurfaceVariant)
+    if (link.liveSession) TextButton(enabled = !link.stopping, onClick = { link.mark("") }) {
+        Text("Add marker · ${link.userMarkerCount}")
+    }
     if (!link.markedTest) LinearProgressIndicator(Modifier.fillMaxWidth())
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        link.captureProgress?.let {
+            Text(it.headline(android.os.SystemClock.elapsedRealtime()))
+            Text(it.details(), style = MaterialTheme.typography.bodySmall)
+        }
+        if (link.phoneStatus.isNotBlank()) Text(link.phoneStatus)
+        if (link.quality.isNotBlank()) Text(link.quality)
         if (link.markedTest) MarkerPad(link)
         else {
             SectionLabel("Recent replies")
-            for (tx in link.window.raw.take(10)) {
+            for (tx in link.diagnosticWindow.raw.take(10)) {
                 InfoRow(tx.command, tx.samples.firstOrNull()?.quality.orEmpty() + " · ${tx.endMs-tx.startMs} ms")
             }
         }
@@ -262,10 +270,11 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                                  showDrive: () -> Unit) {
     var candidates by rememberSaveable { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    var guided by rememberSaveable { mutableStateOf(false) }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        link.startDiagnosticDrive()
+        link.startDiagnosticDrive(guided)
     }
-    LaunchedEffect(link.liveSession) { if (link.liveSession) showDrive() }
+    LaunchedEffect(link.liveSession) { if (link.liveSession && !link.diagnosticActive) showDrive() }
     val sixOnly = 1 shl LabTest.Six.ordinal
     val standardTests = ((1 shl LabTest.entries.size)-1) and sixOnly.inv()
     var selectedTests by rememberSaveable { mutableIntStateOf(standardTests) }
@@ -296,7 +305,7 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
     if (link.pendingStart) Text("Waiting for scanner…")
     else if (link.recording) Column(Modifier.fillMaxSize().padding(top = 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) { RunningTest(link) }
-    else if (panel == "Raw replies") RawReplies(link.window, Modifier.fillMaxSize())
+    else if (panel == "Raw replies") RawReplies(link.diagnosticWindow, Modifier.fillMaxSize())
     else key(panel) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -401,10 +410,13 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                 "ECU research" -> {
                     FullCaptureSetting(link,!link.scanning)
                     TestRow("Targeted experiments","Choose manufacturer blocks and synchronized references") { open("Targeted experiments") }
-                    if (link.eon && !link.fullHyundai) ToggleRow("Compare Hyundai readings during trips", link.compareEon,
+                    if (link.eon && !link.fullHyundai) ToggleRow("Compare Hyundai readings on diagnostic drives", link.compareEon,
                         !link.scanning, link::toggleComparison)
                     else if (!link.fullHyundai) Text("Trip comparison requires a matching Eon calibration.")
                     if (!link.fullHyundai && link.eon && link.compareEon) Text("Comparison uses adaptive groups of up to three PIDs under the engine ECU address.")
+                    if (link.fullHyundai || link.eon && link.compareEon) {
+                        Button(enabled = ready, onClick = { run("Record research drive") }) { Text("Record research drive") }
+                    }
                     val trips = link.sessions.filter { it.startsWith("Eon-") && isTrip(it) }
                     if (trips.isNotEmpty()) {
                         SectionLabel("Experimental fuel models")
@@ -434,7 +446,7 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                     }
                 }
                 else -> {
-                    if (link.taskScreen == screen && link.requestCount > 0 && link.active && !link.scanning)
+                    if (link.taskScreen == screen && link.requestCount > 0 && !link.scanning)
                         Text(link.status, color = colors.primary)
                     DiagnosticOverview(link, open, run, review)
                 }
@@ -446,8 +458,8 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
         AlertDialog(onDismissRequest = { chosen = "" }, title = { Text(chosen) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (!ready) Text("Connect to the ECU from Home first.")
-                else if (chosen == "Record drive") {
-                    Text("Start while parked. Use the normal Live data controls to stop and save once parked again. Return here for the after-drive scan.")
+                else if (chosen == "Record drive" || chosen == "Record research drive") {
+                    Text("Start while parked. Dashboard and Live Data pause until you stop and save here or from the notification.")
                     Text(if (link.fullHyundai) "Full Hyundai capture" else if (link.eon && link.compareEon) "Hyundai comparison enabled" else "Automatic polling")
                     if (link.gpsEnabled) Text("This recording includes location data.")
                 } else {
@@ -483,12 +495,13 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
             val needsSpeed = chosen in setOf("Before drive", "After drive", "Record drive", "Fault scan")
             if (ready && (!needsSpeed || 13 in link.targets)) TextButton(enabled = !link.managingFiles, onClick = {
                 when (chosen) {
-                    "Record drive" -> {
+                    "Record drive", "Record research drive" -> {
+                        guided = chosen == "Record drive"
                         if (android.os.Build.VERSION.SDK_INT >= 33 &&
                             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
                             android.content.pm.PackageManager.PERMISSION_GRANTED)
                             notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                        else link.startDiagnosticDrive()
+                        else link.startDiagnosticDrive(guided)
                     }
                     "Before drive" -> link.startSnapshot(true, candidates)
                     "After drive" -> link.startSnapshot(false)
