@@ -2,6 +2,10 @@
 
 Start with [development status](docs/DEVELOPMENT_STATUS.md), [project context](docs/PROJECT_CONTEXT.md) and the [requirements index](docs/REQUIREMENTS.md). See [repository guidance](AGENTS.md) for handoffs and the [Alpha 30 plan](docs/alpha-30/README.md) for independent Diagnostics.
 
+**Alpha 30C intermediate build** — The app still displays Alpha 29. In Diagnostics, choose a guided or research drive while parked. GPS, accelerometer and gyroscope default off for each drive. GPS requires precise location. Selected motion streams target 100 Hz and use compressed sidecars. Raw replies are saved locally. Stop from the test screen or notification. Connection loss ends the run and retains partial evidence. Start a new run explicitly after reconnecting.
+
+Standalone comparison drives use the selected references and blocks after protocol, calibration and RPM checks. Guided drives include supported readings, adapter voltage and verified additional readings. Sampling benchmarks periodically recheck stationary speed. These checks consume time but do not count toward measured throughput. Missing or nonzero speed stops a parked test.
+
 **Alpha 29** — Start a standalone diagnostic drive in **Diagnostics → ECU research → Record research drive**. Start a guided drive from Diagnostics after Before drive. Both use a dedicated text view. Ordinary Record and auto-start ignore research selections. Earlier release notes below describe their respective builds.
 
 See the [Phase 4F implementation plan](docs/PHASE_4F_IMPLEMENTATION_PLAN.md) for updatable vehicle definitions, multi-drive validation, dashboard approvals and polling optimization.

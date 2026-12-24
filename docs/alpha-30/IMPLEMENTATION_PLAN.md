@@ -1,12 +1,12 @@
 # Alpha 30 implementation ledger
 
-Baseline Alpha 29. **30A reviewed and 30B implemented. 30C is next.** Batches 30C–30K remain pending. Follow [repository guidance](../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
+Baseline Alpha 29. **30A reviewed and 30B–30C implemented. 30D is next.** Batches 30D–30K remain pending. Follow [repository guidance](../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
 
 | Batch | Depends on | Scope and completion evidence | Status |
 |---|---|---|---|
 | 30A | Alpha 29 | [Journeys and T01 walkthrough](DIAGNOSTICS_UI.md#t01-walkthrough), [feature boundaries and defaults](REQUIREMENTS.md) | Complete · design only |
 | 30B | A | Controller and admission at b0237ce. [T02 and T04 evidence](ACCEPTANCE_CRITERIA.md#30b-verification) | Implemented · device checks open |
-| 30C | B | Independent execution and options. T03–T05 | Pending |
+| 30C | B | Independent execution and options at 1755b6c. [T03–T05 evidence](ACCEPTANCE_CRITERIA.md#30c-verification) | Implemented · device checks open |
 | 30D | C | Research database foundation. T06 | Pending |
 | 30E | D | Matching and safe shortlist. T07 | Pending |
 | 30F | E | Response classification and ranking. T08 | Pending |
@@ -24,11 +24,13 @@ Reviewed Alpha 29 at 00af46c against 273c8ee. Mapped Launcher, DiagnosticWorkspa
 
 Implemented in b0237ce. DiagnosticsController.kt owns diagnostic actions, selection, cycle restoration and updates, progress and saved results. OperationDispatcher.kt and CaptureOperation.kt share one reservation for capture and explicit rediscovery. AdapterLink.kt supplies current prerequisites, drains preview and starts admitted work. DiagnosticWorkspace.kt, Launcher.kt and LiveData.kt use the controller with existing layouts. Busy and unavailable starts now report reasons.
 
-Both debug builds and focused JVM checks passed. See [verification limits](ACCEPTANCE_CRITERIA.md#30b-verification). Transport, scripts, session finalization, files and product decisions are unchanged. Continue with 30C. Keep hardware checks open.
+Both debug builds and focused JVM checks passed. See [verification limits](ACCEPTANCE_CRITERIA.md#30b-verification). Transport, scripts, session finalization, files and product decisions are unchanged. Hardware checks remain open.
 
 ## 30C · Independent diagnostic acquisition
 
-Inventory CaptureExecution, CapturePipeline, RecordingSession, RecordingWriter, PhoneRecorder and ScannerConnection. First freeze per-operation options and separate ordinary preferences. Then isolate guided, comparison and full-drive execution from normal scheduling. Share storage and transport utilities. Verify [handoff and cleanup](ARCHITECTURE.md) for failure, late completion and repeated stop before changing the UI.
+Implemented in 1755b6c. CaptureOperation.kt, DiagnosticsController.kt, OperationDispatcher.kt and DiagnosticWorkspace.kt snapshot the drive mode, selected research and optional phone streams. AdapterLink.kt supplies vehicle capabilities and the existing lease. CaptureExecution.kt and CapturePipeline.kt separate ordinary recovery and diagnostic execution. DiagnosticDrive.kt, FullCapture.kt, EonComparison.kt and Research.kt separate the request schedules. Benchmark.kt accounts for periodic stationary checks.
+
+Reviewed RecordingSession, RecordingWriter, PhoneRecorder and ScannerConnection. Their token, file, sensor and lease lifecycles remain shared. No schema or product decision changed. Both builds and [focused checks](ACCEPTANCE_CRITERIA.md#30c-verification) passed. Keep device checks open and continue with 30D.
 
 ## 30D · Local storage
 

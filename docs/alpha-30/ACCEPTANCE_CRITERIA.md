@@ -35,3 +35,15 @@ A temporary JVM harness exercised the dispatcher, controller, capture option and
 | T04 | Repeated controller and session Stop calls signalled cancellation once. Repeated finalization closed each writer once. A stale completion could not clear a newer session. | Rotate, background and return during a diagnostic drive. Test notification Stop, sensor shutdown, settings restoration and preview resumption after release. |
 
 The harness also exercised quick scan isolation, partial drive rejection, guided restore and reference cleanup. No physical scanner traffic, Android service lifecycle or real recording files were tested.
+
+## 30C verification
+
+Source 1755b6c. Gradle 8.9, JDK 17, Android SDK 35, debug builds offline with diagnostics disabled and then enabled. The default APK retains version code 29. The checks below used simulated transactions. No phone, scanner or vehicle was attached.
+
+| Check | Observed | Remaining trial |
+|---|---|---|
+| T03 | A temporary Kotlin harness ran guided, comparison and full schedules. A comparison configured for 2101 and 0105 issued only that block and reference after setup and before restore. Nonmatching calibration suppressed manufacturer reads. The controller copied queued selections, excluded ordinary cached readings and enabled only the selected gyroscope. GPS without precise permission was refused. | Vary widgets, ordinary logging options and automation on Android. Check actual traffic and sidecars, permission denial, text results and sensor rates. |
+| T04 | The same harness exercised the dispatcher, controller and RecordingSession with Android, storage and transport stand-ins. Nine simulated sessions produced nine releases and report callbacks. Repeated Stop and finalization, stale completion and 23 expected denials passed. | Rotate, background, reopen and use notification Stop. Verify one file set, sensor shutdown and clean preview only after lease release. |
+| T05 | Simulated transport loss ended both research drive modes without another command. Failed restore marked the simulated session partial. A separate JVM check against compiled app classes stopped parked scans on motion, NO DATA, a responder change and ambiguous responders. It also checked rejected group fallback and 50 guided requests including a verified extra. | Test unplug, lost prompt, rejected settings restoration and stationary interlocks on hardware. Inspect saved evidence, baseline retention and clean reconnection. |
+
+The sampling benchmark checks stationary speed approximately every three seconds between requests. Guard rows use the guard stage. Guard time stays in the timed window and guard reads earn no throughput credit. Account for this when comparing to earlier builds.

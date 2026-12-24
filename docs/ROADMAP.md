@@ -4,7 +4,7 @@
 |---|---|---|
 | Alpha 26 and Phase 4 | Survey, data logging, benchmarks, definitions and evidence workflows | Historical baseline. Consult the [context](PROJECT_CONTEXT.md) and source for individual features |
 | Alpha 27–29 | Extract completed storage, scanner transport and active capture | Implemented, field validation open |
-| Alpha 30 | Independent Diagnostics, consolidated UI and local research database foundation | [30B controller implemented](alpha-30/IMPLEMENTATION_PLAN.md). Next is 30C independent acquisition |
+| Alpha 30 | Independent Diagnostics, consolidated UI and local research database foundation | [30C independent acquisition implemented](alpha-30/IMPLEMENTATION_PLAN.md). Next is 30D local storage |
 | Alpha 31 | Consolidate measurement processing and eligibility | Proposed |
 | Alpha 32 | Progressive discovery, generic identity and capability matching | Proposed. Preserve the Alpha 30 diagnostic matching boundary |
 | Alpha 33 | Persistent ordinary scheduler across preview and recording | Proposed |
