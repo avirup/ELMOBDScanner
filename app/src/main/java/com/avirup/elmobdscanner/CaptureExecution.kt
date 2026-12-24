@@ -14,6 +14,19 @@ internal class CaptureExecution(
     private val demand: () -> Set<String>
 ) {
     private val config = session.options
+    private val pending = ArrayList<Attempt>(256)
+    private var offset = 0L
+    private fun flushAttempts() {
+        if (pending.isEmpty()) return
+        try {
+            session.sessionStore.appendAttempts(session.name,offset,pending)
+            offset += pending.size
+        } catch (_: android.database.SQLException) {
+            batch.record = null
+            feedback.storageError()
+        } finally { pending.clear() }
+    }
+
     private val capture = if (config.full) FullCapture(feedback.progress) else null
     private val baseline = "previous-${config.test?.name}"
     private var pipeline: CapturePipeline? = null
@@ -56,7 +69,24 @@ internal class CaptureExecution(
                     if (useEon || test != null) add(Definitions.eon)
                     knowledge?.let { add(it.catalogue) }
                 }
-                sessionStore.begin(name,clock.origin,initialSession?.pair,description,packages,fuel?.config)
+                val origin = when (operation) {
+                    is CaptureOperation.Optimize -> "optimizer"
+                    CaptureOperation.Trip -> "ordinary"
+                    CaptureOperation.Phone -> "phone"
+                    else -> "diagnostic"
+                }
+                val configuration = listOf("v1",initialSession?.tune?.encode() ?: "default",
+                    compress,description).joinToString("|")
+                val plan = listOf(commands.joinToString(","),selectedResearch.blocks.joinToString(","),
+                    selectedResearch.references.joinToString(","),additional.toSortedMap(),
+                    (operation as? CaptureOperation.Optimize)?.extended,
+                    scan,operation.label).joinToString("|")
+                sessionStore.begin(name,clock.origin,pair,description,packages,fuel?.config,origin,
+                    operation.title,configuration,plan)
+                if (BuildConfig.DIAGNOSTICS) batch.record = {
+                    pending.add(it)
+                    if (pending.size >= 256) flushAttempts()
+                }
             }.onFailure { feedback.storageError() }
             val main = output.open(phoneOnly, description, if (operation.background) cachedReadings else emptyList(), fuel)
             val comparison = if (research != null || compare && retainRaw ||
@@ -95,7 +125,8 @@ internal class CaptureExecution(
             if (capture != null) endReason += " · " + capture.summary().lineSequence().first()
             if (gaps > 0) endReason += " · $gaps scanner gaps"
             val key = config.initialSession?.pair?.key
-            if (key != null && batch.changed.isNotEmpty() && !partial)
+            flushAttempts()
+            if (config.operation == CaptureOperation.Trip && key != null && batch.changed.isNotEmpty() && !partial)
                 runCatching { store.save(key,batch) }.onFailure { feedback.storageError() }
             files = recordings.listFiles()
             // Promote only after settings restoration and all writer/report closes succeeded.

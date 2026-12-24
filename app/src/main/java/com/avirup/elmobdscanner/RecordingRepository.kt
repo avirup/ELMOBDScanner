@@ -30,6 +30,13 @@ internal class RecordingRepository(private val context: Context) {
 
     private val recoveryIndex = CompletableFuture.runAsync { sessionStore.recover() }
 
+    init {
+        recoveryIndex.thenRunAsync { sessionStore.reconcileResearch() }.exceptionally {
+            main.post { exportStatus = "Research index incomplete · restart to retry" }
+            null
+        }
+    }
+
     fun awaitIndexRecovery() { recoveryIndex.join() }
 
     fun listFiles() = logs.list()?.sortedDescending().orEmpty()

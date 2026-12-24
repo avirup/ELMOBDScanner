@@ -113,7 +113,7 @@ internal class CapturePipeline(
             } else if (stage=="hyundai-live" && original.usableBlock()) {
                 selectedResearch.refs(wire,commands).mapNotNull(referenceTimes::get).maxOrNull()?.let { performance?.reference(end-it) }
             }
-            if (BuildConfig.DIAGNOSTICS && optimizer==null && research==null && (stage != "setup" || wire.startsWith("ATSH"))) batch.observe(original)
+            if (BuildConfig.DIAGNOSTICS && (stage != "setup" || wire.startsWith("ATSH"))) batch.observe(original,stage)
             // A malformed group belongs to the wire request only. It is
             // not a missing RPM sample or a failure of every member.
             if (fast && stage=="live" && members(wire).size > 1 && !original.received) {
@@ -124,7 +124,7 @@ internal class CapturePipeline(
                 misses++
                 feedback.count()
                 if (raw == null) {
-                    if (!compare && !stop.get()) transport.session?.failed(wire)
+                    if (!operation.diagnostic && !compare && !stop.get()) transport.session?.failed(wire)
                     throw TransportLost()
                 }
                 return original
@@ -202,7 +202,7 @@ internal class CapturePipeline(
                 if (index == 0) feedback.count()
                 if (operation.diagnostic || stage == "live") feedback.sample(transaction, derived)
                 if (phone && raw == null) {
-                    if (fast && !compare && !stop.get() && stage != "diagnostic-live") transport.session?.failed(wire)
+                    if (!operation.diagnostic && fast && !compare && !stop.get() && stage != "diagnostic-live") transport.session?.failed(wire)
                     throw TransportLost()
                 }
                 if (phone && command == "010D" && stage == "live")

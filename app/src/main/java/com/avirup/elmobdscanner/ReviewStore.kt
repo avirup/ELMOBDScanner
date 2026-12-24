@@ -71,7 +71,7 @@ internal fun SessionStore.review(vehicle: String, field: KnowledgeField): FieldR
         FROM assessments a JOIN sessions s ON s.name=a.session WHERE s.vehicle=? AND a.field=?
         ORDER BY s.started""",arrayOf(vehicle,field.key)).use { c ->
         buildList {
-            while (c.moveToNext()) add(Observation(c.getString(0),c.getString(1),c.getInt(2)==1,
+            while (c.moveToNext()) if (File(directory,c.getString(0)).isFile) add(Observation(c.getString(0),c.getString(1),c.getInt(2)==1,
                 c.getInt(3)==1,reviewJson.fromJson(c.getString(4),Assessment::class.java)))
         }
     }
@@ -85,12 +85,12 @@ internal fun SessionStore.review(vehicle: String, field: KnowledgeField): FieldR
         decisions.map { it.first+" · "+it.second })
 }
 
-internal fun SessionStore.decide(vehicle: String, field: KnowledgeField, decision: Decision) {
+internal fun SessionStore.decide(vehicle: String, field: KnowledgeField, decision: Decision, reason: String? = null) {
     val current=review(vehicle,field)
     require(decision!=Decision.Approve || current.missing.isEmpty()) { "Evidence incomplete" }
-    writableDatabase.execSQL("INSERT INTO reviews(vehicle,field,decision,recorded,evidence) VALUES(?,?,?,?,?)",
+    writableDatabase.execSQL("INSERT INTO reviews(vehicle,field,decision,recorded,evidence,reason) VALUES(?,?,?,?,?,?)",
         arrayOf(vehicle,field.key,decision.name,System.currentTimeMillis(),
-            current.independent.joinToString(",") { it.fingerprint }))
+            current.independent.joinToString(",") { it.fingerprint },reason))
 }
 
 internal fun SessionStore.assess(pkg: VehicleKnowledge, selected: List<ResearchRide>, held: String?): String {

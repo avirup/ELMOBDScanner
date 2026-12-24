@@ -2,14 +2,14 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-Baseline Alpha 29. **30A reviewed and 30B–30C implemented. 30D is next.** Batches 30D–30K remain pending. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
+Baseline Alpha 29. **30A reviewed and 30B–30D implemented. 30E is next.** Batches 30E–30K remain pending. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
 
 | Batch | Depends on | Scope and completion evidence | Status |
 |---|---|---|---|
 | 30A | Alpha 29 | [Journeys and T01 walkthrough](DIAGNOSTICS_UI.md#t01-walkthrough), [feature boundaries and defaults](REQUIREMENTS.md) | Complete · design only |
 | 30B | A | Controller and admission at b0237ce. [T02 and T04 evidence](ACCEPTANCE_CRITERIA.md#30b-verification) | Implemented · device checks open |
 | 30C | B | Independent execution and options at 1755b6c. [T03–T05 evidence](ACCEPTANCE_CRITERIA.md#30c-verification) | Implemented · device checks open |
-| 30D | C | Research database foundation. T06 | Pending |
+| 30D | C | Research database foundation. T06 | Implemented, device checks open |
 | 30E | D | Matching and safe shortlist. T07 | Pending |
 | 30F | E | Response classification and ranking. T08 | Pending |
 | 30G | B–F | Consolidated workspace and guided flow. T01, T04, T09 | Pending |
@@ -37,6 +37,8 @@ Reviewed RecordingSession, RecordingWriter, PhoneRecorder and ScannerConnection.
 ## 30D · Local storage
 
 First document actual keys and migration fixtures for CapabilityStore, SessionStore and knowledge and review storage. Then add [research records](RESEARCH_DATABASE.md), scoped indexes and restartable linking using the [migration gates](MIGRATION.md). Prove existing history, exports and rollback before new discovery writes. No binary conversion.
+
+See the [inventory and T06 evidence](STORAGE_INVENTORY.md). Sessions v4 and capabilities v3 are additive. B2 and the persistence part of B1 are addressed. Keep discovery writes gated on device recovery, export and rollback checks.
 
 ## 30E · Vehicle matching
 

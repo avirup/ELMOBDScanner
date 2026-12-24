@@ -1,6 +1,6 @@
 # Status, bugs and refactors
 
-This document says where the project stands, what is wrong, and what I suggest cleaning up. It describes the source at `1755b6c` (Alpha 30C, 24 December 2026).
+This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Storage status reflects 30D.
 
 See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](TECHNICAL_DECISIONS.md).
 
@@ -8,8 +8,8 @@ See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](T
 
 | Item | State |
 |---|---|
-| Latest code | Alpha 30C on `work`. The app still reports `0.1.0-alpha29`, code 29 |
-| Next batch | [30D, local research database](archive/alpha-30/IMPLEMENTATION_PLAN.md#30d--local-storage). List existing database keys, recording links and migration samples before changing storage |
+| Latest code | Alpha 30D on `work`. The app still reports `0.1.0-alpha29`, code 29 |
+| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes. 30E covers vehicle matching |
 | Normal build | Compiles |
 | Diagnostics-disabled build | Compiles |
 | Android lint | Fails with 10 errors and 22 warnings ([B11](#smaller-bugs)) |
@@ -29,8 +29,8 @@ None has been checked on a phone or car. "Fix with" is the batch that reaches th
 
 | ID | Problem | Impact | Sure | Fix with | Size |
 |---|---|---|---|---|---|
-| B1 | One failed group slows polling permanently | High | Reproduced | 30D for storage, Alpha 33 for the schedule | Small |
-| B2 | A diagnostic drive can slow later trips | High | Read | 30D | Small |
+| B1 | One failed group slows polling permanently | High | Storage fixed | Alpha 33 for the schedule | Small |
+| B2 | A diagnostic drive can slow later trips | High | Fixed in code | Verify on device | Small |
 | B3 | Some valid CAN replies are rejected during discovery | High for other cars | Reproduced | 30E | Small |
 | B4 | Fault codes are decoded on CAN cars only | High for older cars | Reproduced | 30F | Medium |
 | B5 | Approved readings never reach the dashboard | Medium | Read | Alpha 31 | Medium |
@@ -39,7 +39,7 @@ None has been checked on a phone or car. "Fix with" is the batch that reaches th
 
 ### B1. One failed group slows polling permanently
 
-When one combined request such as `010C0D0B` fails once, the app never uses that group again with that car and adapter, including on later trips.
+Before 30D, when one combined request such as `010C0D0B` fails once, the app never used that group again with that car and adapter, including on later trips.
 
 | Simulated 200 ms triple and 170 ms single | RPM updates | All readings |
 |---|---|---|
@@ -47,16 +47,17 @@ When one combined request such as `010C0D0B` fails once, the app never uses that
 | After one lost reply | 2.05 per second | 8.3 per second |
 | Next two trips, no failures | 2.05 per second | 8.3 per second |
 
-- **Cause:** `TuneSession.failed()` rejects on the first failure (`Adaptive.kt:101`). The result is saved, and `PollMemory.restore()` rejects the group again on the next connection.
-- **Workaround:** a successful **Optimize polling** run clears groups in its plan. **Restore default polling** does not clear them, although its name suggests it should.
+- **30D:** Rejection lasts for the connection. It leaves the stored plan intact and Restore defaults clears it. The first failure still triggers immediate fallback.
+- **Original cause:** `TuneSession.failed()` rejects on the first failure (`Adaptive.kt:101`). The result is saved, and `PollMemory.restore()` rejects the group again on the next connection.
+- **Old workaround:** a successful **Optimize polling** run clears groups in its plan. **Restore default polling** does not clear them, although its name suggests it should.
 - **Suggestion:** reject after three failures in a row. Never carry a rejection from a single failure into the next connection. Make **Restore default polling** clear rejections too.
 - **Done when:** one lost reply leaves later trips at full speed, and a group that always fails still falls back.
 
 ### B2. A diagnostic drive can slow later trips
 
-30C gave diagnostic drives their own schedule, but their request results still go into the same saved record (`CapturePipeline.kt:116`). If a group's last result in a completed diagnostic drive was a failure, B1 then applies it to ordinary trips.
+30C gave diagnostic drives their own schedule, but their request results went into the same saved record (`CapturePipeline.kt:116`). If a group's last result in a completed diagnostic drive was a failure, B1 then applies it to ordinary trips.
 
-- **Suggestion:** store the source of each result, and let ordinary polling ignore diagnostic ones. 30D changes this storage anyway.
+- **30D:** Only completed ordinary trips update polling summaries and live exclusions. Legacy summaries remain visible separately. Verified optimizer plans retain their own save path.
 - **Done when:** a failed group in a diagnostic drive does not change the next ordinary trip.
 
 ### B3. Some valid CAN replies are rejected during discovery
@@ -161,7 +162,7 @@ These remain open. The steps are in the [acceptance matrix](archive/alpha-30/ACC
 These follow the order you chose.
 
 1. Fix B6 on its own, before anyone else installs the app.
-2. Start 30D, and include B2 and the storage half of B1.
+2. Verify T06 and B1/B2 on a device.
 3. Do checks 1 to 4 on the phone before 30G rebuilds the Diagnostics screens. Problems found later will be harder to trace.
 4. Fix B3 with the vehicle matching work in 30E.
 

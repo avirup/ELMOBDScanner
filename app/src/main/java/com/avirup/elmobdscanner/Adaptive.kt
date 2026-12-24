@@ -104,7 +104,7 @@ internal class TuneSession(val pair: Pairing, initial: Tune?, private val persis
         val old = tune
         if (members(cmd).size > 1) {
             memory.rejected += cmd
-            if (old != null && cmd in old.costs) save(old.copy(costs=old.costs - cmd))
+            // Group fallback lasts for this connection. Keep the verified plan intact.
         } else if (old != null && old.strategy != Strategy.Standard) {
             // A single failing under a timing/addressing override warrants a reset.
             save(null)
@@ -126,8 +126,6 @@ internal class PollMemory {
     fun restore(records: Map<String,Evidence>) {
         for ((cmd,e) in records) {
             if (cmd in measurements && cmd !in criticalPids && e.unsupported) retired += cmd
-            if (cmd.startsWith("01") && members(cmd).size > 1 &&
-                e.outcome in setOf("timeout","negative reply","no data","unverified")) rejected += cmd.withoutCount()
         }
     }
 

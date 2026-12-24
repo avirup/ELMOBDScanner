@@ -8,7 +8,8 @@ import java.time.Instant
 
 // The immutable primary CSV name is the session key. All sidecars share its stem.
 // Files remain independently recoverable even if the secondary index is lost.
-internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "sessions.db", null, 3) {
+internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "sessions.db", null, 4) {
+    val directory = java.io.File(context.filesDir,"sessions")
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE catalogues(id INTEGER PRIMARY KEY, manifest TEXT NOT NULL UNIQUE)")
         db.execSQL("""CREATE TABLE sessions(
@@ -18,14 +19,17 @@ internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "sessi
             baseline TEXT, followup TEXT, gaps INTEGER, air_seconds REAL, injector_seconds REAL)""")
         createKnowledgeTables(db)
         createReviewTables(db)
+        createResearchTables(db)
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createKnowledgeTables(db)
         if (oldVersion < 3) createReviewTables(db)
+        if (oldVersion < 4) createResearchTables(db)
     }
 
     fun begin(name: String, start: Instant, pair: Pairing?, options: String,
-              packages: List<DefinitionPackage>, config: FuelConfig?) {
+              packages: List<DefinitionPackage>, config: FuelConfig?, origin: String,
+              workload: String, configuration: String, plan: String) = writableDatabase.atomic {
         val versions = packages.joinToString(";") { pkg ->
             pkg.id + "@" + pkg.version + "=" + pkg.definitions.joinToString(",") {
                 it.request + "/" + it.id + "@" + it.version
@@ -51,6 +55,8 @@ internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "sessi
             put("fuel",config?.encode())
             put("calibration_state",config?.status)
         })
+        db.execSQL("INSERT INTO runs VALUES(?,?,?,?,?,?,1)",arrayOf(name,origin,workload,configuration,
+            plan,if (pair?.vehicleId == null) "provisional" else "identified"))
     }
 
     fun finish(name: String, end: Instant, outcome: String, gaps: Int, fuel: FuelEngine?) {

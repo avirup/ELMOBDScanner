@@ -54,6 +54,7 @@ internal fun SessionStore.selectPackage(pkg: VehicleKnowledge, install: Boolean,
         if (install) {
             pkg.checkUpdate(installed())
             db.execSQL("INSERT INTO packages VALUES(?,?,?,?,0)",arrayOf(pkg.id,pkg.version,pkg.target,pkg.json))
+            db.indexSources(pkg)
         }
         if (enable) db.execSQL("UPDATE packages SET active=0 WHERE target=?",arrayOf(pkg.target))
         db.compileStatement("UPDATE packages SET active=? WHERE id=? AND version=? AND target=?").use {
@@ -100,7 +101,8 @@ internal fun SessionStore.saveStats(name: String, stats: Map<String,FieldStats>)
 internal fun SessionStore.fieldHistory(vehicleId: String): Map<String,String> = readableDatabase.rawQuery(
     """SELECT field,count(*),sum(good),sum(failed),min(low),max(high)
        FROM field_stats JOIN sessions ON sessions.name=field_stats.session
-       WHERE sessions.vehicle=? GROUP BY field""",arrayOf(vehicleId)).use {
+       LEFT JOIN runs ON runs.session=sessions.name
+       WHERE sessions.vehicle=? AND coalesce(runs.available,1)=1 GROUP BY field""",arrayOf(vehicleId)).use {
     buildMap {
         while (it.moveToNext()) {
             val range = if (it.isNull(4)) "" else " · " + it.getString(4) + "–" + it.getString(5)

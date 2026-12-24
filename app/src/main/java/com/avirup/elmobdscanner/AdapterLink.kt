@@ -86,6 +86,7 @@ class AdapterLink(private val context: Context) {
     internal val sessionStore = recordings.sessionStore
     private val store = CapabilityStore(context.applicationContext)
     private var storageError by mutableStateOf(false)
+    private var legacyEvidence by mutableStateOf(emptyMap<String,Evidence>())
     private var evidence by mutableStateOf(emptyMap<String,Evidence>())
     private var excluded by mutableStateOf(emptySet<String>())
     private val noData = mutableMapOf<String,Int>()
@@ -127,7 +128,12 @@ class AdapterLink(private val context: Context) {
         calculated.values.filter { catalogue.keys.containsAll(it.dependencies) }.forEach {
             appendLine("${it.label} · ${it.formula}")
         }
-        appendLine("Request history")
+        if (legacyEvidence.isNotEmpty()) {
+            appendLine("Earlier request summaries · source unknown")
+            for ((cmd,e) in legacyEvidence.toSortedMap())
+                appendLine("$cmd · ${e.outcome} · ${e.successes}/${e.checks}")
+        }
+        appendLine("Ordinary request history")
         appendLine("Last result · successful checks / total · mean and maximum latency")
         for ((cmd,e) in evidence.toSortedMap()) {
             val state = if (cmd in excluded) "unavailable" else e.outcome
@@ -139,6 +145,8 @@ class AdapterLink(private val context: Context) {
     internal fun forgetTuning() {
         if (!recording && !pendingStart && !pollBusy && !scanning) {
             tuning?.save(null)
+            polling.rejected.clear()
+            tuning?.memory?.rejected?.clear()
             status = "Default polling restored"
             resetPreview()
         }
@@ -398,6 +406,9 @@ class AdapterLink(private val context: Context) {
                 val prior = if (pair != null && BuildConfig.DIAGNOSTICS) runCatching {
                     store.connect(pair,ids)
                 }.onFailure { failed = true }.getOrNull().orEmpty() else emptyMap()
+                val legacy = if (BuildConfig.DIAGNOSTICS && pair?.key != null)
+                    runCatching { store.legacySummaries(pair.key) }.onFailure { failed = true }
+                        .getOrNull().orEmpty() else emptyMap()
                 val session = pair?.let {
                     runCatching { makeSession(it,ids) }.getOrElse { _ ->
                         failed = true
@@ -413,6 +424,7 @@ class AdapterLink(private val context: Context) {
                     window.clear()
                     storageError = failed
                     polling = memory
+                    legacyEvidence = legacy
                     evidence = prior
                     noData.clear()
                     excluded = prior.filterValues { it.unsupported }.keys
@@ -720,7 +732,8 @@ class AdapterLink(private val context: Context) {
             storageError = { update { storageError = true } }
         )
         val initial = lease?.let { Acquisition(it, config.commands, config.initialSession, config.initialMemory) }
-        val execution = CaptureExecution(current, feedback, fuel, Observations(config.initialSession?.pair?.ecu, evidence),
+        val execution = CaptureExecution(current, feedback, fuel, Observations(config.initialSession?.pair?.ecu,
+            if (config.operation == CaptureOperation.Trip) evidence else emptyMap()),
             store, ::recover) { dashboardMetrics }
         thread(name = "ELM-capture") {
             try {
@@ -744,7 +757,7 @@ class AdapterLink(private val context: Context) {
         if (op.background) lastSession = current.endReason
         status = current.endReason
         val key = config.initialSession?.pair?.key
-        if (run.batch.changed.isNotEmpty() && !current.partial &&
+        if (op == CaptureOperation.Trip && run.batch.changed.isNotEmpty() && !current.partial &&
             (tuning === config.initialSession || tuning?.pair === config.initialSession?.pair ||
                 key != null && tuning?.pair?.key == key)) {
             evidence = run.batch.snapshot()

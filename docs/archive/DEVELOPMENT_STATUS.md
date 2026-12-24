@@ -2,7 +2,7 @@
 
 > **Archived.** Kept for history. Start with the [current documents](README.md).
 
-**Resume here.** Alpha 30C source [1755b6c](https://github.com/avirup/ELMOBDScanner/commit/1755b6c) follows 30B on work. This intermediate build retains version code 29 and version name 0.1.0-alpha29. Check live refs before editing.
+**Resume here.** Alpha 30D builds on the following baseline. Alpha 30C source [1755b6c](https://github.com/avirup/ELMOBDScanner/commit/1755b6c) follows 30B on work. This intermediate build retains version code 29 and version name 0.1.0-alpha29. Check live refs before editing.
 
 The [implemented architecture](ARCHITECTURE.md) describes the current boundaries. [Revision 5](CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md) and [Alpha 30 requirements](alpha-30/REQUIREMENTS.md) still govern behaviour. No release or merge policy has been agreed.
 
@@ -16,7 +16,7 @@ The [implemented architecture](ARCHITECTURE.md) describes the current boundaries
 
 Alpha 29 handoff reported a successful debug build, signing certificate match to Alpha 28 and simulated checks for duplicate stop/finalization and grouped CSV output. These were temporary checks with stand-ins. No current device or throughput results are asserted.
 
-**Next action** — [30D local storage](alpha-30/IMPLEMENTATION_PLAN.md#30d--local-storage). Inventory existing database keys, recording links and migration fixtures before changing storage. Preserve old files and verify T06 recovery and rollback. See [known issues](KNOWN_ISSUES.md).
+**Next action** — [30D local storage](alpha-30/IMPLEMENTATION_PLAN.md#30d--local-storage). [Inventory and host checks](alpha-30/STORAGE_INVENTORY.md) complete. Verify T06 recovery, export and rollback on Android before new discovery writes. See [known issues](KNOWN_ISSUES.md).
 
 Resume prompt for a new chat
 
