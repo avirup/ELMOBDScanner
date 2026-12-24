@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-**State:** planned for [30H](IMPLEMENTATION_PLAN.md#30h--vehicle-files-and-experiment-engine), not built. Decisions [022 to 028](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The owner approved the matching levels and request limits below on 24 December 2026.
+**State:** planned for [30H](IMPLEMENTATION_PLAN.md#30h--vehicle-files-and-experiment-engine), not built. Decisions [022 to 029](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The owner approved the matching levels and request limits below on 24 December 2026.
 
 ## Goal
 
@@ -122,11 +122,11 @@ A file cannot help if the car has no usable OBD connection, needs a session chan
 | Part | Rules |
 |---|---|
 | `covers` | For searching and display only. It never allows a request |
-| `match` | At most 64 entries. See [Matching a car](#matching-a-car) |
+| `match` | At most 64 entries. An empty list marks a [draft](#the-nexon-petrol-file). See [Matching a car](#matching-a-car) |
 | `vehicle` | Suggestions only. The driver confirms them in the vehicle profile |
 | `modules` | At most 16. Physical addresses only, never a broadcast address |
 | `requests` | At most 256. `length` may be left out for an unmapped block, which is then stored as raw bytes. `private` keeps the reply off the screen and out of filtered exports |
-| `fields` | At most 1,000, counting each repeated item. Values up to 32 bits, or text up to 64 bytes. Fixed scaling only |
+| `fields` | At most 1,000, counting each repeated item. A status value that is not listed in `states` is shown as unknown with its number, never as Off. Values up to 32 bits, or text up to 64 bytes. Fixed scaling only |
 | `tests` | At most 32. Modes are `once`, `compare`, `markers` and `drive`. `repeat` is 1 to 3 |
 | Whole file | 512 KiB, no scripts, formulas, adapter commands or links |
 
@@ -168,14 +168,54 @@ A file from someone else is still a risk, because a read can upset a poorly desi
 
 One file is active for each car. If two files match, the better level wins. If they are equal, the driver chooses.
 
-## The Eon file
+## First two files
 
-Create `vehicles/hyundai/eon-d-lite-2012.json` in 30H1 from the tables in the code. Use one folder for each make. The same layout can serve an [online catalogue](VEHICLE_CATALOGUE.md) later.
+Planned for 30H1 ([decision 029](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026)). Neither file exists yet. Both go in a `vehicles` folder with one folder for each make. The same layout can serve an [online catalogue](VEHICLE_CATALOGUE.md) later.
 
-- Include requests with a recorded reply on the Eon. Take the evidence from [Eon blocks and polling](../EON_BLOCKS_AND_POLLING.md) and [Eon findings](../EON_FINDINGS.md). List anything left out in the file's `notes`.
-- Keep the OBDb attribution and CC BY-SA 4.0 licence with the file.
+| | Hyundai Eon | Tata Nexon petrol |
+|---|---|---|
+| File | `vehicles/hyundai/eon-0.8-petrol.json` | `vehicles/tata/nexon-1.2-petrol.json` |
+| Starting point | Recordings from the owner's car | Nothing recorded yet |
+| Match | Known protocol, address and calibration | Unknown until a Nexon is paired |
+| Manufacturer requests | Ten engine blocks that answered | None until a reliable source is found |
+| State after 30H1 | Complete, ready to test | Draft |
+
+### The Eon file
+
+Take everything from the code tables and the recorded evidence in [Eon blocks and polling](../EON_BLOCKS_AND_POLLING.md) and [Eon findings](../EON_FINDINGS.md).
+
+| Part | Contents |
+|---|---|
+| Match | CAN 11-bit, reply `7E8`, calibration `GSHA-CI48FS04500`. A second entry allows the confirmed path for another 0.8 petrol Eon, with `2101` at 38 bytes as its first check |
+| Vehicle values | Petrol, 814 cc, three cylinders, and the fuel values the app uses now |
+| Useful blocks | `2101`, `2102`, `2103`, `2104`, `2110`, `2111`, `2112` |
+| Read once | `2114`, which never changed, plus `2105` and `2113`, which were always blank |
+| Other reads | The ten `1A` identification reads that answered, marked private, and the older fault count `1800FF00` |
+| Fields with strong evidence | Engine speed, manifold pressure, coolant, intake air, throttle and road speed. These get a shared name |
+| Experimental fields | Supply voltage, idle target, AC, fan, gear candidate, closed throttle, high beam and three raw injection counts. These get no shared name |
+| Tests | Block comparison, labelled switch test, full drive capture and identification |
+
+- **Leave out** the cluster, body, climate, steering and brake modules, all service `22` reads and the other blocks. None gave a usable reply on this car. Name them in the file's `notes`.
+- **Leave out** fields already judged wrong: two voltage fields, oil temperature, the downstream oxygen sensor, and every field of `2105`, `2113` and `2114`. Raw bytes are still recorded.
+- Keep the existing OBDb attribution and CC BY-SA 4.0 licence, because the present tables are adapted from it. Add no new outside data.
 - Leave out the registration number, VIN and vehicle identifier.
 - Before removing the tables, decode the same sample replies with the code and with the file. Values, units and rejected replies must agree. Explain every difference.
+
+### The Nexon petrol file
+
+The Nexon proves that a second real car works without new app code. Even without this file, the app pairs with it and shows standard readings.
+
+1. **Pair a Nexon** with the generic questions. Keep the protocol, reply address, calibration and supported readings.
+2. **Write the draft** with the car's description and suggested engine values. Published sources give a three-cylinder 1.2 turbo petrol of 1,198 or 1,199 cc. Confirm the size from the registration certificate.
+3. **Fill in the match** from step 1. Do not copy it from the Eon or another Tata.
+4. **Add a manufacturer request** only when a source names it for this engine and its terms allow use, such as workshop documents. A short search in December 2026 found none. Never guess or scan addresses.
+5. **Test each request** while parked, then compare its fields with standard readings. Every field starts as experimental.
+
+- **Covers** the turbo petrol from 2017. Diesel, CNG and electric Nexons need their own files.
+- Model years and gearboxes may use different software. Add their calibrations as they are seen. Make a separate file if the block layouts differ.
+- The air-based fuel estimate has only been tried on the Eon, which has no turbo. Treat it as unproven on the Nexon.
+
+**Draft files.** A file with an empty `match` list is a draft. The app can show its description and suggest engine values, but it never matches a car and cannot start a test.
 
 ## What goes away
 

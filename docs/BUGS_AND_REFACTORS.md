@@ -160,6 +160,6 @@ These follow the order you chose.
 2. Verify T06 and B1/B2 on a device.
 3. Do checks 1 to 4 on the phone. They have not been done, and 30G has since rebuilt the Diagnostics screens. If a check fails, compare with the 30F build to see which batch caused it.
 4. Walk through the [30G checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) with one real before, drive and after session.
-5. Check T07 on a second adapter and a different car, and T08 on the car. Record the Eon results you want to compare with. Then start 30H1.
+5. Check T07 on a second adapter and a different car, ideally a petrol Nexon so its [vehicle file](archive/alpha-30/VEHICLE_FILES.md#the-nexon-petrol-file) can be filled in, and T08 on the car. Record the Eon results you want to compare with. Then start 30H1.
 
 **After each batch:** update this file with what was fixed, what was actually checked, what remains open and the next action. Move fixed bugs to "Already fixed" with the batch name.
