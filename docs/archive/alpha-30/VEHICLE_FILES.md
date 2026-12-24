@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-**State:** the format, checks, matching, import and first two files were built in [30H1](IMPLEMENTATION_PLAN.md#30h1--vehicle-file-format). [30H2](IMPLEMENTATION_PLAN.md#30h2--one-test-runner) reads the listed blocks in tests the driver starts. Decisions [022 to 031](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The owner approved the matching levels and request limits below on 24 December 2026.
+**State:** the format, checks, matching, import and first two files were built in [30H1](IMPLEMENTATION_PLAN.md#30h1--vehicle-file-format). [30H2](IMPLEMENTATION_PLAN.md#30h2--one-test-runner) reads the listed blocks in tests the driver starts. [30H3](IMPLEMENTATION_PLAN.md#30h3--remove-vehicle-knowledge-and-start-clean) removed all vehicle details from the app's code. Decisions [022 to 031](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The owner approved the matching levels and request limits below on 24 December 2026.
 
 ## Goal
 
@@ -42,7 +42,7 @@ A missing, removed or refused file never affects steps 1 and 2. If a file is imp
 | Reply layouts | One fixed layout | Variants, repeated records, text and "no data" values |
 | Tests | None | Defined in the file |
 
-Format 1 files are not accepted after 30H3. There is no converter in the app.
+Format 1 files are not accepted since 30H3. There is no converter in the app.
 
 ## One format for every vehicle
 

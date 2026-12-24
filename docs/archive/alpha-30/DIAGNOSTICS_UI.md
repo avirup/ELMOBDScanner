@@ -75,7 +75,9 @@ Pages are listed in DiagnosticPages.kt. Back returns to the page that opened the
 | Research review, Vehicle knowledge, research targets, experimental fuel models | ECU research |
 | Last benchmark | One page, linked from Polling optimization and the block editor |
 
-**Changed in 30H2** — **Blocks and references** is now the block browser for the connected car's vehicle file. The full Hyundai capture, surveys, markers, Eon comparison, engine and other modules moved to **ECU research → Earlier Eon tests** until 30H3.
+**Changed in 30H2** — **Blocks and references** is now the block browser for the connected car's vehicle file. The full Hyundai capture, surveys, markers, Eon comparison, engine and other modules moved to **ECU research → Earlier Eon tests**.
+
+**Changed in 30H3** — Earlier Eon tests, the Hyundai capture and comparison switches, research targets and Vehicle knowledge are gone. The remaining section is **Evidence and vehicle files**. Three parked surveys (standard readings, emissions, identification) are under **Vehicle capabilities** for any car.
 
 **Before Start** — Every test shows its purpose, vehicle, preparation, stopping rule, saved data and exclusions. Start is disabled with a reason when the test cannot run. Closing the confirmation starts nothing.
 

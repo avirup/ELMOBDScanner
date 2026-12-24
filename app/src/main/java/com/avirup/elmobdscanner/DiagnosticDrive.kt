@@ -1,7 +1,5 @@
 package com.avirup.elmobdscanner
 
-import java.io.IOException
-
 // A bounded rotation over the test's frozen references. Alternate critical and
 // supporting groups. A rejected group falls back to singles for this run only.
 internal class DiagnosticSchedule(commands: List<String>, grouped: Boolean) {
@@ -57,65 +55,22 @@ internal class DiagnosticSchedule(commands: List<String>, grouped: Boolean) {
     }
 }
 
-internal fun runDiagnosticDrive(commands: List<String>, pair: Pairing?, compare: Boolean,
-    research: ResearchPlan, additional: Set<String>, capture: FullCapture?,
-    stopped: () -> Boolean, status: (String) -> Unit, now: () -> Long,
-    request: (String, String) -> Transaction) {
-    val poll = DiagnosticSchedule(commands, pair != null)
-    if (capture != null) {
-        runFullDiagnosticDrive(commands, pair, capture, stopped, status, now, poll, additional, request)
-        return
-    }
-    val budget = ResearchBudget(research, commands)
-    var addressed = false
-    fun setup(cmd: String) = request(cmd,"setup").samples.singleOrNull()?.value
-    fun restore() {
-        if (addressed && setup("ATSH7DF") != "OK") throw IOException("Restore failed. Rediscover.")
-        addressed = false
-    }
-    try {
-        if (compare && !stopped() && setup("ATDPN") in setOf("6","A6") && !stopped()) {
-            val cal = request("0904","setup").samples.singleOrNull { it.source == "7E8" }
-            if (cal?.value == Definitions.EON_CAL && !stopped()) {
-                addressed = true
-                if (setup("ATSH7E0") != "OK" || (!stopped() &&
-                        request("010C","live").samples.none { it.source == "7E8" && it.quality == "valid" })) restore()
-            }
+// Standard readings for the whole drive. Readings verified by the scan before it are added
+// every few seconds and dropped at the first missing reply.
+internal fun runDiagnosticDrive(commands: List<String>, grouped: Boolean, additional: Set<String>,
+    stopped: () -> Boolean, status: (String) -> Unit, now: () -> Long, request: (String, String) -> Transaction) {
+    val poll = DiagnosticSchedule(commands, grouped)
+    status("Recording · guided OBD")
+    val extra = ArrayDeque(additional.filterNot { it in commands })
+    var nextExtra = now() + 3000
+    while (!stopped()) {
+        val cmd = poll.next(now())
+        if (cmd == null) { Thread.sleep(100); continue }
+        poll.accept(request(cmd,"live"))
+        if (!stopped() && extra.isNotEmpty() && now() >= nextExtra) {
+            val id = extra.removeFirst()
+            if (request(id,"diagnostic-live").received) extra.addLast(id)
+            nextExtra = now() + 3000
         }
-        status(when {
-            addressed -> "Recording · standard + Hyundai"
-            compare -> "Recording · standard only (comparison unavailable)"
-            else -> "Recording · guided OBD"
-        })
-        val extra = ArrayDeque(additional.filterNot { it in commands })
-        var nextExtra = now() + 3000
-        fun standard(cmd: String): Transaction {
-            val tx = request(cmd,"live")
-            poll.accept(tx)
-            if (addressed) budget.observe(tx)
-            return tx
-        }
-        while (!stopped()) {
-            val cmd = poll.next(now())
-            if (cmd == null) { Thread.sleep(100); continue }
-            val reading = standard(cmd)
-            if (!stopped() && extra.isNotEmpty() && now() >= nextExtra) {
-                val id = extra.removeFirst()
-                val result = request(id, "diagnostic-live")
-                if (result.received) extra.addLast(id)
-                nextExtra = now() + 3000
-            }
-            if (!addressed || stopped() || !reading.received) continue
-            val (block,ref) = budget.slot(now()) ?: continue
-            if (ref!=null && !standard(ref).received) continue
-            if (stopped()) break
-            budget.accept(request(block,"hyundai-live"))
-        }
-    } catch (e: TransportLost) {
-        // A new socket is reset by discovery. Never send another command on a lost prompt.
-        addressed = false
-        throw e
-    } finally {
-        restore()
     }
 }

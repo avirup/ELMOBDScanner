@@ -30,7 +30,7 @@ import java.io.File
 private fun DriveEvents(file: File) {
     var open by rememberSaveable(file.name) { mutableStateOf(false) }
     TestRow("Events and statistics",
-        "Engine · voltage · AC and cooling fan", open) { open = !open }
+        "Engine and voltage", open) { open = !open }
     if (!open) return
     val report by produceState<Result<RecordedSeries>?>(null, file) {
         value = withContext(Dispatchers.IO) { runCatching { loadSeries(file, false) } }
@@ -41,7 +41,7 @@ private fun DriveEvents(file: File) {
         return
     }
     data.summary.forEach { (label, result) -> InfoRow(label, result) }
-    Text("ECU voltage dips are samples below 12.6 V while running. AC and radiator fan estimates use only covered 2104 intervals. Short cycles can be missed.",
+    Text("ECU voltage dips are samples below 12.6 V while running.",
         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     SectionLabel("Events · time from start")
     if (data.events.isEmpty()) Text("No events detected")
@@ -57,7 +57,7 @@ private fun TripDetails(name: String) {
     val context = LocalContext.current
     val metrics by produceState<List<Pair<String,String>>?>(null, name) {
         value = withContext(Dispatchers.IO) {
-            runCatching { tripSummary(File(context.filesDir, "sessions/$name")) }.getOrDefault(emptyList())
+            runCatching { tripSummary(File(context.filesDir, "$RECORDINGS/$name")) }.getOrDefault(emptyList())
         }
     }
     val data = metrics
@@ -86,13 +86,15 @@ private fun TripDetails(name: String) {
     }
 }
 
+internal const val DISCOVERY_FILE = "OBD-discovery.txt"
+
 @Composable
 private fun DiscoveryArchive(link: AdapterLink) {
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) {
         it?.let(link::exportScan)
     }
     Text("Includes scanner details. Opening Files disconnects Bluetooth.", style = MaterialTheme.typography.bodySmall)
-    Action("Export discovery") { save.launch("Eon-discovery.txt") }
+    Action("Export discovery") { save.launch(DISCOVERY_FILE) }
     Text(link.scanExportStatus)
     ReportText(link.saved)
 }
@@ -336,7 +338,7 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
             metadata?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             if (isTrip(name)) TripDetails(name)
             else r.duration?.let { InfoRow("Recorded span", it) }
-            if ((isTrip(name) && !name.startsWith("Phone-")) || "-hyundai-" in name || isVehicleTest(name) || name.endsWith("-benchmark.csv")) {
+            if ((isTrip(name) && !isPhoneTrip(name)) || isSurvey(name) || isVehicleTest(name) || name.endsWith("-benchmark.csv")) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = { tool = "Graphs" }, modifier = Modifier.weight(1f)) { Text("Graphs") }
                     OutlinedButton(onClick = { tool = "Compare" }, modifier = Modifier.weight(1f)) { Text("Compare") }
@@ -359,10 +361,10 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
                 exporting = true
             }
             TestRow("Driver notes", notes(name).ifBlank { "Add a note" }) { editing = true }
-            if (isTrip(name) || "-hyundai-Markers" in name || "Z-test-Markers" in name) DriveEvents(r.parts.first().file)
+            if (isTrip(name) || "Z-test-Markers" in name) DriveEvents(r.parts.first().file)
             if (isTrip(name)) {
-                if (name.startsWith("Eon-")) FuelReview(r.parts.first().file)
-                if (!name.startsWith("Phone-")) TripAnalysis(link, name, garage.factor)
+                if (!isPhoneTrip(name)) FuelReview(r.parts.first().file)
+                if (!isPhoneTrip(name)) TripAnalysis(link, garage, name)
                 var raw by rememberSaveable { mutableStateOf(false) }
                 TextButton(onClick = { raw = !raw }) { Text(if (raw) "Hide raw CSV" else "Preview raw CSV") }
                 if (raw) {
@@ -373,7 +375,7 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
                 }
             } else {
                 Results(link, name)
-                if ("-hyundai-" !in name && !isVehicleTest(name) && !name.endsWith("-benchmark.csv")) {
+                if (!isSurvey(name) && !isVehicleTest(name) && !name.endsWith("-benchmark.csv")) {
                     TestRow("View recorded signals") { tool = "Graphs" }
                     TestRow("Compare readings") { tool = "Compare" }
                 }
@@ -413,7 +415,7 @@ private fun RecordingExport(link: AdapterLink, steps: List<Recording>, title: St
             Text(title, style = MaterialTheme.typography.headlineSmall)
             Text(stamp(recording.name), color = colors.onSurfaceVariant)
             if (!grouped && recording.limited.isNotEmpty()) {
-                ToggleRow(if (isVehicleTest(recording.name)) "Omit private reads" else "Omit VIN, serial and tester requests", filtered, !link.managingFiles) {
+                ToggleRow("Omit private reads", filtered, !link.managingFiles) {
                     filtered = it
                     select(listOf(recording.name))
                 }

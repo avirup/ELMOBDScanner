@@ -76,7 +76,7 @@ internal fun BlockReply.readings(request: ReadRequest): List<Reading> {
         val raw = v.state == ValueState.Good && v.field.confidence == "E"
         Reading(v.label,from,v.shown,v.field.unit,if (raw) "unscaled" else v.state.quality)
     }
-    return rows.ifEmpty { listOf(Reading(request.name,from,payload,"hex","unscaled")) }
+    return rows.ifEmpty { standardRecords(request.read,payload,from) ?: listOf(Reading(request.name,from,payload,"hex","unscaled")) }
 }
 
 // Readable tables beside the main recording. Private replies are never written here.

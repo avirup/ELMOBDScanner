@@ -12,13 +12,16 @@ import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import kotlin.concurrent.thread
 
+internal const val RECORDINGS = "recordings"
+internal const val REPORTS = "reports"
+
 // Active writers share these paths and the index. Publish their file list only after close.
 internal class RecordingRepository(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val history = context.getSharedPreferences("discovery", Context.MODE_PRIVATE)
     val sessionStore = SessionStore(context)
-    val reports = File(context.filesDir, "diagnostic-reports")
-    val logs = File(context.filesDir, "sessions")
+    val reports = File(context.filesDir, REPORTS)
+    val logs = File(context.filesDir, RECORDINGS)
     var sessions by mutableStateOf(listFiles())
         private set
     var exportStatus by mutableStateOf("")
@@ -37,6 +40,38 @@ internal class RecordingRepository(private val context: Context) {
         }
     }
 
+    // From before Alpha 30H3. Null once the driver has deleted them, and on a new installation.
+    private val old = OldFiles(context)
+    var oldFiles by mutableStateOf(old.size())
+        private set
+    var oldStatus by mutableStateOf("")
+        private set
+
+    private fun handleOld(start: String, done: String, failed: String, finished: () -> Unit = {}, work: () -> Unit) {
+        if (managingFiles) return
+        managingFiles = true
+        oldStatus = start
+        thread(name = "Old-files") {
+            val result = runCatching(work)
+            val left = old.size()
+            main.post {
+                managingFiles = false
+                oldFiles = left
+                oldStatus = if (result.isSuccess) done else failed
+                finished()
+            }
+        }
+    }
+    fun saveOld(destination: Uri) = handleOld("Saving…","Saved as one ZIP. The old files are still on this phone.",
+        "The ZIP is incomplete. Try again or choose another location.") {
+        val output = context.contentResolver.openOutputStream(destination) ?: throw IOException()
+        output.use(old::save)
+    }
+    fun deleteOld(finished: (Set<String>) -> Unit) {
+        val gone = old.names() - sessions.toSet()
+        handleOld("Deleting…","","Some old files could not be deleted. Try again.",{ finished(gone) }) { old.delete(gone) }
+    }
+
     fun awaitIndexRecovery() { recoveryIndex.join() }
 
     fun listFiles() = logs.list()?.sortedDescending().orEmpty()
@@ -48,6 +83,8 @@ internal class RecordingRepository(private val context: Context) {
     fun repair(name: String) = recoverRecording(logs, reports, name)
 
     fun recoverInterrupted(report: (String) -> Unit) {
+        // An old recording that was interrupted stays as it is.
+        history.getString("openLog", null)?.takeIf(old::holds)?.let { history.edit().remove("openLog").commit() }
         history.getString("openLog", null)?.let { name ->
             managingFiles = true
             report("Checking interrupted recording…")
@@ -117,7 +154,7 @@ internal class RecordingRepository(private val context: Context) {
         }.getOrDefault("No saved summary. Open the raw CSV for captured replies.")
     }
 
-    fun canFilter(name: String) = ("-hyundai-All" in name || isVehicleTest(name)) && name in sessions && File(reports, name).isFile
+    fun canFilter(name: String) = (isSurvey(name) || isVehicleTest(name)) && name in sessions && File(reports, name).isFile
 
     fun exportParts(name: String, filtered: Boolean = false): List<File> {
         if (name !in sessions || (filtered && !canFilter(name))) return emptyList()
@@ -133,7 +170,7 @@ internal class RecordingRepository(private val context: Context) {
                 }
             }
             File(reports, "$base.txt").takeIf { it.isFile }?.let { add(it) }
-            for (kind in listOf("events", "blocks", "pairs", if (filtered) "filtered-commands" else "commands"))
+            for (kind in listOf("events", "blocks", "pairs"))
                 File(reports, "$base-$kind.csv").takeIf { it.isFile }?.let { add(it) }
         }
     }

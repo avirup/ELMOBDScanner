@@ -51,9 +51,6 @@ class AdapterLink(context: Context) {
     internal val tuning: TuneSession? get() = discovery.tuning
     internal val selectable get() = discovery.selectable
     internal val match get() = discovery.match
-    internal val parkedPlan get() = discovery.parkedPlan
-    internal val eon get() = discovery.eon
-    internal fun parkedScope() = discovery.parkedScope()
     internal fun capabilityReport() = discovery.capabilityReport()
     internal fun forgetTuning() = discovery.forgetTuning(bluetooth, preview)
     fun retryDiscovery() = discovery.retryDiscovery(bluetooth, preview)
@@ -111,6 +108,19 @@ class AdapterLink(context: Context) {
     internal val sessionStore = recordings.sessionStore
     val managingFiles get() = recordings.managingFiles
 
+    // Files from before Alpha 30H3. Null when there are none.
+    internal val oldFiles get() = recordings.oldFiles
+    internal val oldStatus get() = recordings.oldStatus
+    internal fun saveOldFiles(destination: Uri) {
+        if (!recording && !pendingStart) recordings.saveOld(destination)
+    }
+    internal fun deleteOldFiles() {
+        if (!recording && !pendingStart) recordings.deleteOld { gone ->
+            vehicles.recordingsRemoved(gone)
+            diagnostics.filesRemoved(gone,gone)
+        }
+    }
+
     fun exportScan(destination: Uri) = recordings.exportScan(saved, destination)
 
     internal fun recordingResult(name: String) = recordings.recordingResult(name)
@@ -133,7 +143,6 @@ class AdapterLink(context: Context) {
             return
         }
         recordings.deleteRecordings(names, motionOnly) { completed, removed ->
-            discovery.filesRemoved(removed)
             if (!motionOnly) vehicles.recordingsRemoved(completed)
             diagnostics.filesRemoved(removed, if (motionOnly) emptySet() else completed)
             done(completed)

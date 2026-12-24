@@ -421,10 +421,3 @@ internal fun RawReplies(window: LiveWindow, modifier: Modifier) {
         }
     }
 }
-
-@Composable
-internal fun FullCaptureSetting(link: AdapterLink, enabled: Boolean) {
-    ToggleRow("Full Hyundai capture",link.diagnostics.fullHyundai,enabled,link.diagnostics::setFullCapture)
-    if (link.diagnostics.fullHyundai) Text("Eon only · raw replies on. Start while parked. Wait for 8/8 recent and the two blank probes. If identity fails, only standard OBD is recorded.",
-        style=MaterialTheme.typography.bodySmall)
-}

@@ -42,6 +42,7 @@ internal class RecordingSession(
     val output = RecordingWriter(recordings.logs, recordings.reports, clock, options)
     val history = context.getSharedPreferences("discovery", Context.MODE_PRIVATE)
     val sessionStore = recordings.sessionStore
+    val profile = context.profileId()
     val stop = AtomicBoolean()
     private val finishing = AtomicBoolean()
     var state by mutableStateOf(SessionState.STARTING)

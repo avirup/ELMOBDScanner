@@ -17,7 +17,7 @@ These choices work today but carry a cost. You have already ruled on the first t
 | 2 | **Research features come before everyday fixes** (016) | The slow-polling bug affects normal trips but would wait until Alpha 33 | Fix the storage half of it in 30D, which already changes that storage. See [B1](BUGS_AND_REFACTORS.md#b1-one-failed-group-slows-polling-permanently) |
 | 3 | **Clean car-specific defaults from the code only** (018) | Old commits keep earlier values | Accept it knowingly, or make the repository private. Editing history gets harder as copies spread |
 | 4 | **One failure rejects a group permanently** | Cheap adapters drop replies at random. Revision 5 asks for a fallback after *repeated* failures | Reject after three failures in a row, and retry on a later connection |
-| 5 | **Hyundai knowledge sits inside general code** | Decision 002 says the engine is generic, yet 29 of the 68 source files mention the Eon. Some are only names, but calibration checks and field tables are not | Settled by decision 022. Vehicle data leaves the app in 30H |
+| 5 | **Hyundai knowledge sat inside general code** | Decision 002 says the engine is generic, yet 29 of the 68 source files mentioned the Eon | Settled by decision 022 and done in 30H3. No source file names a car |
 | 6 | **One entry point for screens and the recording service** | Connection, discovery, preview and recording used to share one large file | Decision 032 implemented in 30H1b. Each now has its own controller |
 | 7 | **All 68 source files share one package** | Nothing stops a screen from calling the transport directly | Split into packages when a batch already moves the files. The one separate Gradle module, `vehicle-files`, exists so the build can check vehicle files with the app's own code |
 | 8 | **Two polling schedules, preview and recording** | Learned timing and sample age are lost at the handover | Alpha 33 already covers this |
@@ -34,15 +34,15 @@ These choices work today but carry a cost. You have already ruled on the first t
 |---|---|---|
 | 014 | Three current documents replace the overlapping set. Old files move to [`docs/archive`](archive/README.md) | Update these three files at each batch. The archive is reference material |
 | 015 | Keep no automated tests or CI in the repository | Checks stay manual and per batch. Risk: a regression in decoding or polling is found on the road, or not noticed |
-| 016 | Keep the current Alpha 30 to 34 order. Fix each bug when its area is reached | 30H2 is implemented. 30H3 is next, with 30H revised by decisions 022 to 032. [Each bug](BUGS_AND_REFACTORS.md#bugs) names the batch that reaches it |
+| 016 | Keep the current Alpha 30 to 34 order. Fix each bug when its area is reached | 30H3 is implemented. 30H4 is next, with 30H revised by decisions 022 to 032. [Each bug](BUGS_AND_REFACTORS.md#bugs) names the batch that reaches it |
 | 017 | Your approval is enough to use a vehicle-specific reading as a fallback | The evidence checks must pass first. The reading must be labelled and used only when the standard one is missing. Replaces the publication rule in Revision 5 §3.3 and backend report §10 |
-| 018 | Remove car-specific profile defaults from the source, without rewriting Git history | A small fix, not yet made ([B6](BUGS_AND_REFACTORS.md#b6-the-vehicle-profile-has-a-car-specific-default)) |
+| 018 | Remove car-specific profile defaults from the source, without rewriting Git history | Done in 30H3 |
 | 019 | Build for you first and others later | The design stays generic. Distribution and pricing stay open |
 | 020 | For a car without a VIN, ask the driver to confirm it once | Settings may then be remembered for that car, adapter and matching ECU details, marked as user-confirmed. Replaces the session-only rule |
 | 021 | Support several cars, planned with Alpha 32 | One profile until then. Decision 031 brings this forward to 30H4 |
 | 022 | The app contains nothing specific to one vehicle | The vehicle file format is redesigned to carry what the code holds today. See [vehicle files](archive/alpha-30/VEHICLE_FILES.md) |
 | 023 | The Eon becomes a separate file that you import | It is kept in the repository as data, apart from the code. Decision 030 replaces the part about not packing it in the app |
-| 024 | Breaking compatibility is acceptable, with a clean start | 30H3 cannot open older recordings, research, approvals or polling plans. It offers a ZIP of the old files before deleting them |
+| 024 | Breaking compatibility is acceptable, with a clean start | Done in 30H3, which cannot open older recordings, research, approvals or polling plans. It offers a ZIP of the old files before deleting them |
 | 025 | One vehicle file format for every car. Online files come later | The format covers other protocols, modules and car types. No network work in Alpha 30, so the app keeps having no internet permission. A [design note](archive/alpha-30/VEHICLE_CATALOGUE.md) is kept for later |
 | 026 | A vehicle file may make the app send read requests | Only within the [fixed request limits](archive/alpha-30/VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send). Replaces the rule that files can never add a request |
 | 027 | Every car is paired with generic questions first. A vehicle file is an optional second step for more ECU blocks | Standard features never depend on a file. See [the order](archive/alpha-30/VEHICLE_FILES.md#from-pairing-to-extra-readings) |
@@ -52,7 +52,7 @@ These choices work today but carry a cost. You have already ruled on the first t
 | 031 | The vehicle name on Home opens one list of all supported vehicles. Your own car is one of them: a global vehicle file plus a local profile with your details, such as the vehicle number | Personal details never go into a vehicle file. The app warns if the connected vehicle looks different. Several cars move from Alpha 32 to 30H4. See [choosing a vehicle](archive/alpha-30/VEHICLE_SELECTION.md) |
 | 032 | Finish the `AdapterLink` refactor between 30H1 and 30H2 | Structure only, with no change in behaviour. Faster discovery and the shared polling schedule stay in Alpha 32 and 33. See [30H1b](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h1b--finish-the-adapterlink-refactor) |
 
-Decisions 029 and 030 were built in 30H1, along with the format for 025 and the matching for 028. 30H1b implemented 032. 30H2 implemented 026 and 028, and 020 for vehicle files only. The rest of 017, 020 to 025, 027 and 031 remains open.
+Decisions 029 and 030 were built in 30H1, along with the format for 025 and the matching for 028. 30H1b implemented 032. 30H2 implemented 026 and 028, and 020 for vehicle files only. 30H3 implemented 018, 022, 023 and 024. The rest of 017, 020, 021 and 031 remains open. So does the online part of 025.
 
 ### Decisions already in force
 
@@ -98,7 +98,7 @@ flowchart TD
   CE["CaptureExecution and CapturePipeline<br/>run the trip or test, decode replies"]
   SC["ScannerConnection<br/>Bluetooth, one request at a time"]
   RS["RecordingSession and writers<br/>files, clock, phone sensors"]
-  DB[("CSV files<br/>sessions.db, capabilities.db")]
+  DB[("CSV files<br/>recordings.db, readings.db")]
   UI --> AL
   UI --> DC
   AL --> BT
@@ -122,11 +122,11 @@ flowchart TD
 |---|---|---|
 | Scanner access | `ConnectionController`, `ScannerConnection`, `ScannerExchange`, `ScannerSettings` | Owns the Bluetooth link. A lease names the current owner. A missing prompt ends the connection, so a late reply can never answer the wrong request |
 | Discovery and identity | `DiscoveryController`, `Discovery`, `VehicleMatching`, `PairingStore`, `CapabilityStore` | Lists supported readings. Builds a hashed key from VIN, adapter, firmware, bus, support maps and calibration |
-| Everyday polling | `LivePreview`, `TunedSchedule` in `Adaptive.kt`, `EonComparison` | Picks the next request from screen demand, age, cost and past failures |
+| Everyday polling | `LivePreview`, `TunedSchedule` in `Adaptive.kt` | Picks the next request from screen demand, age, cost and past failures |
 | Tests from vehicle files | `VehicleTests`, `VehicleTestPlan`, `VehicleTestRunner`, `EcuMessages`, `BlockReplies` | Picks the file for the connected car, fixes the plan, runs it and checks every reply. Contains no vehicle details |
-| Diagnostic polling | `DiagnosticDrive`, `FullCapture`, `Research`, `Optimizer`, `PollingLab` | Each test has its own fixed plan, separate from the dashboard |
+| Diagnostic polling | `DiagnosticDrive`, `StandardSurvey`, `Optimizer`, `PollingLab` | Each test has its own fixed plan, separate from the dashboard |
 | Admission | `CaptureController`, `OperationDispatcher`, `CaptureOperation` | Allows one operation, or explains the refusal |
-| Decoding | `Telemetry`, `Definitions`, `MeasurementCatalogue`, `HyundaiFields`, `VehicleKnowledge`, and the `vehicle-files` module for format 2 | Turns replies into readings with source, unit and quality |
+| Decoding | `Telemetry`, `Definitions`, `MeasurementCatalogue`, `OlderRecords`, and the `vehicle-files` module | Turns replies into readings with source, unit and quality |
 | Recording | `RecordingSession`, `RecordingWriter`, `PhoneRecorder`, `RecordingService` | Foreground service, one clock, files, crash checkpoint |
 | Storage and history | `RecordingRepository`, `RecordingIndex`, `SessionStore`, `ReviewStore` | Repair, index, review, export and delete |
 
@@ -145,17 +145,19 @@ flowchart TD
 - A failed or mismatched reconnection never joins two cars in one file.
 - A lost prompt means a new connection before the next command.
 - Vehicle files may add read requests only within the [fixed request limits](archive/alpha-30/VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send). They can never add any other command. The runner refuses anything that was not in the confirmed plan.
-- Database changes only add. Existing trips must stay readable. Decision 024 makes one exception, in 30H3.
+- Database changes only add. Existing trips must stay readable. Decision 024 made one exception, in 30H3. The rule applies again to everything recorded since.
 
 ### Where data is kept
 
 | Store | Contents |
 |---|---|
-| Private session files | One main CSV per trip, with GPS, motion and event files beside it |
-| `sessions.db` v3 | Trip index, definition packages, evidence and your review decisions |
-| `capabilities.db` v2 | Vehicle, ECU, adapter, past request results and saved polling plans. Identifiers are hashed |
+| Private `recordings/` and `reports/` folders | One main CSV per trip, with GPS, motion and event files beside it |
+| `recordings.db` v1 | Trip index, local profile and vehicle file for each recording, evidence and your review decisions |
+| `readings.db` v1 | Vehicle, ECU, adapter, past request results and saved polling plans. Identifiers are hashed |
 | `vehicle-files.db` v2 | Imported vehicle files, the file you chose for a car, checks it passed and earlier block replies. Private replies are never kept here |
 | App preferences | Layouts, settings, vehicle profile, fuel and service records, crash checkpoint |
+
+Storage from before 30H3 (`sessions/`, `diagnostic-reports/`, `sessions.db`, `capabilities.db`) is never opened. It stays on the phone until the driver deletes it, and can be saved as one ZIP.
 
 Raw logs can contain the VIN and location even though the database hashes them.
 
@@ -166,12 +168,12 @@ The Alpha 30 to 33 plan already points in a good direction. I suggest four addit
 1. **Separate the core from Android.** Put decoding, discovery, schedules, definitions and evidence rules in a package with no Android or Compose imports. Much of it already runs on a plain computer, as my checks did.
 2. **Make "Vehicle" a real object.** One record would hold the identity source (VIN or user-confirmed), profile, fuel log, ECU details and approvals. Decisions 020 and 021 both need it, so design them together. 30E defines VIN-derived and provisional identity. Alpha 32 owns the confirmation screens.
 3. **Record who produced each piece of evidence.** Mark every stored request result as ordinary, diagnostic or optimizer. Ordinary polling should learn only from the first kind and from verified optimizer plans. 30D records the origin on runs and keeps mixed legacy evidence read-only.
-4. **Give approved fallbacks one route.** To honour decision 017, the ordinary schedule must request a Hyundai block only when a widget needs a reading, the standard source is missing, and an approved field matches this car. The value then passes through the same freshness and label checks as any other.
+4. **Give approved fallbacks one route.** To honour decision 017, the ordinary schedule must request a manufacturer block only when a widget needs a reading, the standard source is missing, and an approved field matches this car. The value then passes through the same freshness and label checks as any other.
 
 ```mermaid
 flowchart LR
   S["Standard reading"] --> E{"Eligibility check<br/>Alpha 31"}
-  A["Approved Hyundai reading"] --> E
+  A["Approved vehicle-file reading"] --> E
   E -->|"standard is fresh"| W["Dashboard, normal label"]
   E -->|"standard missing,<br/>approval valid"| F["Dashboard, labelled fallback"]
   E -->|"neither"| D["Dash"]
@@ -188,6 +190,7 @@ flowchart LR
 | Should each car have its own dashboard layout? | After 30H4 | Not at first. Share layouts and show a dash where a car has no reading |
 | Which details must match for a user-confirmed car: adapter, calibration, support maps? | 30H4 | All that the car reports. Ask again if any changes |
 | Should automatic reconnection work for a user-confirmed car? | Alpha 32 | Yes, within the same trip and only if every known detail matches |
+| How close must a vehicle-file reading be to the standard one, and in which driving conditions, before it can be approved? | 30J | Let each vehicle file state a tolerance for each reading, and keep the present minimum of three rides. The app cannot approve anything until this is settled |
 | How is an approved fallback labelled on a small gauge? | Alpha 31 | A small marker on the widget, with the source on tap |
 | What happens to a fallback that conflicts with the standard reading? | Alpha 31 | Suspend it, as the code already does for research drives, and tell the driver |
 | Does the existing fuel log belong to the first car added? | 30H4 | Yes, after asking once |

@@ -112,7 +112,6 @@ internal class CaptureController(
         targets = discovery.targets,
         guidedReady = diagnostics.cycle?.drive == "",
         paired = discovery.tuning != null,
-        eon = discovery.eon,
         vehicle = vehicles.vehicle,
         previewBusy = preview.pollBusy,
         storageAvailable = context.filesDir.usableSpace >= RecordingWriter.MIN_FREE_BYTES,
@@ -139,24 +138,21 @@ internal class CaptureController(
         val phoneOnly = op == CaptureOperation.Phone
         if (phoneOnly && bluetooth.connection != null) bluetooth.disconnect()
         val background = op.background
-        val useEon = !phoneOnly && discovery.eon
         val available = discovery.targets.sortedBy { if (it == 12 || it == 13) 0 else 1 }
             .map { "01" + hex(it) } + "ATRV"
         val scanner = bluetooth.selected?.label.orEmpty() + " · " + discovery.protocol
         val config = if (op.diagnostic) {
-            diagnostics.options(op, available, discovery.advertisedPids.toSet(), scanner, discovery.tuning, useEon)
+            diagnostics.options(op, available, discovery.advertisedPids.toSet(), scanner, discovery.tuning)
                 .copy(protocolNumber=discovery.match?.protocol)
         } else {
             CaptureOptions(op, gpsEnabled && locationGranted, accelerometer, gyroscope, motionHz,
                 compressLogs && (accelerometer || gyroscope), saveRaw, reconnectEnabled, autoEnd, graceMinutes,
                 available, discovery.advertisedPids.toSet(), scanner, discovery.tuning.takeUnless { phoneOnly },
-                discovery.polling, null,
-                ResearchPlan(activeBlocks, emptyList()), useEon, false)
+                discovery.polling, null)
         }
-        val fuel = if (op is CaptureOperation.Marked || background && useEon && config.vehicleTest == null) FuelEngine(context.fuelConfig()) else null
-        val current = RecordingSession(context, config, recordings, ::cancelCapture, bluetooth::radioOff) {
-            diagnostics.progress?.headline(SystemClock.elapsedRealtime()) ?: bluetooth.status
-        }
+        val engine = context.engineSpec().takeIf { background && !phoneOnly && config.vehicleTest == null }
+        val fuel = engine?.let { FuelEngine(context.fuelConfig(), it) }
+        val current = RecordingSession(context, config, recordings, ::cancelCapture, bluetooth::radioOff) { bluetooth.status }
         val lease = if (phoneOnly) null else bluetooth.connection?.acquire(
             if (op.diagnostic) ScannerOwner.DIAGNOSTICS else ScannerOwner.RECORDING
         ) ?: return Admission.Denied(Refusal.LEASE)
@@ -182,7 +178,7 @@ internal class CaptureController(
         preview.clearLive()
         validCounts = emptyMap()
         if (op.diagnostic) {
-            diagnostics.started(config.full)
+            diagnostics.started()
             preview.window.clear()
         } else {
             preview.window.startTrip()
@@ -209,7 +205,6 @@ internal class CaptureController(
                 }
             } },
             sensors = { message -> update { phoneStatus = message } },
-            progress = { progress -> update { diagnostics.updateProgress(progress) } },
             gap = { update { bluetooth.dropTransport(); preview.window.clear(); preview.clearLive() } },
             storageError = { update { discovery.storageFailed() } }
         )
@@ -222,12 +217,6 @@ internal class CaptureController(
                 execution.execute(initial)
                 execution.runner?.takeIf { current.name in execution.files }?.let { runner ->
                     runCatching { vehicles.save(runner.plan, current.name, System.currentTimeMillis(), runner.results(), runner.passed) }
-                        .onFailure { feedback.storageError() }
-                }
-                val pair = config.initialSession?.pair
-                if (config.operation.diagnostic && pair?.definitions === Definitions.eon) {
-                    runCatching { recordings.sessionStore.blockEvidence(pair) }
-                        .onSuccess { rows -> update { discovery.replaceHistory(pair, rows) } }
                         .onFailure { feedback.storageError() }
                 }
             } finally {

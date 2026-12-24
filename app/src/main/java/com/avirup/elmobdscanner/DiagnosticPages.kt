@@ -10,10 +10,8 @@ internal enum class DiagnosticPage(val title: String) {
     Overview("Diagnostics"),
     Vehicle("Vehicle diagnostics"), Report("Diagnostic report"),
     Capabilities("Vehicle capabilities"), RawReplies("Raw replies"),
-    Research("ECU research"), Blocks("Blocks and references"), EonTests("Earlier Eon tests"), EonBlocks("Eon blocks"), Engine("Engine and emissions"),
-    Modules("Other modules"), Targets("Research targets"),
-    Review("Research review"), Knowledge("Vehicle knowledge"),
-    Files("Vehicle files"),
+    Research("ECU research"), Blocks("Blocks and references"),
+    Review("Research review"), Files("Vehicle files"),
     Polling("Polling optimization"), PollingTests("Polling tests"), Benchmark("Last benchmark")
 }
 
@@ -47,24 +45,29 @@ internal class DiagnosticNavigation(path: List<DiagnosticPage> = listOf(Diagnost
 
 internal enum class TestAction(val title: String) {
     FaultScan("Quick fault scan"), Before("Before drive"), GuidedDrive("Record drive"), After("After drive"),
-    Rediscover("Rediscover ECU"), ResearchDrive("Record research drive"), Blocks("Benchmark selected blocks"),
-    Markers("Record with markers"), Experiment("Parked experiment"),
+    Rediscover("Rediscover ECU"),
+    ReadingSurvey(Survey.Readings.title), EmissionsSurvey(Survey.Emissions.title), IdentitySurvey(Survey.Identity.title),
     VehicleTest("Vehicle test"),
     Benchmark("Sampling benchmark"), PollingTests("Polling tests"), Verify("Verify polling"),
     Optimize("Optimize polling"), LongGroups("Test longer groups");
 
     // Timed tests share the Last benchmark result.
-    val timed get() = this in setOf(Blocks, Benchmark, PollingTests, Verify, Optimize, LongGroups)
+    val timed get() = this in setOf(Benchmark, PollingTests, Verify, Optimize, LongGroups)
+    val survey get() = when (this) {
+        ReadingSurvey -> Survey.Readings
+        EmissionsSurvey -> Survey.Emissions
+        IdentitySurvey -> Survey.Identity
+        else -> null
+    }
 }
 
 // Everything chosen before Start. Creating or closing one sends nothing.
 internal data class TestSetup(
-    val action: TestAction, val experiment: Experiment? = null, val candidates: Boolean = false,
-    val condition: String = "", val streams: DiagnosticStreams = DiagnosticStreams(),
-    val tests: Set<LabTest> = emptySet(), val plan: FrozenTest? = null
+    val action: TestAction, val candidates: Boolean = false, val streams: DiagnosticStreams = DiagnosticStreams(),
+    val tests: Set<LabTest> = emptySet(), val blocks: LabBlocks? = null, val plan: FrozenTest? = null
 ) {
-    val title get() = plan?.title ?: experiment?.title ?: action.title
-    val drive get() = action == TestAction.GuidedDrive || action == TestAction.ResearchDrive || plan?.drive == true
+    val title get() = plan?.title ?: action.title
+    val drive get() = action == TestAction.GuidedDrive || plan?.drive == true
 }
 
 internal enum class TestEnd(val title: String) {

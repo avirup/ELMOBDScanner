@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import com.avirup.elmobdscanner.vehicles.VehicleFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -34,13 +35,22 @@ internal data class Entry(
     }
 }
 
+// Every new record carries the ID of the local profile it was made with. There is one profile for now.
+// The ID is random and says nothing about the car.
+@Synchronized
+internal fun Context.profileId(): String {
+    val prefs = getSharedPreferences("garage", Context.MODE_PRIVATE)
+    return prefs.getString("profile", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("profile", it).commit() }
+}
+
+internal fun Context.engineSpec() = EngineSpec.parse(getSharedPreferences("garage", Context.MODE_PRIVATE).getString("engine", null))
+
 internal class Garage(context: Context) {
     private val prefs = context.getSharedPreferences("garage", Context.MODE_PRIVATE)
-    private val legacy = if (prefs.contains("legacyProfile")) prefs.getBoolean("legacyProfile",false)
-        else (java.io.File(context.filesDir,"sessions").list()?.any { it.startsWith("Eon-") } == true)
-            .also { prefs.edit().putBoolean("legacyProfile",it).apply() }
-    var name by mutableStateOf(prefs.getString("name", if (legacy) "Eon" else "Vehicle")!!)
-    var plate by mutableStateOf(prefs.getString("plate", if (legacy) "WB02AB2767" else "")!!)
+    var name by mutableStateOf(prefs.getString("name", "Vehicle")!!)
+    var plate by mutableStateOf(prefs.getString("plate", "")!!)
+    // Empty until the driver enters it. Fuel estimates stay off without it.
+    var engine by mutableStateOf(EngineSpec.parse(prefs.getString("engine", null)))
     var odometer by mutableIntStateOf(prefs.getInt("km", 0))
     var records by mutableStateOf(JSONArray(prefs.getString("entries", "[]")!!).let { data ->
         List(data.length()) { Entry.read(data.getJSONObject(it)) }
@@ -59,7 +69,7 @@ internal class Garage(context: Context) {
     }
 
     fun save() {
-        prefs.edit().putString("name", name).putString("plate", plate).putInt("km", odometer)
+        prefs.edit().putString("name", name).putString("plate", plate).putInt("km", odometer).putString("engine", engine?.encode())
             .putString("entries", JSONArray(records.map { it.json() }).toString()).apply()
     }
 
@@ -81,7 +91,7 @@ internal data class Tank(val end: Entry, val km: Int, val litres: Double, val co
 internal fun Double.display2() = "%.2f".format(this)
 
 @Composable
-internal fun VehicleScreen(garage: Garage, eon: Boolean) {
+internal fun VehicleScreen(garage: Garage, file: VehicleFile?) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var form by rememberSaveable { mutableStateOf("") }
     var editId by rememberSaveable { mutableStateOf("") }
@@ -90,8 +100,7 @@ internal fun VehicleScreen(garage: Garage, eon: Boolean) {
         form = kind
     }
     val type = MaterialTheme.typography
-    Text("${garage.name}  ${garage.plate}", Modifier.padding(top = 16.dp), style = type.headlineSmall)
-    Text("D-Lite+ · October 2012", color = colors.onSurfaceVariant)
+    Text("${garage.name}  ${garage.plate}".trim(), Modifier.padding(top = 16.dp), style = type.headlineSmall)
     TabRow(tab, modifier = Modifier.padding(top = 12.dp), containerColor = colors.background) {
         listOf("Overview","Fuel","Service").forEachIndexed { i, title ->
             Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) })
@@ -103,20 +112,23 @@ internal fun VehicleScreen(garage: Garage, eon: Boolean) {
             Text(if (garage.odometer > 0) "%,d km".format(garage.odometer) else "No reading yet",
                 style = type.headlineLarge)
             TextButton(onClick = { edit("Vehicle details") }) { Text("Edit vehicle and odometer") }
-            if (eon) {
-                SectionLabel("Specifications")
-                InfoRow("Engine", "814 cc · 3 cylinders")
-                InfoRow("Fuel system", "Petrol · MPI")
-                InfoRow("Transmission", "5-speed manual")
-                InfoRow("Emission standard", "BS IV")
+            SectionLabel("Engine and fuel")
+            val engine = garage.engine
+            if (engine == null) Text("Not entered. Fuel estimates are off.")
+            else {
+                InfoRow("Engine", "${engine.cc} cc · ${engine.cylinders} " + if (engine.cylinders == 1) "cylinder" else "cylinders")
+                InfoRow("Air-fuel ratio", number(engine.afr))
+                InfoRow("Fuel density", number(engine.kgPerLitre) + " kg/L")
             }
+            TextButton(onClick = { edit("Engine and fuel") }) { Text(if (engine == null) "Add engine details" else "Edit engine details") }
             SectionLabel("Records")
             TestRow("Refuelling and calibration", "${garage.fills.size} entries") { tab = 1 }
             val due = garage.records.count { it.kind == "Reminder" && it.due(garage.odometer) }
             TestRow("Maintenance and reminders", "$due due") { tab = 2 }
         }
         1 -> {
-            if (eon) FuelSetup(garage)
+            if (garage.engine != null) FuelSetup(garage)
+            else TestRow("Fuel estimates", "Off · add engine details first") { edit("Engine and fuel") }
             val tanks = garage.tanks
             SectionLabel("Tank-to-tank economy")
             if (tanks.isEmpty()) Text("Log two full tanks and every partial fill between them.")
@@ -161,7 +173,8 @@ internal fun VehicleScreen(garage: Garage, eon: Boolean) {
             }
         }
     }
-    if (form.isNotEmpty()) key(form, editId) {
+    if (form == "Engine and fuel") EngineForm(garage, file) { form = "" }
+    else if (form.isNotEmpty()) key(form, editId) {
         VehicleForm(garage, form, garage.records.find { it.id == editId }) { form = "" }
     }
 }
@@ -176,7 +189,7 @@ private fun VehicleForm(g: Garage, kind: String, old: Entry?, close: () -> Unit)
     val reminder = kind == "Reminder"
     var date by rememberSaveable { mutableStateOf(old?.date ?: if (reminder) "" else LocalDate.now().toString()) }
     var km by rememberSaveable { mutableStateOf((old?.km ?: if (reminder) 0 else g.odometer).takeIf { it > 0 }?.toString().orEmpty()) }
-    var label by rememberSaveable { mutableStateOf(old?.label ?: if (profile) g.name else if (fuel) "E20" else "") }
+    var label by rememberSaveable { mutableStateOf(old?.label ?: if (profile) g.name else if (fuel) g.fills.lastOrNull()?.label.orEmpty() else "") }
     var plate by rememberSaveable { mutableStateOf(g.plate) }
     var notes by rememberSaveable { mutableStateOf(old?.notes.orEmpty()) }
     var amount by rememberSaveable { mutableStateOf(old?.litres?.toString().orEmpty()) }
@@ -192,7 +205,7 @@ private fun VehicleForm(g: Garage, kind: String, old: Entry?, close: () -> Unit)
         val day = runCatching { LocalDate.parse(date) }.getOrNull()
         val others = g.fills.filter { it.id != old?.id }
         error = when {
-            label.isBlank() || (profile && plate.isBlank()) -> "Enter the required details."
+            label.isBlank() -> "Enter the required details."
             !profile && !(reminder && date.isEmpty()) && day == null -> "Use YYYY-MM-DD."
             !profile && !reminder && day!!.isAfter(LocalDate.now()) -> "Enter a past or current date."
             km.isNotEmpty() && mileage <= 0 -> "Enter a positive whole odometer reading."
@@ -221,10 +234,10 @@ private fun VehicleForm(g: Garage, kind: String, old: Entry?, close: () -> Unit)
             if (deleting) Text("The manual odometer will stay unchanged.")
             else Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!profile) EntryField(if (reminder) "Due date · YYYY-MM-DD" else "Date · YYYY-MM-DD", date) { date = it }
-                EntryField(when { profile -> "Car name"; fuel -> "Blend"; reminder -> "Service due"; else -> "Work done" }, label) {
+                EntryField(when { profile -> "Car name"; fuel -> "Fuel type"; reminder -> "Service due"; else -> "Work done" }, label) {
                     label = it.take(if (profile) 10 else 90)
                 }
-                if (profile) EntryField("Registration", plate) { plate = it.take(14) }
+                if (profile) EntryField("Registration · optional", plate) { plate = it.take(14) }
                 EntryField(if (reminder) "Due at km" else "Odometer · km", km, true) { km = it }
                 if (reminder) Text("Enter a date, distance or both. The first one reached marks it due.", style = MaterialTheme.typography.bodySmall)
                 if (fuel) {
@@ -249,6 +262,43 @@ private fun VehicleForm(g: Garage, kind: String, old: Entry?, close: () -> Unit)
                 }
             }
         }, dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
+}
+
+@Composable
+private fun EngineForm(g: Garage, file: VehicleFile?, close: () -> Unit) {
+    fun EngineSpec?.texts() = if (this == null) List(4) { "" } else listOf("$cc","$cylinders",number(afr),number(kgPerLitre))
+    var values by rememberSaveable { mutableStateOf(g.engine.texts()) }
+    var error by remember { mutableStateOf("") }
+    val labels = listOf("Engine size · cc","Cylinders","Air-fuel ratio","Fuel density · kg/L")
+    // Suggestions only. The driver still has to save them.
+    val hint = file?.engine?.let { e -> listOf(e.cc?.toString(),e.cylinders?.toString(),e.airFuelRatio?.let(::number),e.fuelKgPerLitre?.let(::number)) }
+        ?.takeIf { it.any { v -> v != null } }
+    AlertDialog(onDismissRequest = close, title = { Text("Engine and fuel") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Check these against your registration certificate or handbook. Leave all four empty to turn fuel estimates off.",
+                style = MaterialTheme.typography.bodySmall)
+            if (hint != null) TextButton(onClick = { values = hint.map { it.orEmpty() } }) { Text("Fill in from ${file.name}") }
+            labels.forEachIndexed { i, label ->
+                EntryField(label, values[i], true) { text -> values = values.toMutableList().apply { set(i, text.replace(',', '.')) } }
+            }
+        }
+    }, confirmButton = {
+        Column {
+            if (error.isNotEmpty()) Text(error, color = colors.error)
+            TextButton(onClick = {
+                val (cc, cylinders, afr, density) = values.map { it.trim() }
+                val spec = EngineSpec.of(cc.toIntOrNull(), cylinders.toIntOrNull(), afr.toDoubleOrNull(), density.toDoubleOrNull())
+                if (spec == null && values.any { it.isNotBlank() })
+                    error = "Enter all four. Size ${EngineSpec.CC.first}–${EngineSpec.CC.last} cc, up to ${EngineSpec.CYLINDERS.last} cylinders, " +
+                        "ratio ${number(EngineSpec.AFR.start)}–${number(EngineSpec.AFR.endInclusive)}, density ${EngineSpec.DENSITY.start}–${EngineSpec.DENSITY.endInclusive}."
+                else {
+                    g.engine = spec
+                    g.save()
+                    close()
+                }
+            }) { Text("Save") }
+        }
+    }, dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
 }
 
 @Composable

@@ -38,34 +38,23 @@ internal class DiscoveryController(
         private set
     val store = CapabilityStore(context.applicationContext)
     private var storageError by mutableStateOf(false)
-    private var legacyEvidence by mutableStateOf(emptyMap<String,Evidence>())
     var evidence by mutableStateOf(emptyMap<String,Evidence>())
         private set
     private var excluded by mutableStateOf(emptySet<String>())
     private val noData = mutableMapOf<String,Int>()
     internal val selectable get() = targets.filter { "01"+hex(it) !in excluded }
-    private val pairingStore = PairingStore(store,history) { main.post { storageError = true } }
+    private val pairingStore = PairingStore(store) { main.post { storageError = true } }
     private var vehicleMatch by mutableStateOf<VehicleMatch?>(null)
     internal val match get() = vehicleMatch
-    private var blockHistory by mutableStateOf(emptyMap<String,List<BlockEvidence>>())
-    private val ranking get() = rankBlocks(vehicleMatch?.manufacturer.orEmpty(),
-        diagnostics.researchPlan.references,blockHistory)
-    internal val parkedPlan get() = diagnostics.researchPlan.let { plan ->
-        val order = ranking.map { it.candidate.command }
-        plan.copy(blocks=plan.blocks.sortedBy { order.indexOf(it) })
-    }
-    internal fun parkedScope() = parkedPlan.parkedScope(targets,ranking)
-    internal val eon get() = vehicleMatch?.manufacturer?.isNotEmpty() == true
     internal fun capabilityReport() = buildString {
         val pair = tuning?.pair
-        appendLine("Definitions · ${pair?.definitions?.id ?: "obd"}")
         if (pair != null) {
-            appendLine("CAN ${pair.bus} · ECU ${pair.ecu} · ${pair.calibration ?: "unknown calibration"}")
+            appendLine("Protocol ${pair.bus} · ECU ${pair.ecu} · ${pair.calibration ?: "unknown calibration"}")
             appendLine("Adapter · ${pair.firmware}")
         }
         if (storageError) appendLine("Capability storage unavailable · results may be temporary")
         if (pair?.key == null) appendLine("Connection only · no verified pairing")
-        vehicleMatch?.let { append(it.describe(ranking)) }
+        vehicleMatch?.let { append(it.describe()) }
         appendLine("Advertised · " + advertisedPids.sorted().joinToString { "01"+hex(it) })
         tuning?.tune?.let { appendLine("Polling · ${it.summary}") }
         val grouped = evidence.filter { (cmd,e) ->
@@ -74,7 +63,7 @@ internal class DiscoveryController(
         val catalogue = measurements.filterKeys { key ->
             key == "ATRV" || key.drop(2).toInt(16) in advertisedPids
         }
-        appendLine("A · Standard readings")
+        appendLine("Standard readings")
         catalogue.forEach { (cmd,m) ->
             val state = when {
                 cmd in excluded -> "unavailable"
@@ -84,19 +73,9 @@ internal class DiscoveryController(
             }
             appendLine("$cmd · ${m.displayName} · $state")
         }
-        if (eon) {
-            appendLine("B · Eon comparison alternatives")
-            Definitions.eon.definitions.filter { it.confidence == Confidence.VerifiedProprietary }
-                .forEach { appendLine("${it.request} · ${it.label}") }
-        }
-        appendLine("C · Calculated readings")
+        appendLine("Calculated readings")
         calculated.values.filter { catalogue.keys.containsAll(it.dependencies) }.forEach {
             appendLine("${it.label} · ${it.formula}")
-        }
-        if (legacyEvidence.isNotEmpty()) {
-            appendLine("Earlier request summaries · source unknown")
-            for ((cmd,e) in legacyEvidence.toSortedMap())
-                appendLine("$cmd · ${e.outcome} · ${e.successes}/${e.checks}")
         }
         appendLine("Ordinary request history")
         appendLine("Last result · successful checks / total · mean and maximum latency")
@@ -133,16 +112,6 @@ internal class DiscoveryController(
     }
 
     fun storageFailed() { storageError = true }
-
-    fun replaceHistory(pair: Pairing, rows: Map<String, List<BlockEvidence>>) {
-        if (vehicleMatch?.pair == pair) blockHistory = rows
-    }
-
-    fun filesRemoved(removed: Set<String>) {
-        if (removed.isNotEmpty()) blockHistory = blockHistory.mapValues { (_, rows) ->
-            rows.filterNot { it.session in removed }
-        }
-    }
 
     fun updateAvailability(tx: Transaction) {
         if (tx.command in measurements && tx.command != "ATRV") {
@@ -240,14 +209,11 @@ internal class DiscoveryController(
                 lease.release()
                 val advertised = match.advertised
                 val summary = match.summary
-                val ranked = runCatching { recordings.sessionStore.blockEvidence(match.pair) }
-                val (session,memory,prior,legacy,failed) = pairingStore.restore(match)
+                val (session,memory,prior,failed) = pairingStore.restore(match)
                 update {
                     preview.window.clear()
-                    storageError = failed || ranked.isFailure
-                    blockHistory = ranked.getOrDefault(emptyMap())
+                    storageError = failed
                     polling = memory
-                    legacyEvidence = legacy
                     evidence = prior
                     noData.clear()
                     excluded = prior.filterValues { it.unsupported }.keys

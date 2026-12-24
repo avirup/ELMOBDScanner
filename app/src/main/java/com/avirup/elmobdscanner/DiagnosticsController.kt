@@ -13,8 +13,6 @@ internal class DiagnosticsController(
 ) {
     val active get() = (dispatcher.active?.options?.operation ?: dispatcher.pending)?.diagnostic == true
     val window = LiveWindow()
-    var progress by mutableStateOf<CaptureProgress?>(null)
-        private set
     var cycle by mutableStateOf<DiagnosticCycle?>(null)
         private set
     var latestSnapshot by mutableStateOf(history.getString("standardScan", "").orEmpty())
@@ -45,65 +43,31 @@ internal class DiagnosticsController(
         if (!dispatcher.occupied) saveCycle(null)
     }
 
-    var compareEon by mutableStateOf(BuildConfig.DIAGNOSTICS && history.getBoolean("researchComparison", false))
-        private set
-
-    var fullHyundai by mutableStateOf(BuildConfig.DIAGNOSTICS && history.getBoolean("fullHyundai", false))
-        private set
-    fun setFullCapture(enabled: Boolean) {
-        if (dispatcher.occupied || !BuildConfig.DIAGNOSTICS) return
-        fullHyundai = enabled
-        history.edit().putBoolean("fullHyundai", enabled).apply()
-    }
-
-    var researchPlan by mutableStateOf(ResearchPlan(activeBlocks, emptyList()))
-    fun toggleComparison(value: Boolean) {
-        if (dispatcher.occupied || !BuildConfig.DIAGNOSTICS) return
-        compareEon = value
-        history.edit().putBoolean("researchComparison", value).apply()
-    }
-
-    // Builds the immutable operation for a confirmed setup. Null when no research mode is selected.
-    fun operation(setup: TestSetup, parked: ResearchPlan): OperationRequest? = when (setup.action) {
+    // Builds the immutable operation for a confirmed setup. Null when a vehicle test has no usable file.
+    fun operation(setup: TestSetup): OperationRequest? = when (setup.action) {
         TestAction.FaultScan -> CaptureOperation.Snapshot(CaptureOperation.Scan.QUICK, false)
         TestAction.Before -> CaptureOperation.Snapshot(CaptureOperation.Scan.BEFORE, setup.candidates)
         TestAction.After -> CaptureOperation.Snapshot(CaptureOperation.Scan.AFTER, false)
-        TestAction.GuidedDrive -> drive(true, setup.streams)
-        TestAction.ResearchDrive -> drive(false, setup.streams)
+        TestAction.GuidedDrive -> CaptureOperation.Drive(setup.streams)
         TestAction.Rediscover -> OperationRequest.Rediscover
-        TestAction.Blocks -> CaptureOperation.Research(parked.frozen())
-        TestAction.Markers -> CaptureOperation.Marked(setup.condition.trim())
-        TestAction.Experiment -> CaptureOperation.Manufacturer(requireNotNull(setup.experiment), setup.condition.trim())
+        TestAction.ReadingSurvey, TestAction.EmissionsSurvey, TestAction.IdentitySurvey ->
+            CaptureOperation.Surveyed(requireNotNull(setup.action.survey))
         TestAction.Benchmark -> CaptureOperation.Benchmark
-        TestAction.PollingTests -> CaptureOperation.Lab(PollingLab(setup.tests.toSet()))
+        TestAction.PollingTests -> CaptureOperation.Lab(PollingLab(setup.tests.toSet(), setup.blocks))
         TestAction.Verify -> CaptureOperation.Verify
         TestAction.Optimize -> CaptureOperation.Optimize(false)
         TestAction.VehicleTest -> setup.plan?.let { CaptureOperation.VehicleTest(it, setup.streams) }
         TestAction.LongGroups -> CaptureOperation.Optimize(true)
     }
 
-    private fun drive(guided: Boolean, streams: DiagnosticStreams): CaptureOperation? {
-        val mode = when {
-            fullHyundai -> CaptureOperation.DriveMode.FULL
-            compareEon && pairing()?.definitions === Definitions.eon -> CaptureOperation.DriveMode.COMPARISON
-            else -> CaptureOperation.DriveMode.STANDARD
-        }
-        if (!guided && mode == CaptureOperation.DriveMode.STANDARD) return null
-        val plan = if (mode == CaptureOperation.DriveMode.COMPARISON) researchPlan.frozen()
-            else ResearchPlan(activeBlocks, emptyList())
-        return CaptureOperation.Drive(guided, mode, streams, plan)
-    }
-
-    private fun missing(setup: TestSetup) = if (setup.action == TestAction.VehicleTest) Refusal.VEHICLE_FILE else Refusal.PLAN
-
     // Explains a disabled Start. Sends nothing and reserves nothing.
-    fun refusal(setup: TestSetup, parked: ResearchPlan): Refusal? {
-        val op = operation(setup, parked) ?: return missing(setup)
+    fun refusal(setup: TestSetup): Refusal? {
+        val op = operation(setup) ?: return Refusal.VEHICLE_FILE
         return dispatcher.refusal(op)
     }
 
-    fun start(setup: TestSetup, parked: ResearchPlan): Admission {
-        val op = operation(setup, parked) ?: return dispatcher.deny(missing(setup))
+    fun start(setup: TestSetup): Admission {
+        val op = operation(setup) ?: return dispatcher.deny(Refusal.VEHICLE_FILE)
         val previous = requested
         // Starting can call back before request returns.
         requested = setup
@@ -120,40 +84,26 @@ internal class DiagnosticsController(
         if (dispatcher.pending?.diagnostic == true) dispatcher.cancelPending()
     }
 
-    private fun ResearchPlan.frozen() = copy(blocks = blocks.toList(), references = references.toList())
-
     // The admitted test owns its streams, request list and failure history. Only explicit
     // timing tests get a copy of the pairing's verified strategy.
     fun options(op: CaptureOperation, available: List<String>, advertised: Set<Int>,
-                scanner: String, source: TuneSession?, useEon: Boolean): CaptureOptions {
+                scanner: String, source: TuneSession?): CaptureOptions {
         require(op.diagnostic)
         val drive = op as? CaptureOperation.Drive
         val test = op as? CaptureOperation.VehicleTest
         val streams = drive?.streams ?: test?.streams ?: DiagnosticStreams()
-        val plan = drive?.plan ?: (op as? CaptureOperation.Research)?.plan ?: ResearchPlan(activeBlocks, emptyList())
-        val commands = when {
-            test != null -> test.plan.standard
-            drive == null || drive.guided -> available
-            else -> {
-                val refs = plan.blocks.flatMap { plan.refs(it, available) }.distinct()
-                // Only full capture permits a standard-only fallback without matching references.
-                if (refs.isEmpty() && drive.mode == CaptureOperation.DriveMode.FULL)
-                    available.filter { it.startsWith("01") }
-                else refs
-            }
-        }
+        val commands = test?.plan?.standard ?: available
         val local = source?.let {
             val tune = if (op == CaptureOperation.Verify || op is CaptureOperation.Optimize) it.tune else null
             TuneSession(it.pair, tune) {}
         }
-        val linked = if (drive?.guided == true || (op as? CaptureOperation.Snapshot)?.kind == CaptureOperation.Scan.AFTER)
+        val linked = if (drive != null || (op as? CaptureOperation.Snapshot)?.kind == CaptureOperation.Scan.AFTER)
             cycle?.let { it.copy(additional = it.additional.toMap()) } else null
         return CaptureOptions(op, streams.gps, streams.accel, streams.gyro, motionHz = 100,
             compress = streams.accel || streams.gyro, retainRaw = true, reconnectEnabled = false,
             autoEnd = false, graceMinutes = 0, commands = commands.toList(), advertised = advertised.toSet(),
             scannerInfo = scanner, initialSession = local, initialMemory = local?.memory ?: PollMemory(),
-            initialCycle = linked, selectedResearch = plan, useEon = useEon,
-            compare = op is CaptureOperation.Marked || (drive != null && drive.mode != CaptureOperation.DriveMode.STANDARD))
+            initialCycle = linked)
     }
 
     private var cancelled = false
@@ -166,18 +116,14 @@ internal class DiagnosticsController(
     // recordings run until stopped.
     val endsItself get() = dispatcher.active?.options?.endsItself == true
 
-    fun started(full: Boolean) {
+    fun started() {
         outcome = null
         cancelled = false
         window.clear()
-        progress = if (full) CaptureProgress() else null
     }
-
-    fun updateProgress(value: CaptureProgress) { progress = value }
 
     // Called once after the writer has closed and the repository has published the files.
     fun finished(run: CaptureExecution, sessions: List<String>, connected: Boolean): String? {
-        progress = null
         val current = run.session
         val config = current.options
         val name = current.name
@@ -190,14 +136,12 @@ internal class DiagnosticsController(
             config.scan != null -> "Scan complete"
             config.guided && !run.driveComplete -> "No usable readings · this step is not complete"
             config.timed -> run.result.lineSequence().firstOrNull().orEmpty()
-            config.test != null || config.marked -> run.result.lineSequence().drop(1).firstOrNull().orEmpty()
+            config.survey != null -> run.result.lineSequence().drop(1).firstOrNull().orEmpty()
             else -> current.endReason
         }
         // Some runners return their stop reason as a report instead of failing.
         val short = current.partial || if (run.runner != null) !run.runner.complete
             else run.result.lineSequence().any { it.startsWith("Stopped") } ||
-            config.test != null && !headline.startsWith("Finished") ||
-            config.operation is CaptureOperation.Marked && !headline.startsWith("Parked recording stopped") ||
             config.guided && !run.driveComplete || headline.endsWith("settings retained")
         outcome = TestOutcome(setup, setup?.title ?: config.operation.title, name.takeIf { it in sessions }, when {
             name !in sessions -> TestEnd.Failed
@@ -251,10 +195,6 @@ internal class DiagnosticsController(
         if (lastBenchmark.lineSequence().first() in deleted) {
             lastBenchmark = ""
             edit.remove("benchmark")
-        }
-        for (test in Experiment.entries) {
-            val key = "previous-${test.name}"
-            if (history.getString("$key-file", null) in deleted) edit.remove(key).remove("$key-file")
         }
         edit.apply()
     }

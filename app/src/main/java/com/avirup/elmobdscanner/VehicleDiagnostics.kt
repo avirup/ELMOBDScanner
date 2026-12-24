@@ -29,7 +29,7 @@ internal fun VehicleDiagnostics(link: AdapterLink, ready: Boolean, go: Diagnosti
     val step = guidedStep(cycle, ready)
     val speed = 13 in link.targets
     SectionLabel("Without a drive")
-    TestRow("Quick fault scan", "One parked scan. The guided session does not change") { go.choose(TestAction.FaultScan, null) }
+    TestRow("Quick fault scan", "One parked scan. The guided session does not change") { go.choose(TestAction.FaultScan) }
     LastScan(link, go)
     SectionLabel("Guided session")
     if (ready && !speed) Text("A speed reading is required for parked scans.", color = colors.error)
@@ -57,14 +57,9 @@ internal fun VehicleDiagnostics(link: AdapterLink, ready: Boolean, go: Diagnosti
             file != null -> TestRow(item.title, "Saved · " + stamp(file)) { go.review(file, false) }
             item == step -> Current(step, hints[i]) {
                 if (action == TestAction.GuidedDrive) {
-                    Note(when {
-                        link.diagnostics.fullHyundai -> "Full Hyundai capture"
-                        link.eon && link.diagnostics.compareEon -> "Hyundai comparison"
-                        else -> "Guided OBD"
-                    })
                     cycle?.additional?.takeIf { it.isNotEmpty() }?.let { Note("Additional PIDs · " + it.keys.joinToString()) }
                 }
-                Button(onClick = { go.choose(action, null) }, enabled = speed && !link.managingFiles,
+                Button(onClick = { go.choose(action) }, enabled = speed && !link.managingFiles,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(item.title) }
             }
             else -> InfoRow(item.title, "Waiting")
@@ -79,7 +74,7 @@ internal fun VehicleDiagnostics(link: AdapterLink, ready: Boolean, go: Diagnosti
         Note("Keep this connection open for every step. Vehicle identity could not be verified.")
     if (live != null) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = { go.choose(TestAction.Before, null) }, enabled = ready && !link.managingFiles) { Text("Start again") }
+            TextButton(onClick = { go.choose(TestAction.Before) }, enabled = ready && !link.managingFiles) { Text("Start again") }
             var confirm by remember { mutableStateOf(false) }
             TextButton(onClick = { confirm = true }, enabled = !link.scanning) { Text("End sequence") }
             if (confirm) AlertDialog(onDismissRequest = { confirm = false },
@@ -115,7 +110,7 @@ internal fun GuidedReport(link: AdapterLink, files: List<String>, open: (String)
     LaunchedEffect(files) {
         data = withContext(Dispatchers.IO) {
             ReportData(GuidedComparison(ScanReport(link.readReport(before, false)), ScanReport(link.readReport(after, false))),
-                runCatching { tripSummary(File(folder, "sessions/$drive")) }.getOrDefault(emptyList()),
+                runCatching { tripSummary(File(folder, "$RECORDINGS/$drive")) }.getOrDefault(emptyList()),
                 link.exportParts(drive).any { it.name.endsWith("-blocks.csv") || it.name.endsWith("-pairs.csv") })
         }
     }
@@ -149,7 +144,7 @@ internal fun GuidedReport(link: AdapterLink, files: List<String>, open: (String)
     link.recordingResult(drive)?.let { InfoRow("Coverage and interruptions", it) }
     if (report.blocks) {
         SectionLabel("Experimental findings")
-        Text("This drive also holds experimental Hyundai readings. Their meanings are unverified and they do not affect the results above.")
+        Text("This drive also holds experimental readings from a vehicle file. Their meanings are unverified and they do not affect the results above.")
     }
     SectionLabel("Originals")
     for (file in files) TestRow(if (file == drive) "Drive" else sessionTitle(file), stamp(file)) { open(file) }

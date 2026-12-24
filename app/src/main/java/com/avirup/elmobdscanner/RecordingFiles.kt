@@ -62,13 +62,15 @@ internal fun isVehicleTest(name: String) = "Z-test-" in name
 
 internal fun isRecording(name: String): Boolean {
     val suffix = name.substringAfter("Z-", "").removeSuffix(".csv")
-    return name.endsWith(".csv") && (isTrip(name) || suffix.startsWith("hyundai-") || isVehicleTest(name) ||
-        suffix in setOf("before", "after", "faults", "benchmark", "polling-tests", "combined-tests", "optimizer", "research", "verification"))
+    return name.endsWith(".csv") && (isTrip(name) || isSurvey(name) || isVehicleTest(name) ||
+        suffix in setOf("before", "after", "faults", "benchmark", "polling-tests", "optimizer", "verification"))
 }
+
+internal fun isSurvey(name: String) = "Z-survey-" in name
 
 internal data class RecordingPart(val file: File, val bytes: Long = file.length()) {
     val description = when {
-        file.name.startsWith("Phone-") && isTrip(file.name) -> "Phone recording summary"
+        isPhoneTrip(file.name) -> "Phone recording summary"
         file.extension == "txt" -> "Diagnostic summary"
         else -> when (file.exportName.substringBeforeLast('.').substringAfterLast('-')) {
             "gps" -> "GPS route and speed"
@@ -76,8 +78,7 @@ internal data class RecordingPart(val file: File, val bytes: Long = file.length(
             "gyro" -> "Gyroscope"
             "events" -> "Driver event markers"
             "blocks" -> "Block payload bytes"
-            "pairs" -> "Paired Hyundai and OBD readings"
-            "commands" -> "Request counts and latency"
+            "pairs" -> "Block and standard reading pairs"
             else -> "ECU readings and recorded replies"
         }
     }

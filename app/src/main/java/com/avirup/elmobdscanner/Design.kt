@@ -42,7 +42,7 @@ private val type = Typography(
 )
 
 @Composable
-internal fun EonTheme(content: @Composable () -> Unit) {
+internal fun ScannerTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = colors, typography = type,
         shapes = Shapes(small = RoundedCornerShape(8.dp), medium = RoundedCornerShape(12.dp),
             large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(20.dp))) {

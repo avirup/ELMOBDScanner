@@ -17,7 +17,6 @@ internal fun CapabilitiesPage(link: AdapterLink, go: DiagnosticActions) {
         InfoRow("Protocol", link.protocol.ifBlank { "Unknown" })
         link.tuning?.pair?.calibration?.let { InfoRow("Calibration", it) }
         link.vehicles.vehicle?.let { InfoRow("Vehicle file", it.file.name) }
-        InfoRow("Eon comparison", match.exclusion ?: "Exact protocol, ECU and calibration match")
         SectionLabel("Responding ECUs")
         if (match.pages.isEmpty()) Text("No support map was received.")
         for ((source, pages) in match.pages.groupBy { it.responder })
@@ -30,8 +29,12 @@ internal fun CapabilitiesPage(link: AdapterLink, go: DiagnosticActions) {
         TestRow("Capability report", "Definitions, adapter, polling and request history", full) { full = !full }
         if (full) ReportText(link.capabilityReport())
     }
+    SectionLabel("Parked surveys")
+    Note("For any car. Only what the car advertises is requested.")
+    for (action in listOf(TestAction.ReadingSurvey, TestAction.EmissionsSurvey, TestAction.IdentitySurvey))
+        action.survey?.let { TestRow(it.title, it.detail) { go.choose(action) } }
     SectionLabel("ECU discovery")
-    Discovery(link) { go.choose(TestAction.Rediscover, null) }
+    Discovery(link) { go.choose(TestAction.Rediscover) }
 }
 
 @Composable
@@ -41,7 +44,7 @@ private fun Discovery(link: AdapterLink, rediscover: () -> Unit) {
     }
     Button(onClick = rediscover) { Text("Rediscover ECU") }
     if (link.saved.isNotBlank() && !link.scanning) {
-        OutlinedButton(onClick = { save.launch("Eon-discovery.txt") }) { Text("Export saved report") }
+        OutlinedButton(onClick = { save.launch(DISCOVERY_FILE) }) { Text("Export saved report") }
         Note("Opening Files disconnects Bluetooth.")
         if (link.scanExportStatus.isNotBlank()) Text(link.scanExportStatus)
     }
@@ -63,15 +66,12 @@ internal fun ResearchPage(link: AdapterLink, ready: Boolean, go: DiagnosticActio
     VehicleChoice(link, ready, go)
     FileTests(link, go)
     TestRow("Blocks and references", "Block details, earlier replies and your own tests") { go.open(DiagnosticPage.Blocks) }
-    TestRow("Earlier Eon tests", "Built-in surveys, kept to compare with the vehicle file") { go.open(DiagnosticPage.EonTests) }
-    SectionLabel("Evidence and definitions")
+    SectionLabel("Evidence and vehicle files")
     TestRow("Research review", "Replay recordings, review evidence and export a research ZIP") { go.open(DiagnosticPage.Review) }
     TestRow("Vehicle files", "See which cars are covered, or import a file for another one") { go.open(DiagnosticPage.Files) }
-    TestRow("Vehicle knowledge", "Import reviewed JSON, inspect confidence and restore versions") { go.open(DiagnosticPage.Knowledge) }
-    TestRow("Research targets", "Unverified signals and source credits") { go.open(DiagnosticPage.Targets) }
-    val trips = link.sessions.filter { it.startsWith("Eon-") && isTrip(it) }
+    val trips = link.sessions.filter { isTrip(it) && !isPhoneTrip(it) }
     if (trips.isNotEmpty()) {
-        SectionLabel("Experimental fuel models")
+        SectionLabel("Experimental fuel estimate")
         var trip by rememberSaveable(trips.first()) { mutableStateOf(trips.first()) }
         var choosing by remember { mutableStateOf(false) }
         TestRow(stamp(trip), "Choose a recording", choosing) { choosing = !choosing }
@@ -80,56 +80,6 @@ internal fun ResearchPage(link: AdapterLink, ready: Boolean, go: DiagnosticActio
         }
         link.exportParts(trip).firstOrNull()?.let { FuelReview(it) }
     }
-}
-
-@Composable
-internal fun EonBlocksPage(link: AdapterLink, ready: Boolean, go: DiagnosticActions) {
-    val diagnostics = link.diagnostics
-    if (!link.eon) Text("Block testing requires the matching Eon calibration. Standard polling optimization is available for other supported vehicles.")
-    else {
-        val plan = diagnostics.researchPlan
-        SectionLabel("Manufacturer blocks")
-        Text(if (diagnostics.fullHyundai) "Selections below apply to parked tests only. Trips capture all ten blocks." else "Selections apply to this parked test and comparison drives until the app restarts.")
-        for (id in activeBlocks) {
-            val on = id in plan.blocks
-            val label = when (id) {
-                "2101" -> "Engine equivalents"
-                "2102" -> "Injection candidates"
-                "2104" -> "Accessory state candidate"
-                else -> "Unmapped payload"
-            }
-            ToggleRow("$id · $label", on, !on || plan.blocks.size > 1) {
-                diagnostics.researchPlan = plan.copy(blocks = if (it) plan.blocks + id else plan.blocks - id)
-            }
-        }
-        SectionLabel("Standard references")
-        Text("Leave all off for automatic pairing. Parked tests measure before and after each block. Trips rotate references as capacity allows.")
-        for (id in referenceChoices.filter { it.drop(2).toInt(16) in link.targets }) {
-            ToggleRow(id + " · " + measurements.getValue(id).label, id in plan.references, true) {
-                diagnostics.researchPlan = plan.copy(references = if (it) plan.references + id else plan.references - id)
-            }
-        }
-        TextButton(onClick = { diagnostics.researchPlan = ResearchPlan(activeBlocks, emptyList()) }) { Text("Restore automatic selection") }
-        Button(onClick = { go.choose(TestAction.Blocks, null) }, enabled = ready && 12 in link.targets && 13 in link.targets) {
-            Text("Benchmark selected blocks")
-        }
-    }
-    LastBenchmark(link, go)
-}
-
-@Composable
-internal fun ExperimentList(modules: Boolean, go: DiagnosticActions) {
-    val other = setOf(Experiment.Cluster, Experiment.Body, Experiment.Climate, Experiment.Steering, Experiment.Brakes)
-    Experiment.entries.filter { it != Experiment.All && it != Experiment.Compare && (it in other) == modules }.forEach { test ->
-        TestRow(test.title, test.description) { go.choose(TestAction.Experiment, test) }
-    }
-}
-
-@Composable
-internal fun ResearchTargets() {
-    Text("Experimental fields may have different meanings on this ECU.")
-    researchTargets.forEach { (name, detail) -> SectionLabel(name); Text(detail) }
-    Text("Adapted from OBDb Hyundai-i10 · CC BY-SA 4.0\nhttps://github.com/OBDb/Hyundai-i10")
 }
 
 @Composable
@@ -160,17 +110,17 @@ internal fun PollingPage(link: AdapterLink, ready: Boolean, go: DiagnosticAction
     if (ready && session != null && 12 in link.targets && 13 in link.targets) {
         Text(session.tune?.summary ?: "Automatic grouping · up to three PIDs")
         Note(if (session.pair.key == null) "No verified VIN · connection only" else "Local vehicle and adapter pairing")
-        TestRow("Verify polling", "30 seconds · readings per second and longest gaps") { go.choose(TestAction.Verify, null) }
-        TestRow("Optimize polling", "Test 2–3 PIDs, response count, addressing and adapter timing") { go.choose(TestAction.Optimize, null) }
+        TestRow("Verify polling", "30 seconds · readings per second and longest gaps") { go.choose(TestAction.Verify) }
+        TestRow("Optimize polling", "Test 2–3 PIDs, response count, addressing and adapter timing") { go.choose(TestAction.Optimize) }
         if (session.tune != null) {
-            TestRow("Test longer groups", "Optional · 4–6 PIDs can stall some adapters") { go.choose(TestAction.LongGroups, null) }
+            TestRow("Test longer groups", "Optional · 4–6 PIDs can stall some adapters") { go.choose(TestAction.LongGroups) }
             TextButton(onClick = link::forgetTuning) { Text("Restore default polling") }
         }
     } else Text(if (ready) "Individual requests · optimization needs one CAN ECU with headers, RPM and speed."
         else "Connect to verify or optimize the polling for this vehicle and scanner.")
     SectionLabel("Timing tests")
-    TestRow("Polling tests", "Benchmark polling and run an optional extended ECU survey") { go.open(DiagnosticPage.PollingTests) }
-    TestRow("Sampling benchmark", "RPM and paired readings · up to 30 seconds") { go.choose(TestAction.Benchmark, null) }
+    TestRow("Polling tests", "Compare polling methods and adapter timing") { go.open(DiagnosticPage.PollingTests) }
+    TestRow("Sampling benchmark", "RPM and paired readings · up to 30 seconds") { go.choose(TestAction.Benchmark) }
     TestRow("Blocks and references", "Read and time manufacturer blocks from a vehicle file") { go.open(DiagnosticPage.Blocks) }
     LastBenchmark(link, go)
 }
@@ -179,6 +129,8 @@ internal fun PollingPage(link: AdapterLink, ready: Boolean, go: DiagnosticAction
 internal fun PollingTestsPage(link: AdapterLink, ready: Boolean, selected: MutableIntState, go: DiagnosticActions) {
     val small = MaterialTheme.typography.bodySmall
     val suite = labTests(selected.intValue)
+    val vehicle = link.vehicles.vehicle
+    val blocks = remember(vehicle, suite) { if (LabTest.Blocks in suite) LabBlocks.of(vehicle) else null }
     val sixOnly = 1 shl LabTest.Six.ordinal
     Text("Parked only · single ECU · 11-bit CAN", style = MaterialTheme.typography.titleMedium)
     Text("Every run includes a standard RPM baseline. Each command trial lasts 8 seconds. Each mixed trial lasts $MIXED_SECONDS seconds.", style = small)
@@ -196,9 +148,8 @@ internal fun PollingTestsPage(link: AdapterLink, ready: Boolean, selected: Mutab
         Text(option.detail, style = small, color = colors.onSurfaceVariant)
         HorizontalDivider(Modifier.padding(top = 8.dp))
     }
-    if (LabTest.Survey in suite) Text("Allow several extra minutes for the survey. The raw export may include VIN and serial numbers.", style = small)
-    Button(onClick = { go.choose(TestAction.PollingTests, null) }, enabled = ready && 12 in link.targets && 13 in link.targets,
-        modifier = Modifier.fillMaxWidth()) { Text("Run tests · " + labDuration(suite)) }
+    Button(onClick = { go.choose(TestAction.PollingTests) }, enabled = ready && 12 in link.targets && 13 in link.targets,
+        modifier = Modifier.fillMaxWidth()) { Text("Run tests · " + labDuration(suite,blocks)) }
     if (ready && (12 !in link.targets || 13 !in link.targets)) Text("Speed and RPM must be advertised.")
     Text("Keep this screen open. Results and raw replies are saved in Diagnostic history. Select all files to export the ZIP.", style = small)
     LastBenchmark(link, go)

@@ -9,7 +9,6 @@ internal class CaptureFeedback(
     val size: (Long, String) -> Unit,
     val sample: (Transaction, List<Transaction>) -> Unit,
     val sensors: (String) -> Unit,
-    val progress: (CaptureProgress) -> Unit,
     val gap: () -> Unit,
     val storageError: () -> Unit
 )
@@ -20,13 +19,10 @@ internal class CapturePipeline(
     private val session: RecordingSession,
     private val feedback: CaptureFeedback,
     private val writer: SessionCsv,
-    private val knowledge: VehicleKnowledge?,
-    private val approved: ApprovedSources?,
     private val batch: Observations,
     private val fuel: FuelEngine?,
     private val additional: Map<String, String>,
-    private val comparison: ComparisonLog?,
-    val run: ExperimentalRun?, private val runner: VehicleTestRunner?,
+    private val runner: VehicleTestRunner?,
     initial: Acquisition?
 ) {
     private val config = session.options
@@ -36,13 +32,8 @@ internal class CapturePipeline(
     private val guard = TripGuard(config.autoEnd && !config.operation.diagnostic,
         config.graceMinutes * 60_000L, "010D" in config.commands)
     private val monitor = session.events?.let { log -> DriveMonitor { ms, label -> log.mark(label, ms) } }
-    private val vehicle = config.initialSession?.pair?.vehicleId
-    private val liveDecoder = if (config.compare || config.research != null) ExperimentalRun(Experiment.Engine, emptyMap()) else null
     val performance = if (phone && !config.phoneOnly) AcquisitionStats(criticalPids.filter { it in config.commands }) else null
-    val counts = if (config.research != null || config.compare || config.test != null) CommandSummary() else null
-    val share = if (config.test == Experiment.All || runner?.plan?.private == true) java.io.StringWriter().apply { write(Transaction.HEADER) } else null
-    val stats = mutableMapOf<String,FieldStats>()
-    private val referenceTimes = mutableMapOf<String,Long>()
+    val share = if (config.survey?.private == true || runner?.plan?.private == true) java.io.StringWriter().apply { write(Transaction.HEADER) } else null
     private var sizeCheckedAt = 0L
     private var validPids = 0
     private var consecutiveMisses = 0
@@ -53,12 +44,9 @@ internal class CapturePipeline(
     var acquisition = initial
 
     fun gap() {
-        referenceTimes.clear()
         consecutiveMisses = 0
-        approved?.gap()
         guard.gap()
         stream.gap()
-        comparison?.gap()
         monitor?.gap()
         fuel?.gap()
         feedback.gap()
@@ -120,7 +108,7 @@ internal class CapturePipeline(
                 if (verify) throw IOException("Adapter timing rejected. Reconnect.")
                 throw TransportLost()
             }
-            if (parked) feedback.status("${run?.stage ?: operation.title} · $wire")
+            if (parked && survey == null) feedback.status("${operation.title} · $wire")
             val attempted = SystemClock.elapsedRealtime()
             var failure = "Timeout"
             val response = try {
@@ -132,7 +120,7 @@ internal class CapturePipeline(
             val start = response?.sentMs ?: attempted
             val raw = response?.raw
             val end = response?.receivedMs ?: SystemClock.elapsedRealtime()
-            val fields = if ((verify || research!=null) && raw!=null && wire.startsWith("01"))
+            val fields = if (verify && raw!=null && wire.startsWith("01"))
                 decodeCan(wire,raw,initialSession!!.pair.ecu,true)
             else if (raw!=null && optimizer!=null) labDecode(wire,raw,initialSession!!.pair.ecu)
             else if (raw != null && stage == "diagnostic-live") {
@@ -140,17 +128,12 @@ internal class CapturePipeline(
                 else listOf(Reading(wire, "Unknown", "", "", "Missing or unexpected ECU reply"))
             }
             else if (raw!=null && fast && wire.startsWith("01")) decodeCan(wire,raw,transport.session!!.pair.ecu,true)
-            else if (raw != null && research!=null && wire !in driveBlocks) diagnosticReadings(wire,raw)
             else if (raw != null && lab != null) lab.decode(wire,raw)
-            else if (raw != null && run != null) run.decode(wire, raw)
-            else if (raw != null && marked) liveDecoder!!.decode(wire, raw)
             else if (raw != null && parked && (wire.startsWith("01") || wire == "ATRV"))
                 surveyReading(wire, raw)
-            else if (raw != null && liveDecoder != null && (stage == "setup" || wire in driveBlocks))
-                liveDecoder.decode(wire, raw)
             else if (raw != null && parked) diagnosticReadings(wire, raw, protocolNumber)
             else if (raw != null) readings(wire, raw) else listOf(
-                Reading(if (run != null || lab != null || optimizer!=null) wire else names[wire.drop(2).toIntOrNull(16)] ?: "Adapter voltage",
+                Reading(if (lab != null || optimizer!=null) wire else names[wire.drop(2).toIntOrNull(16)] ?: "Adapter voltage",
                     "Unknown", "", "", if (stop.get()) "Interrupted" else failure)
             )
             val exchange = Transaction(wire, start, end,
@@ -160,15 +143,10 @@ internal class CapturePipeline(
                 batch.observe(exchange,stage,operation.diagnostic) else null
             val original = if (outcome != null && outcome in rejectedReplies &&
                 !(scan != null && fields.attributed()) && fields.any { it.value.isNotEmpty() } &&
-                (wire.startsWith("01") || wire.startsWith("21") || wire.startsWith("22")))
+                wire.startsWith("01"))
                 exchange.copy(samples=listOf(Reading(wire,"Unknown","","",outcome.name)))
             else exchange
             if (stage!="setup" && stage!="restore") performance?.add(original)
-            if (compare && stage=="live") {
-                for (id in members(wire)) if (original.received) referenceTimes[id]=end else referenceTimes.remove(id)
-            } else if (stage=="hyundai-live" && original.usableBlock()) {
-                selectedResearch.refs(wire,commands).mapNotNull(referenceTimes::get).maxOrNull()?.let { performance?.reference(end-it) }
-            }
             // A malformed group belongs to the wire request only. It is
             // not a missing RPM sample or a failure of every member.
             if (fast && stage=="live" && members(wire).size > 1 && !original.received) {
@@ -179,14 +157,14 @@ internal class CapturePipeline(
                 misses++
                 feedback.count()
                 if (raw == null) {
-                    if (!operation.diagnostic && !compare && !stop.get()) transport.session?.failed(wire)
+                    if (!operation.diagnostic && !stop.get()) transport.session?.failed(wire)
                     throw TransportLost()
                 }
                 return original
             }
             // Save all logical members of one prompt together before processing
-            // side effects such as guard decisions or comparison reports.
-            val decoded = if (fast || research!=null && original.received) original.logical().sortedBy { when(it.command) {
+            // side effects such as guard decisions.
+            val decoded = if (fast) original.logical().sortedBy { when(it.command) {
                 "015E" -> 3
                 "010C" -> 2
                 "010B" -> 1
@@ -197,31 +175,17 @@ internal class CapturePipeline(
                 val label = if (end > deadlineMs) "$stage-late" else if (wire!=part.command) "$stage-$wire" else stage
                 persisted.appendTo(writer,label,flush=false)
             }
-            val extra = knowledge?.decode(original,retainRaw)
-            if (knowledge != null && extra != null)
-                extra.appendTo(writer,knowledge.tag,flush=false)
             writer.flush()
-            extra?.samples?.forEach { sample ->
-                if (sample.signal != "Payload") stats.getOrPut(sample.signal) { FieldStats() }.accept(sample)
-            }
-            if (stage=="live" && approved!=null) decoded.forEach(approved::observe)
-            if (extra!=null && approved!=null && stage=="hyundai-live" && vehicle!=null) {
-                approved.alternatives(extra) { field ->
-                    runCatching { sessionStore.decide(vehicle,field,Decision.Suspended) }
-                        .onFailure { feedback.storageError() }
-                }
-            }
             for ((index,transaction) in decoded.withIndex()) {
                 val command=transaction.command
                 val samples=transaction.samples
                 val derived = if (phone && stage == "live") stream.process(transaction,true) else emptyList()
                 derived.forEach { it.appendTo(writer,"calculated-v1") }
                 if (fuel != null && stage != "setup" && stage != "diagnostic-live") {
-                    for (s in samples) {
-                        val model = fuel.accept(end,command,s.source,s.signal,s.value,s.quality,command=="010B" && decoded.any { it.command=="010C" }) ?: continue
-                        transaction.copy(command="FUEL", raw="", samples=fuel.result(model).readings(model))
-                            .appendTo(writer,"fuel-v1")
-                    }
+                    for (s in samples) if (fuel.accept(end,command,s.source,s.value,s.quality,
+                            command=="010B" && decoded.any { it.command=="010C" }))
+                        transaction.copy(command="FUEL", raw="", samples=fuel.stats.readings(FuelEngine.SOURCE))
+                            .appendTo(writer,"fuel-v2")
                 }
                 if (phone && stage == "live" && command.startsWith("01") && transaction.received)
                     validPids++
@@ -251,13 +215,13 @@ internal class CapturePipeline(
                         validPids * 1000.0 / elapsed, misses, attempts, gaps)
                     feedback.size(size, if (phone) summary else "")
                 }
-                comparison?.add(transaction,stage)
-                counts?.add(transaction,stage)
-                if (share != null && command !in privateCommands) transaction.appendTo(share, stage)
+                val private = survey?.private == true && command.startsWith("09") && command != "0900"
+                if (share != null && !private) transaction.appendTo(share, stage)
                 if (index == 0) feedback.count()
-                if (operation.diagnostic || stage == "live") feedback.sample(transaction, derived)
+                if (operation.diagnostic || stage == "live") feedback.sample(if (!private) transaction else transaction.copy(raw = "",
+                    samples = listOf(Reading(command, transaction.samples.first().source, "", "", "Private · saved in the recording"))), derived)
                 if (phone && raw == null) {
-                    if (!operation.diagnostic && fast && !compare && !stop.get() && stage != "diagnostic-live") transport.session?.failed(wire)
+                    if (!operation.diagnostic && fast && !stop.get() && stage != "diagnostic-live") transport.session?.failed(wire)
                     throw TransportLost()
                 }
                 if (phone && command == "010D" && stage == "live")

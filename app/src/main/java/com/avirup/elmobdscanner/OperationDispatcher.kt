@@ -37,13 +37,11 @@ internal enum class Refusal(val message: String) {
     SPEED("This test requires vehicle speed support."),
     CYCLE("Complete Before drive before starting a guided drive."),
     PAIRING("Verify the vehicle and scanner pairing first."),
-    CALIBRATION("This test requires a matching Eon calibration."),
     VEHICLE_FILE("Connect a car with a matching vehicle file, or choose one under ECU research."),
     VEHICLE_CHECK("Run the parked check for this vehicle file first."),
     VEHICLE_CHANGED("The connected car or its vehicle file has changed. Open the test again."),
     NO_BLOCK("None of these blocks can be read now. The reasons are listed below."),
-    REFERENCES("No selected references are supported. Choose different references or automatic selection."),
-    PLAN("Select full capture or a compatible research comparison first."),
+    REFERENCES("This car supports none of the chosen standard readings. Choose others."),
     STORAGE("Low storage · free up space before recording"),
     LEASE("Scanner unavailable. Reconnect and try again."),
     SERVICE("Recording could not start. Check app permissions.")
@@ -53,7 +51,7 @@ internal data class AdmissionState(
     val scanning: Boolean, val managingFiles: Boolean, val visible: Boolean,
     val phoneInput: Boolean, val needsAccess: Boolean, val connected: Boolean,
     val targets: List<Int>, val guidedReady: Boolean, val paired: Boolean,
-    val eon: Boolean, val vehicle: TestVehicle?, val previewBusy: Boolean, val storageAvailable: Boolean, val locationGranted: Boolean
+    val vehicle: TestVehicle?, val previewBusy: Boolean, val storageAvailable: Boolean, val locationGranted: Boolean
 ) {
     fun refusal(request: OperationRequest): Refusal? {
         if (scanning) return Refusal.SCANNING
@@ -75,19 +73,14 @@ internal data class AdmissionState(
         }
         if (request is CaptureOperation.Drive) {
             if (request.streams.gps && !locationGranted) return Refusal.LOCATION
-            if (request.guided && 13 !in targets) return Refusal.SPEED
-            if (request.guided && !guidedReady) return Refusal.CYCLE
-            if (request.mode == CaptureOperation.DriveMode.COMPARISON && !eon) return Refusal.CALIBRATION
-            if (!request.guided && request.mode == CaptureOperation.DriveMode.COMPARISON) {
-                val available = targets.map { "01" + hex(it) }
-                if (request.plan.blocks.all { request.plan.refs(it, available).isEmpty() })
-                    return Refusal.REFERENCES
-            }
+            if (13 !in targets) return Refusal.SPEED
+            if (!guidedReady) return Refusal.CYCLE
         }
         if ((request == CaptureOperation.Verify || request is CaptureOperation.Optimize) && !paired)
             return Refusal.PAIRING
-        if (request is CaptureOperation.Research && !eon)
-            return Refusal.CALIBRATION
+        (request as? CaptureOperation.Lab)?.lab?.blocks?.let {
+            if (it.match !== vehicle?.match || it.file.json != vehicle.file.json) return Refusal.VEHICLE_CHANGED
+        }
         return null
     }
 }

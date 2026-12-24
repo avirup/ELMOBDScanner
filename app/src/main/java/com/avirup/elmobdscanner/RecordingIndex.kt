@@ -13,28 +13,22 @@ internal fun stamp(name: String): String = runCatching {
 }.getOrDefault(name)
 
 internal fun sessionTitle(name: String): String {
-    if (name.startsWith("Phone-")) return "Phone sensors"
+    if (isPhoneTrip(name)) return "Phone sensors"
     if (name.endsWith("Z.csv")) return "Live recording"
     val suffix = name.removeSuffix(".csv").substringAfter("Z-")
     return when (suffix) {
-        "Driving" -> "Drive"
+        DRIVE_SUFFIX -> "Drive"
         "faults" -> "Fault scan"
         "before" -> "Before drive"
         "after" -> "After drive"
-        "combined-tests" -> "Polling tests and ECU survey"
         "polling-tests" -> "Polling tests"
         "verification" -> "Polling verification"
-        "research" -> "Research benchmark"
         "optimizer" -> "Polling optimization"
         "benchmark" -> "Sampling benchmark"
         else -> {
-            val id = suffix.removePrefix("hyundai-").removePrefix("test-").substringBefore('_')
-            val label = if (isVehicleTest(name)) TestMode.entries.find { it.name == id }?.label ?: "Parked check" else when (id) {
-                "All" -> "Full ECU survey"
-                "Markers" -> "Parked recording"
-                else -> Experiment.entries.find { it.name == id }?.title
-                    ?: Profile.entries.find { it.name == id }?.title ?: id
-            }
+            val id = suffix.removePrefix("survey-").removePrefix("test-").substringBefore('_')
+            val label = if (isVehicleTest(name)) TestMode.entries.find { it.name == id }?.label ?: "Parked check"
+                else Survey.entries.find { it.name == id }?.title ?: id
             listOf(label, suffix.substringAfter('_', "").replace('_', ' ')).filter { it.isNotBlank() }.joinToString(" · ")
         }
     }

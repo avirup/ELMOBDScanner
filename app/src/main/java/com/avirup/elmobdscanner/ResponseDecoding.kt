@@ -122,9 +122,6 @@ private fun describe(command: String, body: String): String? {
     return listOf(Reading(label, "Unknown", "", "", "Unavailable or incomplete"))
 }
 
-internal val blockSizes = mapOf("2101" to 38,"2102" to 38,"2103" to 8,"2104" to 8,"2105" to 5,
-    "2110" to 25,"2111" to 27,"2112" to 25,"2113" to 56,"2114" to 13)
-
 internal fun labDecode(cmd: String, raw: String, expected: String?) = decodeCan(cmd,raw,expected,false)
 
 internal fun decodeCan(cmd: String, raw: String, expected: String?, extras: Boolean): List<Reading> {
@@ -139,12 +136,6 @@ internal fun decodeCan(cmd: String, raw: String, expected: String?, extras: Bool
     if (cmd == "0904") return diagnosticReadings(cmd,raw)
     if (cmd == "0100") return if (body.startsWith("4100") && body.length == 12)
         listOf(Reading("PID support",id,body.drop(4),"")) else bad("Invalid bitmap")
-    if (cmd in blockSizes) {
-        if (id != "7E8" || !body.startsWith("61"+cmd.drop(2)) || body.length != 4+2*blockSizes.getValue(cmd))
-            return bad("Invalid block")
-        val value = body.drop(4)
-        return listOf(Reading("Payload",id,value,"hex",if (value.isFiller()) "Blank block" else "unscaled"))
-    }
     if (!cmd.startsWith("01") || !body.startsWith("41")) return bad("Unexpected service")
     val pids = cmd.drop(2).take((cmd.length-2)/2*2).chunked(2)
     var rest = body.drop(2)

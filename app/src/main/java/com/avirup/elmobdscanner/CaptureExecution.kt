@@ -27,9 +27,7 @@ internal class CaptureExecution(
         } finally { pending.clear() }
     }
 
-    private val capture = if (config.full) FullCapture(feedback.progress) else null
     val runner = config.vehicleTest?.let(::VehicleTestRunner)
-    private val baseline = "previous-${config.test?.name}"
     private var pipeline: CapturePipeline? = null
     private var description = ""
     var result = ""
@@ -42,35 +40,21 @@ internal class CaptureExecution(
         with(config) {
             open()
             val pair = initialSession?.pair
-            val knowledge = if (BuildConfig.DIAGNOSTICS && pair != null && operation.diagnostic && runner == null)
-                runCatching { sessionStore.resolveKnowledge(pair) }
-                    .onFailure { feedback.storageError() }.getOrNull() else null
-            val vehicle = initialSession?.pair?.vehicleId
-            val approved = if (operation.background && compare && knowledge != null && vehicle != null) runCatching {
-                ApprovedSources(knowledge.fields.filter { it.reference != null && sessionStore.review(vehicle,it).approved })
-            }.onFailure { feedback.storageError() }.getOrNull() else null
             description = buildList {
-                knowledge?.let { add(it.tag) }
                 if (!phoneOnly) add(if (retainRaw) "Vehicle + raw" else "Vehicle")
                 if (gps) add("GPS")
                 if (accel) add("Accelerometer $motionHz Hz")
                 if (gyro) add("Gyroscope $motionHz Hz")
-                if (full) add("Full Hyundai · " + eonSweep.joinToString())
-                else if (compare || research!=null) add("Research " + selectedResearch.blocks.joinToString() + " · refs " + selectedResearch.references.joinToString().ifEmpty { "automatic" })
                 vehicleTest?.let { add(it.file.tag + " · " + it.mode.label + " · " + it.levelText) }
-                if (drive != null) {
-                    add(if (guided) "Diagnostic drive" else "Research drive")
+                if (guided) {
+                    add("Diagnostic drive")
                     add("Standard requests " + commands.joinToString())
                     if (additional.isNotEmpty()) add("Verified extras " + additional.keys.joinToString())
                 }
             }.joinToString(" · ")
             runCatching {
                 recordings.awaitIndexRecovery()
-                val packages = buildList {
-                    if (!phoneOnly) add(Definitions.generic)
-                    if (useEon || test != null) add(Definitions.eon)
-                    knowledge?.let { add(it.catalogue) }
-                }
+                val definitions = standardDefinitions.takeUnless { phoneOnly }
                 val origin = when (operation) {
                     is CaptureOperation.Optimize -> "optimizer"
                     CaptureOperation.Trip -> "ordinary"
@@ -79,28 +63,19 @@ internal class CaptureExecution(
                 }
                 val configuration = listOf("v1",initialSession?.tune?.encode() ?: "default",
                     compress,description).joinToString("|")
-                val plan = vehicleTest?.encode() ?: listOf(commands.joinToString(","),selectedResearch.blocks.joinToString(","),
-                    selectedResearch.references.joinToString(","),additional.toSortedMap(),
-                    (operation as? CaptureOperation.Optimize)?.extended,
-                    scan,operation.label).joinToString("|")
-                sessionStore.begin(name,clock.origin,pair ?: vehicleTest?.identity,description,packages,fuel?.config,origin,
-                    operation.title,configuration,plan)
+                val plan = vehicleTest?.encode() ?: listOf(commands.joinToString(","),additional.toSortedMap(),
+                    (operation as? CaptureOperation.Optimize)?.extended,lab?.blocks?.encode(),survey,scan).joinToString("|")
+                sessionStore.begin(name,clock.origin,pair ?: vehicleTest?.identity,description,definitions,fuel,origin,
+                    operation.title,configuration,plan,profile,(vehicleTest?.file ?: lab?.blocks?.file)?.tag)
                 if (BuildConfig.DIAGNOSTICS) batch.record = {
                     pending.add(it)
                     if (pending.size >= 256) flushAttempts()
                 }
             }.onFailure { feedback.storageError() }
             val main = output.open(phoneOnly, description, if (operation.background) cachedReadings else emptyList(), fuel)
-            val comparison = if (research != null || compare && retainRaw ||
-                test in setOf(Experiment.All, Experiment.Compare, Experiment.Engine, Experiment.Legacy, Experiment.Cluster))
-                output.comparison() else null
-            val run = test?.let {
-                val old = history.getStringSet(baseline, emptySet()).orEmpty()
-                ExperimentalRun(it, old.associate { entry -> entry.substringBefore('=') to entry.substringAfter('=') })
-            }
             if (runner != null && !runner.plan.check) runner.log = output.blockLog()
             startSensors(feedback.sensors)
-            main to CapturePipeline(session, feedback, main, knowledge, approved, batch, fuel, additional, comparison, run, runner, initial)
+            main to CapturePipeline(session, feedback, main, batch, fuel, additional, runner, initial)
         }
     }
 
@@ -125,19 +100,12 @@ internal class CaptureExecution(
             finalizeCapture({ (pipe?.acquisition ?: initial)?.lease?.release() }) {
                 if (pipe != null) saveReports(pipe)
             }
-            if (capture != null) endReason += " · " + capture.summary().lineSequence().first()
             if (gaps > 0) endReason += " · $gaps scanner gaps"
             val key = config.initialSession?.pair?.key
             flushAttempts()
             if (config.operation == CaptureOperation.Trip && key != null && batch.changed.isNotEmpty() && !partial)
                 runCatching { store.save(key,batch) }.onFailure { feedback.storageError() }
             files = recordings.listFiles()
-            // Promote only after settings restoration and all writer/report closes succeeded.
-            val experiment = pipe?.run
-            if (!partial && !stop.get() && name in files && experiment?.finished == true && experiment.current.isNotEmpty()) {
-                val values = experiment.current.map { "${it.key}=${it.value}" }.toSet()
-                history.edit().putStringSet(baseline, values).putString("$baseline-file", name).apply()
-            }
             if (name in files) runCatching {
                 sessionStore.finish(name, end, endReason, gaps, fuel)
                 config.initialCycle?.let { cycle ->
@@ -151,15 +119,9 @@ internal class CaptureExecution(
     }
 
     private fun saveReports(pipe: CapturePipeline) = with(session) {
-        if (pipe.stats.isNotEmpty()) runCatching { sessionStore.saveStats(name,pipe.stats) }
-            .onFailure { feedback.storageError() }
-        pipe.performance?.let { output.report(description + "\n" + it.report() + capture?.summary().orEmpty()) }
+        pipe.performance?.let { output.report(description + "\n" + it.report()) }
         if (result.isNotEmpty()) output.report(result)
         pipe.share?.let { output.report(it.toString(), ".csv") }
-        pipe.counts?.let {
-            output.report(it.csv(false), "-commands.csv")
-            if (pipe.share != null) output.report(it.csv(true), "-filtered-commands.csv")
-        }
     }
 
     private fun dispatch(writer: SessionCsv, pipe: CapturePipeline) = with(session) {
@@ -193,18 +155,15 @@ internal class CaptureExecution(
                         Reading("Outcome","Phone",endReason,"","status")
                     ),clock.utc(end)).appendTo(writer,"stop")
                 }
-                is CaptureOperation.Marked -> {
-                    result = file.name + "\n" + parkedCapture(stop::get) {
-                        request(it, "parked", Long.MAX_VALUE)
+                is CaptureOperation.Surveyed -> {
+                    val survey = standardSurvey(op.survey, advertised, protocolNumber, stop::get, SystemClock::elapsedRealtime, feedback.status) {
+                        request(it, op.suffix, Long.MAX_VALUE)
                     }
-                }
-                is CaptureOperation.Manufacturer -> {
-                    val run = requireNotNull(pipe.run)
-                    result = file.name + "\n" + run.capture(stop::get) { command ->
-                        request(command, run.stage, Long.MAX_VALUE)
+                    if (!survey.complete) {
+                        partial = true
+                        endReason = survey.text.lineSequence().first()
                     }
-                    val prior = history.getString("$baseline-file", null)
-                    if (prior != null) result += "\nComparison baseline · $prior"
+                    result = file.name + "\n" + survey.text
                 }
                 is CaptureOperation.VehicleTest -> {
                     val runner = requireNotNull(runner)
@@ -240,11 +199,6 @@ internal class CaptureExecution(
                         append(scan.text)
                     }
                 }
-                is CaptureOperation.Research -> result = researchTrial(op.plan, initialSession!!.pair,
-                    commands, stop::get, feedback.status, checkpoint, skip = { cmd, reason ->
-                        batch.record?.invoke(Attempt(reason,cmd,null,clock.utc(SystemClock.elapsedRealtime()).toEpochMilli(),
-                            0,Reply.SKIPPED.name))
-                    }) { cmd, stage -> request(cmd, stage, Long.MAX_VALUE) }
                 CaptureOperation.Verify -> {
                     feedback.status("Checking polling for 30 seconds")
                     result = verifyPolling(commands, initialSession!!, stop::get, SystemClock::elapsedRealtime) {
@@ -254,7 +208,7 @@ internal class CaptureExecution(
                 is CaptureOperation.Optimize -> result = requireNotNull(optimizer).run(commands, stop::get,
                     feedback.status, checkpoint) { cmd, stage -> request(cmd, stage, Long.MAX_VALUE) }
                 is CaptureOperation.Lab -> {
-                    op.lab.saveBenchmark = checkpoint
+                    op.lab.save = checkpoint
                     result = op.lab.run(commands, stop::get, feedback.status, SystemClock::elapsedRealtime, request)
                 }
                 CaptureOperation.Benchmark -> result = if (!request("010D", "parked", Long.MAX_VALUE).stationary())
@@ -263,8 +217,8 @@ internal class CaptureExecution(
                 CaptureOperation.Trip -> ordinaryDrive(pipe)
                 is CaptureOperation.Drive -> {
                     try {
-                        runDiagnosticDrive(commands, initialSession?.pair, compare, selectedResearch,
-                            additional.keys, capture, stop::get, feedback.status, SystemClock::elapsedRealtime
+                        runDiagnosticDrive(commands, initialSession?.pair != null, additional.keys,
+                            stop::get, feedback.status, SystemClock::elapsedRealtime
                         ) { cmd, stage -> pipe.request(cmd, stage, Long.MAX_VALUE) }
                     } catch (_: TransportLost) {
                         pipe.gap()
@@ -278,13 +232,20 @@ internal class CaptureExecution(
         }
     }
 
+    private fun recordTrip(transport: Acquisition, pipe: CapturePipeline) {
+        val poll = TunedSchedule(transport.commands, transport.session, transport.memory, demand)
+        while (!session.stop.get()) {
+            val cmd = poll.next(SystemClock.elapsedRealtime())
+            if (cmd == null) { Thread.sleep(100); continue }
+            poll.accept(pipe.request(cmd, "live", Long.MAX_VALUE))
+        }
+    }
+
     private fun ordinaryDrive(pipe: CapturePipeline) = with(session) {
         while (!stop.get()) {
             val transport = requireNotNull(pipe.acquisition)
             try {
-                recordTrip(transport, stop::get, SystemClock::elapsedRealtime, demand) { cmd, stage ->
-                    pipe.request(cmd, stage, Long.MAX_VALUE)
-                }
+                recordTrip(transport, pipe)
                 break
             } catch (_: TransportLost) {
                 pipe.gap()

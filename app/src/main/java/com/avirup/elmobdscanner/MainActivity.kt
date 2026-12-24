@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         setContent {
-            EonTheme {
+            ScannerTheme {
                 Launcher(version, link, requestAccess = {
                     if (Build.VERSION.SDK_INT >= 31) access.launch(Manifest.permission.BLUETOOTH_CONNECT)
                 }, settings = {
@@ -66,7 +66,9 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-internal fun TripAnalysis(link: AdapterLink, name: String, factor: Double?) {
+internal fun TripAnalysis(link: AdapterLink, garage: Garage, name: String) {
+    val factor = garage.factor
+    val engine = garage.engine
     var open by remember { mutableStateOf(false) }
     var corrected by remember { mutableStateOf(false) }
     var ve by remember { mutableStateOf("") }
@@ -81,26 +83,25 @@ internal fun TripAnalysis(link: AdapterLink, name: String, factor: Double?) {
     var output by remember { mutableStateOf("") }
     TextButton(onClick = { open = !open }) { Text(if (open) "Hide trip diagnostics" else "Experimental trip diagnostics") }
     if (!open) return
-    if (name.startsWith("Eon-")) TextButton(onClick = { options = !options }) {
+    TextButton(onClick = { options = !options }) {
         Text(if (options) "Hide model inputs" else "Optional fuel, gear and power models")
     }
-    if (options && name.startsWith("Eon-")) {
-        Text("Leave inputs blank for recorded metrics only. Optional E20 model assumes 13.5 AFR, 0.75 kg/L and constant VE. Ignores enrichment and fuel cut.",
+    if (options) {
+        Text("Leave inputs blank for recorded metrics only. " + if (engine == null) "Fuel and power models need the engine details under Vehicle."
+            else "The fuel model uses ${engine.summary} and constant VE. It ignores enrichment and fuel cut.",
             style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(ve, { ve = it }, label = { Text("Volumetric efficiency %") }, enabled = !busy)
+        if (engine != null) OutlinedTextField(ve, { ve = it }, label = { Text("Volumetric efficiency %") }, enabled = !busy)
         if (factor != null) ToggleRow("Apply tank correction (%.3f ×)".format(factor), corrected, !busy) { corrected = it }
-        OutlinedTextField(price, { price = it }, label = { Text("Petrol price ₹/L") }, enabled = !busy)
-        OutlinedTextField(carbon, { carbon = it }, label = { Text("Tailpipe kg CO₂/L") }, enabled = !busy)
+        if (engine != null) OutlinedTextField(price, { price = it }, label = { Text("Fuel price ₹/L") }, enabled = !busy)
+        if (engine != null) OutlinedTextField(carbon, { carbon = it }, label = { Text("Tailpipe kg CO₂/L") }, enabled = !busy)
         OutlinedTextField(mass, { mass = it }, label = { Text("Loaded mass kg") }, enabled = !busy)
         OutlinedTextField(rolling, { rolling = it }, label = { Text("Rolling coefficient") }, enabled = !busy)
-        OutlinedTextField(efficiency, { efficiency = it }, label = { Text("Brake thermal efficiency %") },
+        if (engine != null) OutlinedTextField(efficiency, { efficiency = it }, label = { Text("Brake thermal efficiency %") },
             supportingText = { Text("Optional power and torque model. Requires VE.") }, enabled = !busy)
         val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("dashboard", 0)
-        val plate = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("garage", 0)
-            .getString("plate", "WB02AB2767")
-        val saved = prefs.getString("verified-ratios-$plate", "").orEmpty()
+        val saved = gearKey(link, garage)?.let { prefs.getString(it, "") }.orEmpty()
         if (parseRatios(saved)?.size == 5) TextButton(enabled = !busy, onClick = { gears = saved }) {
-            Text("Use dashboard ratios for $plate")
+            Text("Use dashboard ratios for ${garage.name}")
         }
         OutlinedTextField(gears, { gears = it }, label = { Text("RPM per km/h · gears 1–5") },
             supportingText = { Text("Five comma-separated values, highest first") }, enabled = !busy)
@@ -108,7 +109,7 @@ internal fun TripAnalysis(link: AdapterLink, name: String, factor: Double?) {
     OutlinedButton(enabled = !busy, onClick = {
         val ratios = if (gears.isBlank()) emptyList() else gears.split(',').map { it.trim().toDoubleOrNull() ?: Double.NaN }
         fun positive(s: String) = s.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
-        val input = TripSettings(positive(ve), positive(price), positive(carbon), ratios, positive(mass), positive(rolling), positive(efficiency), factor?.takeIf { corrected })
+        val input = TripSettings(positive(ve), positive(price), positive(carbon), ratios, positive(mass), positive(rolling), positive(efficiency), factor?.takeIf { corrected }, engine)
         output = when {
             ve.isNotBlank() && (input.ve == null || input.ve > 100) -> "Enter VE between 0 and 100%."
             (price.isNotBlank() || carbon.isNotBlank()) && input.ve == null -> "Enter VE to estimate fuel use."

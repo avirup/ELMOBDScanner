@@ -1,5 +1,6 @@
 package com.avirup.elmobdscanner
 
+import com.avirup.elmobdscanner.vehicles.*
 import java.io.IOException
 import java.util.Locale
 import kotlin.math.ceil
@@ -11,9 +12,8 @@ internal enum class LabTest(val title: String, val detail: String) {
     Group("Multiple PIDs", "Compare individual requests with groups of 2 and 3. Also test 010C0D1 when both options are enabled."),
     Trim("Slow and one-time readings", "Compare Fuel weights with one-time snapshots, slower background polling and pruning after initial probes."),
     Schedule("Latency-aware scheduling", "Compare Fuel weights with deadlines based on age and measured request time."),
-    Blocks("Hyundai block tests", "Matching Eon only. Time 2101, 2102 and 2110. Include all ten blocks in scheduler comparisons."),
+    Blocks("Manufacturer blocks", "Needs a matching vehicle file. Time up to three of its blocks and include all of them in the scheduler comparisons."),
     Timing("Adapter timing", "ATAT1 / ATAT2 and fixed 100, 60 and 40 ms waits. Restore defaults after testing."),
-    Survey("Extended ECU survey", "Run the full experimental scan plus engine 2100–21FF and 22E000–22E03F coverage on the matching Eon calibration."),
     Six("Six PIDs only", "Separate trial after the RPM baseline. Some adapters stop responding. Selecting this clears the other tests.")
 }
 
@@ -22,22 +22,58 @@ private val priority = listOf("010C","010D","010B","0111","0105","010F")
 private val slow = mapOf("0133" to 60000L,"011F" to 30000L,"0101" to 30000L,
     "0105" to 5000L,"010F" to 10000L,"012E" to 15000L,"0143" to 10000L,"0145" to 10000L)
 private val periods = mapOf("010C" to 350L,"010D" to 500L,"010B" to 500L,"0111" to 1000L,
-    "0142" to 2000L,"0104" to 2000L,"0106" to 3000L,"0103" to 4000L,"2101" to 2500L,
-    "2102" to 1800L,"2104" to 3000L,"2110" to 4000L)
-private fun inactive(tx: Transaction): Boolean {
-    val field = tx.samples.singleOrNull() ?: return false
-    return when (tx.command) {
-        "2105","2113" -> field.quality == "Blank block"
-        "2114" -> field.value == "000000003EB63200AD00808080"
-        else -> false
+    "0142" to 2000L,"0104" to 2000L,"0106" to 3000L,"0103" to 4000L)
+private const val BLOCK_PERIOD = 2500L
+private val String.isBlock get() = !startsWith("01") && !startsWith("AT")
+private const val BLANK = "Blank block"
+private fun inactive(tx: Transaction) = tx.command.isBlock && tx.samples.singleOrNull()?.quality == BLANK
+
+// Blocks of the matched file that a polling test may time. Fixed before the test starts.
+// Only the main ECU, only reads of known length, and nothing that can identify the car.
+internal class LabBlocks private constructor(val file: VehicleFile, val match: VehicleMatch, private val identity: Pairing,
+                                             val reads: List<ReadRequest>, private val address: Addressing) {
+    val commands = reads.map { it.read }
+    val timed = commands.take(3)
+    val enter = address.enter(address.home!!)
+    val leave = address.leave(address.home!!) + listOfNotNull(address.broadcast)
+    private val previous = mutableMapOf<String,String>()
+
+    // The car answers exactly as it did when it was matched.
+    fun matches(protocol: String?, support: Transaction, label: Transaction): Boolean {
+        val map = ecuMessage(identity.bus,support.raw,identity.ecu)?.takeIf { it.first == identity.ecu && it.second.length == 12 }?.second?.drop(4)
+        return protocol?.uppercase()?.removePrefix("A") == identity.bus &&
+            map?.toLongOrNull(16) == match.pages.firstOrNull { it.base == 0 && it.responder == identity.ecu }?.bits &&
+            calibrationOf(identity.bus,label.raw,identity.ecu) == identity.calibration
+    }
+    fun decode(command: String, raw: String): List<Reading>? {
+        val request = reads.find { it.read == command } ?: return null
+        val reply = file.reply(identity.bus,request,raw,previous[command])
+        reply.payload?.let { previous[command] = it }
+        return listOf(if (reply.answered) Reading("Payload",reply.source!!,reply.payload!!,"hex","unscaled")
+            else Reading(request.name,reply.source ?: "Unknown","","",if (reply.kind == Reply.FILLER) BLANK else reply.detail))
+    }
+    fun encode() = file.tag + " " + digest(file.json).take(16) + " " + commands.joinToString("+")
+    fun sends() = reads.joinToString("\n") { it.read + " · " + it.name } + "\nRepeated for the length of the timing tests"
+
+    companion object {
+        // Null when the file may not send anything to this car yet.
+        fun of(vehicle: TestVehicle?): LabBlocks? {
+            val identity = vehicle?.match?.known ?: return null
+            if (vehicle.file.draft || vehicle.level == MatchLevel.Confirm && !vehicle.checked) return null
+            val home = vehicle.file.modules.find { it.reply == identity.ecu } ?: return null
+            val address = Addressing(identity.bus,home)
+            if (address.problem(home) != null) return null
+            val reads = vehicle.file.requests.filter { it.module == home.id && !it.private && it.length != null &&
+                (vehicle.level == MatchLevel.Exact || it.id in vehicle.passed) }
+            return if (reads.isEmpty()) null else LabBlocks(vehicle.file,vehicle.match,identity,reads,address)
+        }
     }
 }
 
 // Schedule only the benchmark. Never infer unsupported from a steady speed or a zero sensor.
-internal class LabSchedule(private val commands: List<String>, blocks: Boolean,
+internal class LabSchedule(private val commands: List<String>, private val cycle: List<String>,
                            private val trim: Boolean, private val deadline: Boolean) {
     private val poll = BenchmarkPolling(commands)
-    private val cycle = if (blocks) blockCycle else emptyList()
     private val all = (commands + cycle).distinct()
     private val last = mutableMapOf<String,Long>()
     private val cost = mutableMapOf<String,Double>()
@@ -63,8 +99,8 @@ internal class LabSchedule(private val commands: List<String>, blocks: Boolean,
         // Stagger first reads to avoid a long start-up pause on the fast channels.
         if (turns++ % 3 == 0) all.firstOrNull { it !in last }?.let { return it }
         return all.filter { allowed(it,now) }.maxByOrNull { id ->
-            val period = slow[id] ?: periods[id] ?: 8000L
-            val latency = cost[id] ?: if (id in driveBlocks) 230.0 else 145.0
+            val period = slow[id] ?: periods[id] ?: if (id.isBlock) BLOCK_PERIOD else 8000L
+            val latency = cost[id] ?: if (id.isBlock) 230.0 else 145.0
             val age = last[id]?.let { now-it } ?: period
             (age + latency) / period / kotlin.math.sqrt(latency)
         } ?: "010D"
@@ -103,7 +139,7 @@ private class LabStats(private val name: String, private val start: Long) {
         streak = 0
         valid++
         // Raw blocks have a transaction rate but no validated Mode 01 fields.
-        val ids = if (tx.command in driveBlocks) listOf(tx.command) else
+        val ids = if (tx.command.isBlock) listOf(tx.command) else
             tx.command.drop(2).chunked(2).filter { it.length == 2 }.map { "01$it" }.also { fields += it.size }
         for (id in ids) updates.getOrPut(id) { mutableListOf() }.add(tx.endMs)
     }
@@ -117,8 +153,8 @@ private class LabStats(private val name: String, private val start: Long) {
         }
         if (errors.isNotEmpty()) appendLine(errors.entries.joinToString { "${it.key} × ${it.value}" })
         if (attempts.size > 1) appendLine("Requests · " + attempts.entries.joinToString { "${it.key} × ${it.value}" })
-        val focus = listOf("010C","010D","010B","0111","0133","2101","2102","2104","2110")
-        for (id in focus) updates[id]?.let { stamps ->
+        val focus = listOf("010C","010D","010B","0111","0133")
+        for (id in focus + updates.keys.filter { it.isBlock }) updates[id]?.let { stamps ->
             val gap = stamps.zipWithNext { a,b -> b-a }.maxOrNull()
             appendLine("$id · ${rate(stamps.size/seconds)} Hz · max gap ${gap?.let { "$it ms" } ?: "—"}")
         }
@@ -127,12 +163,10 @@ private class LabStats(private val name: String, private val start: Long) {
 
 private class Halt(val reason: String): RuntimeException()
 
-internal class PollingLab(private val tests: Set<LabTest>, private val seconds: Int = 8) {
+internal class PollingLab(private val tests: Set<LabTest>, val blocks: LabBlocks? = null, private val seconds: Int = 8) {
     private var source: String? = null
-    val includeSurvey = LabTest.Survey in tests
-    private var survey: ExperimentalRun? = null
-    var saveBenchmark: (String) -> Unit = {}
-    fun decode(command: String, raw: String) = survey?.decode(command,raw) ?: labDecode(command,raw,source)
+    var save: (String) -> Unit = {}
+    fun decode(command: String, raw: String) = blocks?.decode(command,raw) ?: labDecode(command,raw,source)
     fun run(commands: List<String>, stopped: () -> Boolean, progress: (String) -> Unit,
             now: () -> Long, request: (String,String,Long) -> Transaction): String {
         val report = mutableListOf<String>()
@@ -165,7 +199,7 @@ internal class PollingLab(private val tests: Set<LabTest>, private val seconds: 
                 reset("ATAT1")
                 timing = false
             }
-            if (header) { reset("ATSH7DF"); header = false }
+            if (header) { blocks!!.leave.forEach(::reset); header = false }
         }
         fun parked() {
             if (!ask("010D","stationary").stationary()) throw Halt("Stopped · moving or speed unavailable")
@@ -196,6 +230,8 @@ internal class PollingLab(private val tests: Set<LabTest>, private val seconds: 
                     val tx = ask(cmd,name)
                     stats.add(tx)
                     plan?.accept(tx)
+                    // A late answer could be mistaken for the reply to the next request.
+                    if (cmd.isBlock && tx.samples.any { it.quality.endsWith(" 78") }) throw Halt("Stopped · the ECU asked for more time at $cmd")
                     if (tx.samples.any { it.signal == names[0x0D] && it.quality=="valid" && it.value.toDoubleOrNull()!=0.0 })
                         throw Halt("Stopped · vehicle moving")
                     if (cmd == "010D" && !tx.stationary()) throw Halt("Stopped · unreliable speed")
@@ -248,24 +284,26 @@ internal class PollingLab(private val tests: Set<LabTest>, private val seconds: 
             }
             if (LabTest.Blocks in tests) {
                 parked()
-                if (protocol in setOf("6","A6") && ecu=="7E8" && ask("0904").samples.singleOrNull()?.value==Definitions.EON_CAL) {
+                if (blocks == null) report.add("Blocks skipped · no usable vehicle file for this car")
+                else if (!blocks.matches(protocol,ask("0100"),ask("0904"))) report.add("Blocks skipped · the car no longer matches its vehicle file")
+                else {
                     header = true
-                    if (setting("ATSH7E0")) {
-                        stage("PHYSICAL","RPM via 7E0",listOf("010C"))
-                        for (id in listOf("2101","2102","2110")) stage("H$id","Hyundai $id",listOf(id))
+                    if (blocks.enter.all(::setting)) {
+                        stage("PHYSICAL","RPM from one ECU",listOf("010C"))
+                        for (id in blocks.timed) stage("B$id","Block $id",listOf(id))
                     } else {
                         restore()
-                        report.add("Hyundai skipped · header refused")
+                        report.add("Blocks skipped · the scanner refused the address")
                     }
-                } else report.add("Hyundai skipped · calibration mismatch")
+                }
             }
             if (LabTest.Schedule in tests || LabTest.Trim in tests) {
                 val supported = commands.filter { it.startsWith("01") && it.drop(2).toIntOrNull(16) in names }
                 fun mixed(name: String,title: String,trim: Boolean,due: Boolean) {
-                    val schedule = LabSchedule(supported,header,trim,due)
+                    val schedule = LabSchedule(supported,if (header) blocks!!.commands else emptyList(),trim,due)
                     stage(name,title,emptyList(),schedule)
                 }
-                report.add("Mixed trials use Fuel weights as baseline. Hyundai blocks included · $header")
+                report.add("Mixed trials use Fuel weights as baseline. Manufacturer blocks included · ${if (header) "yes" else "no"}")
                 mixed("WEIGHT","Weighted baseline",false,false)
                 if (LabTest.Trim in tests) mixed("SLOW","Reduced background",true,false)
                 if (LabTest.Schedule in tests) mixed("DUE","Age and latency",true,true)
@@ -289,34 +327,13 @@ internal class PollingLab(private val tests: Set<LabTest>, private val seconds: 
                 stage("RESTORED","RPM after defaults",listOf("010C"))
             }
             checkStop()
-            if (includeSurvey) {
-                if (protocol !in setOf("6","A6") || ecu != "7E8") {
-                    outcome = "Benchmark complete · survey requires protocol 6 and ECU 7E8"
-                } else {
-                    saveBenchmark("Benchmark complete · survey unfinished\n\n" + report.joinToString("\n\n"))
-                    parked()
-                    val scan = ExperimentalRun(Experiment.All, emptyMap(), extended = true)
-                    survey = scan
-                    val details = try {
-                        scan.capture(stopped) { cmd ->
-                            progress("Survey · ${scan.stage} · $cmd")
-                            send(cmd,"survey-${scan.stage}")
-                        }
-                    } finally {
-                        survey = null
-                    }
-                    outcome = if (scan.finished) "Benchmark and survey complete"
-                        else "Benchmark complete · survey incomplete · ${details.substringBefore('·').trim()}"
-                    report.add("ECU survey\n$details")
-                }
-            }
         } catch (e: Halt) {
             outcome = e.reason
         } catch (e: IOException) {
             val message = if (e.message == "010C0D0B11050F timed out")
                 "Six-PID request timed out. Reconnect and use the standard tests."
             else e.message
-            runCatching { saveBenchmark("Interrupted · $message\n\n" + report.joinToString("\n\n")) }
+            runCatching { save("Interrupted · $message\n\n" + report.joinToString("\n\n")) }
             throw IOException(message, e)
         } finally {
             restore()

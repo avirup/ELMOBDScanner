@@ -96,9 +96,6 @@ internal fun standardPid(id: Int, data: String, source: String): List<Reading> {
     }
 }
 
-internal val faultQueries = listOf("03","07","0A","020000","020200",
-    "1901FF","1902FF","1903","1907FFFF","1908FFFF","190B","190C","190D","190E","1914","1915")
-
 internal fun udsFaults(cmd: String, data: String, source: String): List<Reading> {
     val sub = cmd.substring(2,4)
     fun item(label: String, value: String) = Reading(label,source,value,"","experimental")

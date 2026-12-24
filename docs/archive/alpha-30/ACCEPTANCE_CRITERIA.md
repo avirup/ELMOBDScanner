@@ -160,8 +160,36 @@ Normal and Diagnostics-disabled debug APKs built with JDK 21, Gradle 8.9 and And
 
 **Still open**
 
-- **Parked Eon:** run Compare engine blocks, Mark switches and accessories, and Read identification. Compare the values with the same tests under Earlier Eon tests.
+- **Parked Eon:** run Compare engine blocks, Mark switches and accessories, and Read identification. Compare the values with the same tests under Earlier Eon tests, which exist only in the 30H2 build (`fc2e16e`).
 - **Eon drive:** record one drive with blocks and check that speed and RPM stay smooth.
 - **Another car:** check that an unlisted car offers no test.
 - **Older protocols:** addressing follows the ELM327 command set and has never been tried on a real older car.
 - **Phone:** large text, screen off during a drive, and export through the file picker.
+
+## 30H3 verification
+
+Normal and Diagnostics-disabled debug APKs built with JDK 21, Gradle 8.9 and Android SDK 35 on the `fc2e16e` baseline plus 30H3. JDK 17 was not available. Temporary JVM and Robolectric fixtures ran the compiled app against simulated cars. No phone, adapter or car was used. No automated suite is retained under decision 015. Lint reports the same 10 false-positive errors as before and 23 warnings. The two new warnings ask for a faster settings write in `OldFiles.kt`. The slower one is deliberate, so names and notes are gone from storage before the old files are deleted.
+
+| Check | Observed in simulation |
+|---|---|
+| T15 | Both variants built. Ordinary capture, reconnection, blocked Stop, recovery, phone-only recording and exports passed in the normal build. The disabled build was only compiled. |
+| T19 same requests | The Eon, even with its file recognised, and an unknown car got exactly the same discovery and trip requests. No manufacturer request was sent on a trip. The app has no switch to turn off a bundled file, so that exact case was not run. |
+| T19 source search | One line remains, explained in the [30H3 record](IMPLEMENTATION_PLAN.md#30h3--remove-vehicle-knowledge-and-start-clean). |
+| T19 files | Files with a write service, broadcast address, oversized list, unknown `needs` or adapter command were refused and nothing was saved. |
+| T20 notice | It appeared once at first start. Cancel and Decide later kept every old file, and the same choices stayed under Recordings → Manage. |
+| T20 ZIP | It held the old recordings, reports, both databases, and names and notes as text. A save that ran out of space changed nothing and could be repeated. |
+| T20 delete | It asked for confirmation and was refused during a recording. It removed the old files and their names and notes only. A deletion interrupted halfway was offered again. |
+| T20 what stays | Vehicle profile, new recordings and adapter settings remained. The fuel log, service records and layouts are in app settings that the deletion never touches. A trip recorded while the old files were still there was saved in the new storage with its profile ID. |
+| Eon results | Decoded values for the recorded Eon replies were identical to those from before the change. |
+| Other cars | The four made-up cars finished their tests from their files alone. The car without a calibration followed the confirmed path, and a wrong block length stopped it. |
+| Fuel | No estimate appeared until engine details were entered. After that another car got the air-based estimate, and the recording kept the details used. |
+| Surveys | Each survey asked only for items the car advertised. Identification replies stayed out of the filtered export. |
+| Dashboard | A saved layout with a removed AC tile kept all its other tiles. |
+
+**Still open**
+
+- **First start on the phone:** install over the present app. Save the ZIP and open it on a computer before deleting anything.
+- **Kept data:** check the vehicle profile, dashboard layouts, fuel log and service records after the update. If the profile was never saved in an earlier version, its name and registration start blank and need entering once.
+- **Engine details:** enter them and compare fuel estimates with full-tank fills.
+- **Polling:** run **Optimize polling** again, because old settings are not carried over.
+- **30H2 checks:** the parked Eon tests, one drive with blocks and a real reconnection are still to be done.

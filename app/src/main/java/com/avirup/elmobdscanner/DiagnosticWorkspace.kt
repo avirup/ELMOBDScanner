@@ -1,6 +1,5 @@
 package com.avirup.elmobdscanner
 
-import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -48,7 +47,7 @@ internal fun Note(value: String) =
 // Actions shared by the Diagnostics pages. Choosing a test opens its confirmation.
 internal class DiagnosticActions(
     val open: (DiagnosticPage) -> Unit,
-    val choose: (TestAction, Experiment?) -> Unit,
+    val choose: (TestAction) -> Unit,
     val review: (String, Boolean) -> Unit,
     val run: (TestDraft) -> Unit
 )
@@ -78,13 +77,13 @@ private fun Landing(link: AdapterLink, ready: Boolean, go: DiagnosticActions) {
     SectionLabel("Check the vehicle")
     TestRow("Quick fault scan", "Read codes, readiness and freeze frames without clearing faults") {
         go.open(DiagnosticPage.Vehicle)
-        go.choose(TestAction.FaultScan, null)
+        go.choose(TestAction.FaultScan)
     }
     TestRow("Vehicle diagnostics", "Guided check before, during and after a drive") { go.open(DiagnosticPage.Vehicle) }
     TestRow("Vehicle capabilities", "Identity, responding ECUs, supported readings and discovery") { go.open(DiagnosticPage.Capabilities) }
     SectionLabel("Tests and research")
     TestRow("Polling optimization", "Grouping, timing tests and default restoration") { go.open(DiagnosticPage.Polling) }
-    TestRow("ECU research", "Manufacturer blocks, parked surveys, evidence and definitions") { go.open(DiagnosticPage.Research) }
+    TestRow("ECU research", "Vehicle file tests, manufacturer blocks and recorded evidence") { go.open(DiagnosticPage.Research) }
     SectionLabel("Saved")
     TestRow("Diagnostic history", "Past sessions, partial results, comparisons and export") { go.review("", false) }
     LastScan(link, go)
@@ -105,7 +104,7 @@ private fun OutcomeCard(link: AdapterLink, outcome: TestOutcome, go: DiagnosticA
                 }
                 if (outcome.end != TestEnd.Saved && outcome.setup != null)
                     TextButton(onClick = {
-                        outcome.setup.plan?.let { go.run(it.draft) } ?: go.choose(outcome.setup.action, outcome.setup.experiment)
+                        outcome.setup.plan?.let { go.run(it.draft) } ?: go.choose(outcome.setup.action)
                     }) { Text("Retry") }
                 TextButton(onClick = link.diagnostics::dismissOutcome) { Text("Dismiss") }
             }
@@ -176,10 +175,6 @@ private fun ColumnScope.RunningTest(link: AdapterLink) {
     }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        link.diagnostics.progress?.let {
-            Text(it.headline(SystemClock.elapsedRealtime()))
-            Text(it.details(), style = MaterialTheme.typography.bodySmall)
-        }
         if (link.phoneStatus.isNotBlank()) Text(link.phoneStatus)
         if (link.quality.isNotBlank()) Text(link.quality)
         if (link.markedTest) MarkerPad(link)
@@ -200,19 +195,14 @@ internal fun DiagnosticWorkspace(link: AdapterLink, nav: DiagnosticNavigation, h
     val diagnostics = link.diagnostics
     val busy = link.recording || link.pendingStart
     var action by rememberSaveable { mutableStateOf<TestAction?>(null) }
-    var experiment by rememberSaveable { mutableStateOf<Experiment?>(null) }
     var draft by rememberSaveable(stateSaver = DraftSaver) { mutableStateOf<TestDraft?>(null) }
     val candidates = rememberSaveable { mutableStateOf(false) }
-    val condition = rememberSaveable { mutableStateOf("") }
     val tests = rememberSaveable { mutableIntStateOf(standardTests) }
     var leaving by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(link.liveSession) { if (link.liveSession && !diagnostics.active) showDrive() }
     LaunchedEffect(busy) { if (!busy) leaving = false }
     val ready = link.ecuResponding && link.active && !link.scanning && link.targets.isNotEmpty()
-    val go = DiagnosticActions(nav::open, { next, test ->
-        experiment = test
-        action = next
-    }, review, { next ->
+    val go = DiagnosticActions(nav::open, { action = it }, review, { next ->
         draft = next
         action = TestAction.VehicleTest
     })
@@ -257,13 +247,7 @@ internal fun DiagnosticWorkspace(link: AdapterLink, nav: DiagnosticNavigation, h
                 DiagnosticPage.Capabilities -> CapabilitiesPage(link, go)
                 DiagnosticPage.Research -> ResearchPage(link, ready, go)
                 DiagnosticPage.Blocks -> BlocksPage(link, ready, go)
-                DiagnosticPage.EonTests -> EonTestsPage(link, ready, go)
-                DiagnosticPage.EonBlocks -> EonBlocksPage(link, ready, go)
-                DiagnosticPage.Engine -> ExperimentList(false, go)
-                DiagnosticPage.Modules -> ExperimentList(true, go)
-                DiagnosticPage.Targets -> ResearchTargets()
-                DiagnosticPage.Review -> ResearchReview(link) { nav.open(DiagnosticPage.Knowledge) }
-                DiagnosticPage.Knowledge -> KnowledgePanel(link)
+                DiagnosticPage.Review -> ResearchReview(link) { nav.open(DiagnosticPage.Files) }
                 DiagnosticPage.Files -> VehicleFilesPanel(link, go)
                 DiagnosticPage.Polling -> PollingPage(link, ready, go)
                 DiagnosticPage.PollingTests -> PollingTestsPage(link, ready, tests, go)
@@ -273,7 +257,7 @@ internal fun DiagnosticWorkspace(link: AdapterLink, nav: DiagnosticNavigation, h
         }
     }
     action?.let { chosen ->
-        Preflight(link, chosen, experiment, labTests(tests.intValue), draft, candidates, condition, close = { action = null }) {
+        Preflight(link, chosen, labTests(tests.intValue), draft, candidates, close = { action = null }) {
             if (chosen.timed) nav.open(DiagnosticPage.Benchmark)
         }
     }

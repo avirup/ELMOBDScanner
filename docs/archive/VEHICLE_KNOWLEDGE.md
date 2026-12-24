@@ -1,8 +1,6 @@
 # Vehicle knowledge · decoder 1
 
-> **Detailed reference, still in use.** The [current documents](README.md) win if they disagree with this one.
->
-> **Revised plan:** this format works until 30H3. [Vehicle files, format 2](alpha-30/VEHICLE_FILES.md) then replace it.
+> **Historical.** Alpha 30H3 removed this format. [Vehicle files, format 2](alpha-30/VEHICLE_FILES.md) replace it.
 
 In **Diagnostics → Vehicle knowledge**, import [the Eon example](eon-research.json) from Android Files. Review the source, licence, target, changes, scaling and confidence. Select **Install and enable**. Reconnect from Home if Files disconnected Bluetooth. Confirm the selected package under Vehicle knowledge. Archived versions can be restored, disabled or saved as their original JSON.
 

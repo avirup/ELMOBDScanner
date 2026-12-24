@@ -1,10 +1,5 @@
 package com.avirup.elmobdscanner
 
-// Retain old filename suffixes for History and trip analysis.
-internal enum class Profile(val title: String) {
-    Driving("Driving"), Fuel("Fuel analysis"), Electrical("Electrical"), Engine("Engine diagnostics")
-}
-
 // The manual lab needs the original Fuel weights as a stable benchmark.
 internal class BenchmarkPolling(commands: List<String>) {
     private class Slot(val command: String, val weight: Double) {

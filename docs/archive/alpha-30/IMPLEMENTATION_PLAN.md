@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-Baseline Alpha 29. **30A reviewed and 30B–30G, 30H1, 30H1b and 30H2 implemented. 30H3 is next.** The rest of 30H and 30I–30K remain pending. 30H was [revised](#30h--vehicle-files-and-experiment-engine) to remove all vehicle-specific code. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
+Baseline Alpha 29. **30A reviewed and 30B–30G and 30H1–30H3 implemented. 30H4 is next.** 30H4 and 30I–30K remain pending. 30H was [revised](#30h--vehicle-files-and-experiment-engine) to remove all vehicle-specific code. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
 
 | Batch | Depends on | Scope and completion evidence | Status |
 |---|---|---|---|
@@ -16,7 +16,7 @@ Baseline Alpha 29. **30A reviewed and 30B–30G, 30H1, 30H1b and 30H2 implemente
 | 30H1 | F, G | Vehicle file format 2, the Eon file and a Nexon petrol draft. [T12 and T17](ACCEPTANCE_CRITERIA.md#30h1-verification) | Implemented, device checks open |
 | 30H1b | 30H1 | Finish the AdapterLink refactor, with no change in behaviour. [T02, T04, T05, T15, T16, T22](ACCEPTANCE_CRITERIA.md#30h1b-verification) | Implemented, device checks open |
 | 30H2 | 30H1b | One test runner and block browser. [T03, T05, T10, T14, T18](ACCEPTANCE_CRITERIA.md#30h2-verification) | Implemented, device checks open |
-| 30H3 | 30H2 | Remove vehicle knowledge and start clean. T15, T19, T20 | Pending |
+| 30H3 | 30H2 | Remove vehicle knowledge and start clean. [T15, T19 and T20](ACCEPTANCE_CRITERIA.md#30h3-verification) | Implemented, device checks open |
 | 30H4 | 30H1, 30H3 | Choose a vehicle on Home and warn about a mismatch. T02, T07, T15, T21 | Pending |
 | 30I | D, H | Persistent investigations and evidence. T06, T11, T13 | Pending |
 | 30J | I | Definition updates and replay. T11–T13 | Pending |
@@ -87,7 +87,7 @@ The built-in Eon tables stay in use during this step. Checks: T12, T17.
 Left for later batches:
 
 - **30H2, now done:** the driver's choice between files, the parked check for a confirmed match, and every request. Cars with an older protocol can also be matched.
-- **30H3:** remove format 1. Until then it keeps its own Vehicle knowledge page.
+- **30H3, now done:** remove format 1 and its Vehicle knowledge page.
 - **30H4:** the vehicle list on Home, and the source and licence list in Settings.
 
 ### 30H1b · Finish the AdapterLink refactor
@@ -151,7 +151,7 @@ No typed commands. No automatic use of a faster source. Checks: T03, T05, T10, T
 **Not covered**
 
 - Extended addresses, J1850 (protocols 1 and 2) and separate modules on ISO 9141 (protocol 3). Blocks there are skipped with a reason. On KWP (protocols 4 and 5) only the main ECU can be read.
-- The earlier Eon tests stay under **ECU research → Earlier Eon tests**, only for comparison. 30H3 deletes them, along with the Eon timing options in Polling tests.
+- The earlier Eon tests stayed only for comparison. 30H3 deleted them, along with the Eon timing options in Polling tests. Commit `fc2e16e` still has them.
 - The marker buttons have fixed labels. A custom marker covers everything else.
 
 ### 30H3 · Remove vehicle knowledge and start clean
@@ -165,6 +165,34 @@ No typed commands. No automatic use of a faster source. Checks: T03, T05, T10, T
 7. Run the search in [Done when](VEHICLE_FILES.md#done-when) and explain every remaining line.
 
 The change in step 4 replaces the preservation rule in AGENTS.md for this one release. Restore it afterwards for data in the new format. Checks: T15, T19, T20.
+
+**Built in this batch**
+
+| Part | Where |
+|---|---|
+| Notice at first start, one ZIP, deletion, and the same choices under Recordings → Manage | [`OldFiles.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/OldFiles.kt), [`OldFilesNotice.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/OldFilesNotice.kt) |
+| Engine details in the vehicle profile, and one air-based fuel estimate | [`Vehicle.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/Vehicle.kt), [`FuelModels.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/FuelModels.kt) |
+| Surveys of standard readings, emissions and identification for any car | [`StandardSurvey.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/StandardSurvey.kt) |
+| Shared decoder for older-style records | [`OlderRecords.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/OlderRecords.kt) |
+| Block timing from the matched file | [`PollingLab.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/PollingLab.kt) |
+| New storage: `recordings/`, `reports/`, `recordings.db`, `readings.db` | [`RecordingRepository.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/RecordingRepository.kt), [`SessionStore.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/SessionStore.kt), [`CapabilityStore.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/CapabilityStore.kt) |
+
+Eleven source files were deleted: `Hyundai`, `HyundaiFields`, `ModuleFields`, `EonComparison`, `FullCapture`, `Research`, `ResearchRanking`, `Legacy`, `VehicleKnowledge`, `KnowledgePanel` and `KnowledgeStore`.
+
+**The search leaves one line**
+
+| Line | Why it stays |
+|---|---|
+| `Discovery.kt:31`, the range `0x7E8..0x7EF` | The reply addresses that the OBD standard gives to every car with 11-bit CAN |
+
+**What the driver will notice**
+
+- Saved polling settings are not carried over. Run **Optimize polling** once for each car and scanner.
+- Fuel estimates stay off until engine size, cylinders, air-fuel ratio and fuel density are entered on the Vehicle screen. A matching vehicle file can suggest values, and nothing is used until it is saved.
+- Imported vehicle files, chosen files and passed checks stay, because `vehicle-files.db` keeps its format. Earlier block replies from old recordings go when the old files are deleted.
+- **Approval is not available yet.** The app compares vehicle-file readings with standard ones and shows the differences. Format 2 has no agreed tolerance or driving conditions, so nothing can pass. This needs a [decision](../../TECHNICAL_DECISIONS.md#details-still-to-be-settled).
+
+The preservation rule applies again from this batch on, to everything in the new storage.
 
 ### 30H4 · Choose a vehicle on Home
 

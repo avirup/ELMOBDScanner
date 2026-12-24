@@ -1,5 +1,6 @@
 package com.avirup.elmobdscanner
 
+import com.avirup.elmobdscanner.vehicles.VehicleFile
 import com.google.gson.Gson
 import java.io.OutputStream
 import java.util.zip.ZipEntry
@@ -7,7 +8,7 @@ import java.util.zip.ZipOutputStream
 
 // Construct an allow-listed archive. No source paths, absolute clocks, arbitrary
 // marker text, wire transcripts, imported metadata or user-entered strings.
-internal fun researchArchive(rides: List<ResearchRide>, pkg: VehicleKnowledge?, sink: OutputStream,
+internal fun researchArchive(rides: List<ResearchRide>, pkg: VehicleFile?, sink: OutputStream,
     reviews: List<FieldReview> = emptyList()): String {
     require(rides.isNotEmpty())
     val json=Gson()
@@ -21,17 +22,16 @@ internal fun researchArchive(rides: List<ResearchRide>, pkg: VehicleKnowledge?, 
             zip.closeEntry()
         }
         if (pkg!=null) {
-            val fields=pkg.fields.mapIndexed { i,f ->
-                val m=f.measurement
-                val rule=f.reference
-                val state=reviews.find { it.field.key==f.key }
-                mapOf("field" to "F"+(i+1),"version" to m.version,"request" to m.request,
-                    "length" to f.length,"bit" to f.bit,"width" to f.width,"signed" to f.signed,
-                    "order" to if (f.little) "LE" else "BE","scale" to m.scale,"blankFill" to f.blankFill,
-                    "unit" to m.unit.takeIf { unit -> measurements.values.any { it.unit==unit } || unit in setOf("code","counts","bit","raw") },
-                    "min" to m.expectedRange?.start,"max" to m.expectedRange?.endInclusive,
-                    "confidence" to f.declared.code,"reference" to rule,"freshnessMs" to m.intervalMs,
-                    "lookupCodes" to f.lookup.keys,"decision" to state?.decision?.name,"missing" to state?.missing)
+            // Fields of private requests are left out. The numbers still match the replay rows.
+            val fields=pkg.fields.withIndex().filter { !pkg.request(it.value.request).private }.map { (i,f) ->
+                val state=reviews.find { it.key==pkg.key(f) }
+                mapOf("field" to "F"+(i+1),"version" to f.version,"request" to pkg.request(f.request).read,
+                    "length" to pkg.request(f.request).length,"bit" to f.bit,"width" to f.width,"signed" to f.signed,
+                    "order" to if (f.little) "LE" else "BE","factor" to f.factor,"divisor" to f.divisor,"offset" to f.offset,
+                    "unit" to f.unit.takeIf { unit -> measurements.values.any { it.unit==unit } || unit in setOf("code","counts","bit","raw") },
+                    "min" to f.min,"max" to f.max,"count" to f.count,"stepBits" to f.stepBits,
+                    "confidence" to f.confidence,"reference" to f.reference,"codes" to f.names.keys,
+                    "missingValues" to f.missing,"decision" to state?.decision?.name,"missing" to state?.missing)
             }
             entry("definitions.json",json.toJson(mapOf("version" to pkg.version,"fields" to fields)))
         }
@@ -44,8 +44,8 @@ internal fun researchArchive(rides: List<ResearchRide>, pkg: VehicleKnowledge?, 
             zip.closeEntry()
             val duplicate=!seen.add(report.fingerprint)
             val evidence=pkg?.fields.orEmpty().mapIndexed { index,field ->
-                val obs=reviews.find { it.field.key==field.key }?.observations?.find { it.session==ride.name }
-                mapOf("field" to "F"+(index+1),"result" to report.fields[field.key],
+                val obs=reviews.find { it.key==pkg!!.key(field) }?.observations?.find { it.session==ride.name }
+                mapOf("field" to "F"+(index+1),"result" to report.fields[pkg!!.key(field)],
                     "validationRide" to obs?.held,"eligible" to obs?.eligible)
             }
             entry("$id/evidence.json",json.toJson(evidence))
@@ -55,13 +55,13 @@ internal fun researchArchive(rides: List<ResearchRide>, pkg: VehicleKnowledge?, 
                 val version=key.substringAfter('@',"").toIntOrNull() ?: return@mapNotNull null
                 val type=when(key.substringBefore('@')) {
                     "obd" -> "standard"
-                    "hyundai.eon" -> "bundled"
-                    pkg?.id -> "selected"
                     else -> "other"
                 }
                 "$type@$version"
             }
-            manifest.add(mapOf("ride" to id,"originalVersions" to versions,"replayedVersion" to (pkg?.version ?: 0),
+            manifest.add(mapOf("ride" to id,
+                "recordedFileVersion" to ride.vehicleFile?.takeIf { it.substringBefore('@')==pkg?.id }?.substringAfter('@').orEmpty(),
+                "originalVersions" to versions,"replayedVersion" to (pkg?.version ?: 0),
                 "duplicate" to duplicate,"complete" to ride.complete,"missingReplies" to report.missing,
                 "payloads" to report.exported,"omittedPayloads" to report.blocks-report.exported,"markers" to report.events,"verifiedVehicle" to (ride.vehicle!=null),
                 "missingRaw" to (report.blocks==0),"missingMarkers" to (report.events==0)))
@@ -69,8 +69,8 @@ internal fun researchArchive(rides: List<ResearchRide>, pkg: VehicleKnowledge?, 
                 " missing · "+report.events+" markers"+if (duplicate) " · duplicate" else "")
             if (pkg!=null) for ((key,value) in report.fields) preview.appendLine("$key · "+value.describe())
         }
-        entry("manifest.json",json.toJson(mapOf("schema" to 1,"sessions" to manifest,
-            "time" to "milliseconds from recording start","payloadPolicy" to "Matching Eon telemetry blocks only",
+        entry("manifest.json",json.toJson(mapOf("schema" to 2,"sessions" to manifest,
+            "time" to "milliseconds from recording start","payloadPolicy" to "Blocks described by the selected vehicle file only, without private reads",
             "polling" to "Reconstructed from standard PID samples and recorded group tags. Missing wire requests may be absent.")))
     }
     return preview.toString()

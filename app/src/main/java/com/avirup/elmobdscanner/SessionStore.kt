@@ -8,33 +8,27 @@ import java.time.Instant
 
 // The immutable primary CSV name is the session key. All sidecars share its stem.
 // Files remain independently recoverable even if the secondary index is lost.
-internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "sessions.db", null, 4) {
-    val directory = java.io.File(context.filesDir,"sessions")
+internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "recordings.db", null, 1) {
+    val directory = java.io.File(context.filesDir,RECORDINGS)
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE catalogues(id INTEGER PRIMARY KEY, manifest TEXT NOT NULL UNIQUE)")
         db.execSQL("""CREATE TABLE sessions(
             name TEXT PRIMARY KEY, started TEXT NOT NULL, ended TEXT, outcome TEXT,
             vehicle TEXT, adapter TEXT, ecu TEXT, calibration TEXT, pairing TEXT,
             options TEXT, definitions INTEGER REFERENCES catalogues(id), fuel TEXT, calibration_state TEXT,
-            baseline TEXT, followup TEXT, gaps INTEGER, air_seconds REAL, injector_seconds REAL)""")
-        createKnowledgeTables(db)
+            baseline TEXT, followup TEXT, gaps INTEGER, air_seconds REAL, bus TEXT, profile TEXT NOT NULL, vehicle_file TEXT)""")
         createReviewTables(db)
         createResearchTables(db)
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) createKnowledgeTables(db)
-        if (oldVersion < 3) createReviewTables(db)
-        if (oldVersion < 4) createResearchTables(db)
-    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
     fun begin(name: String, start: Instant, pair: Pairing?, options: String,
-              packages: List<DefinitionPackage>, config: FuelConfig?, origin: String,
-              workload: String, configuration: String, plan: String) = writableDatabase.atomic {
-        val versions = packages.joinToString(";") { pkg ->
-            pkg.id + "@" + pkg.version + "=" + pkg.definitions.joinToString(",") {
-                it.request + "/" + it.id + "@" + it.version
-            }
-        }
+              definitions: DefinitionPackage?, fuel: FuelEngine?, origin: String,
+              workload: String, configuration: String, plan: String,
+              profile: String, vehicleFile: String?) = writableDatabase.atomic {
+        val versions = definitions?.let { set ->
+            set.id + "@" + set.version + "=" + set.definitions.joinToString(",") { it.request + "/" + it.id + "@" + it.version }
+        }.orEmpty()
         val db = writableDatabase
         db.execSQL("INSERT OR IGNORE INTO catalogues(manifest) VALUES(?)",arrayOf(versions))
         val catalogue = db.rawQuery("SELECT id FROM catalogues WHERE manifest=?",arrayOf(versions)).use {
@@ -52,8 +46,10 @@ internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "sessi
             put("pairing",pair?.key)
             put("options",options)
             put("definitions",catalogue)
-            put("fuel",config?.encode())
-            put("calibration_state",config?.status)
+            put("fuel",fuel?.config?.encode())
+            put("calibration_state",fuel?.config?.status)
+            put("profile",profile)
+            put("vehicle_file",vehicleFile)
         })
         db.execSQL("INSERT INTO runs VALUES(?,?,?,?,?,?,1)",arrayOf(name,origin,workload,configuration,
             plan,if (pair?.vehicleId == null) "provisional" else "identified"))
@@ -64,8 +60,7 @@ internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "sessi
             put("ended",end.toString())
             put("outcome",outcome)
             put("gaps",gaps)
-            put("air_seconds",fuel?.density?.seconds)
-            put("injector_seconds",fuel?.injection?.seconds)
+            put("air_seconds",fuel?.stats?.seconds)
         },"name=?",arrayOf(name))
     }
 

@@ -112,9 +112,8 @@ internal class LiveWindow {
         derived.process(tx,false).forEach(::accept)
     }
 
-    fun withdraw(field: KnowledgeField) {
-        val pid = field.reference?.pid ?: return
-        if (signals[pid]?.source=="Approved "+field.key) signals.remove(pid)
+    fun withdraw(pid: String, field: String) {
+        if (signals[pid]?.source=="Approved $field") signals.remove(pid)
     }
 
     fun approved(tx: Transaction, expiry: Long) {

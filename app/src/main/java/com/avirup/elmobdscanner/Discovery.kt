@@ -8,7 +8,6 @@ internal fun hex(value: Int) = "%02X".format(Locale.US, value)
 internal const val CAN_6 = "ISO 15765-4 CAN · 11-bit · 500 kbit/s"
 
 // Reference only. Always poll from the connected ECU's fresh support map.
-private val eonReference = mapOf(0x00 to 0xBC3EB013L, 0x20 to 0x8005A001L, 0x40 to 0x68000000L)
 
 private val canLine = Regex("(?:[0-9A-F]{3}|18DAF1[0-9A-F]{2})([0-9A-F]{2}){2,8}")
 
@@ -109,7 +108,6 @@ internal fun discover(advertised: MutableSet<Int>,
     if (maps.isEmpty()) return "$header\n\nNo valid 0100 reply. Check ignition and review raw replies."
 
     val results = mutableListOf<String>()
-    val observed = mutableMapOf<Int, Long>()
     var base = 0
     while (true) {
         val next = mutableSetOf<String?>()
@@ -117,7 +115,6 @@ internal fun discover(advertised: MutableSet<Int>,
             val (source, bits) = map
             val page = SupportPage(source,base,bits)
             onMap(page)
-            if (source == "7E8") observed[base] = bits
             val pids = page.pids
             advertised.addAll(pids)
             val label = source?.let { "ECU $it" } ?: "Source unknown · reply ${index + 1}"
@@ -137,7 +134,5 @@ internal fun discover(advertised: MutableSet<Int>,
         }
         if (maps.isEmpty()) break
     }
-    val comparison = if (description == CAN_6 && observed == eonReference)
-        "\n7E8 matches Eon reference · 23 advertised PIDs" else ""
-    return header + comparison + "\n\n" + results.joinToString("\n\n")
+    return header + "\n\n" + results.joinToString("\n\n")
 }

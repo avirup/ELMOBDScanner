@@ -2,35 +2,10 @@ package com.avirup.elmobdscanner
 
 import java.util.Locale
 
-// These patterns are correlated with driver observations on the Eon. Unknown
-// layouts are deliberately excluded, including unseen combinations of bits.
-internal enum class AccessoryState(val ac: Boolean, val fan: Boolean) {
-    Quiet(false, false), Fan(false, true), Cooling(true, true)
-}
-
-internal fun accessoryState(byte: Int?) = when (byte) {
-    0x00 -> AccessoryState.Quiet
-    0x20 -> AccessoryState.Fan
-    0x27 -> AccessoryState.Cooling
-    else -> null
-}
-
-internal fun flagByte(payload: String?): Int? =
-    payload?.takeIf { it.length == 16 && it.any { c -> c != '0' } && it.all { c -> c.digitToIntOrNull(16) != null } }
-        ?.substring(8, 10)?.toIntOrNull(16)
-
 internal fun Boolean?.onOff() = when (this) {
     true -> "On"
     false -> "Off"
     null -> "—"
-}
-
-internal data class ActivityStats(val coveredMs: Long, val acMs: Long, val fanMs: Long) {
-    fun duration(ms: Long): String {
-        val seconds = (ms + 500) / 1000
-        return "%d:%02d:%02d".format(Locale.US, seconds / 3600, seconds / 60 % 60, seconds % 60)
-    }
-    fun duty(ms: Long) = "%.1f%%".format(Locale.US, 100.0 * ms / coveredMs)
 }
 
 // The same state machine runs on the serial writer and on older recordings.
@@ -55,32 +30,15 @@ internal class DriveMonitor(private val emit: (Long, String) -> Unit) {
     private var restarts = 0
     private var dips = 0
     private var stops = 0
-    private var flags: AccessoryState? = null
-    private var flagTime = -1L
-    private var covered = 0L
-    private var acTime = 0L
-    private var fanTime = 0L
-    private fun count(dt: Long, state: AccessoryState) {
-        covered += dt
-        if (state.ac) acTime += dt
-        if (state.fan) fanTime += dt
-    }
-
     fun gap() {
         engine = Engine.Unknown
         speedTime = -1
         rpmTime = -1
         dipping = false
-        flags = null
     }
 
     private var engineSource: String? = null
     fun accept(ms: Long, command: String, source: String, quality: String, value: String) {
-        if (command == "2104") {
-            val byte = if (source == "7E8" && quality == "unscaled") flagByte(value) else null
-            accessories(ms, accessoryState(byte))
-            return
-        }
         if (command != "010C" && command != "010D" && command != "0142") return
         if (quality == "derived") return
         if (engineSource == null && quality == "valid") engineSource = source
@@ -153,31 +111,6 @@ internal class DriveMonitor(private val emit: (Long, String) -> Unit) {
         }
     }
 
-    private fun accessories(ms: Long, current: AccessoryState?) {
-        val previous = flags
-        val dt = ms - flagTime
-        flags = current
-        flagTime = ms
-        if (current == null) return
-        if (previous == null || dt !in 1..21000) {
-            if (current.fan) emit(ms, if (current.ac) "AC + fan observed (inferred)" else "Fan observed (inferred)")
-            return
-        }
-        // Assign half of the interval to each endpoint on a transition.
-        count(dt / 2, previous)
-        count(dt - dt / 2, current)
-        if (previous != current) {
-            val label = when {
-                previous.fan == current.fan -> "AC ${current.ac.onOff()}"
-                previous.ac == current.ac -> "Fan ${current.fan.onOff()}"
-                else -> "AC + fan ${current.ac.onOff()}"
-            }
-            emit(ms, "$label (inferred)")
-        }
-    }
-
-    fun activity() = ActivityStats(covered, acTime, fanTime)
-
     fun summary(): List<Pair<String,String>> = buildList {
         fun volts(v: Double) = "%.3f V".format(Locale.US, v)
         if (voltages.isNotEmpty()) {
@@ -193,14 +126,5 @@ internal class DriveMonitor(private val emit: (Long, String) -> Unit) {
         }
         add("Near stalls" to near.toString())
         add("Zero RPM / restarts" to "$stops / $restarts")
-        with(activity()) {
-            if (coveredMs > 0) {
-                add("2104 coverage" to duration(coveredMs))
-                add("AC activity · inferred" to duration(acMs))
-                add("AC duty · inferred" to duty(acMs))
-                add("Fan activity · inferred" to duration(fanMs))
-                add("Fan duty · inferred" to duty(fanMs))
-            }
-        }
     }
 }

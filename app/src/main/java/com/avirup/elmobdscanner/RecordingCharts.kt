@@ -145,8 +145,7 @@ internal fun RecordingCharts(file: File, options: Map<File, String>, compare: Bo
         }
         val channel = channels.find { it.toString() == choice } ?: channels.first()
         SearchPicker(channel.label, channels, { it.label + " " + it.unit + " · " + it.quality }) { choice = it.toString() }
-        if (channel.quality == "inferred") Text("Inferred from 2104 · 0 off · 1 on", color = amber)
-        else if (channel.quality == "estimated") Text("Fuel estimate · recorded settings", color = amber)
+        if (channel.quality == "estimated") Text("Fuel estimate · recorded settings", color = amber)
         else if (experimental) Text("Unverified · ${channel.quality}", color = amber)
         var fraction by rememberSaveable { mutableFloatStateOf(.5f) }
         val span = traces.maxOf { it.length }

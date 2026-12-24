@@ -187,30 +187,3 @@ private fun BlockDetails(link: AdapterLink, vehicle: TestVehicle, block: ReadReq
         if (reply.session in link.sessions) TextButton(onClick = { go.review(reply.session,false) }) { Text("Open recording") }
     }
 }
-
-// Tests from before vehicle files. They stay until the new ones have been compared with them.
-@Composable
-internal fun EonTestsPage(link: AdapterLink, ready: Boolean, go: DiagnosticActions) {
-    val diagnostics = link.diagnostics
-    Note("Built-in tests for one Hyundai Eon. Use them to compare with the tests from its vehicle file.")
-    TestRow("Eon blocks", "Time manufacturer blocks beside standard references") { go.open(DiagnosticPage.EonBlocks) }
-    SectionLabel("Research drive")
-    FullCaptureSetting(link, !link.scanning)
-    if (!diagnostics.fullHyundai) {
-        if (link.eon) {
-            ToggleRow("Compare Hyundai readings on diagnostic drives", diagnostics.compareEon,
-                !link.scanning, diagnostics::toggleComparison)
-            if (diagnostics.compareEon) Text("Comparison reads up to three reference PIDs together and retries rejected groups individually.")
-        } else Text("Trip comparison requires a matching Eon calibration.")
-    }
-    if (diagnostics.fullHyundai || link.eon && diagnostics.compareEon)
-        Button(enabled = ready, onClick = { go.choose(TestAction.ResearchDrive, null) }) { Text("Record research drive") }
-    SectionLabel("Parked surveys")
-    TestRow("Full survey", "Standard and Hyundai commands in one private archive. Includes ECU identifiers") {
-        go.choose(TestAction.Experiment, Experiment.All)
-    }
-    TestRow("Record with markers", "Compare 10 Hyundai blocks with standard readings") { go.choose(TestAction.Markers, null) }
-    TestRow("Eon comparison", Experiment.Compare.description) { go.choose(TestAction.Experiment, Experiment.Compare) }
-    TestRow("Engine and emissions") { go.open(DiagnosticPage.Engine) }
-    TestRow("Other modules") { go.open(DiagnosticPage.Modules) }
-}

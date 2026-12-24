@@ -1,6 +1,6 @@
 package com.avirup.elmobdscanner
 
-// Stable attempt labels in sessions.db. Support concerns the response layout only.
+// Stable attempt labels in recordings.db. Support concerns the response layout only.
 internal enum class Reply {
     VALID, STATIC, FILLER, UNKNOWN, UNSUPPORTED, TEMPORARY, NEGATIVE,
     NO_DATA, BUSY, UNAVAILABLE, WRONG_RESPONDER, CONFLICT, TRUNCATED,
@@ -73,7 +73,7 @@ internal class ResponseHistory {
             if (!body.startsWith(prefix)) return result(Reply.MALFORMED)
             val data = body.drop(prefix.length)
             val width = when {
-                manufacturer && source == "7E8" -> blockSizes[cmd]
+                manufacturer -> null
                 cmd.startsWith("01") && cmd.drop(2).toInt(16) % 32 == 0 -> 4
                 else -> measurements[cmd]?.bytes
             }
@@ -87,8 +87,8 @@ internal class ResponseHistory {
             if (manufacturer || quality == "unscaled") return result(Reply.UNKNOWN)
         }
         return result(when (quality) {
-            "valid","unadvertised-valid" -> Reply.VALID
-            "experimental","unscaled","legacy-unverified","unadvertised-unscaled" -> Reply.UNKNOWN
+            "valid" -> Reply.VALID
+            "experimental","unscaled" -> Reply.UNKNOWN
             "Blank block" -> Reply.FILLER
             else -> Reply.MALFORMED
         })

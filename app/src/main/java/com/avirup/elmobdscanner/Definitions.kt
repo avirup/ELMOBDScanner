@@ -1,9 +1,24 @@
 package com.avirup.elmobdscanner
 
+// From the vehicle profile. Nothing is assumed when a value is missing.
 internal data class EngineSpec(val cc: Int, val cylinders: Int, val afr: Double, val kgPerLitre: Double) {
     fun firingHz(rpm: Double) = rpm * cylinders / 120
     fun massFlow(density: Double, rpm: Double) = density * cc / 1e6 * rpm / 120
     fun litresPerSecond(flow: Double, ve: Double) = flow * ve / 100 / afr / kgPerLitre
+    val summary get() = "$cc cc · $cylinders ${if (cylinders == 1) "cylinder" else "cylinders"} · AFR ${number(afr)} · ${number(kgPerLitre)} kg/L"
+    fun encode() = "$cc|$cylinders|$afr|$kgPerLitre"
+    companion object {
+        val CC = 50..20000
+        val CYLINDERS = 1..16
+        val AFR = 5.0..35.0
+        val DENSITY = 0.3..1.2
+        fun of(cc: Int?, cylinders: Int?, afr: Double?, kgPerLitre: Double?): EngineSpec? =
+            if (cc in CC && cylinders in CYLINDERS && afr != null && afr in AFR && kgPerLitre != null && kgPerLitre in DENSITY)
+                EngineSpec(cc!!,cylinders!!,afr,kgPerLitre) else null
+        fun parse(text: String?): EngineSpec? = text?.split('|')?.takeIf { it.size == 4 }?.let {
+            of(it[0].toIntOrNull(),it[1].toIntOrNull(),it[2].toDoubleOrNull(),it[3].toDoubleOrNull())
+        }
+    }
 }
 
 internal fun densityAt(map: Double, celsius: Double) = map / (.28705 * (celsius + 273.15))
@@ -40,70 +55,11 @@ internal val outputs = measurements + calculated + mapOf(
         formula="(B−128) × 100 / 128, FF unavailable", expectedRange=-100.0..99.21875)
 )
 
-internal data class DefinitionPackage(
-    val id: String, val version: Int, val definitions: List<Measurement>,
-    val engine: EngineSpec? = null, val fields: Map<String,List<Field>> = emptyMap(),
-    val matches: (String, String, String?) -> Boolean = { _,_,_ -> false }
-)
+internal data class DefinitionPackage(val id: String, val version: Int, val definitions: List<Measurement>)
 
-internal object Definitions {
-    const val EON_CAL = "GSHA-CI48FS04500"
-    val generic by lazy { DefinitionPackage("obd", 1, outputs.values.toList() + surveyDefinitions) }
-    private val equivalents = mapOf(56 to "010C", 128 to "010B", 200 to "0105", 264 to "010F", 160 to "0111")
-    private val voltage = Field("ECU voltage candidate",32,8,"V",factor=17.37,divisor=255.0)
-    val injectionWords = List(3) { Field("Injection word ${it+1}",(22+2*it)*8,16,"counts",little=true) }
-    val eon by lazy {
-        val fields = hyundaiFields + ("2101" to (listOf(voltage) + hyundaiFields.getValue("2101") +
-            Field("Throttle", 160, 8, "%", factor=100.0, divisor=255.0)))
-        val catalogue = fields + ("2102" to fields.getValue("2102") + injectionWords) + moduleFields
-        val entries = catalogue.flatMap { (cmd, group) ->
-            group.mapIndexed { index, f ->
-                val standard = if (cmd == "2101") equivalents[f.bit]?.let { measurements[it] } else null
-                val rank = when {
-                    standard != null -> Confidence.VerifiedProprietary
-                    cmd == "2102" && f in injectionWords -> Confidence.Raw
-                    cmd in setOf("2105","2113","2114") -> Confidence.Unsupported
-                    cmd == "2101" && f.bit in setOf(40,48,272) || cmd == "2102" && f.bit == 48 -> Confidence.Unsupported
-                    else -> Confidence.Experimental
-                }
-                Measurement(standard?.id ?: "hyundai.eon.$cmd.${f.bit}.$index", cmd, f.label, f.unit,
-                    (f.width+7)/8, standard?.intervalMs ?: 3000, confidence=rank,
-                    origin=Origin.Manufacturer, vehicles="Hyundai Eon", expectedRange=standard?.expectedRange,
-                    formula="bit ${f.bit}, ${f.width} bits, ${if (f.little) "LE" else "BE"} × ${f.factor} / ${f.divisor} + ${f.offset}")
-            }
-        }
-        val flags = listOf("AC activity","Cooling fan").mapIndexed { i, label ->
-            Measurement(if (i == 0) "hvac.ac" else "engine.fan", "2104", label, "0/1", 1, 3000,
-                confidence=Confidence.Experimental, origin=Origin.Manufacturer, vehicles="Hyundai Eon",
-                formula=if (i == 0) "Byte 4 equals 27 hex" else "Byte 4 equals 20 or 27 hex",
-                expectedRange=0.0..1.0, type=ValueType.Status)
-        }
-        val raw = driveBlocks.map { cmd -> Measurement("hyundai.eon.raw.$cmd", cmd, "Block $cmd", "hex",
-            0, 3000, confidence=Confidence.Raw, origin=Origin.Manufacturer, vehicles="Hyundai Eon",
-            formula="Unscaled payload", type=ValueType.Bytes) }
-        DefinitionPackage("hyundai.eon",1,entries + raw + flags + fuelOutputs.values,EngineSpec(814,3,13.5,.75),fields) { bus,ecu,cal ->
-            bus.removePrefix("A") == eonTarget.bus && ecu == eonTarget.ecu && cal == eonTarget.calibration
-        }
-    }
-    private val packages by lazy { listOf(eon) }
-    fun resolve(bus: String, ecu: String, cal: String?) =
-        packages.singleOrNull { it.matches(bus, ecu, cal) } ?: generic
-
-    // Only consume existing, calibration-gated comparison traffic. No extra requests.
-    fun alternatives(tx: Transaction): List<Transaction> {
-        if (tx.command != "2101") return emptyList()
-        val bytes = blockData(tx.command,tx.raw)?.takeIf { it.length == 76 }?.chunked(2)?.map { it.toInt(16) }
-            ?: return emptyList()
-        if (bytes.all { it == 0 } || bytes.all { it == 255 }) return emptyList()
-        return eon.fields.getValue(tx.command).mapNotNull { f ->
-            val key = equivalents[f.bit] ?: return@mapNotNull null
-            val def = measurements.getValue(key)
-            val reading = f.decode(bytes, "7E8") ?: return@mapNotNull null
-            val n = reading.value.toDoubleOrNull() ?: return@mapNotNull null
-            if (n !in requireNotNull(def.expectedRange)) return@mapNotNull null
-            tx.copy(command=key, samples=listOf(reading.copy(signal=def.label, quality="valid")))
-        }
-    }
+// Standard readings only. Manufacturer readings come from vehicle files.
+internal val standardDefinitions by lazy {
+    DefinitionPackage("obd", 2, outputs.values.toList() + surveyDefinitions + fuelOutputs.values)
 }
 
 // One processor for preview and logging. Never integrate across a disconnected interval.

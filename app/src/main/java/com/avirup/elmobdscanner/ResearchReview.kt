@@ -7,17 +7,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
+import com.avirup.elmobdscanner.vehicles.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
-internal fun ResearchReview(link: AdapterLink, definitions: ()->Unit) {
+internal fun ResearchReview(link: AdapterLink, files: ()->Unit) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val store=link.sessionStore
-    var packages by remember { mutableStateOf(emptyList<Installed>()) }
+    var entries by remember { mutableStateOf(emptyList<CatalogueEntry>()) }
+    var pkg by remember { mutableStateOf<VehicleFile?>(null) }
     var rides by remember { mutableStateOf(emptyList<ResearchRide>()) }
     var tag by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
@@ -28,7 +30,7 @@ internal fun ResearchReview(link: AdapterLink, definitions: ()->Unit) {
     var busy by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     var reviews by remember { mutableStateOf(emptyList<FieldReview>()) }
-    var confirm by remember { mutableStateOf<KnowledgeField?>(null) }
+    var confirm by remember { mutableStateOf<FieldReview?>(null) }
     fun discard() {
         if (zipName.startsWith("review-") && '/' !in zipName) File(context.cacheDir,zipName).delete()
         zipName=""
@@ -36,18 +38,26 @@ internal fun ResearchReview(link: AdapterLink, definitions: ()->Unit) {
     }
     LaunchedEffect(Unit) {
         runCatching {
-            packages=withContext(Dispatchers.IO) { store.installed() }
-            rides=withContext(Dispatchers.IO) { store.rides(File(context.filesDir,"sessions")) }
+            val found=withContext(Dispatchers.IO) { store.rides(store.directory) }
+            // Only files that describe a recorded car are useful here.
+            entries=withContext(Dispatchers.IO) { link.vehicles.store.list().vehicles.flatMap { it.versions }
+                .filter { entry -> found.any { it.fits(entry.id,entry.matches) } } }
+            rides=found
         }.onFailure { message="Could not read recording history" }
     }
-    val pkg=packages.find { it.pkg.tag==tag }?.pkg
-    val available=rides.filter { pkg==null || it.matches(pkg) }
+    LaunchedEffect(tag,entries) {
+        pkg=null
+        val entry=entries.find { it.id+"@"+it.version==tag } ?: return@LaunchedEffect
+        runCatching { pkg=withContext(Dispatchers.IO) { link.vehicles.store.open(entry) } }.onFailure { message="This vehicle file could not be opened" }
+    }
+    val file=pkg
+    val available=rides.filter { file==null || it.fits(file.id,file.matches) }
     val chosen=available.filter { it.name in selected }
     val vehicle=chosen.firstOrNull()?.vehicle
-    LaunchedEffect(vehicle,pkg,revision) {
+    LaunchedEffect(vehicle,file,revision) {
         reviews=emptyList()
-        if (vehicle!=null && pkg!=null) runCatching {
-            reviews=withContext(Dispatchers.IO) { pkg.fields.map { store.review(vehicle,it) } }
+        if (vehicle!=null && file!=null) runCatching {
+            reviews=withContext(Dispatchers.IO) { file.fields.filter { !file.request(it.request).private }.map { store.review(vehicle,file,it) } }
         }.onFailure { message="Unable to load assessments" }
     }
     val enabled=!busy && !link.recording && !link.pendingStart && !link.scanning
@@ -67,25 +77,24 @@ internal fun ResearchReview(link: AdapterLink, definitions: ()->Unit) {
             busy=false
         }
     }
-    fun decide(field: KnowledgeField, decision: Decision) {
-        if (vehicle==null) return
+    fun decide(field: VehicleField, decision: Decision) {
+        if (vehicle==null || file==null) return
         scope.launch {
             busy=true
             discard()
             runCatching {
-                withContext(Dispatchers.IO) { store.decide(vehicle,field,decision) }
+                withContext(Dispatchers.IO) { store.decide(vehicle,file,field,decision) }
                 revision++
-                message=field.measurement.label+" · "+decision.name
+                message=field.label+" · "+decision.name
             }.onFailure { message="Could not save decision" }
             busy=false
         }
     }
-    SectionLabel("Definition version")
-    TextButton(onClick=definitions,enabled=enabled) { Text("Import or update JSON") }
-    for (option in listOf<Installed?>(null)+packages) {
-        val id=option?.pkg?.tag.orEmpty()
-        ToggleRow(id.ifEmpty { "Export recorded telemetry only" }+
-            (if (option?.active==true) " · enabled" else ""),id==tag,enabled && id!=tag) {
+    SectionLabel("Vehicle file")
+    TextButton(onClick=files,enabled=enabled) { Text("Open vehicle files") }
+    for (option in listOf<CatalogueEntry?>(null)+entries) {
+        val id=option?.let { it.id+"@"+it.version }.orEmpty()
+        ToggleRow(option?.let { it.name+" · version "+it.version } ?: "Export recorded telemetry only",id==tag,enabled && id!=tag) {
             discard()
             tag=id
             selected=arrayListOf()
@@ -95,7 +104,7 @@ internal fun ResearchReview(link: AdapterLink, definitions: ()->Unit) {
     }
     SectionLabel("Recordings · "+chosen.size+" selected")
     Text("Choose recordings from one vehicle. Only completed, identified drives with speed above 5 km/h can qualify. The first replay fixes each ride’s role for that field version.",style=MaterialTheme.typography.bodySmall)
-    if (available.isEmpty()) Text("No compatible recordings. Check ECU calibration and protocol.")
+    if (available.isEmpty()) Text("No recordings fit this vehicle file.")
     for (ride in available) key(ride.name) {
         val checked=ride.name in selected
         ToggleRow(stamp(ride.name)+" · "+sessionTitle(ride.name)+
@@ -106,22 +115,22 @@ internal fun ResearchReview(link: AdapterLink, definitions: ()->Unit) {
             if (!it && held==ride.name) held=""
             message=""
         }
-        if (checked && pkg!=null && ride.complete && vehicle!=null && isTrip(ride.name)) {
+        if (checked && file!=null && ride.complete && vehicle!=null && isTrip(ride.name)) {
             val existing=reviews.flatMap { it.observations }.filter { it.session==ride.name }
             if (existing.isNotEmpty()) Text(if (existing.any { it.held }) "Validation evidence" else "Development evidence")
-            if (existing.size<pkg.fields.size) ToggleRow("Reserve for validation",held==ride.name,enabled) {
+            if (existing.size<reviews.size) ToggleRow("Reserve for validation",held==ride.name,enabled) {
                 discard()
                 held=if (it) ride.name else ""
             }
         }
     }
-    if (pkg!=null) Button(enabled=enabled && chosen.isNotEmpty(),onClick={
+    if (file!=null) Button(enabled=enabled && chosen.isNotEmpty(),onClick={
         scope.launch {
             busy=true
             discard()
             runCatching {
                 val summary=withContext(Dispatchers.IO) {
-                    store.assess(pkg,chosen,held)
+                    store.assess(file,chosen,held)
                 }
                 revision++
                 message=summary
@@ -132,16 +141,16 @@ internal fun ResearchReview(link: AdapterLink, definitions: ()->Unit) {
     if (busy) LinearProgressIndicator()
     if (message.isNotBlank()) Text(message)
     SectionLabel("Research export")
-    Text("Includes relative times, numeric OBD samples, known Eon engine payloads, preset markers, polling and evidence. Excludes GPS, motion, identification replies and custom notes. Definition names are replaced by field numbers.",style=MaterialTheme.typography.bodySmall)
+    Text("Includes relative times, numeric OBD samples, blocks described by the chosen vehicle file, preset markers, polling and evidence. Excludes GPS, motion, identification replies and custom notes. Field names are replaced by numbers.",style=MaterialTheme.typography.bodySmall)
     OutlinedButton(enabled=enabled && chosen.isNotEmpty(),onClick={
         scope.launch {
             busy=true
             discard()
             runCatching {
-                val file=File.createTempFile("review-",".zip",context.cacheDir)
-                zipName=file.name
+                val zip=File.createTempFile("review-",".zip",context.cacheDir)
+                zipName=zip.name
                 preview=withContext(Dispatchers.IO) {
-                    file.outputStream().use { researchArchive(chosen,pkg,it,reviews) }
+                    zip.outputStream().use { researchArchive(chosen,file,it,reviews) }
                 }
             }.onFailure { discard(); message="Could not prepare ZIP · "+it.message.orEmpty().take(100) }
             busy=false
@@ -153,22 +162,22 @@ internal fun ResearchReview(link: AdapterLink, definitions: ()->Unit) {
         TextButton(onClick={ discard() },enabled=enabled) { Text("Discard preview") }
     }
     if (reviews.isNotEmpty()) SectionLabel("Evidence across all rides for this vehicle")
-    for (review in reviews) key(review.field.key) {
+    for (review in reviews) key(review.key) {
         val field=review.field
         var expanded by remember { mutableStateOf(false) }
-        TestRow(field.measurement.label, (review.decision?.name ?: "Unreviewed")+" · "+
-            review.qualifying.size+" qualifying rides · "+if (review.approved) "B" else field.measurement.confidence.code,
+        TestRow(field.label, (review.decision?.name ?: "Unreviewed")+" · "+
+            review.qualifying.size+" qualifying rides · "+if (review.approved) "approved" else "experimental",
             expanded) { expanded=!expanded }
         if (expanded) {
-            Text(field.key+" · "+field.measurement.unit)
+            Text(review.key+" · "+field.unit)
             Text(field.validation)
-            field.reference?.let { Text(it.pid+" ± "+it.tolerance+" · within "+it.skewMs+" ms") }
+            field.reference?.let { Text("Compared with "+it+" · within "+TestLimits.SKEW_MS+" ms") }
             for (reason in review.missing) Text("• "+reason)
             for (obs in review.independent) {
                 Text(stamp(obs.session)+" · "+(if (!obs.eligible) "Research only" else if (obs.held) "Validation" else "Development"))
                 Text(obs.result.describe(),style=MaterialTheme.typography.bodySmall)
             }
-            Button(enabled=enabled && review.missing.isEmpty() && !review.approved,onClick={ confirm=field }) { Text("Approve interpretation") }
+            Button(enabled=enabled && review.missing.isEmpty() && !review.approved,onClick={ confirm=review }) { Text("Approve interpretation") }
             Row {
                 TextButton(enabled=enabled,onClick={ decide(field,Decision.Diagnostics) }) { Text("Keep in Diagnostics") }
                 TextButton(enabled=enabled,onClick={ decide(field,Decision.Reject) }) { Text("Reject") }
@@ -176,9 +185,10 @@ internal fun ResearchReview(link: AdapterLink, definitions: ()->Unit) {
             if (review.history.isNotEmpty()) ReportText(review.history.joinToString("\n"))
         }
     }
-    confirm?.let { field ->
-        AlertDialog(onDismissRequest={ confirm=null },title={ Text("Approve "+field.measurement.label+"?") },
-            text={ Text("Confirm you verified the meaning, units, tolerance and independent validation ride. This saves your approval. For now the reading stays in Diagnostics and does not replace "+field.reference?.pid+" on the dashboard.") },
+    confirm?.let { review ->
+        val field=review.field
+        AlertDialog(onDismissRequest={ confirm=null },title={ Text("Approve "+field.label+"?") },
+            text={ Text("Confirm you verified the meaning, units, tolerance and independent validation ride. This saves your approval. For now the reading stays in Diagnostics and does not replace "+field.reference+" on the dashboard.") },
             confirmButton={ TextButton(onClick={ confirm=null; decide(field,Decision.Approve) }) { Text("Confirm and approve") } },
             dismissButton={ TextButton(onClick={ confirm=null }) { Text("Cancel") } })
     }

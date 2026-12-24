@@ -27,14 +27,6 @@ internal enum class Metric(private val fallback: String, val command: String, pr
     Runtime("Engine time", "011F", "s", high = 7200),
     Absolute("Absolute load", "0143", "%"),
     Relative("Relative throttle", "0145", "%"),
-    Flags("2104 b4", "2104"),
-    Ac("AC · inferred", "2104"), Fan("Fan · inferred", "2104"),
-    AcTime("AC time · inferred", ""), FanTime("Fan time · inferred", ""),
-    AcDuty("AC duty · inferred", ""), FanDuty("Fan duty · inferred", ""),
-    AirRate("SD fuel", "", "L/h"), AirNow("SD economy", "", "km/L"), AirAvg("SD average", "", "km/L"),
-    AirUsed("SD used", "", "L"), AirIdle("SD idle", "", "L"),
-    InjRate("Inj fuel", "", "L/h"), InjNow("Inj economy", "", "km/L"), InjAvg("Inj average", "", "km/L"),
-    InjUsed("Inj used", "", "L"), InjIdle("Inj idle", "", "L"), Pulse("Pulse candidate", "", "ms"),
     Rate("Fuel rate", "015E", "L/h", high=30, decimals=2),
     Economy("Instant mileage", "ECON", "km/L", high=50, decimals=1),
     Average("Trip mileage", "AVG", "km/L", high=50, decimals=1),
@@ -52,8 +44,6 @@ internal enum class Metric(private val fallback: String, val command: String, pr
     fun confidence(calibrated: Boolean) = when (this) {
         Vehicle, Clock, Duration -> Confidence.ValidatedCalculation
         Gear -> if (calibrated) Confidence.ValidatedCalculation else Confidence.Experimental
-        Flags -> Confidence.Raw
-        in Ac..Pulse -> Confidence.Experimental
         else -> outputs[command]?.confidence ?: Confidence.Unsupported
     }
 
@@ -106,6 +96,8 @@ internal class DashGrid(val wide: Boolean) {
         val layout = mutableListOf<Tile>()
         for (line in saved.split(';')) {
             val f = line.split(',')
+            // An item that no longer exists leaves a gap. The others keep their places.
+            if (f.size == 7 && Metric.entries.none { it.name == f[0] }) continue
             val tile = Tile(Metric.valueOf(f[0]), Instrument.valueOf(f[1]),
                 f[2].toInt(), f[3].toInt(), f[4].toInt(), f[5].toInt(), f[6].toInt())
             require(fits(tile, layout))

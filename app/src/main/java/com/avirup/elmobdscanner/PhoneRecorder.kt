@@ -20,7 +20,7 @@ internal class PhoneRecorder(
 ) : SensorEventListener, LocationListener, Closeable {
     private val sensors = context.getSystemService(SensorManager::class.java)
     private val locations = context.getSystemService(LocationManager::class.java)
-    private val worker = HandlerThread("Eon-sensors").apply { start() }
+    private val worker = HandlerThread("Phone-sensors").apply { start() }
     private val handler = Handler(worker.looper)
     private val startNs = SystemClock.elapsedRealtimeNanos()
     private val times = SampleTimes()

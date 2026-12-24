@@ -138,6 +138,7 @@ private fun Tiles(order: List<Destination>, open: (Destination) -> Unit) {
 
 @Composable
 internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> Unit, settings: () -> Unit) {
+    OldFilesNotice(link)
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("launcher", Context.MODE_PRIVATE) }
     fun migrate(value: String) = when (value) {
@@ -243,7 +244,7 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
                                 Action("Pair new device", true, settings)
                             }
                         }
-                        "Vehicle" -> VehicleScreen(garage, if (link.active) link.eon else garage.name.equals("Eon",true))
+                        "Vehicle" -> VehicleScreen(garage, if (link.active) link.vehicles.vehicle?.file else null)
                         "Settings" -> {
                             SectionLabel("Startup and display")
                             PreferenceMenu("Open on launch", startup, destinations) {
@@ -296,7 +297,7 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
                                 }) { Text("Restore original tile order") }
                             }
                             SectionLabel("ELMOBDScanner · $version")
-                            Text("Alpha 30G build", style = type.bodySmall, color = colors.onSurfaceVariant)
+                            Text("Alpha 30H build", style = type.bodySmall, color = colors.onSurfaceVariant)
                         }
                         else -> {
                             SectionLabel(panel.title)

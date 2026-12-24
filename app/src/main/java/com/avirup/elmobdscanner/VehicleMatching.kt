@@ -9,7 +9,6 @@ internal data class Pairing @JvmOverloads constructor(
     val adapterId: String? = null, val bus: String = "", val calibration: String? = null,
     val firmware: String = ""
 ) {
-    val definitions get() = Definitions.resolve(bus,ecu,calibration)
     companion object {
         fun identify(address: String, firmware: String, protocol: String, maps: Map<String,String>,
                      ask: (String)->String): Pairing? {
@@ -57,24 +56,6 @@ internal data class Pairing @JvmOverloads constructor(
 internal fun digest(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
     .joinToString("") { hex(it.toInt() and 255) }
 
-// A positive match authorizes only the templates already reviewed for this target.
-// Imported definitions use the same scope check but remain passive decoders.
-internal data class VehicleTarget(val bus: String, val ecu: String, val calibration: String,
-                                 val vehicle: String? = null) {
-    fun exclusion(pair: Pairing?): String? = when {
-        pair == null -> "No unambiguous CAN target"
-        pair.bus != bus -> "Different protocol"
-        pair.ecu != ecu -> "Different ECU address"
-        pair.calibration == null -> "Calibration unavailable"
-        pair.calibration != calibration -> "Different calibration"
-        vehicle != null && pair.vehicleId == null -> "Vehicle identity unavailable"
-        vehicle != null && vehicle != pair.vehicleId -> "Different vehicle"
-        else -> null
-    }
-}
-
-internal val eonTarget = VehicleTarget("6","7E8",Definitions.EON_CAL)
-
 internal data class SupportPage(val responder: String?, val base: Int, val bits: Long) {
     val pids = (1..31).filter { bits and (1L shl (32-it)) != 0L }.map { base+it }
 }
@@ -87,9 +68,6 @@ internal sealed interface VehicleIdentity {
     data class Vin(val vehicleId: String) : VehicleIdentity
     data class Provisional(val scope: ConfirmationScope?) : VehicleIdentity
 }
-
-internal data class ResearchCandidate(val command: String, val responder: String?,
-                                      val reason: String, val references: List<String> = emptyList())
 
 internal class VehicleMatch(val summary: String, val protocol: String, val pages: List<SupportPage>,
                             val pair: Pairing?, val advertised: Set<Int>, older: Pairing? = null) {
@@ -107,44 +85,15 @@ internal class VehicleMatch(val summary: String, val protocol: String, val pages
         digest(listOf(k.vehicleId,k.adapterId,k.firmware,protocol,k.ecu,k.calibration,
             pages.map { Triple(it.responder,it.base,it.bits) }.sortedBy { it.second }).joinToString("|"))
     }
-    private val responders = pages.mapNotNull { it.responder }.distinct()
-    val exclusion = when {
-        responders.size > 1 -> "Multiple responders · manufacturer target ambiguous"
-        pages.isEmpty() -> "No support map"
-        pages.any { it.responder == null } -> "Responder unavailable"
-        protocol !in setOf("6","7","8","9") -> "Unsupported or unknown CAN protocol"
-        pair == null -> "Incomplete or conflicting support maps"
-        else -> eonTarget.exclusion(pair)
-    }
-    val standard = pages.flatMap { page ->
-        page.pids.filter { it in names }.map {
-            ResearchCandidate("01"+hex(it),page.responder,"Advertised standard reference")
-        }
-    }.distinct().sortedWith(compareBy({ it.command },{ it.responder }))
-    // Only the comparison runner's bounded allowlist. Never turn package strings into commands.
-    val manufacturer = if (exclusion != null) emptyList() else {
-        val plan = ResearchPlan(activeBlocks,emptyList())
-        val available = standard.filter { it.responder == pair?.ecu }.map { it.command }
-        activeBlocks.sorted().map {
-            ResearchCandidate(it,pair?.ecu,"Exact protocol, ECU and calibration",plan.refs(it,available))
-        }
-    }
 
-    fun describe(ranking: List<RankedBlock>) = buildString {
+    fun describe() = buildString {
         appendLine(when (identity) {
             is VehicleIdentity.Vin -> "Vehicle identified by VIN"
             is VehicleIdentity.Provisional -> "Provisional vehicle · connection only"
         })
-        for ((source,entries) in standard.groupBy { it.responder }) {
-            appendLine("Advertised references · ${source ?: "unknown source"} · " +
-                entries.joinToString { it.command })
-        }
-        if (exclusion != null) appendLine("Eon comparison excluded · $exclusion")
-        else {
-            appendLine("Eon comparison · ${manufacturer.first().reason}")
-            for ((entry,_,why) in ranking) appendLine(entry.command + " · " +
-                entry.references.joinToString().ifEmpty { "No advertised reference" } + " · " + why)
-        }
+        val readable = pages.flatMap { page -> page.pids.filter { it in names }.map { page.responder to "01"+hex(it) } }
+        for ((source,entries) in readable.distinct().groupBy({ it.first },{ it.second }))
+            appendLine("Advertised references · ${source ?: "unknown source"} · " + entries.sorted().joinToString())
     }
 }
 

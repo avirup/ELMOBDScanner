@@ -1,6 +1,6 @@
 # Status, bugs and refactors
 
-This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Implementation status includes 30H2.
+This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Implementation status includes 30H3.
 
 See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](TECHNICAL_DECISIONS.md).
 
@@ -8,11 +8,11 @@ See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](T
 
 | Item | State |
 |---|---|
-| Latest code | Alpha 30H2 on `work`. The app still reports `0.1.0-alpha29`, code 29 |
-| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes, and [T01, T04 and T09](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) for the new Diagnostics screens. Import a [vehicle file](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h1-verification) once on the phone. Run the [30H2 checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h2-verification) on the parked Eon and compare them with the earlier Eon tests. Verify reconnection on a real drive. Then start [30H3](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h3--remove-vehicle-knowledge-and-start-clean) |
+| Latest code | Alpha 30H3. The app still reports `0.1.0-alpha29`, code 29 |
+| Next action | Install over the present app and check the [first start](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h3-verification): save the ZIP, then decide about the old files. Enter the engine details on the Vehicle screen. Run the [30H2 checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h2-verification) on the parked Eon. The app recognises it after connecting, so no file needs importing. Verify reconnection on a real drive. Then start [30H4](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h4--choose-a-vehicle-on-home) |
 | Normal build | Compiles |
 | Diagnostics-disabled build | Compiles |
-| Android lint | Fails with 10 errors and 21 warnings ([B11](#smaller-bugs)) |
+| Android lint | Fails with 10 errors and 23 warnings ([B11](#smaller-bugs)) |
 | Automated tests | None, by [decision 015](TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) |
 | Phone, adapter and car checks | Open for everything since Alpha 27 |
 
@@ -33,7 +33,6 @@ None has been checked on a phone or car. "Fix with" is the batch that reaches th
 | B2 | A diagnostic drive can slow later trips | High | Fixed in code | Verify on device | Small |
 | B4 | Fault codes are decoded on CAN cars only | High for older cars | Fixed in code | Verify on device | Medium |
 | B5 | Approved readings never reach the dashboard | Medium | Read | Alpha 31 | Medium |
-| B6 | The vehicle profile has a car-specific default | Low | Read | 30H3 | Small |
 | B7 | A recording that ends at once may crash the app | Medium | Read | 30K at the latest | Small |
 
 ### B1. One failed group slows polling permanently
@@ -67,25 +66,18 @@ Before 30D, when one combined request such as `010C0D0B` fails once, the app nev
 
 ### B5. Approved readings never reach the dashboard
 
-You can approve a reading in Research review, but in practice:
+An approved reading is meant to stand in for a missing standard one, but in practice:
 
-- `CapturePipeline.kt:154` works out the fallback values and then discards them.
-- Ordinary trips do not request Hyundai blocks or load your approved definitions.
+- Nothing in a normal trip works out a fallback value.
+- Ordinary trips do not request manufacturer blocks or load your approved definitions.
 - The functions that would display them in `LiveWindow.kt` are never called.
 
 [Decision 017](TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) says approval should work, so this is a missing feature rather than wrong wording.
 
+- **30H3:** approval itself is unavailable, because the vehicle file format has no agreed tolerance or driving conditions yet. The page says so.
 - **30G:** the approval dialog now says the reading stays in Diagnostics for now.
 - **Suggestion:** build the single route described in the [suggested architecture](TECHNICAL_DECISIONS.md#suggested-architecture).
 - **Done when:** an approved reading appears with a label when the standard one is missing, and disappears when the standard one returns or conflicts.
-
-### B6. The vehicle profile has a car-specific default
-
-**Corrected on 24 December 2026.** A fresh install already starts with an empty profile. The development car's details appear only on a phone that has Eon recordings and has never saved its profile. One Eon-only recording option also falls back to them.
-
-- **Fix:** 30H3 removes these defaults with the other Eon code. Save the vehicle profile once before that update, or its name and registration will be blank afterwards.
-- **Done when:** the source has no vehicle details, and a saved profile is unchanged by the update.
-- See [decision 018](TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026).
 
 ### B7. A recording that ends at once may crash the app
 
@@ -99,7 +91,6 @@ Android requires a foreground service to show its notification soon after it sta
 | ID | Problem | Sure | Fix with |
 |---|---|---|---|
 | B8 | If two ECUs answer, grouping and identity are switched off, and a reading both send shows as "Ambiguous" | 30E separates support by responder and keeps automatic pairing off | Alpha 32 for ECU selection |
-| B9 | The Vehicle screen always says "D-Lite+ · October 2012" (`Vehicle.kt:94`) and 814 cc, whichever car is connected | Read | 30H3 |
 | B10 | The Diagnostics-disabled build cannot reconnect during a trip because it has no saved identity (`DiscoveryController.scan()`) | Read | 30H4, check in 30K |
 | B11 | Lint fails on 10 `produceState` calls. The ones I read are correct, so these look like false alarms from the lint rule | Reproduced | 30K |
 | B13 | Vehicle details, fuel log and service records cannot be exported or backed up | Read | Not planned. I suggest Alpha 32 |
@@ -118,6 +109,8 @@ Android requires a foreground service to show its notification soon after it sta
 | An optimizer run that found nothing better reported "Optimization complete · null" | 30G |
 | B14 · VIN, freeze frame and monitor replies from older protocols showed as unavailable | 30H2, for protocols 3 to 5. Checked with simulated replies. J1850 cars (1 and 2) remain |
 | B12 · Settings showed the old label "Phase 3C" | 30G |
+| B6 · The vehicle profile had a car-specific default | 30H3. The source holds no vehicle details. A saved profile is unchanged |
+| B9 · The Vehicle screen always showed the development car and 814 cc | 30H3. Engine details start empty and belong to your profile |
 
 I also fed 200,000 malformed replies to the main decoders. None caused a crash.
 
@@ -132,7 +125,7 @@ These are suggestions. Do each one inside the batch that already changes that co
 | R4 | Replace text-based navigation in `DiagnosticWorkspace.kt` and remove duplicate benchmark and experiment routes | Each task now has one page, and Back returns to the screen that opened it | Done in 30G | Medium |
 | R5 | Split `CapturePipeline.request()` into decode, record and publish | One long function handles every mode, so a change for one test can affect a normal trip | Alpha 31 | Medium |
 | R6 | Remove unused code such as `finishDiagnostics` in `LiveWindow` | It suggests features that do not exist. Keep the fallback functions if Alpha 31 will use them | Alpha 31 | Small |
-| R7 | Move the Eon constants, engine size and names into the vehicle definition | Needed for other cars. Extended by decision 022 to every vehicle detail | 30H | Large |
+| R7 | Move the Eon constants, engine size and names into the vehicle definition | Needed for other cars. Extended by decision 022 to every vehicle detail | Done in 30H3 | Large |
 | R8 | Extract discovery, preview, capture and Bluetooth connection management from `AdapterLink.kt`. See the [plan](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h1b--finish-the-adapterlink-refactor) | Screens and the service keep one entry point while each controller owns its state | Done in 30H1b | Large |
 | R9 | Give the core its own package with no Android imports | Makes the rules in the architecture enforceable | As files move | Medium |
 | R10 | Break up the 300 lines longer than 120 characters when touching them | Easier to review | As files change | Small |
@@ -156,10 +149,10 @@ These remain open. The steps are in the [acceptance matrix](archive/alpha-30/ACC
 
 These follow the order you chose.
 
-1. Save your vehicle profile once on the phone.
+1. Install 30H3 over the present app and check the first start. Save the ZIP of the old recordings before deleting them.
 2. Verify T06 and B1/B2 on a device.
 3. Do checks 1 to 4 on the phone. They have not been done, and 30G has since rebuilt the Diagnostics screens. If a check fails, compare with the 30F build to see which batch caused it.
 4. Walk through the [30G checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) with one real before, drive and after session.
-5. Check T07 on a second adapter and a different car, ideally a petrol Nexon so its [vehicle file](archive/alpha-30/VEHICLE_FILES.md#the-nexon-petrol-file) can be filled in, and T08 on the car. Record the Eon results you want to compare with. Compare connection, preview and recording with 30H1. Verify that a reconnect resumes the same trip before starting 30H3.
+5. Check T07 on a second adapter and a different car, ideally a petrol Nexon so its [vehicle file](archive/alpha-30/VEHICLE_FILES.md#the-nexon-petrol-file) can be filled in, and T08 on the car. Record the Eon results you want to compare with. Compare connection, preview and recording with 30H1. Verify that a reconnect resumes the same trip.
 
 **After each batch:** update this file with what was fixed, what was actually checked, what remains open and the next action. Move fixed bugs to "Already fixed" with the batch name.

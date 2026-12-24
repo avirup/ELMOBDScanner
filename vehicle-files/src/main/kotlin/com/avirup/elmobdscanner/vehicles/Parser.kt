@@ -22,7 +22,7 @@ fun parseVehicleFile(json: String): VehicleFile {
     ensure(json.toByteArray().size <= VEHICLE_FILE_LIMIT) { "The file is larger than 512 KiB" }
     val root = readObject(json)
     if (!root.has("format")) reject(if (root.has("schema"))
-        "This is an older definition file. Import it under Vehicle knowledge" else "format: is missing")
+        "This is an older definition file. This version no longer reads it" else "format: is missing")
     if (root.number("format") != 2.0) reject("This app reads format 2 only. Update the app or the file")
     if (root.has("needs")) root.texts("needs", 0..32).firstOrNull { it !in features }?.let {
         reject("The file needs '$it'. Update the app to use it")

@@ -5,8 +5,8 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 // Input is the app's own live CSV. Only numeric engine samples precede the multiline raw reply.
-internal fun isTrip(name: String) = (name.startsWith("Eon-") && name.endsWith("Z.csv")) ||
-    Profile.entries.any { name.endsWith("-${it.name}.csv") }
+internal fun isTrip(name: String) = name.endsWith("Z-$DRIVE_SUFFIX.csv")
+internal fun isPhoneTrip(name: String) = isTrip(name) && name.startsWith("Phone-")
 
 private data class Point(val t: Double, val v: Double)
 
@@ -60,14 +60,14 @@ private fun File.revolutions(): Double {
 
 internal data class TripSettings(
     val ve: Double?, val price: Double?, val co2: Double?, val ratios: List<Double>,
-    val mass: Double?, val rolling: Double?, val efficiency: Double?, val correction: Double? = null
+    val mass: Double?, val rolling: Double?, val efficiency: Double?, val correction: Double? = null, val engine: EngineSpec? = null
 )
 
 internal fun tripReport(file: File, settings: TripSettings): String {
     val points = mutableMapOf<String,Point>()
     val idle = Stats()
     val volts = Stats()
-    val spec = if (file.name.startsWith("Eon-")) Definitions.eon.engine else null
+    val spec = settings.engine
     val vacuum = Stats()
     val density = Stats()
     val bands = DoubleArray(4)
@@ -180,11 +180,11 @@ internal fun tripReport(file: File, settings: TripSettings): String {
         }
     }
     if (running == 0.0) return "Insufficient running RPM data."
-    val total = file.parentFile?.listFiles()?.filter { spec != null && it.name.startsWith("Eon-") && isTrip(it.name) && it != file }
+    val total = file.parentFile?.listFiles()?.filter { isTrip(it.name) && !isPhoneTrip(it.name) && it != file }
         .orEmpty().sumOf { it.revolutions() } + revs
     return buildString {
         appendLine("Experimental · estimates from recorded intervals")
-        appendLine("Engine revolutions · ${revs.toLong()} trip" + if (spec != null) " / ${total.toLong()} across saved Eon trips" else "")
+        appendLine("Engine revolutions · ${revs.toLong()} trip / ${total.toLong()} across saved trips")
         if (spec != null) appendLine("Peak firing frequency · ${fmt(spec.firingHz(peak))} Hz")
         appendLine("Engine stops after running · $drops (includes intentional stops)")
         appendLine("RPM bands 500–999 / 1000–1999 / 2000–2999 / 3000+")
@@ -210,7 +210,7 @@ internal fun tripReport(file: File, settings: TripSettings): String {
         val grade = gradeEstimate(file)
         if (grade.isNotEmpty()) appendLine(grade)
         if (modelled > 0) {
-            appendLine("\nUncalibrated E20 model · VE ${settings.ve}% · ${fmt(modelled/running*100)}% coverage")
+            appendLine("\nUncalibrated model · ${spec?.summary} · VE ${settings.ve}% · ${fmt(modelled/running*100)}% coverage")
             appendLine("Fuel · ${fmt(fuel.sum())} L including ${fmt(fuel[0]*1000)} ml stopped")
             settings.correction?.let { k ->
                 val adjusted = fuel.sum() * k

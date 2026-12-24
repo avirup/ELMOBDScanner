@@ -14,8 +14,8 @@ internal class RecordingWriter(
     }
     private val prefix = with(options) {
         val stamp = clock.origin.toString().replace(':', '-')
-        val vehicle = if (phoneOnly) "Phone" else if (useEon) "Eon" else "OBD"
-        "$vehicle-$stamp-${operation.suffix}" + operation.label.let { if (it.isBlank()) "" else "_$it" }
+        val kind = if (phoneOnly) "Phone" else if (operation.suffix == DRIVE_SUFFIX) "Trip" else "Test"
+        "$kind-$stamp-${operation.suffix}"
     }
     val file = File(logs, "$prefix.csv")
     val eventCsv = File(reports, "$prefix-events.csv")
@@ -51,14 +51,11 @@ internal class RecordingWriter(
         }
         if (fuel != null) Transaction("FUEL",startedAt,startedAt,"",listOf(
             Reading("Model settings", "Fuel", fuel.config.encode(), "", "configuration"),
+            Reading("Engine details", "Fuel", fuel.spec.encode(), "", "configuration"),
             Reading("Calibration", "Fuel", fuel.config.status, "", "configuration"),
             Reading("VE percent", "Speed-density", number(fuel.config.ve), "%", "configuration"),
-            Reading("Flow per injector", "Injector", fuel.config.flow?.let(::number).orEmpty(), "cc/min", "configuration"),
-            Reading("Delay", "Injector", number(fuel.config.delay), "ms", "configuration"),
-            Reading("Pulse scale", "Injector", number(fuel.config.scale), "ms/count", "configuration"),
-            Reading("Correction", "Speed-density", number(fuel.config.airFactor), "x", "configuration"),
-            Reading("Correction", "Injector", number(fuel.config.injectionFactor), "x", "configuration")
-        ),startUtc).appendTo(writer,"fuel-v1")
+            Reading("Correction", "Speed-density", number(fuel.config.airFactor), "x", "configuration")
+        ),startUtc).appendTo(writer,"fuel-v2")
         writer.flush()
         return writer
     }
@@ -67,7 +64,6 @@ internal class RecordingWriter(
         reports.mkdirs()
         return File(reports, "$prefix-$kind.csv").bufferedWriter().also { streams.add(it) }
     }
-    fun comparison() = ComparisonLog(sidecar("blocks"), sidecar("pairs"))
     fun blockLog() = BlockLog(sidecar("blocks"), sidecar("pairs"))
 
     fun report(text: String, suffix: String = ".txt") {
