@@ -12,7 +12,7 @@
 - Preserve offline Kotlin/Compose operation and existing application identity. Keep Android UI state responsive. One physical scanner owner, one outstanding exchange. Use ScannerConnection and its lease for every command.
 - Separate ordinary monitoring from live Diagnostics. A test owns its schedule, sensor choices, results and evidence. A running or pending trip blocks tests. Keep generic modules vehicle-independent.
 - Preserve CSV, compressed sidecars, exports, history, recovery checkpoints, definition versions and local decisions. Never rewrite original rides during analysis. Preserve missing, stale and zero as distinct cases.
-- Keep experiments read-only and bounded. No arbitrary imported commands, executable formulas or automatic promotion of hypotheses. Protect identifiers, raw recordings, location and secrets. Keep the demo open. No accounts, payments, uploads or new infrastructure without an explicit scope change.
+- Keep experiments read-only and bounded. Vehicle files may list read requests only within the [fixed request limits](docs/archive/alpha-30/VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send): approved read services, a matching car, tests the driver starts, and timing set by the app. No other imported commands, executable formulas or automatic promotion of hypotheses. Protect identifiers, raw recordings, location and secrets. Keep the demo open. No accounts, payments, uploads or new infrastructure without an explicit scope change.
 
 ## Finish and hand off
 

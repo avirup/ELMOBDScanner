@@ -34,7 +34,7 @@ These choices work today but carry a cost. You have already ruled on the first t
 |---|---|---|
 | 014 | Three current documents replace the overlapping set. Old files move to [`docs/archive`](archive/README.md) | Update these three files at each batch. The archive is reference material |
 | 015 | Keep no automated tests or CI in the repository | Checks stay manual and per batch. Risk: a regression in decoding or polling is found on the road, or not noticed |
-| 016 | Keep the current Alpha 30 to 34 order. Fix each bug when its area is reached | 30G is implemented. 30H1 is next, with 30H revised by decisions 022 to 025. [Each bug](BUGS_AND_REFACTORS.md#bugs) names the batch that reaches it |
+| 016 | Keep the current Alpha 30 to 34 order. Fix each bug when its area is reached | 30G is implemented. 30H1 is next, with 30H revised by decisions 022 to 028. [Each bug](BUGS_AND_REFACTORS.md#bugs) names the batch that reaches it |
 | 017 | Your approval is enough to use a vehicle-specific reading as a fallback | The evidence checks must pass first. The reading must be labelled and used only when the standard one is missing. Replaces the publication rule in Revision 5 §3.3 and backend report §10 |
 | 018 | Remove car-specific profile defaults from the source, without rewriting Git history | A small fix, not yet made ([B6](BUGS_AND_REFACTORS.md#b6-the-vehicle-profile-has-a-car-specific-default)) |
 | 019 | Build for you first and others later | The design stays generic. Distribution and pricing stay open |
@@ -44,8 +44,11 @@ These choices work today but carry a cost. You have already ruled on the first t
 | 023 | The Eon becomes a separate file that you import | It is kept in the repository and not packed in the app. A new install knows no car |
 | 024 | Breaking compatibility is acceptable, with a clean start | 30H3 cannot open older recordings, research, approvals or polling plans. It offers a ZIP of the old files before deleting them |
 | 025 | One vehicle file format for every car. Online files come later | The format covers other protocols, modules and car types. No network work in Alpha 30, so the app keeps having no internet permission. A [design note](archive/alpha-30/VEHICLE_CATALOGUE.md) is kept for later |
+| 026 | A vehicle file may make the app send read requests | Only within the [fixed request limits](archive/alpha-30/VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send). Replaces the rule that files can never add a request |
+| 027 | Every car is paired with generic questions first. A vehicle file is an optional second step for more ECU blocks | Standard features never depend on a file. See [the order](archive/alpha-30/VEHICLE_FILES.md#from-pairing-to-extra-readings) |
+| 028 | A file may be used when the exact software version is not listed | You pick the car by name and one parked check must pass. See [matching](archive/alpha-30/VEHICLE_FILES.md#matching-a-car) |
 
-Decisions 017 and 020 to 025 are not built yet.
+Decisions 017 and 020 to 028 are not built yet.
 
 ### Decisions already in force
 
@@ -124,7 +127,7 @@ flowchart TD
 - A running trip is never interrupted by a test.
 - A failed or mismatched reconnection never joins two cars in one file.
 - A lost prompt means a new connection before the next command.
-- Imported files can describe data but can never add commands. 30H replaces this with [fixed request limits](archive/alpha-30/VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send), once you agree them.
+- Vehicle files may add read requests only within the [fixed request limits](archive/alpha-30/VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send). They can never add any other command. The app today is stricter: until 30H2 it sends nothing from a file.
 - Database changes only add. Existing trips must stay readable. Decision 024 makes one exception, in 30H3.
 
 ### Where data is kept
@@ -164,8 +167,6 @@ flowchart LR
 
 | Question | Needed by | My recommendation |
 |---|---|---|
-| What may a vehicle file ask the app to send? | 30H1 | Read services the app already uses, only in tests you start, within limits the app sets. See [the proposal](archive/alpha-30/VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send) |
-| May a file be used when the calibration is missing or not listed? | 30H1 | Yes, after you pick the car by name and one parked check succeeds. See [matching](archive/alpha-30/VEHICLE_FILES.md#matching-a-car). Otherwise a file covers only software versions somebody has recorded |
 | Which details must match for a user-confirmed car: adapter, calibration, support maps? | Alpha 32 confirmation UI | All that the car reports. Ask again if any changes |
 | Should automatic reconnection work for a user-confirmed car? | Alpha 32 | Yes, within the same trip and only if every known detail matches |
 | How is an approved fallback labelled on a small gauge? | Alpha 31 | A small marker on the widget, with the source on tap |

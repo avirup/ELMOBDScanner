@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-**State:** planned for [30H](IMPLEMENTATION_PLAN.md#30h--vehicle-files-and-experiment-engine), not built. Decisions [022 to 025](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The matching levels and request limits below are a proposal and need the owner's agreement before 30H1 starts.
+**State:** planned for [30H](IMPLEMENTATION_PLAN.md#30h--vehicle-files-and-experiment-engine), not built. Decisions [022 to 028](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The owner approved the matching levels and request limits below on 24 December 2026.
 
 ## Goal
 
@@ -17,6 +17,17 @@ The app contains no knowledge of any particular car. Everything specific to a ma
 | Fuel arithmetic | Suggested engine size, cylinders and fuel values |
 
 Without a matching file, every car is treated alike. The app sends standard requests only.
+
+## From pairing to extra readings
+
+| Step | What happens | Vehicle file |
+|---|---|---|
+| 1. Pair | The app asks every car the same generic questions: protocol, ECUs that answer, supported readings, and the VIN and calibration if the car reports them | Not needed |
+| 2. Use | Dashboard, trips, fault codes and the other standard features work | Not needed |
+| 3. Add a file | The driver imports a file for this car to get more ECU blocks. The app compares it with what step 1 found | Optional |
+| 4. Test | The driver starts a test that uses the file | Required |
+
+A missing, removed or refused file never affects steps 1 and 2. If a file is imported before the first pairing, it waits until the car has been read.
 
 ## Why the present format is not enough
 
@@ -133,7 +144,7 @@ An imported field never starts as trusted. A file may claim class B, but the rea
 
 A confirmation belongs to one car and adapter. The app asks again if the adapter, ECU address, supported readings or calibration changes. This follows decision 020. Every car still gets standard readings without a file.
 
-A confirmed match weakens the present exact-calibration rule. Without it, a file would cover only cars whose exact software version somebody has already recorded.
+A confirmed match replaces the present exact-calibration rule ([decision 028](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026)). Without it, a file would cover only cars whose exact software version somebody has already recorded.
 
 ## What a file may ask the app to send
 

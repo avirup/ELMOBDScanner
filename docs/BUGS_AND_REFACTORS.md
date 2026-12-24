@@ -9,7 +9,7 @@ See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](T
 | Item | State |
 |---|---|
 | Latest code | Alpha 30G on `work`. The app still reports `0.1.0-alpha29`, code 29 |
-| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes, and [T01, T04 and T09](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) for the new Diagnostics screens. The next batch is [30H1](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h1--vehicle-file-format), after you agree the matching levels and request limits |
+| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes, and [T01, T04 and T09](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) for the new Diagnostics screens. The next batch is [30H1](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h1--vehicle-file-format) |
 | Normal build | Compiles |
 | Diagnostics-disabled build | Compiles |
 | Android lint | Fails with 10 errors and 22 warnings ([B11](#smaller-bugs)) |
@@ -156,7 +156,7 @@ These remain open. The steps are in the [acceptance matrix](archive/alpha-30/ACC
 
 These follow the order you chose.
 
-1. Save your vehicle profile once on the phone. Agree the [matching levels](archive/alpha-30/VEHICLE_FILES.md#matching-a-car) and [request limits](archive/alpha-30/VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send) for vehicle files.
+1. Save your vehicle profile once on the phone.
 2. Verify T06 and B1/B2 on a device.
 3. Do checks 1 to 4 on the phone. They have not been done, and 30G has since rebuilt the Diagnostics screens. If a check fails, compare with the 30F build to see which batch caused it.
 4. Walk through the [30G checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) with one real before, drive and after session.

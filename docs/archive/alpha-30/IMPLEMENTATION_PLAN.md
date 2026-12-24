@@ -13,7 +13,7 @@ Baseline Alpha 29. **30A reviewed and 30B–30G implemented. 30H1 is next.** Bat
 | 30E | D | Matching and safe shortlist. [T07](ACCEPTANCE_CRITERIA.md#30e-verification) | Implemented, device checks open |
 | 30F | E | Response classification and ranking. [T08](ACCEPTANCE_CRITERIA.md#30f-verification) | Implemented, device checks open |
 | 30G | B–F | Consolidated workspace and guided flow. [T01, T04 and T09](ACCEPTANCE_CRITERIA.md#30g-verification) | Implemented, device checks open |
-| 30H1 | F, G | Vehicle file format 2 and the Eon file. T12, T17 | Pending · matching levels and request limits to be agreed first |
+| 30H1 | F, G | Vehicle file format 2 and the Eon file. T12, T17 | Pending · matching levels and request limits approved |
 | 30H2 | 30H1 | One test runner and block browser. T03, T05, T10, T14, T18 | Pending |
 | 30H3 | 30H2 | Remove vehicle knowledge and start clean. T15, T19, T20 | Pending |
 | 30I | D, H | Persistent investigations and evidence. T06, T11, T13 | Pending |
@@ -58,11 +58,11 @@ Two faults that would have made the new report wrong are fixed here. A second EC
 
 ## 30H · Vehicle files and experiment engine
 
-Revised on 24 December 2026. The app must hold nothing specific to one vehicle, and older data does not need to be kept ([decisions 022 to 025](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026)). Read [vehicle files](VEHICLE_FILES.md) first. The format must suit any car, not only the Eon. The three steps are separate deliveries. Each one builds, works and is pushed before the next begins.
+Revised on 24 December 2026. The app must hold nothing specific to one vehicle, and older data does not need to be kept ([decisions 022 to 028](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026)). Read [vehicle files](VEHICLE_FILES.md) first. The format must suit any car, not only the Eon. The three steps are separate deliveries. Each one builds, works and is pushed before the next begins.
 
 ### 30H1 · Vehicle file format
 
-1. Confirm the [matching levels](VEHICLE_FILES.md#matching-a-car) and [request limits](VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send) with the owner. Then change AGENTS.md so that vehicle files may list read requests within the app's fixed limits. Until that change, the old rule applies.
+1. Keep generic pairing as the first step for every car, with the vehicle file as an [optional second step](VEHICLE_FILES.md#from-pairing-to-extra-readings). The [matching levels](VEHICLE_FILES.md#matching-a-car) and [request limits](VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send) are approved, and AGENTS.md allows them.
 2. Build the format 2 parser, checks, storage, matching and import screen. Nothing sends a request from a file yet.
 3. Keep the parser and checks free of Android code, and provide them as a small desktop checker as well.
 4. Write the Eon file from the code tables in a `vehicles` folder. Compare both decoders on the same sample replies.
