@@ -1,0 +1,166 @@
+# Technical decisions and architecture
+
+This document covers how the app is built, which decisions shape it, which of them may not be the best choice, and what I suggest. It describes the source at `1755b6c` (Alpha 30C, 24 December 2026).
+
+- **Decision** means you have settled it.
+- **Suggestion** is review advice that you have not adopted. It does not change a decision.
+
+See also the [project overview](PROJECT_OVERVIEW.md) and [status, bugs and refactors](BUGS_AND_REFACTORS.md).
+
+## Decisions worth another look
+
+These choices work today but carry a cost. You have already ruled on the first three, so they stand. The rest are open.
+
+| # | Current choice | Why it may not be the best | Suggestion |
+|---|---|---|---|
+| 1 | **No tests in the repository** (015) | Batches 30B and 30C each wrote a temporary test harness, used it and discarded it. The next batch cannot tell whether it broke what they checked | Next time, commit the harness instead of discarding it. That adds little work and no new policy beyond keeping the file |
+| 2 | **Research features come before everyday fixes** (016) | The slow-polling bug affects normal trips but would wait until Alpha 33 | Fix the storage half of it in 30D, which already changes that storage. See [B1](BUGS_AND_REFACTORS.md#b1-one-failed-group-slows-polling-permanently) |
+| 3 | **Clean car-specific defaults from the code only** (018) | Old commits keep earlier values | Accept it knowingly, or make the repository private. Editing history gets harder as copies spread |
+| 4 | **One failure rejects a group permanently** | Cheap adapters drop replies at random. Revision 5 asks for a fallback after *repeated* failures | Reject after three failures in a row, and retry on a later connection |
+| 5 | **Hyundai knowledge sits inside general code** | Decision 002 says the engine is generic, yet 29 of the 68 source files mention the Eon. Some are only names, but calibration checks and field tables are not | Keep vehicle data in one package behind the existing definition interface |
+| 6 | **`AdapterLink` is the centre of everything** | At 843 lines it holds connection, discovery, preview, recording start and screen state. Every feature touches it | Take discovery and preview out in Alpha 32 and 33 rather than as a separate rewrite |
+| 7 | **All 68 source files share one package** | Nothing stops a screen from calling the transport directly | Split into packages when a batch already moves the files. Avoid a separate Gradle module for now |
+| 8 | **Two polling schedules, preview and recording** | Learned timing and sample age are lost at the handover | Alpha 33 already covers this |
+| 9 | **The app has no complete backup** | Android backup is off, which protects privacy. But uninstalling or losing the phone loses trips, fuel log and service records, and the last two cannot be exported at all | Add one "Back up everything" file, saved wherever you choose |
+| 10 | **Builds are signed with a debug key** | If that key is lost, an update cannot install over the old app, and uninstalling deletes the data | Create and safely store a release key before anyone else installs the app |
+| 11 | **The version stays "Alpha 29" through 30B and 30C** | Three different builds report the same version, so a bug report cannot be traced to a build | Show the Git commit in Settings. Leave the version number alone if you prefer |
+| 12 | **The Diagnostics-disabled build has no saved vehicle identity** | Automatic reconnection silently stops working in that variant | Identity belongs to normal driving. Move it out of the switch in Alpha 32 |
+
+## Decision register
+
+### Decisions made on 24 December 2026
+
+| ID | Decision | What it changes |
+|---|---|---|
+| 014 | Three current documents replace the overlapping set. Old files move to [`docs/archive`](archive/README.md) | Update these three files at each batch. The archive is reference material |
+| 015 | Keep no automated tests or CI in the repository | Checks stay manual and per batch. Risk: a regression in decoding or polling is found on the road, or not noticed |
+| 016 | Keep the current Alpha 30 to 34 order. Fix each bug when its area is reached | 30D is next. [Each bug](BUGS_AND_REFACTORS.md#bugs) names the batch that reaches it |
+| 017 | Your approval is enough to use a vehicle-specific reading as a fallback | The evidence checks must pass first. The reading must be labelled and used only when the standard one is missing. Replaces the publication rule in Revision 5 §3.3 and backend report §10 |
+| 018 | Remove car-specific profile defaults from the source, without rewriting Git history | A small fix, not yet made ([B6](BUGS_AND_REFACTORS.md#b6-the-vehicle-profile-has-a-car-specific-default)) |
+| 019 | Build for you first and others later | The design stays generic. Distribution and pricing stay open |
+| 020 | For a car without a VIN, ask the driver to confirm it once | Settings may then be remembered for that car, adapter and matching ECU details, marked as user-confirmed. Replaces the session-only rule |
+| 021 | Support several cars, planned with Alpha 32 | One profile until then |
+
+Decisions 017, 020 and 021 are not built yet.
+
+### Decisions already in force
+
+| ID | Decision | Assessment |
+|---|---|---|
+| 001 | Offline app with local history and exports | Sound. Add a full backup (row 9) |
+| 002 | Generic engine with vehicle definitions matched before use | Sound, only partly followed (row 5) |
+| 003 | One scanner owner, one request at a time | Sound and well enforced. ELM327 adapters cannot do more |
+| 004 | A diagnostic test has the scanner to itself | Sound. 30C largely delivers it. One gap remains in [B2](BUGS_AND_REFACTORS.md#b2-a-diagnostic-drive-can-slow-later-trips) |
+| 005 | Short, progressive discovery: aim for 5 s, stop at 10 s | Sound, not built. Discovery still blocks the screen |
+| 006 | Keep confidence, support, approval and freshness separate | Sound. 017 now settles what approval permits |
+| 007 | Keep original samples, timestamps and decoder versions | Sound. This is what makes later research possible |
+| 008 | Keep vehicle knowledge separate from adapter performance | Sound |
+| 009 | Reviewed offline definition files first, online later | Sound. The importer is suitably strict |
+| 010 | Demo stays open, commercial packaging undecided | Fine for now. See the licence note |
+| 011 | Simpler everyday screens. GPS is the only phone sensor on by default | Sound, planned for Alpha 34 |
+| 012 | Diagnostics journeys: quick scan stays independent, one route per task | Sound. The current screens still have duplicates |
+| 013 | Diagnostic defaults: explicit cancel, raw data kept, phone sensors opt-in, discovery limited to 60 s or 30 requests | Sound. The limit is a guess until tried on the car |
+
+### Technology choices
+
+| Choice | Reason | Assessment |
+|---|---|---|
+| Kotlin, Compose, one app module | Simple build, one developer | Right size |
+| Android 8.0 and later | Old phones make good dashboards | Good |
+| Bluetooth Classic only | Matches the adapter in hand | Fine for now. "Others later" will need BLE, because many newer adapters use it |
+| CSV files plus SQLite indexes | Readable anywhere, survives a crash | Good. Keep it |
+| Bounded JSON definitions | New readings without reinstalling. No scripts or commands can be imported | Good |
+| GPLv3 licence | Anyone who receives the app may get, change and share its source | You may still sell it, but not keep a distributed version closed. Settle this before accepting outside code. Hyundai field tables are adapted from OBDb under CC BY-SA 4.0 and need attribution. This is not legal advice |
+
+## Architecture today
+
+```mermaid
+flowchart TD
+  UI["Screens<br/>Home, Dashboard, Live data, Recordings, Diagnostics"]
+  AL["AdapterLink<br/>connection, discovery, preview, screen state"]
+  DC["DiagnosticsController<br/>test selection, progress, results"]
+  OD["OperationDispatcher<br/>admits one operation at a time"]
+  CE["CaptureExecution and CapturePipeline<br/>run the trip or test, decode replies"]
+  SC["ScannerConnection<br/>Bluetooth, one request at a time"]
+  RS["RecordingSession and writers<br/>files, clock, phone sensors"]
+  DB[("CSV files<br/>sessions.db, capabilities.db")]
+  UI --> AL
+  UI --> DC
+  AL --> OD
+  DC --> OD
+  OD --> CE
+  AL --> SC
+  CE --> SC
+  CE --> RS
+  RS --> DB
+```
+
+| Part | Main files | Job |
+|---|---|---|
+| Scanner access | `ScannerConnection`, `ScannerExchange`, `ScannerSettings` | Owns the Bluetooth link. A lease names the current owner. A missing prompt ends the connection, so a late reply can never answer the wrong request |
+| Discovery and identity | `Discovery`, `Pairing` in `Adaptive.kt`, `CapabilityStore` | Lists supported readings. Builds a hashed key from VIN, adapter, firmware, bus, support maps and calibration |
+| Everyday polling | `TunedSchedule` in `Adaptive.kt`, `EonComparison` | Picks the next request from screen demand, age, cost and past failures |
+| Diagnostic polling | `DiagnosticDrive`, `FullCapture`, `Research`, `Optimizer`, `PollingLab` | Each test has its own fixed plan, separate from the dashboard |
+| Admission | `OperationDispatcher`, `CaptureOperation` | Allows one operation, or explains the refusal |
+| Decoding | `Telemetry`, `Definitions`, `MeasurementCatalogue`, `HyundaiFields`, `VehicleKnowledge` | Turns replies into readings with source, unit and quality |
+| Recording | `RecordingSession`, `RecordingWriter`, `PhoneRecorder`, `RecordingService` | Foreground service, one clock, files, crash checkpoint |
+| Storage and history | `RecordingRepository`, `RecordingIndex`, `SessionStore`, `ReviewStore` | Repair, index, review, export and delete |
+
+### How a reading reaches the screen
+
+1. The schedule picks a request, for example `010C0D0B` for RPM, speed and MAP.
+2. `ScannerConnection` sends it and waits for the adapter's prompt.
+3. The reply is checked for the right ECU, length and order, then split into readings.
+4. `LiveWindow` shows a reading only if it is valid, fresh and from one ECU.
+5. The same reading is written to the trip file with its request and response times.
+
+### Rules that must hold
+
+- One scanner owner and one outstanding request.
+- A running trip is never interrupted by a test.
+- A failed or mismatched reconnection never joins two cars in one file.
+- A lost prompt means a new connection before the next command.
+- Imported files can describe data but can never add commands.
+- Database changes only add. Existing trips must stay readable.
+
+### Where data is kept
+
+| Store | Contents |
+|---|---|
+| Private session files | One main CSV per trip, with GPS, motion and event files beside it |
+| `sessions.db` v3 | Trip index, definition packages, evidence and your review decisions |
+| `capabilities.db` v2 | Vehicle, ECU, adapter, past request results and saved polling plans. Identifiers are hashed |
+| App preferences | Layouts, settings, vehicle profile, fuel and service records, crash checkpoint |
+
+Raw logs can contain the VIN and location even though the database hashes them.
+
+## Suggested architecture
+
+The Alpha 30 to 33 plan already points in a good direction. I suggest four additions.
+
+1. **Separate the core from Android.** Put decoding, discovery, schedules, definitions and evidence rules in a package with no Android or Compose imports. Much of it already runs on a plain computer, as my checks did.
+2. **Make "Vehicle" a real object.** One record would hold the identity source (VIN or user-confirmed), profile, fuel log, ECU details and approvals. Decisions 020 and 021 both need it, so design them together. 30E should define the identity and Alpha 32 the screens.
+3. **Record who produced each piece of evidence.** Mark every stored request result as ordinary, diagnostic or optimizer. Ordinary polling should learn only from the first kind and from verified optimizer plans. 30D is the right time.
+4. **Give approved fallbacks one route.** To honour decision 017, the ordinary schedule must request a Hyundai block only when a widget needs a reading, the standard source is missing, and an approved field matches this car. The value then passes through the same freshness and label checks as any other.
+
+```mermaid
+flowchart LR
+  S["Standard reading"] --> E{"Eligibility check<br/>Alpha 31"}
+  A["Approved Hyundai reading"] --> E
+  E -->|"standard is fresh"| W["Dashboard, normal label"]
+  E -->|"standard missing,<br/>approval valid"| F["Dashboard, labelled fallback"]
+  E -->|"neither"| D["Dash"]
+```
+
+## Details still to be settled
+
+None of these blocks 30D.
+
+| Question | Needed by | My recommendation |
+|---|---|---|
+| Which details must match for a user-confirmed car: adapter, calibration, support maps? | 30E | All that the car reports. Ask again if any changes |
+| Should automatic reconnection work for a user-confirmed car? | Alpha 32 | Yes, within the same trip and only if every known detail matches |
+| How is an approved fallback labelled on a small gauge? | Alpha 31 | A small marker on the widget, with the source on tap |
+| What happens to a fallback that conflicts with the standard reading? | Alpha 31 | Suspend it, as the code already does for research drives, and tell the driver |
+| Does the existing fuel log belong to the first car added? | Alpha 32 | Yes, after asking once |
+| Closed paid version, or open source? | Before accepting outside code | Decide the licence first |
