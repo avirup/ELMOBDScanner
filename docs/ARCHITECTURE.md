@@ -1,6 +1,6 @@
-# Implemented architecture · Alpha 29
+# Implemented architecture · Alpha 30B
 
-Source audit at 00af46c. All Kotlin names below are in the [application package](../app/src/main/java/com/avirup/elmobdscanner). See [target architecture](alpha-30/ARCHITECTURE.md) separately.
+Updated through b0237ce on the Alpha 29 baseline. All Kotlin names below are in the [application package](../app/src/main/java/com/avirup/elmobdscanner). See [target architecture](alpha-30/ARCHITECTURE.md) separately.
 
 | Entry point | What the source does |
 |---|---|
@@ -8,14 +8,18 @@ Source audit at 00af46c. All Kotlin names below are in the [application package]
 | AdapterLink.connect and scan | Open Bluetooth Classic, request ATI, run Discovery.discover and Pairing.identify, construct TuneSession and publish results after scanning. Preview waits for discovery. |
 | ScannerConnection, ScannerExchange, ScannerSettings | One reader and pending prompt per physical connection. A lease identifies the owner. Deadlines cover writes and replies. A missing prompt invalidates the connection. A completed NO DATA reply is a response. |
 | AdapterLink.pollOnce, Adaptive.kt | Heartbeat or preview uses TunedSchedule. Visible demand can change. A capture waits for a pending preview exchange and then takes over. Preview and ordinary recording still use separate schedule instances. |
-| OperationDispatcher, CaptureOperation | Admit one operation or reserve one pending start. The admission code directly reads AdapterLink. Ordinary Record selects Trip or Phone. Diagnostic drives require explicit initiation. |
+| OperationDispatcher, OperationRequest, CaptureOperation | Gate ordinary Record, automation, diagnostic captures and explicit rediscovery on the main thread. An AdmissionState snapshot replaces direct reads of AdapterLink. Return Started, WaitingForPreview or Denied with a reason. |
+| [DiagnosticsController](../app/src/main/java/com/avirup/elmobdscanner/DiagnosticsController.kt) | Own selections, test entry points, the diagnostic window, full capture progress, guided references and saved results. Derive active state from the dispatcher. Stop targets the current diagnostic session. |
 | AdapterLink.beginCapture, CaptureExecution | Snapshot options, acquire a lease when required, run the selected script or drive. Diagnostic drives have private polling state and empty widget demand. They still reuse recordTrip or fullTrip. |
-| CapturePipeline, Telemetry, DerivedStream, FuelModels | Timestamp and decode replies, split grouped measurements, feed writers and calculation state. SessionCsv suppresses repeated wire metadata. Diagnostic samples go to diagnosticWindow. Ordinary samples update LiveWindow and engine state. |
+| CapturePipeline, Telemetry, DerivedStream, FuelModels | Timestamp and decode replies, split grouped measurements, feed writers and calculation state. SessionCsv suppresses repeated wire metadata. Diagnostic samples go to DiagnosticsController.window. Ordinary samples update LiveWindow and engine state. |
 | RecordingSession, RecordingWriter, PhoneRecorder | Own token, clock, checkpoint, stop, finalization, CSV writers, selected phone streams and compression. Phone-only capture uses no scanner. |
-| RecordingRepository, RecordingFiles, RecordingIndex | Publish completed files, repair interrupted logs, read summaries, select export parts and delete recordings. AdapterLink still clears diagnostic references. |
-| DiagnosticWorkspace, DiagnosticCycle, ResearchReview, KnowledgePanel | Present guided steps and tools, manage local research, replay and package review. AdapterLink still owns test entry points, selection, saved results and cycle updates. |
+| RecordingRepository, RecordingFiles, RecordingIndex | Publish completed files, repair interrupted logs, read summaries, select export parts and delete recordings. DiagnosticsController clears affected references after deletion. |
+| DiagnosticWorkspace, DiagnosticCycle, ResearchReview, KnowledgePanel | Present guided steps and tools, manage local research, replay and package review. DiagnosticWorkspace submits tests to DiagnosticsController. Launcher and LiveData read its state. |
 
 ## Data and failure paths
+
+- A busy preview can hold one waiting request. The reader releases its lease before the main thread rechecks admission. Disconnect clears the pending slot. A refused request leaves the current owner in place. Initial connection, ECU retry and ordinary recovery still use connection discovery.
+- AdapterLink publishes completed files before routing diagnostic results. Partial or missing files cannot advance a cycle. A standalone scan can update the last snapshot without changing guided progress. Saved preferences retain their existing keys.
 
 - [CapabilityStore](../app/src/main/java/com/avirup/elmobdscanner/CapabilityStore.kt) owns capabilities.db v2. [Pairing](../app/src/main/java/com/avirup/elmobdscanner/Adaptive.kt) checks CAN maps and a consistent responder. A persistent key depends on valid VIN-derived identity, adapter address and firmware, bus, support maps and calibration response. Missing identity limits reuse.
 - [SessionStore](../app/src/main/java/com/avirup/elmobdscanner/SessionStore.kt) owns sessions.db v3. KnowledgeStore and ReviewStore add packages, field summaries, assessments and decisions. The primary CSV name links sessions to sidecars. Private sessions and diagnostic-reports directories hold the data. Shared preferences retain openLog, last results and cycle references.

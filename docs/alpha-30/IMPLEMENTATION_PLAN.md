@@ -1,11 +1,11 @@
 # Alpha 30 implementation ledger
 
-Baseline Alpha 29. **30A design review complete. 30B is next.** Batches 30B–30K remain pending. Follow [repository guidance](../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
+Baseline Alpha 29. **30A reviewed and 30B implemented. 30C is next.** Batches 30C–30K remain pending. Follow [repository guidance](../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
 
 | Batch | Depends on | Scope and completion evidence | Status |
 |---|---|---|---|
 | 30A | Alpha 29 | [Journeys and T01 walkthrough](DIAGNOSTICS_UI.md#t01-walkthrough), [feature boundaries and defaults](REQUIREMENTS.md) | Complete · design only |
-| 30B | A | Extract controller and admission. T02, T04 | Pending |
+| 30B | A | Controller and admission at b0237ce. [T02 and T04 evidence](ACCEPTANCE_CRITERIA.md#30b-verification) | Implemented · device checks open |
 | 30C | B | Independent execution and options. T03–T05 | Pending |
 | 30D | C | Research database foundation. T06 | Pending |
 | 30E | D | Matching and safe shortlist. T07 | Pending |
@@ -18,11 +18,13 @@ Baseline Alpha 29. **30A design review complete. 30B is next.** Batches 30B–30
 
 ## 30A · Review before implementation
 
-Reviewed Alpha 29 at 00af46c against 273c8ee. Mapped Launcher, DiagnosticWorkspace, History, KnowledgePanel and ResearchReview for first use, returning research and offline fault review. Recorded decisions 012–013 and R9–R13. Updated development status, decisions, roadmap and the Alpha 30 index, requirements, journeys, acceptance matrix and ledger. No application changes or pricing decisions. Repeat T01 in 30G and 30K and validate the parked discovery budget on hardware. Next is 30B.
+Reviewed Alpha 29 at 00af46c against 273c8ee. Mapped Launcher, DiagnosticWorkspace, History, KnowledgePanel and ResearchReview for first use, returning research and offline fault review. Recorded decisions 012–013 and R9–R13. Updated development status, decisions, roadmap and the Alpha 30 index, requirements, journeys, acceptance matrix and ledger. No application changes or pricing decisions. Repeat T01 in 30G and 30K and validate the parked discovery budget on hardware. The review established the scope for 30B.
 
 ## 30B · DiagnosticsController
 
-Trace AdapterLink entry points, DiagnosticCycle, OperationDispatcher and CaptureOperation. Extract diagnostic state, action admission, cycle updates and result routing behind a controller. Replace silent denials with typed outcomes. Keep one reservation and the existing lease. Adapt the current UI first. Preserve commands, files, ordinary behaviour and Stop while moving ownership.
+Implemented in b0237ce. DiagnosticsController.kt owns diagnostic actions, selection, cycle restoration and updates, progress and saved results. OperationDispatcher.kt and CaptureOperation.kt share one reservation for capture and explicit rediscovery. AdapterLink.kt supplies current prerequisites, drains preview and starts admitted work. DiagnosticWorkspace.kt, Launcher.kt and LiveData.kt use the controller with existing layouts. Busy and unavailable starts now report reasons.
+
+Both debug builds and focused JVM checks passed. See [verification limits](ACCEPTANCE_CRITERIA.md#30b-verification). Transport, scripts, session finalization, files and product decisions are unchanged. Continue with 30C. Keep hardware checks open.
 
 ## 30C · Independent diagnostic acquisition
 

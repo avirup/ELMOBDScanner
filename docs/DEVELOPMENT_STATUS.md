@@ -1,18 +1,19 @@
 # Development status
 
-**Resume here.** Alpha 29, version code 29. Source baseline [00af46c](https://github.com/avirup/ELMOBDScanner/commit/00af46c), Revision 5 requirements [49cdeb0](https://github.com/avirup/ELMOBDScanner/commit/49cdeb0). This documentation update changes no application behaviour.
+**Resume here.** Alpha 30B source [b0237ce](https://github.com/avirup/ELMOBDScanner/commit/b0237ce) follows 30A at 62c8e4e on work. The package remains 0.1.0-alpha29, version code 29. This is an intermediate build. Continue on work and check live refs before editing.
 
-At the 30A review, GitHub work and main both pointed to 273c8ee. Continue on work unless directed otherwise. Check live refs on resumption. No release or merge policy has been agreed.
+The [implemented architecture](ARCHITECTURE.md) describes the current boundaries. [Revision 5](CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md) and [Alpha 30 requirements](alpha-30/REQUIREMENTS.md) still govern behaviour. No release or merge policy has been agreed.
 
 | Milestone | Evidence | Remaining checks |
 |---|---|---|
 | Alpha 27–28 | 3834d26 extracts RecordingRepository and ScannerConnection, including leases, deadlines and settings | Physical adapter cancellation and restoration |
 | Alpha 29 | CaptureOperation, OperationDispatcher, RecordingSession, RecordingWriter, CaptureExecution and CapturePipeline in 00af46c | Vehicle, screen-off and interruption checks |
-| Alpha 30A | Design review complete. [T01 journeys and source trace](alpha-30/DIAGNOSTICS_UI.md#t01-walkthrough) and [decisions 012–013](DECISIONS.md) recorded | Runtime T01 and parked discovery limits need device checks. [30B–30K](alpha-30/IMPLEMENTATION_PLAN.md) pending |
+| Alpha 30A | Design review complete. [T01 journeys and source trace](alpha-30/DIAGNOSTICS_UI.md#t01-walkthrough) and [decisions 012–013](DECISIONS.md) recorded | Runtime T01 and parked discovery limits need device checks. See the [batch ledger](alpha-30/IMPLEMENTATION_PLAN.md) |
+| Alpha 30B | DiagnosticsController and shared admission implemented. Both debug configurations built. [Focused JVM checks](alpha-30/ACCEPTANCE_CRITERIA.md#30b-verification) passed | T02 and T04 device trials remain open. No scanner or phone trial in this batch |
 
 Alpha 29 handoff reported a successful debug build, signing certificate match to Alpha 28 and simulated checks for duplicate stop/finalization and grouped CSV output. These were temporary checks with stand-ins. No current device or throughput results are asserted.
 
-**Next action** — Begin [30B](alpha-30/IMPLEMENTATION_PLAN.md#30b--diagnosticscontroller) when assigned. Review [known issues](KNOWN_ISSUES.md), trace admission and cycle ownership, and preserve existing transport, recording and storage components. Check T02 and T04. Alpha 30A changed documentation only. No APK or device test was run.
+**Next action** — [30C independent diagnostic acquisition](alpha-30/IMPLEMENTATION_PLAN.md#30c--independent-diagnostic-acquisition). Separate diagnostic options from ordinary preferences, then isolate drive scheduling. Preserve the dispatcher, session, lease and recording formats. Review [known issues](KNOWN_ISSUES.md) and T03–T05 first.
 
 Resume prompt for a new chat
 

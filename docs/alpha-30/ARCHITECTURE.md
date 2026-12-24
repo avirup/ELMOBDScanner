@@ -1,6 +1,6 @@
 # Target ownership and execution
 
-Compare [Alpha 29](../ARCHITECTURE.md). The component names below are proposed responsibilities. Reuse existing implementations where they satisfy the contract.
+Compare the [implemented architecture](../ARCHITECTURE.md). The component names below are proposed responsibilities. Reuse existing implementations where they satisfy the contract.
 
 | Owner | Responsibility | Boundary |
 |---|---|---|

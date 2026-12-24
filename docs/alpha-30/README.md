@@ -1,6 +1,6 @@
 # Alpha 30 · Independent Diagnostics
 
-**Planning baseline** — Alpha 29. The [30A design review](DIAGNOSTICS_UI.md) is complete. [30B](IMPLEMENTATION_PLAN.md) is next. No Alpha 30 application changes have shipped. Start with [current status](../DEVELOPMENT_STATUS.md) and check [decisions](../DECISIONS.md).
+**Planning baseline** — Alpha 29. The [30A design review](DIAGNOSTICS_UI.md) is complete. [30B](IMPLEMENTATION_PLAN.md#30b--diagnosticscontroller) is implemented. 30C is next. Device checks remain open. Start with [current status](../DEVELOPMENT_STATUS.md) and check [decisions](../DECISIONS.md).
 
 | Read when | Document |
 |---|---|
