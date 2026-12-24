@@ -100,7 +100,7 @@ Android requires a foreground service to show its notification soon after it sta
 |---|---|---|---|
 | B8 | If two ECUs answer, grouping and identity are switched off, and a reading both send shows as "Ambiguous" | 30E separates support by responder and keeps automatic pairing off | Alpha 32 for ECU selection |
 | B9 | The Vehicle screen always says "D-Lite+ · October 2012" (`Vehicle.kt:94`) and 814 cc, whichever car is connected | Read | 30H3 |
-| B10 | The Diagnostics-disabled build cannot reconnect during a trip because it has no saved identity (`AdapterLink.kt:395`) | Read | Alpha 32, check in 30K |
+| B10 | The Diagnostics-disabled build cannot reconnect during a trip because it has no saved identity (`AdapterLink.kt:395`) | Read | 30H4, check in 30K |
 | B11 | Lint fails on 10 `produceState` calls. The ones I read are correct, so these look like false alarms from the lint rule | Reproduced | 30K |
 | B13 | Vehicle details, fuel log and service records cannot be exported or backed up | Read | Not planned. I suggest Alpha 32 |
 | B14 | VIN, freeze frame and monitor replies from older protocols still show as unavailable when headers are on. Fault codes and readiness work | Reproduced | 30H2, or with the first older car |

@@ -1,6 +1,8 @@
 # Initial connection, Dashboard and Live Data
 
 > **Detailed reference, still in use.** The [current documents](README.md) win if they disagree with this one.
+>
+> **Revised plan:** the vehicle name in the Home header also becomes a [vehicle list](alpha-30/VEHICLE_SELECTION.md) in 30H4. The rest of the Home design stays.
 
 **Revision 5 · 24 December 2026 · Frozen requirements**
 

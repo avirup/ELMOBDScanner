@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-**State:** deferred on 24 December 2026. This is a design note for later, not work for Alpha 30. Nothing here has a batch, and the app gets no network code or internet permission. [Decision 025](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) only asks that the file format does not stand in the way. The catalogue supplies [vehicle files](VEHICLE_FILES.md) and nothing else.
+**State:** deferred on 24 December 2026. This is a design note for later, not work for Alpha 30. Nothing here has a batch, and the app gets no network code or internet permission. [Decision 025](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) only asks that the file format does not stand in the way. For now, files [come with the app](VEHICLE_SELECTION.md#files-that-come-with-the-app) instead. The catalogue supplies [vehicle files](VEHICLE_FILES.md) and nothing else.
 
 ## Aim
 

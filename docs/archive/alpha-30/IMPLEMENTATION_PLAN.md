@@ -16,9 +16,10 @@ Baseline Alpha 29. **30A reviewed and 30B–30G implemented. 30H1 is next.** Bat
 | 30H1 | F, G | Vehicle file format 2, the Eon file and a Nexon petrol draft. T12, T17 | Pending · matching levels and request limits approved |
 | 30H2 | 30H1 | One test runner and block browser. T03, T05, T10, T14, T18 | Pending |
 | 30H3 | 30H2 | Remove vehicle knowledge and start clean. T15, T19, T20 | Pending |
+| 30H4 | 30H1, 30H3 | Choose a vehicle on Home and warn about a mismatch. T02, T07, T15, T21 | Pending |
 | 30I | D, H | Persistent investigations and evidence. T06, T11, T13 | Pending |
 | 30J | I | Definition updates and replay. T11–T13 | Pending |
-| 30K | A–J | Integration, field validation and release decision. T01–T20 | Pending |
+| 30K | A–J | Integration, field validation and release decision. T01–T21 | Pending |
 
 ## 30A · Review before implementation
 
@@ -58,7 +59,7 @@ Two faults that would have made the new report wrong are fixed here. A second EC
 
 ## 30H · Vehicle files and experiment engine
 
-Revised on 24 December 2026. The app must hold nothing specific to one vehicle, and older data does not need to be kept ([decisions 022 to 029](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026)). Read [vehicle files](VEHICLE_FILES.md) first. The format must suit any car, not only the Eon. The three steps are separate deliveries. Each one builds, works and is pushed before the next begins.
+Revised on 24 December 2026. The app must hold nothing specific to one vehicle, and older data does not need to be kept ([decisions 022 to 031](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026)). Read [vehicle files](VEHICLE_FILES.md) first. The format must suit any car, not only the Eon. The four steps are separate deliveries. Each one builds, works and is pushed before the next begins.
 
 ### 30H1 · Vehicle file format
 
@@ -66,7 +67,8 @@ Revised on 24 December 2026. The app must hold nothing specific to one vehicle, 
 2. Build the format 2 parser, checks, storage, matching and import screen. Nothing sends a request from a file yet.
 3. Keep the parser and checks free of Android code, and provide them as a small desktop checker as well.
 4. Write the [first two files](VEHICLE_FILES.md#first-two-files): the complete Eon file from the code tables and a Nexon petrol draft. Compare both decoders on the same Eon replies. Finishing the Nexon file needs a real car and does not hold up this step.
-5. Write four made-up cars: another CAN address, 29-bit CAN, an older protocol and an electric car. If one needs a change to the format, make it now.
+5. Copy every file in `vehicles` into the app when it is built, after checking it. Add the short list used for searching. See [files that come with the app](VEHICLE_SELECTION.md#files-that-come-with-the-app).
+6. Write four made-up cars: another CAN address, 29-bit CAN, an older protocol and an electric car. If one needs a change to the format, make it now.
 
 The built-in Eon tables stay in use during this step. Checks: T12, T17.
 
@@ -84,12 +86,25 @@ No typed commands. No automatic use of a faster source. Checks: T03, T05, T10, T
 1. Delete the old runners and tables listed in [vehicle files](VEHICLE_FILES.md#where-each-piece-of-code-goes). Remove format 1.
 2. Move engine size, cylinders and fuel values to the vehicle profile. They start empty. Fuel estimates stay off until they are entered. This closes B6 and B9.
 3. Use neutral names for files, screens and code. Recordings start with `Trip`, `Test` or `Phone`.
-4. Start new databases and a new recordings folder. Do not include any reader for the old ones.
+4. Start new databases and a new recordings folder. Give every new record a local profile ID, ready for 30H4. Do not include any reader for the old ones.
 5. On first start, say that older recordings and research cannot be opened. Offer to save the old files as one ZIP or delete them. Delete nothing until the driver chooses.
 6. Keep settings, dashboard layouts, the vehicle profile, fuel log and service records, because their format does not change. Drop dashboard items that no longer exist.
 7. Run the search in [Done when](VEHICLE_FILES.md#done-when) and explain every remaining line.
 
 The change in step 4 replaces the preservation rule in AGENTS.md for this one release. Restore it afterwards for data in the new format. Checks: T15, T19, T20.
+
+### 30H4 · Choose a vehicle on Home
+
+Follow [choosing a vehicle](VEHICLE_SELECTION.md). This brings the several-cars work forward from Alpha 32.
+
+1. Split the present vehicle profile into a global vehicle file and a local profile that points to it. Allow several local profiles.
+2. Add the dropdown to the vehicle name on Home. It is one searchable list of all vehicle files, with the driver's own first. Picking one uses it at once.
+3. Let the driver add the vehicle number and other details on the Vehicle screen.
+4. Remember the real car's identity in the local profile. Move identity out of the Diagnostics switch so both builds have it (B10).
+5. Compare every connection with the chosen vehicle, and show the mismatch warning.
+6. Save trips as unassigned while a mismatch is open, and allow them to be assigned later.
+
+No new requests to the car. No warning over the screen while moving. Checks: T02, T07, T15, T21.
 
 ## 30I · Investigation history
 

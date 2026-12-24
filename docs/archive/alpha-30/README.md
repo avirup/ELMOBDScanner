@@ -12,6 +12,7 @@
 | Choosing blocks for a new vehicle | [Matching and ranking](VEHICLE_MATCHING.md) |
 | Planning a capture | [Experiments](EXPERIMENT_ENGINE.md) |
 | Adding or changing a car | [Vehicle files](VEHICLE_FILES.md) |
+| Choosing a vehicle on Home | [Vehicle selection](VEHICLE_SELECTION.md) |
 | Later, not in Alpha 30 | [Online catalogue](VEHICLE_CATALOGUE.md) |
 | Updating interpretations | [Definition updates](DEFINITION_UPDATES.md) |
 | Starting or finishing a batch | [Implementation ledger](IMPLEMENTATION_PLAN.md) and [acceptance checks](ACCEPTANCE_CRITERIA.md) |

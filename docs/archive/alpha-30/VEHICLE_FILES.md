@@ -2,11 +2,11 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-**State:** planned for [30H](IMPLEMENTATION_PLAN.md#30h--vehicle-files-and-experiment-engine), not built. Decisions [022 to 029](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The owner approved the matching levels and request limits below on 24 December 2026.
+**State:** planned for [30H](IMPLEMENTATION_PLAN.md#30h--vehicle-files-and-experiment-engine), not built. Decisions [022 to 031](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The owner approved the matching levels and request limits below on 24 December 2026.
 
 ## Goal
 
-The app contains no knowledge of any particular car. Everything specific to a make, model or ECU comes from a vehicle file that the driver imports. The Eon becomes the first such file. It is kept in this repository and is not packed in the app.
+The app's code contains no knowledge of any particular car. Everything specific to a make, model or ECU comes from a vehicle file. Many files [come with the app](VEHICLE_SELECTION.md#files-that-come-with-the-app), and the driver can import others. The Eon is the first.
 
 | Stays in the app | Moves to a vehicle file |
 |---|---|
@@ -24,7 +24,7 @@ Without a matching file, every car is treated alike. The app sends standard requ
 |---|---|---|
 | 1. Pair | The app asks every car the same generic questions: protocol, ECUs that answer, supported readings, and the VIN and calibration if the car reports them | Not needed |
 | 2. Use | Dashboard, trips, fault codes and the other standard features work | Not needed |
-| 3. Add a file | The driver imports a file for this car to get more ECU blocks. The app compares it with what step 1 found | Optional |
+| 3. Add a file | The driver [chooses a vehicle](VEHICLE_SELECTION.md) from the files that came with the app, or imports one, to get more ECU blocks. The app compares it with what step 1 found | Optional |
 | 4. Test | The driver starts a test that uses the file | Required |
 
 A missing, removed or refused file never affects steps 1 and 2. If a file is imported before the first pairing, it waits until the car has been read.
@@ -78,6 +78,7 @@ A file cannot help if the car has no usable OBD connection, needs a session chan
   "name": "Example City 1.0 petrol",
   "source": "Where the information came from",
   "licence": "CC BY-SA 4.0",
+  "tested": "no",
   "covers": [
     { "make": "Example", "model": "City", "years": [2012, 2018], "markets": ["IN"], "engine": "1.0 petrol" }
   ],
@@ -122,8 +123,9 @@ A file cannot help if the car has no usable OBD connection, needs a session chan
 | Part | Rules |
 |---|---|
 | `covers` | For searching and display only. It never allows a request |
+| `tested` | `no` or `yes`. Yes means every request answered as described on at least one real car |
 | `match` | At most 64 entries. An empty list marks a [draft](#the-nexon-petrol-file). See [Matching a car](#matching-a-car) |
-| `vehicle` | Suggestions only. The driver confirms them in the vehicle profile |
+| `vehicle` | Suggestions only. The driver confirms them in the [local profile](VEHICLE_SELECTION.md#vehicle-file-and-local-profile). A file never holds a vehicle number or other personal details |
 | `modules` | At most 16. Physical addresses only, never a broadcast address |
 | `requests` | At most 256. `length` may be left out for an unmapped block, which is then stored as raw bytes. `private` keeps the reply off the screen and out of filtered exports |
 | `fields` | At most 1,000, counting each repeated item. A status value that is not listed in `states` is shown as unknown with its number, never as Off. Values up to 32 bits, or text up to 64 bytes. Fixed scaling only |
@@ -160,6 +162,8 @@ This replaces the rule that an imported file can never add a request.
 A file from someone else is still a risk, because a read can upset a poorly designed ECU. The import screen says so and names the source.
 
 ## Importing and updating
+
+Files that come with the app were checked when it was built, so they skip steps 1 to 3. Their requests are still shown before a test.
 
 1. Choose a file on the phone. The app checks all of it before saving anything, and names the first problem it finds.
 2. Review the car, source, licence, modules, requests, fields and changes from the installed version.
@@ -250,7 +254,7 @@ The Nexon proves that a second real car works without new app code. Even without
    grep -rniE '\beon|hyundai|D-Lite|GSHA|\b814\b|7E8|7E0|"21[0-9A-F]{2}"|"22[0-9A-F]{4}"' app/src/main
    ```
 
-2. A simulated Eon with no file sends the same requests as any unknown car.
+2. A simulated Eon with its file turned off sends the same requests as any unknown car.
 3. Four made-up cars run from their files alone, using the same app: another CAN address and block length, a 29-bit CAN car with an irregular reply address, an older-protocol car, and an electric car with repeated cells and no engine details.
 4. A car without a calibration follows the confirmed path, and a wrong block length in its first check stops it.
 5. The Eon with its file matches the results recorded before the change, apart from the removals above.

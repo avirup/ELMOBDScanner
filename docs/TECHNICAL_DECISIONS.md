@@ -24,7 +24,7 @@ These choices work today but carry a cost. You have already ruled on the first t
 | 9 | **The app has no complete backup** | Android backup is off, which protects privacy. But uninstalling or losing the phone loses trips, fuel log and service records, and the last two cannot be exported at all | Add one "Back up everything" file, saved wherever you choose |
 | 10 | **Builds are signed with a debug key** | If that key is lost, an update cannot install over the old app, and uninstalling deletes the data | Create and safely store a release key before anyone else installs the app |
 | 11 | **The version stays "Alpha 29" through 30B and 30C** | Three different builds report the same version, so a bug report cannot be traced to a build | Show the Git commit in Settings. Leave the version number alone if you prefer |
-| 12 | **The Diagnostics-disabled build has no saved vehicle identity** | Automatic reconnection silently stops working in that variant | Identity belongs to normal driving. Move it out of the switch in Alpha 32 |
+| 12 | **The Diagnostics-disabled build has no saved vehicle identity** | Automatic reconnection silently stops working in that variant | Identity belongs to normal driving. Move it out of the switch in 30H4 |
 
 ## Decision register
 
@@ -34,22 +34,24 @@ These choices work today but carry a cost. You have already ruled on the first t
 |---|---|---|
 | 014 | Three current documents replace the overlapping set. Old files move to [`docs/archive`](archive/README.md) | Update these three files at each batch. The archive is reference material |
 | 015 | Keep no automated tests or CI in the repository | Checks stay manual and per batch. Risk: a regression in decoding or polling is found on the road, or not noticed |
-| 016 | Keep the current Alpha 30 to 34 order. Fix each bug when its area is reached | 30G is implemented. 30H1 is next, with 30H revised by decisions 022 to 029. [Each bug](BUGS_AND_REFACTORS.md#bugs) names the batch that reaches it |
+| 016 | Keep the current Alpha 30 to 34 order. Fix each bug when its area is reached | 30G is implemented. 30H1 is next, with 30H revised by decisions 022 to 031. [Each bug](BUGS_AND_REFACTORS.md#bugs) names the batch that reaches it |
 | 017 | Your approval is enough to use a vehicle-specific reading as a fallback | The evidence checks must pass first. The reading must be labelled and used only when the standard one is missing. Replaces the publication rule in Revision 5 §3.3 and backend report §10 |
 | 018 | Remove car-specific profile defaults from the source, without rewriting Git history | A small fix, not yet made ([B6](BUGS_AND_REFACTORS.md#b6-the-vehicle-profile-has-a-car-specific-default)) |
 | 019 | Build for you first and others later | The design stays generic. Distribution and pricing stay open |
 | 020 | For a car without a VIN, ask the driver to confirm it once | Settings may then be remembered for that car, adapter and matching ECU details, marked as user-confirmed. Replaces the session-only rule |
-| 021 | Support several cars, planned with Alpha 32 | One profile until then |
+| 021 | Support several cars, planned with Alpha 32 | One profile until then. Decision 031 brings this forward to 30H4 |
 | 022 | The app contains nothing specific to one vehicle | The vehicle file format is redesigned to carry what the code holds today. See [vehicle files](archive/alpha-30/VEHICLE_FILES.md) |
-| 023 | The Eon becomes a separate file that you import | It is kept in the repository and not packed in the app. A new install knows no car |
+| 023 | The Eon becomes a separate file that you import | It is kept in the repository as data, apart from the code. Decision 030 replaces the part about not packing it in the app |
 | 024 | Breaking compatibility is acceptable, with a clean start | 30H3 cannot open older recordings, research, approvals or polling plans. It offers a ZIP of the old files before deleting them |
 | 025 | One vehicle file format for every car. Online files come later | The format covers other protocols, modules and car types. No network work in Alpha 30, so the app keeps having no internet permission. A [design note](archive/alpha-30/VEHICLE_CATALOGUE.md) is kept for later |
 | 026 | A vehicle file may make the app send read requests | Only within the [fixed request limits](archive/alpha-30/VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send). Replaces the rule that files can never add a request |
 | 027 | Every car is paired with generic questions first. A vehicle file is an optional second step for more ECU blocks | Standard features never depend on a file. See [the order](archive/alpha-30/VEHICLE_FILES.md#from-pairing-to-extra-readings) |
 | 028 | A file may be used when the exact software version is not listed | You pick the car by name and one parked check must pass. See [matching](archive/alpha-30/VEHICLE_FILES.md#matching-a-car) |
 | 029 | The first two vehicle files are the Eon and the Tata Nexon petrol | Planned for 30H1, not written yet. The Eon file uses existing evidence. The Nexon starts as a draft, because nothing has been recorded from one. See [first two files](archive/alpha-30/VEHICLE_FILES.md#first-two-files) |
+| 030 | As many vehicle files as possible come with the app | The code still names no car. A new install has no car chosen, but it can recognise the bundled ones. Each file needs a real source and a licence that allows sharing. See [bundled files](archive/alpha-30/VEHICLE_SELECTION.md#files-that-come-with-the-app) |
+| 031 | The vehicle name on Home opens one list of all supported vehicles. Your own car is one of them: a global vehicle file plus a local profile with your details, such as the vehicle number | Personal details never go into a vehicle file. The app warns if the connected vehicle looks different. Several cars move from Alpha 32 to 30H4. See [choosing a vehicle](archive/alpha-30/VEHICLE_SELECTION.md) |
 
-Decisions 017 and 020 to 029 are not built yet.
+Decisions 017 and 020 to 031 are not built yet.
 
 ### Decisions already in force
 
@@ -168,9 +170,10 @@ flowchart LR
 
 | Question | Needed by | My recommendation |
 |---|---|---|
-| Which details must match for a user-confirmed car: adapter, calibration, support maps? | Alpha 32 confirmation UI | All that the car reports. Ask again if any changes |
+| Should each car have its own dashboard layout? | After 30H4 | Not at first. Share layouts and show a dash where a car has no reading |
+| Which details must match for a user-confirmed car: adapter, calibration, support maps? | 30H4 | All that the car reports. Ask again if any changes |
 | Should automatic reconnection work for a user-confirmed car? | Alpha 32 | Yes, within the same trip and only if every known detail matches |
 | How is an approved fallback labelled on a small gauge? | Alpha 31 | A small marker on the widget, with the source on tap |
 | What happens to a fallback that conflicts with the standard reading? | Alpha 31 | Suspend it, as the code already does for research drives, and tell the driver |
-| Does the existing fuel log belong to the first car added? | Alpha 32 | Yes, after asking once |
+| Does the existing fuel log belong to the first car added? | 30H4 | Yes, after asking once |
 | Closed paid version, or open source? | Before accepting outside code | Decide the licence first |
