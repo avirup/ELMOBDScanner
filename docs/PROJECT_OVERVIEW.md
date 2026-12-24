@@ -99,7 +99,8 @@ The order below is your decision of 24 December 2026 to keep the current plan.
 | Alpha 27 to 29 | Storage, scanner access and recording separated into clear parts | Built, road checks open |
 | Alpha 30A to 30C | Diagnostics separated from everyday driving | Built, device checks open |
 | **Alpha 30D** | **Local research database** | Implemented, T06 device checks open |
-| Alpha 30E to 30K | Vehicle matching, response ranking, simpler Diagnostics screens, experiment engine, investigations, definition updates, then stabilisation | Planned |
+| Alpha 30E | Vehicle matching and reviewed request shortlist | Implemented, T07 device checks open |
+| Alpha 30F to 30K | Response ranking, simpler Diagnostics screens, experiment engine, investigations, definition updates, then stabilisation | Planned |
 | Alpha 31 | One rule for which readings may be shown, including approved Hyundai fallbacks | Planned |
 | Alpha 32 | Faster discovery with readings appearing as they are found, several cars, and cars without a VIN | Planned |
 | Alpha 33 | One polling schedule shared by preview and recording | Planned |

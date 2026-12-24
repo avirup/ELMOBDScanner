@@ -88,6 +88,19 @@ internal data class ResearchPlan(val blocks: List<String>, val references: List<
     }.filter { it in commands }
 }
 
+// Each round sends at most one block after the reference checks pass.
+private fun blockReadLimit(refs: List<String>) =
+    if (refs.isEmpty()) 0 else maxOf(8,refs.chunked(3).size*4)
+
+internal fun ResearchPlan.parkedScope(targets: List<Int>): String {
+    val commands = targets.map { "01" + hex(it) }
+    return blocks.joinToString("\n") { block ->
+        val refs = refs(block,commands)
+        if (refs.isEmpty()) "$block · skipped, no supported reference"
+        else "$block · up to ${blockReadLimit(refs)} reads · ${refs.joinToString()}"
+    }
+}
+
 internal fun Transaction.usableBlock(): Boolean {
     val message = labMessage(raw.removeSuffix(">")) ?: return false
     if (message.first!="7E8" || !message.second.startsWith("61"+command.drop(2))) return false
@@ -177,7 +190,7 @@ internal fun researchTrial(plan: ResearchPlan, pair: Pairing, commands: List<Str
                 }
                 if (run.all { it.received }) singles.add(run.sumOf { it.endMs-it.startMs })
             }
-            for (i in 0 until maxOf(8,chunks.size*4)) {
+            for (i in 0 until blockReadLimit(refs)) {
                 guard()
                 val ids = if (equivalent) refs else chunks[i%chunks.size]
                 val tag = "trial-$block-$i"

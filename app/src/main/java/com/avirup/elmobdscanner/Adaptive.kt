@@ -1,46 +1,5 @@
 package com.avirup.elmobdscanner
 
-import java.security.MessageDigest
-
-// Key changes with the actual adapter, firmware, vehicle, ECU, bus or support map.
-// A calibration alone can identify thousands of cars. Never persist without a VIN.
-internal data class Pairing @JvmOverloads constructor(
-    val ecu: String, val key: String?, val vehicleId: String? = null,
-    val adapterId: String? = null, val bus: String = "", val calibration: String? = null,
-    val firmware: String = ""
-) {
-    val definitions get() = Definitions.resolve(bus,ecu,calibration)
-    companion object {
-        fun identify(address: String, firmware: String, protocol: String, maps: Map<String,String>,
-                     ask: (String)->String): Pairing? {
-            val bus = protocol.trim().uppercase().removePrefix("A")
-            if (bus !in listOf("6","7","8","9") || "0100" !in maps) return null
-            val payloads = maps.map { (cmd,raw) ->
-                val (id,body) = labMessage(raw) ?: return null
-                if (body.length != 12 || !body.startsWith("41"+cmd.drop(2))) return null
-                id to body
-            }
-            val ecu = payloads.map { it.first }.distinct().singleOrNull() ?: return null
-            if ((ecu.length == 3) != (bus in listOf("6","8"))) return null
-            // Header and support-map checks are sufficient for conservative grouping.
-            if (address.isBlank()) return Pairing(ecu,null,bus=bus)
-            val vin = labMessage(ask("0902"))?.takeIf { it.first == ecu && it.second.startsWith("490201") }
-                ?.second?.drop(6)?.chunked(2)?.map { it.toInt(16).toChar() }?.joinToString("")
-            val cal = labMessage(ask("0904"))?.takeIf { it.first == ecu && it.second.startsWith("4904") }?.second
-            val label = cal?.drop(6)?.chunked(2)?.map { it.toInt(16).toChar() }
-                ?.joinToString("")?.trim { it == ' ' || it == '\u0000' }?.takeIf { it.isNotEmpty() && it.all { c -> c in ' '..'~' } }
-            fun digest(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
-                .joinToString("") { hex(it.toInt() and 255) }
-            val vehicle = vin?.takeIf { it.matches(Regex("[A-HJ-NPR-Z0-9]{17}")) && it.toSet().size >= 3 }
-                ?.let { digest("vehicle|$it") }
-            val adapter = address.takeIf { it.isNotBlank() }?.let { digest("adapter|$it") }
-            val id = listOf(address,firmware.trim(),bus,payloads,vin,cal).joinToString("|")
-            val key = if (vehicle != null && adapter != null && firmware.isNotBlank()) "poll-v1-"+digest(id) else null
-            return Pairing(ecu,key,vehicle,adapter,bus,label,firmware.trim())
-        }
-    }
-}
-
 internal fun members(cmd: String) = if (!cmd.startsWith("01")) listOf(cmd) else
     cmd.drop(2).chunked(2).filter { it.length==2 }.map { "01$it" }
 

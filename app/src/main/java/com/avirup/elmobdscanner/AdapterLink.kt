@@ -91,7 +91,9 @@ class AdapterLink(private val context: Context) {
     private var excluded by mutableStateOf(emptySet<String>())
     private val noData = mutableMapOf<String,Int>()
     internal val selectable get() = targets.filter { "01"+hex(it) !in excluded }
-    internal val eon get() = tuning?.pair?.definitions === Definitions.eon
+    private val pairingStore = PairingStore(store,history) { main.post { storageError = true } }
+    private var vehicleMatch by mutableStateOf<VehicleMatch?>(null)
+    internal val eon get() = vehicleMatch?.manufacturer?.isNotEmpty() == true
     internal fun capabilityReport() = buildString {
         val pair = tuning?.pair
         appendLine("Definitions · ${pair?.definitions?.id ?: "obd"}")
@@ -101,6 +103,7 @@ class AdapterLink(private val context: Context) {
         }
         if (storageError) appendLine("Capability storage unavailable · results may be temporary")
         if (pair?.key == null) appendLine("Connection only · no verified pairing")
+        vehicleMatch?.let { append(it.describe()) }
         appendLine("Advertised · " + advertisedPids.sorted().joinToString { "01"+hex(it) })
         tuning?.tune?.let { appendLine("Polling · ${it.summary}") }
         val grouped = evidence.filter { (cmd,e) ->
@@ -152,23 +155,6 @@ class AdapterLink(private val context: Context) {
         }
     }
     private var polling = PollMemory()
-    // Serialize optimizer checkpoints and reconnect reads without blocking the UI.
-    private val planIo = java.util.concurrent.Executors.newSingleThreadExecutor()
-    private fun makeSession(pair: Pairing, ids: Set<String>): TuneSession {
-        val key = pair.key
-        val plan = if (key != null && "010C" in ids && "010D" in ids) {
-            planIo.submit<Tune?> {
-                val text = store.loadPlan(key,history.getString(key,null))
-                history.edit().remove(key).apply()
-                Tune.parse(text,ids,pair.ecu)
-            }.get()
-        } else null
-        return TuneSession(pair,plan) { value ->
-            if (key != null) planIo.execute {
-                runCatching { store.savePlan(key,value) }.onFailure { main.post { storageError = true } }
-            }
-        }
-    }
     private var recovery: CompletableFuture<Acquisition?>? = null
     val managingFiles get() = recordings.managingFiles
 
@@ -182,6 +168,7 @@ class AdapterLink(private val context: Context) {
     }
 
     private fun dropTransport() {
+        vehicleMatch = null
         tuning = null
         val old = connection
         connection = null
@@ -367,6 +354,7 @@ class AdapterLink(private val context: Context) {
         targets = emptyList()
         recordings.clearScanExportStatus()
         live = emptyMap()
+        vehicleMatch = null
         tuning = null
         val address = selected?.device?.address.orEmpty()
         scanning = true
@@ -378,48 +366,22 @@ class AdapterLink(private val context: Context) {
                 main.post { if (connection === link) action() }
             }
             try {
-                val advertised = linkedSetOf<Int>()
-                val maps = linkedMapOf<String,String>()
-                var firmware = ""
-                var bus = ""
-                fun exchange(command: String, privateId: Boolean = false): String {
+                fun exchange(command: String, privateId: Boolean): String {
                     update { status = "Reading $command…" }
                     val response = lease.exchange(command, if (command == "0100") 35_000 else 10_000)
                     val raw = response.raw
                     val elapsed = response.latencyMs
                     if (privateId) return raw
-                    when (command) {
-                        "ATI" -> firmware = raw
-                        "ATDPN" -> bus = raw
-                        else -> if (command.startsWith("01")) maps[command] = raw
-                    }
                     log.append("$command · $elapsed ms\n$raw>\n\n")
                     val snapshot = log.toString()
                     update { transcript = snapshot }
                     return raw
                 }
-                val summary = discover(advertised) { exchange(it) }
-                val ids = advertised.map { id -> "01"+hex(id) }.toSet()
-                val pair = Pairing.identify(if (BuildConfig.DIAGNOSTICS) address else "",firmware,bus,maps) { exchange(it,true) }
+                val match = matchVehicle(if (BuildConfig.DIAGNOSTICS) address else "",::exchange)
                 lease.release()
-                var failed = false
-                val prior = if (pair != null && BuildConfig.DIAGNOSTICS) runCatching {
-                    store.connect(pair,ids)
-                }.onFailure { failed = true }.getOrNull().orEmpty() else emptyMap()
-                val legacy = if (BuildConfig.DIAGNOSTICS && pair?.key != null)
-                    runCatching { store.legacySummaries(pair.key) }.onFailure { failed = true }
-                        .getOrNull().orEmpty() else emptyMap()
-                val session = pair?.let {
-                    runCatching { makeSession(it,ids) }.getOrElse { _ ->
-                        failed = true
-                        TuneSession(it,null) {}
-                    }
-                }
-                val memory = session?.memory ?: PollMemory()
-                memory.restore(prior)
-                // An optimizer checkpoint takes precedence over earlier failed
-                // trials of the same command with other timing settings.
-                session?.tune?.let(memory::verified)
+                val advertised = match.advertised
+                val summary = match.summary
+                val (session,memory,prior,legacy,failed) = pairingStore.restore(match)
                 update {
                     window.clear()
                     storageError = failed
@@ -428,6 +390,7 @@ class AdapterLink(private val context: Context) {
                     evidence = prior
                     noData.clear()
                     excluded = prior.filterValues { it.unsupported }.keys
+                    vehicleMatch = match
                     tuning=session
                     advertisedPids = advertised.toSet()
                     diagnostics.restore(session?.pair?.key, sessions)
@@ -836,7 +799,8 @@ class AdapterLink(private val context: Context) {
         }
         val old = connection ?: return
         main.removeCallbacks(heartbeat)
-        tuning=null
+        vehicleMatch = null
+        tuning = null
         failure = message.takeUnless { it == "Disconnected" }
         ecuResponding = false
         engineRunning = null

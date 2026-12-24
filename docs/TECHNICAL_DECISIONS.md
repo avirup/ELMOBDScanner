@@ -34,7 +34,7 @@ These choices work today but carry a cost. You have already ruled on the first t
 |---|---|---|
 | 014 | Three current documents replace the overlapping set. Old files move to [`docs/archive`](archive/README.md) | Update these three files at each batch. The archive is reference material |
 | 015 | Keep no automated tests or CI in the repository | Checks stay manual and per batch. Risk: a regression in decoding or polling is found on the road, or not noticed |
-| 016 | Keep the current Alpha 30 to 34 order. Fix each bug when its area is reached | 30D storage is implemented. 30E is next. [Each bug](BUGS_AND_REFACTORS.md#bugs) names the batch that reaches it |
+| 016 | Keep the current Alpha 30 to 34 order. Fix each bug when its area is reached | 30E matching is implemented. 30F is next. [Each bug](BUGS_AND_REFACTORS.md#bugs) names the batch that reaches it |
 | 017 | Your approval is enough to use a vehicle-specific reading as a fallback | The evidence checks must pass first. The reading must be labelled and used only when the standard one is missing. Replaces the publication rule in Revision 5 §3.3 and backend report §10 |
 | 018 | Remove car-specific profile defaults from the source, without rewriting Git history | A small fix, not yet made ([B6](BUGS_AND_REFACTORS.md#b6-the-vehicle-profile-has-a-car-specific-default)) |
 | 019 | Build for you first and others later | The design stays generic. Distribution and pricing stay open |
@@ -98,7 +98,7 @@ flowchart TD
 | Part | Main files | Job |
 |---|---|---|
 | Scanner access | `ScannerConnection`, `ScannerExchange`, `ScannerSettings` | Owns the Bluetooth link. A lease names the current owner. A missing prompt ends the connection, so a late reply can never answer the wrong request |
-| Discovery and identity | `Discovery`, `Pairing` in `Adaptive.kt`, `CapabilityStore` | Lists supported readings. Builds a hashed key from VIN, adapter, firmware, bus, support maps and calibration |
+| Discovery and identity | `Discovery`, `VehicleMatching`, `PairingStore`, `CapabilityStore` | Lists supported readings. Builds a hashed key from VIN, adapter, firmware, bus, support maps and calibration |
 | Everyday polling | `TunedSchedule` in `Adaptive.kt`, `EonComparison` | Picks the next request from screen demand, age, cost and past failures |
 | Diagnostic polling | `DiagnosticDrive`, `FullCapture`, `Research`, `Optimizer`, `PollingLab` | Each test has its own fixed plan, separate from the dashboard |
 | Admission | `OperationDispatcher`, `CaptureOperation` | Allows one operation, or explains the refusal |
@@ -139,7 +139,7 @@ Raw logs can contain the VIN and location even though the database hashes them.
 The Alpha 30 to 33 plan already points in a good direction. I suggest four additions.
 
 1. **Separate the core from Android.** Put decoding, discovery, schedules, definitions and evidence rules in a package with no Android or Compose imports. Much of it already runs on a plain computer, as my checks did.
-2. **Make "Vehicle" a real object.** One record would hold the identity source (VIN or user-confirmed), profile, fuel log, ECU details and approvals. Decisions 020 and 021 both need it, so design them together. 30E should define the identity and Alpha 32 the screens.
+2. **Make "Vehicle" a real object.** One record would hold the identity source (VIN or user-confirmed), profile, fuel log, ECU details and approvals. Decisions 020 and 021 both need it, so design them together. 30E defines VIN-derived and provisional identity. Alpha 32 owns the confirmation screens.
 3. **Record who produced each piece of evidence.** Mark every stored request result as ordinary, diagnostic or optimizer. Ordinary polling should learn only from the first kind and from verified optimizer plans. 30D records the origin on runs and keeps mixed legacy evidence read-only.
 4. **Give approved fallbacks one route.** To honour decision 017, the ordinary schedule must request a Hyundai block only when a widget needs a reading, the standard source is missing, and an approved field matches this car. The value then passes through the same freshness and label checks as any other.
 
@@ -154,11 +154,11 @@ flowchart LR
 
 ## Details still to be settled
 
-None of these blocks 30D.
+30E keeps missing VINs provisional. The in-memory confirmation scope includes adapter ID, firmware, protocol, responder, calibration and support pages. Any difference invalidates that scope. Matching details alone cannot enable saved settings or reconnect.
 
 | Question | Needed by | My recommendation |
 |---|---|---|
-| Which details must match for a user-confirmed car: adapter, calibration, support maps? | 30E | All that the car reports. Ask again if any changes |
+| Which details must match for a user-confirmed car: adapter, calibration, support maps? | Alpha 32 confirmation UI | All that the car reports. Ask again if any changes |
 | Should automatic reconnection work for a user-confirmed car? | Alpha 32 | Yes, within the same trip and only if every known detail matches |
 | How is an approved fallback labelled on a small gauge? | Alpha 31 | A small marker on the widget, with the source on tap |
 | What happens to a fallback that conflicts with the standard reading? | Alpha 31 | Suspend it, as the code already does for research drives, and tell the driver |

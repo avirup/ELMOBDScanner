@@ -94,8 +94,8 @@ internal class VehicleKnowledge(
     val tag = "$id@$version"
     private val blocks = fields.groupBy { it.measurement.request }
 
-    fun matches(pair: Pairing?) = pair != null && pair.bus == bus && pair.ecu == ecu &&
-        pair.calibration == calibration && (vehicle == null || pair.vehicleId == vehicle)
+    private val scope = VehicleTarget(bus,ecu,calibration,vehicle)
+    fun matches(pair: Pairing?) = scope.exclusion(pair) == null
 
     // Passive only. A package can never put a request on the wire.
     fun decode(tx: Transaction, keepPayload: Boolean): Transaction? {

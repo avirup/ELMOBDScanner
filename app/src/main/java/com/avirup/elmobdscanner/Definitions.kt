@@ -82,7 +82,7 @@ internal object Definitions {
             0, 3000, confidence=Confidence.Raw, origin=Origin.Manufacturer, vehicles="Hyundai Eon",
             formula="Unscaled payload", type=ValueType.Bytes) }
         DefinitionPackage("hyundai.eon",1,entries + raw + flags + fuelOutputs.values,EngineSpec(814,3,13.5,.75),fields) { bus,ecu,cal ->
-            bus.removePrefix("A") == "6" && ecu == "7E8" && cal == EON_CAL
+            bus.removePrefix("A") == eonTarget.bus && ecu == eonTarget.ecu && cal == eonTarget.calibration
         }
     }
     private val packages by lazy { listOf(eon) }

@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-Baseline Alpha 29. **30A reviewed and 30B–30D implemented. 30E is next.** Batches 30E–30K remain pending. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
+Baseline Alpha 29. **30A reviewed and 30B–30E implemented. 30F is next.** Batches 30F–30K remain pending. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
 
 | Batch | Depends on | Scope and completion evidence | Status |
 |---|---|---|---|
@@ -10,7 +10,7 @@ Baseline Alpha 29. **30A reviewed and 30B–30D implemented. 30E is next.** Batc
 | 30B | A | Controller and admission at b0237ce. [T02 and T04 evidence](ACCEPTANCE_CRITERIA.md#30b-verification) | Implemented · device checks open |
 | 30C | B | Independent execution and options at 1755b6c. [T03–T05 evidence](ACCEPTANCE_CRITERIA.md#30c-verification) | Implemented · device checks open |
 | 30D | C | Research database foundation. T06 | Implemented, device checks open |
-| 30E | D | Matching and safe shortlist. T07 | Pending |
+| 30E | D | Matching and safe shortlist. [T07](ACCEPTANCE_CRITERIA.md#30e-verification) | Implemented, device checks open |
 | 30F | E | Response classification and ranking. T08 | Pending |
 | 30G | B–F | Consolidated workspace and guided flow. T01, T04, T09 | Pending |
 | 30H | F, G | Block browser and configurable experiments. T03, T05, T10, T14 | Pending |
@@ -42,7 +42,7 @@ See the [inventory and T06 evidence](STORAGE_INVENTORY.md). Sessions v4 and capa
 
 ## 30E · Vehicle matching
 
-Inspect Pairing in Adaptive.kt, Discovery, CapabilityStore and VehicleKnowledge. Resolve target scopes and applicability reasons. Generate a deterministic shortlist from supported references and reviewed templates. Preserve provisional matches and separate adapter performance. Apply [matching rules](VEHICLE_MATCHING.md) without adding automatic startup requests.
+[Vehicle matching](VEHICLE_MATCHING.md) now consumes the existing discovery exchange. VehicleMatching.kt owns Pairing, target scope and the deterministic shortlist. PairingStore restores exact scanner performance after lease release. The existing Capabilities report explains exclusions and the research confirmation shows the runner’s block read limits. No new discovery writes. Keep T06 and T07 device checks open.
 
 ## 30F · Outcomes and ranking
 

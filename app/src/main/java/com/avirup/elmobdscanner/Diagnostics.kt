@@ -20,8 +20,7 @@ internal fun payloads(raw: String, service: String): List<Pair<String, String>> 
         val pci = s.substring(offset, offset + 2).toInt(16)
         val data = s.drop(offset + 2)
         when (pci shr 4) {
-            0 -> if (pci in 1..7 && data.length >= 2 * pci)
-                complete.add(source to data.take(2 * pci))
+            0 -> singleFrameBody(s.drop(offset))?.let { complete.add(source to it) }
             1 -> {
                 pending.remove(source)
                 val length = s.substring(offset+1, offset+4).toInt(16)

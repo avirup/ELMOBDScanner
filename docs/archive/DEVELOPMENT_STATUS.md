@@ -2,7 +2,7 @@
 
 > **Archived.** Kept for history. Start with the [current documents](README.md).
 
-**Resume here.** Alpha 30D builds on the following baseline. Alpha 30C source [1755b6c](https://github.com/avirup/ELMOBDScanner/commit/1755b6c) follows 30B on work. This intermediate build retains version code 29 and version name 0.1.0-alpha29. Check live refs before editing.
+**Resume here.** Alpha 30E builds on the following baseline. Alpha 30C source [1755b6c](https://github.com/avirup/ELMOBDScanner/commit/1755b6c) follows 30B on work. This intermediate build retains version code 29 and version name 0.1.0-alpha29. Check live refs before editing.
 
 The [implemented architecture](ARCHITECTURE.md) describes the current boundaries. [Revision 5](CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md) and [Alpha 30 requirements](alpha-30/REQUIREMENTS.md) still govern behaviour. No release or merge policy has been agreed.
 
@@ -13,10 +13,12 @@ The [implemented architecture](ARCHITECTURE.md) describes the current boundaries
 | Alpha 30A | Design review complete. [T01 journeys and source trace](alpha-30/DIAGNOSTICS_UI.md#t01-walkthrough) and [decisions 012–013](DECISIONS.md) recorded | Runtime T01 and parked discovery limits need device checks. See the [batch ledger](alpha-30/IMPLEMENTATION_PLAN.md) |
 | Alpha 30B | DiagnosticsController and shared admission implemented. Both debug configurations built. [Focused JVM checks](alpha-30/ACCEPTANCE_CRITERIA.md#30b-verification) passed | T02 and T04 device trials remain open. No scanner or phone trial in this batch |
 | Alpha 30C | Separate diagnostic request plans, phone options and drive execution in 1755b6c. Both debug builds and [focused checks](alpha-30/ACCEPTANCE_CRITERIA.md#30c-verification) passed | T03–T05 require Android and scanner trials. No measured performance claims |
+| Alpha 30D | [Storage foundation](alpha-30/STORAGE_INVENTORY.md) in 4140dec | Android migration, recovery, export and rollback |
+| Alpha 30E | [Vehicle matching and T07 checks](alpha-30/ACCEPTANCE_CRITERIA.md#30e-verification) | Physical scanner and vehicle trials |
 
 Alpha 29 handoff reported a successful debug build, signing certificate match to Alpha 28 and simulated checks for duplicate stop/finalization and grouped CSV output. These were temporary checks with stand-ins. No current device or throughput results are asserted.
 
-**Next action** — [30D local storage](alpha-30/IMPLEMENTATION_PLAN.md#30d--local-storage). [Inventory and host checks](alpha-30/STORAGE_INVENTORY.md) complete. Verify T06 recovery, export and rollback on Android before new discovery writes. See [known issues](KNOWN_ISSUES.md).
+**Next action** — [30F outcomes and ranking](alpha-30/IMPLEMENTATION_PLAN.md#30f--outcomes-and-ranking). [Inventory and host checks](alpha-30/STORAGE_INVENTORY.md) complete. Verify T06 recovery, export and rollback on Android before new discovery writes. See [known issues](KNOWN_ISSUES.md).
 
 Resume prompt for a new chat
 

@@ -510,7 +510,8 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                         OutlinedTextField(condition, { condition = cleanLabel(it) },
                             label = { Text("Test condition (optional)") }, singleLine = true)
                     } else if (chosen == "Research benchmark") {
-                        Text("Keep the engine idling outdoors. Selected blocks and reference groups will be read repeatedly. Raw replies and calibration are saved. No settings are promoted.")
+                        Text("Keep the engine idling outdoors. Raw replies and calibration are saved. No settings are promoted.\n" +
+                            link.diagnostics.researchPlan.parkedScope(link.targets))
                     } else if (chosen == "Verify polling") {
                         Text("Idle outdoors for 30 seconds. This checks the current standard polling schedule with RPM, speed and MAP prioritized. Failed groups can fall back during the test.")
                     } else if (chosen in setOf("Optimize polling","Test longer groups")) {

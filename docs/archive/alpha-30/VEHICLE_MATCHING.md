@@ -28,3 +28,11 @@ Example — a previously successful 2102 on a matching Eon can rank highly for i
 | Budget exhausted or missing prerequisites | Mark skipped with reason. No negative capability inference |
 
 Maintain distinct **definition confidence** A standard, B validated manufacturer, C validated calculation, D experimental, E undecoded and X unusable, alongside **observed support**, **local decision**, **freshness** and **polling cost**. Ranking a research candidate highly cannot promote its confidence. Keep X scoped to the demonstrated limitation. Reconsider on relevant vehicle, protocol, definition or condition changes.
+
+## 30E implementation
+
+VehicleMatching.kt consumes accepted support pages by responder and keeps the ordinary discovery union for existing callers. A VIN-derived vehicle identity survives adapter replacement. Provisional matches can identify an exact ECU calibration for research while vehicle-specific approvals, saved polling plans and reconnect still require their own keys. Confirmation details stay in memory pending the Alpha 32 workflow.
+
+The current comparison runner supports the reviewed Eon active blocks. No additional family mappings are documented. VehicleKnowledge shares the target checks and remains passive. The Capabilities report shows standard references by source, the eligible comparison blocks and default references, or a reason for exclusion. The parked confirmation uses the same block limit as the runner. Selection order and execution checks remain in the existing runner. Outcome classification and evidence-based ranking follow in 30F.
+
+See [T07 host checks and device follow-up](ACCEPTANCE_CRITERIA.md#30e-verification).

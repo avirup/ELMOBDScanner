@@ -49,3 +49,17 @@ Source 1755b6c. Gradle 8.9, JDK 17, Android SDK 35, debug builds offline with di
 | T05 | Simulated transport loss ended both research drive modes without another command. Failed restore marked the simulated session partial. A separate JVM check against compiled app classes stopped parked scans on motion, NO DATA, a responder change and ambiguous responders. It also checked rejected group fallback and 50 guided requests including a verified extra. | Test unplug, lost prompt, rejected settings restoration and stationary interlocks on hardware. Inspect saved evidence, baseline retention and clean reconnection. |
 
 The sampling benchmark checks stationary speed approximately every three seconds between requests. Guard rows use the guard stage. Guard time stays in the timed window and guard reads earn no throughput credit. Account for this when comparing to earlier builds.
+
+## 30E verification
+
+Built normal and diagnostics-disabled debug APKs with JDK 17, Gradle 8.9 and SDK 35 on the 4140dec baseline plus 30E. Temporary JVM fixtures ran the compiled matcher with a simulated exchange and synthetic identity data.
+
+| Check | Observed |
+|---|---|
+| T07 scope | An exact target produced seven comparison templates in stable order. Missing or different calibration, wrong protocol, headerless fallback and multiple responders produced no manufacturer shortlist. Shared PIDs remained attributed to both responding ECUs. |
+| T07 identity | Missing VIN retained a provisional match without a polling key or automatic reconnect. Changing adapter, calibration or support bits changed the provisional scope. Replacing the adapter preserved VIN-scoped applicability and invalidated the timing key. |
+| Compatibility | The same three-page fixture gave identical poll-v1 keys in compiled 30D and 30E classes. Ordinary fallback and plan preservation checks passed again. |
+| B3 | Padded and unpadded 11-bit replies agreed for discovery and RPM. A padded 29-bit response retained its address. Truncated, wrong-length and overlong CAN frames were rejected. A legacy three-byte header with checksum decoded. |
+| Request boundaries | The simulated trace matched the existing discovery sequence. Only private identity reads followed eligible discovery. No manufacturer commands ran. The summary and shortlist omitted the synthetic VIN. Confirmation showed an eight-read ceiling for a single reference and skipped an unsupported reference. |
+
+Still open on Android and hardware — compare Capabilities and parked confirmation on-device, verify physical startup traffic, use a second adapter and another vehicle, check multi-ECU attribution, and change calibration before a parked trial. T06 still gates new discovery writes.

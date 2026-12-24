@@ -20,33 +20,6 @@ internal enum class LabTest(val title: String, val detail: String) {
 internal val blockSizes = mapOf("2101" to 38,"2102" to 38,"2103" to 8,"2104" to 8,"2105" to 5,
     "2110" to 25,"2111" to 27,"2112" to 25,"2113" to 56,"2114" to 13)
 
-private val canLine = Regex("(?:[0-9A-F]{3}|18DAF1[0-9A-F]{2})([0-9A-F]{2}){2,8}")
-
-// Accept one complete CAN ISO-TP message. Reject extra responders, stale lines,
-// missing frames and truncated groups even when the first PID looks correct.
-internal fun labMessage(raw: String): Pair<String,String>? {
-    val lines = raw.lines().map { it.filterNot(Char::isWhitespace).uppercase() }.filter { it.isNotEmpty() }
-    if (lines.isEmpty() || lines.any { !canLine.matches(it) }) return null
-    val id = lines.first().take(if (lines.first().length % 2 == 0) 8 else 3)
-    if ((id.length == 3 && id.toInt(16) !in 0x7E8..0x7EF) || lines.any { !it.startsWith(id) || (it.length-id.length)%2 != 0 }) return null
-    val first = lines.first().drop(id.length)
-    if (first[0] == '0') {
-        val len = first[1].digitToInt(16)
-        if (len !in 1..7 || lines.size != 1 || first.length < 2+len*2) return null
-        return id to first.substring(2,2+len*2)
-    }
-    if (first[0] != '1' || first.length != 16) return null
-    val len = first.substring(1,4).toInt(16)
-    if (len !in 8..64 || lines.size != 1 + ceil((len-6)/7.0).toInt()) return null
-    val data = StringBuilder(first.drop(4))
-    for (i in 1..lines.lastIndex) {
-        val part = lines[i].drop(id.length)
-        if (!part.startsWith(hex(0x20+i)) || (i < lines.lastIndex && part.length != 16)) return null
-        data.append(part.drop(2))
-    }
-    return if (data.length >= len*2) id to data.substring(0,len*2) else null
-}
-
 internal fun labDecode(cmd: String, raw: String, expected: String?) = decodeCan(cmd,raw,expected,false)
 
 internal fun decodeCan(cmd: String, raw: String, expected: String?, extras: Boolean): List<Reading> {
