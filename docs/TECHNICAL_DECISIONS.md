@@ -43,7 +43,7 @@ These choices work today but carry a cost. You have already ruled on the first t
 | 022 | The app contains nothing specific to one vehicle | The vehicle file format is redesigned to carry what the code holds today. See [vehicle files](archive/alpha-30/VEHICLE_FILES.md) |
 | 023 | The Eon becomes a separate file that you import | It is kept in the repository and not packed in the app. A new install knows no car |
 | 024 | Breaking compatibility is acceptable, with a clean start | 30H3 cannot open older recordings, research, approvals or polling plans. It offers a ZIP of the old files before deleting them |
-| 025 | One vehicle file format for every car, designed so the files can later be kept online and downloaded per car | The format covers other protocols, modules and car types. The [catalogue](archive/alpha-30/VEHICLE_CATALOGUE.md) is designed but hosting is not chosen |
+| 025 | One vehicle file format for every car. Online files come later | The format covers other protocols, modules and car types. No network work in Alpha 30, so the app keeps having no internet permission. A [design note](archive/alpha-30/VEHICLE_CATALOGUE.md) is kept for later |
 
 Decisions 017 and 020 to 025 are not built yet.
 
@@ -166,8 +166,6 @@ flowchart LR
 |---|---|---|
 | What may a vehicle file ask the app to send? | 30H1 | Read services the app already uses, only in tests you start, within limits the app sets. See [the proposal](archive/alpha-30/VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send) |
 | May a file be used when the calibration is missing or not listed? | 30H1 | Yes, after you pick the car by name and one parked check succeeds. See [matching](archive/alpha-30/VEHICLE_FILES.md#matching-a-car). Otherwise a file covers only software versions somebody has recorded |
-| Should the app itself go online for vehicle files? | 30J | Start with browser download and import, which needs no internet permission. Add in-app download once several cars have files |
-| Where is the catalogue hosted, and who keeps the signing key? | 30J | A separate public repository with static hosting. You keep the key offline, with a spare |
 | Which details must match for a user-confirmed car: adapter, calibration, support maps? | Alpha 32 confirmation UI | All that the car reports. Ask again if any changes |
 | Should automatic reconnection work for a user-confirmed car? | Alpha 32 | Yes, within the same trip and only if every known detail matches |
 | How is an approved fallback labelled on a small gauge? | Alpha 31 | A small marker on the widget, with the source on tap |

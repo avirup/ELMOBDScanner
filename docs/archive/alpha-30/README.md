@@ -11,7 +11,8 @@
 | Designing persistence | [Research database](RESEARCH_DATABASE.md) and [migration](MIGRATION.md) |
 | Choosing blocks for a new vehicle | [Matching and ranking](VEHICLE_MATCHING.md) |
 | Planning a capture | [Experiments](EXPERIMENT_ENGINE.md) |
-| Adding or changing a car | [Vehicle files](VEHICLE_FILES.md) and the [online catalogue](VEHICLE_CATALOGUE.md) |
+| Adding or changing a car | [Vehicle files](VEHICLE_FILES.md) |
+| Later, not in Alpha 30 | [Online catalogue](VEHICLE_CATALOGUE.md) |
 | Updating interpretations | [Definition updates](DEFINITION_UPDATES.md) |
 | Starting or finishing a batch | [Implementation ledger](IMPLEMENTATION_PLAN.md) and [acceptance checks](ACCEPTANCE_CRITERIA.md) |
 

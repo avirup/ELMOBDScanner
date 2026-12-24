@@ -141,7 +141,7 @@ This replaces the rule that an imported file can never add a request.
 
 1. **Read services only.** The app has a fixed list: `21`, `22`, `1A`, `17`, `18`, and the reading subfunctions of `19` already in use. These are the services the app sends to the Eon now. Anything else makes the whole file invalid. Clearing codes, writing, security access, session changes, resets and actuator control cannot be expressed.
 2. **Matched twice.** Once when choosing a test, and again with fresh replies just before the first manufacturer request.
-3. **Only in a test the driver starts.** Importing, downloading or enabling a file sends nothing to the car. Ordinary trips, Home and Dashboard never use these requests. Alpha 31 needs its own decision before an approved fallback can be requested during a trip.
+3. **Only in a test the driver starts.** Importing or enabling a file sends nothing to the car. Ordinary trips, Home and Dashboard never use these requests. Alpha 31 needs its own decision before an approved fallback can be requested during a trip.
 4. **The app owns the limits.** A file cannot set priority, timing, retries or duration. Discovery keeps its limit of 60 seconds or 30 requests. Other parked tests stop after 10 minutes. On a drive, manufacturer requests get at most one slot in three after the first pass.
 5. **Shown before use.** Import lists every module and request. The confirmation before a test lists what will be sent and what will be skipped.
 6. **Parked tests stay parked.** Speed is checked from the matched ECU throughout, as now.
@@ -150,7 +150,7 @@ A file from someone else is still a risk, because a read can upset a poorly desi
 
 ## Importing and updating
 
-1. Choose a file, or download one from the [online catalogue](VEHICLE_CATALOGUE.md). The app checks all of it before saving anything, and names the first problem it finds.
+1. Choose a file on the phone. The app checks all of it before saving anything, and names the first problem it finds.
 2. Review the car, source, licence, modules, requests, fields and changes from the installed version.
 3. Install. The previous version is kept and can be restored.
 4. A field whose meaning changed needs a higher field version and a new approval. The same file imported twice changes nothing. Different content under the same version is refused.
@@ -159,7 +159,7 @@ One file is active for each car. If two files match, the better level wins. If t
 
 ## The Eon file
 
-Create `vehicles/hyundai/eon-d-lite-2012.json` in 30H1 from the tables in the code. The folder layout is the one the [catalogue](VEHICLE_CATALOGUE.md#layout) will use.
+Create `vehicles/hyundai/eon-d-lite-2012.json` in 30H1 from the tables in the code. Use one folder for each make. The same layout can serve an [online catalogue](VEHICLE_CATALOGUE.md) later.
 
 - Include requests with a recorded reply on the Eon. Take the evidence from [Eon blocks and polling](../EON_BLOCKS_AND_POLLING.md) and [Eon findings](../EON_FINDINGS.md). List anything left out in the file's `notes`.
 - Keep the OBDb attribution and CC BY-SA 4.0 licence with the file.

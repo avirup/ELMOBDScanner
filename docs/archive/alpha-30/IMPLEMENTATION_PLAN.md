@@ -13,12 +13,12 @@ Baseline Alpha 29. **30A reviewed and 30B–30G implemented. 30H1 is next.** Bat
 | 30E | D | Matching and safe shortlist. [T07](ACCEPTANCE_CRITERIA.md#30e-verification) | Implemented, device checks open |
 | 30F | E | Response classification and ranking. [T08](ACCEPTANCE_CRITERIA.md#30f-verification) | Implemented, device checks open |
 | 30G | B–F | Consolidated workspace and guided flow. [T01, T04 and T09](ACCEPTANCE_CRITERIA.md#30g-verification) | Implemented, device checks open |
-| 30H1 | F, G | Vehicle file format 2 and the Eon file. T12, T17 | Pending · request limits to be agreed first |
+| 30H1 | F, G | Vehicle file format 2 and the Eon file. T12, T17 | Pending · matching levels and request limits to be agreed first |
 | 30H2 | 30H1 | One test runner and block browser. T03, T05, T10, T14, T18 | Pending |
 | 30H3 | 30H2 | Remove vehicle knowledge and start clean. T15, T19, T20 | Pending |
 | 30I | D, H | Persistent investigations and evidence. T06, T11, T13 | Pending |
-| 30J | I | Definition updates, replay and online catalogue. T11–T13, T21 | Pending |
-| 30K | A–J | Integration, field validation and release decision. T01–T21 | Pending |
+| 30J | I | Definition updates and replay. T11–T13 | Pending |
+| 30K | A–J | Integration, field validation and release decision. T01–T20 | Pending |
 
 ## 30A · Review before implementation
 
@@ -65,7 +65,7 @@ Revised on 24 December 2026. The app must hold nothing specific to one vehicle, 
 1. Confirm the [matching levels](VEHICLE_FILES.md#matching-a-car) and [request limits](VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send) with the owner. Then change AGENTS.md so that vehicle files may list read requests within the app's fixed limits. Until that change, the old rule applies.
 2. Build the format 2 parser, checks, storage, matching and import screen. Nothing sends a request from a file yet.
 3. Keep the parser and checks free of Android code, and provide them as a small desktop checker as well.
-4. Write the Eon file from the code tables in the [catalogue layout](VEHICLE_CATALOGUE.md#layout). Compare both decoders on the same sample replies.
+4. Write the Eon file from the code tables in a `vehicles` folder. Compare both decoders on the same sample replies.
 5. Write four made-up cars: another CAN address, 29-bit CAN, an older protocol and an electric car. If one needs a change to the format, make it now.
 
 The built-in Eon tables stay in use during this step. Checks: T12, T17.
@@ -95,11 +95,9 @@ The change in step 4 replaces the preservation rule in AGENTS.md for this one re
 
 Link recordings, guided sessions, research review and replay through stable investigation and run IDs. Resume an unfinished investigation without rescanning. Show missing conditions and conflicting evidence. Check deduplication, deletion, partial files and filtered export. Keep original files authoritative. Limit the growth of request history (B15). Only the new storage from 30H3 needs support.
 
-## 30J · Versioned updates and online catalogue
+## 30J · Versioned updates
 
-30H1 delivers import, checks, version history and restore. This batch adds the full comparison between two versions, renewed approval after a changed meaning, suspension, and replay of saved recordings with a chosen version. Follow the [update rules](DEFINITION_UPDATES.md). Format 1 is not supported.
-
-Then add stage 2 of the [online catalogue](VEHICLE_CATALOGUE.md): find and download a file from the app. Before starting, the owner chooses the hosting, creates the signing key and agrees to the internet permission. If any of these is open, deliver the first part alone. Browser download and import already work from 30H1. Checks: T11 to T13, T21.
+30H1 delivers import, checks, version history and restore. This batch adds the full comparison between two versions, renewed approval after a changed meaning, suspension, and replay of saved recordings with a chosen version. Follow the [update rules](DEFINITION_UPDATES.md). Format 1 is not supported. No network work belongs to this batch. The [online catalogue](VEHICLE_CATALOGUE.md) is deferred and has no batch. Checks: T11 to T13.
 
 ## 30K · Stabilization
 

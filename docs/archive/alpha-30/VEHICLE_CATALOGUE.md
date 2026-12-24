@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-**State:** planned, not built. [Decision 025](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) asks for a design that allows it. The catalogue supplies [vehicle files](VEHICLE_FILES.md) and nothing else.
+**State:** deferred on 24 December 2026. This is a design note for later, not work for Alpha 30. Nothing here has a batch, and the app gets no network code or internet permission. [Decision 025](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) only asks that the file format does not stand in the way. The catalogue supplies [vehicle files](VEHICLE_FILES.md) and nothing else.
 
 ## Aim
 
@@ -10,12 +10,12 @@ The owner keeps files for many cars in one public place. A driver connects, find
 
 ## Two stages
 
-| Stage | How a file reaches the phone | Internet permission | Batch |
-|---|---|---|---|
-| 1 | The driver opens the catalogue page in a browser, downloads a file and imports it | None | 30H1 |
-| 2 | The app reads the list and downloads the chosen file | Needed | 30J |
+| Stage | How a file reaches the phone | Internet permission |
+|---|---|---|
+| 1 | The driver opens the catalogue page in a browser, downloads a file and imports it | None |
+| 2 | The app reads the list and downloads the chosen file | Needed |
 
-The app has no internet permission today, so it cannot send anything online even by mistake. Stage 2 gives up that guarantee and relies on the rules below instead. Stage 1 is complete and useful by itself, so stage 2 can wait or be dropped.
+The app has no internet permission today, so it cannot send anything online even by mistake. Stage 2 gives up that guarantee and relies on the rules below instead. Stage 1 needs only the import screen from 30H1 and a place to publish the files. Stage 2 can wait or be dropped.
 
 ## Layout
 

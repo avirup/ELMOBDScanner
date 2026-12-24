@@ -103,11 +103,13 @@ The order below is your decision of 24 December 2026. You later changed Alpha 30
 | Alpha 30F | Diagnostic response history and ranked parked comparisons | Implemented, T08 device checks open |
 | Alpha 30G | Diagnostics grouped into five destinations, with a guided report | Implemented, T01, T04 and T09 device checks open |
 | Alpha 30H | Everything specific to one car moves out of the app into [vehicle files](archive/alpha-30/VEHICLE_FILES.md), with one test runner for all cars. Older recordings cannot be opened afterwards | Planned in three steps, next |
-| Alpha 30I to 30K | Investigations, file updates with an optional [online catalogue](archive/alpha-30/VEHICLE_CATALOGUE.md) of vehicle files, then stabilisation | Planned |
+| Alpha 30I to 30K | Investigations, vehicle file updates, then stabilisation | Planned |
 | Alpha 31 | One rule for which readings may be shown, including approved Hyundai fallbacks | Planned |
 | Alpha 32 | Faster discovery with readings appearing as they are found, several cars, and cars without a VIN | Planned |
 | Alpha 33 | One polling schedule shared by preview and recording | Planned |
 | Alpha 34 | Simpler Home, Dashboard and Live data | Planned |
 | Beta | Long drives, failure tests, more cars and adapters | Needs field evidence |
+
+**Later:** an [online library](archive/alpha-30/VEHICLE_CATALOGUE.md) of vehicle files.
 
 **Not planned now:** community submissions, AI, automatic formula discovery, accounts, payments, BLE or Wi-Fi adapters, clearing codes, and ABS or airbag diagnostics.
