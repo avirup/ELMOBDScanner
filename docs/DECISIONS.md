@@ -15,5 +15,7 @@ These are product constraints for future work. Check [implementation status](DEV
 | 009 | Reviewed offline definitions first | Import data through a bounded decoder. Plan for online distribution later. Local review decisions stay local. |
 | 010 | Keep the demo open | Separate basic faults, advanced diagnostics, research, reporting and optimization by responsibility. Commercial packaging remains undecided. |
 | 011 | Simplify ordinary screens | Preserve Home layout, three dashboards and missing widgets. Use ordered Live Data with inline trends and tap for detail. GPS alone defaults on among optional phone sensors with permission. |
+| 012 | [30A Diagnostics journeys](alpha-30/DIAGNOSTICS_UI.md) | Keep quick scanning independent of guided work. Consolidate duplicate routes and reuse Recordings for offline history. |
+| 013 | [30A acquisition defaults](alpha-30/REQUIREMENTS.md#30a-design-decisions) | Make cancellation explicit, retain local replay evidence by default, opt into each diagnostic phone stream separately and bound parked discovery. Validate the initial budget on hardware. |
 
-See [Revision 5](CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md) and [Alpha 30](alpha-30/REQUIREMENTS.md). Proposed navigation, database layout and ranking rules remain subject to review.
+See [Revision 5](CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md) and [Alpha 30](alpha-30/REQUIREMENTS.md). Database layout and ranking rules remain subject to review.

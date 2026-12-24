@@ -1,6 +1,6 @@
 # Alpha 30 · Independent Diagnostics
 
-**Planning baseline** — Alpha 29. The specifications below describe the proposed release. No implementation batch is complete. Start with [current status](../DEVELOPMENT_STATUS.md) and check [decisions](../DECISIONS.md).
+**Planning baseline** — Alpha 29. The [30A design review](DIAGNOSTICS_UI.md) is complete. [30B](IMPLEMENTATION_PLAN.md) is next. No Alpha 30 application changes have shipped. Start with [current status](../DEVELOPMENT_STATUS.md) and check [decisions](../DECISIONS.md).
 
 | Read when | Document |
 |---|---|
@@ -14,7 +14,7 @@
 
 ## Reusable prompts
 
-**First review**
+**Completed 30A review prompt for reference**
 
 > Read AGENTS.md and docs/DEVELOPMENT_STATUS.md. Do 30A as a design review only. Map the current screens and actions to the proposed journeys, identify missing decisions and recommend defaults. Preserve the distinction between approved requirements and proposals. Do not edit application code.
 

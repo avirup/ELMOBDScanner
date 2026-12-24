@@ -11,10 +11,18 @@
 - R7. Maintain an offline database, reviewed file updates and recoverable recording history. Allow future online catalogue delivery without embedding a service dependency.
 - R8. Keep demo features open. Basic scanning is a candidate for free access. Guided work, manufacturer research, optimization and advanced reports are possible future commercial boundaries. No billing, licensing, sign-in or AI calls now.
 
-## Proposed release boundary
+## 30A design decisions
+
+- R9. Preserve ordinary navigation. Use **Vehicle diagnostics**, **Vehicle capabilities**, **ECU research**, **Polling optimization** and **Diagnostic history**. Give each operation one destination. The landing page opens **Quick fault scan** directly in Vehicle diagnostics for review before Start. It never changes guided progress. Show **Continue investigation** only for relevant unfinished work.
+- R10. Before Start, show purpose, target, prerequisites, data retained, stop rule and skipped items. Explain unavailable actions and how to proceed. Connect from Home for live work, resolve pending or active recordings explicitly, and require a matching target for vehicle-specific tests. Keep saved evidence readable offline. Missing replies cannot establish a clean scan.
+- R11. Closing preflight starts nothing. During acquisition Back offers **Stay** or **Stop and save partial results**. Stop once, preserve available evidence and the reason for interruption, and leave completed baselines intact. Distinguish cancellation, partial results, failure and success. Retry requires an explicit new start. Ending a guided sequence preserves its files.
+- R12. Disclose local raw research capture before Start and default it on for replay. Keep exports explicit. Offer GPS, accelerometer and gyroscope individually, each off by default for diagnostic drives. Never inherit or change ordinary sensor preferences.
+- R13. Parked research discovery makes one pass over eligible reviewed requests without automatic retries. Use an initial budget of **60 seconds or 30 candidate requests**, whichever comes first, pending device validation. Disclose mandatory safety checks and retain periodic speed checks. Stop on movement or lost speed verification. Report skipped and unfinished candidates. This budget applies only to parked research discovery.
+
+## Alpha 30 feature boundary
 
 Deliver controller isolation, a unified workspace, local candidate selection, explicit read-only experiments, linked history and reviewed updates. Carry forward existing benchmark and replay behaviour. Newly validated alternatives can be compared in Diagnostics. Automatic ordinary source substitution and scheduling changes require separate integration and verification.
 
 Defer arbitrary ECU exploration, writing or clearing codes, new diagnostic sessions that change ECU state, formula discovery, fleet aggregation and background synchronization. A full scan means all applicable reviewed requests within the agreed budget. Show skipped and unfinished work.
 
-[30A](DIAGNOSTICS_UI.md) must resolve the presentation and default choices. Follow [Revision 5](../CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md) for ordinary behaviour.
+See the [30A journeys and walkthrough](DIAGNOSTICS_UI.md). Follow [Revision 5](../CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md) for ordinary behaviour.

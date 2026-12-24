@@ -1,6 +1,6 @@
 # Acceptance matrix
 
-All checks below are pending for Alpha 30. For each record build, revision, environment, steps, observed result, evidence and unresolved limitations. Source inspection can establish routing. Hardware behaviour requires a device trial. Use the smallest relevant subset for each batch.
+**30A completed the [T01 design walkthrough](DIAGNOSTICS_UI.md#t01-walkthrough)** by inspecting Alpha 29 source at 00af46c. The standalone snapshot path preserves guided progress and history uses local files. All Alpha 30 runtime checks remain pending, including T01 in 30G and 30K. Record build, revision, environment, steps, observed result, evidence and unresolved limitations for each trial. Hardware behaviour requires a device trial. Use the smallest relevant subset for each batch.
 
 | ID | Exercise | Expected evidence |
 |---|---|---|

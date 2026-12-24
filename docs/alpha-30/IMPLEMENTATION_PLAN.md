@@ -1,10 +1,10 @@
 # Alpha 30 implementation ledger
 
-Baseline Alpha 29. **All batches are pending.** The sequence is proposed. 30A is the next review. Follow [repository guidance](../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
+Baseline Alpha 29. **30A design review complete. 30B is next.** Batches 30B–30K remain pending. Follow [repository guidance](../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
 
 | Batch | Depends on | Scope and completion evidence | Status |
 |---|---|---|---|
-| 30A | Alpha 29 | Approve journeys and feature boundaries. T01 walkthrough | Pending |
+| 30A | Alpha 29 | [Journeys and T01 walkthrough](DIAGNOSTICS_UI.md#t01-walkthrough), [feature boundaries and defaults](REQUIREMENTS.md) | Complete · design only |
 | 30B | A | Extract controller and admission. T02, T04 | Pending |
 | 30C | B | Independent execution and options. T03–T05 | Pending |
 | 30D | C | Research database foundation. T06 | Pending |
@@ -18,7 +18,7 @@ Baseline Alpha 29. **All batches are pending.** The sequence is proposed. 30A is
 
 ## 30A · Review before implementation
 
-Map DiagnosticWorkspace, Launcher, Recording history, KnowledgePanel and ResearchReview actions to the [proposed journeys](DIAGNOSTICS_UI.md). Walk through a first-time user, a returning researcher and a user with a saved fault scan and no connection. Resolve open choices with the owner. Record approved labels, defaults, cancellation, unavailable states and exclusions in [requirements](REQUIREMENTS.md). No app changes or inferred pricing decisions.
+Reviewed Alpha 29 at 00af46c against 273c8ee. Mapped Launcher, DiagnosticWorkspace, History, KnowledgePanel and ResearchReview for first use, returning research and offline fault review. Recorded decisions 012–013 and R9–R13. Updated development status, decisions, roadmap and the Alpha 30 index, requirements, journeys, acceptance matrix and ledger. No application changes or pricing decisions. Repeat T01 in 30G and 30K and validate the parked discovery budget on hardware. Next is 30B.
 
 ## 30B · DiagnosticsController
 

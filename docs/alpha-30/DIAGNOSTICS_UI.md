@@ -1,6 +1,6 @@
 # Diagnostics interface and journeys
 
-**30A proposal for review.** Preserve Home and ordinary navigation. Opening Diagnostics displays stored context and available actions without transmitting commands.
+**30A design baseline.** Preserve Home and ordinary navigation. Opening Diagnostics displays stored context and available actions without transmitting commands.
 
 | Destination | Contents | Current actions to retain or move |
 |---|---|---|
@@ -33,6 +33,25 @@ Discover → inspect responses and costs → select blocks and references → sa
 
 Before Start show purpose, identity, required conditions, data retained, duration or stop rule, skipped items and why Start may be disabled. During acquisition show operation name, progress, current text results, errors, last reply, optional marker and Stop. Keep interaction minimal while moving. No live gauges or charts. Back must never silently abandon an active test. After completion distinguish saved, partial, failed and cancelled. Offer View results, Export or Retry when applicable.
 
-## Decisions for 30A
+## T01 walkthrough
 
-Review the five labels, placement of quick scan, whether Back minimizes or prompts to stop, default raw retention for research, limits for parked discovery, and which phone streams a diagnostic drive offers. Recommended defaults are a direct quick scan, explicit exit choice, clearly disclosed raw capture for replay, bounded parked tests and opt-in diagnostic phone streams. Confirm before treating these as requirements. Mockups can follow this review.
+Review of Alpha 29 source at 00af46c, unchanged in 273c8ee. These are the intended paths for the consolidated workspace. See [R9–R13](REQUIREMENTS.md#30a-design-decisions) for defaults, unavailable states and cancellation.
+
+1. **First visit.** Open Diagnostics and inspect stored context. Choose Quick fault scan, review prerequisites and explicitly start while parked. Read results by ECU and open the saved scan. Starting or resuming the six guided steps above remains a separate choice. A quick scan between steps leaves the next step unchanged.
+2. **Returning researcher.** Continue an unfinished investigation or open ECU research. Inspect the last run and missing evidence. Match the vehicle before starting another labelled run. Replay selected drives, review conflicts and choose Approve, Keep in Diagnostics or Reject for the interpretation. Approval preserves ordinary layouts.
+3. **Saved fault scan without a connection.** Open Diagnostic history or Recordings → Diagnostics, select the scan, inspect its timestamp, summary, missing replies and available raw data, then export or go back. No scanner access is required. Explain how to connect for a fresh scan.
+
+## Alpha 29 routing evidence
+
+Source files are in the [application package](../../app/src/main/java/com/avirup/elmobdscanner). Routes below describe what to retain when consolidating the UI.
+
+| Existing entry | Destination and behaviour |
+|---|---|
+| Launcher.kt and DiagnosticWorkspace.kt overview | Vehicle diagnostics owns standalone scan, guided steps, start again, end sequence and report. Saved steps and last scan link to Diagnostic history. |
+| Scanner tools | Vehicle capabilities owns recent raw replies, pairing details, discovery, explicit rediscovery and saved discovery export. Move timing tests to Polling optimization. |
+| ECU research and Targeted experiments | ECU research owns block and reference selection, manufacturer surveys, engine and other module checks, comparison and full capture options, parked markers, research drives, research targets and experimental fuel review. Link both existing experiment entries to the same editor. |
+| KnowledgePanel.kt and ResearchReview.kt | ECU research retains identity and confidence inspection, JSON preview, install, enable, disable and restore, versioned replay, local decisions and privacy-filtered ZIP preview, save or discard. |
+| Polling optimization and Scanner tools | Polling optimization owns preview statistics, sampling benchmark, configurable polling tests, verification, optimization, longer groups and default restoration. All Last benchmark links share one result. Return to the invoking screen. |
+| Launcher.kt review and History.kt | Diagnostic history uses the existing Diagnostics filter. Retain search, titles, notes, linked steps, raw previews, graphs, comparisons, individual and grouped exports, storage management and confirmed deletion. Keep one copy of each recording. |
+
+DiagnosticWorkspace opens a confirmation before dispatch. AdapterLink.startSnapshot selects QUICK for standalone scans. The snapshot completion path updates guided progress only for BEFORE and AFTER. History reads local recording parts. Duplicate benchmark and experiment routes and fixed Back targets remain for 30G. OperationDispatcher can silently refuse starts and AdapterLink still reads ordinary sensor settings. Address these in 30B and 30C respectively. Verify zero browse-triggered commands and guided progress on the integrated build.
