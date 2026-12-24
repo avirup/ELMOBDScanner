@@ -1,6 +1,6 @@
 # ELMOBDScanner project context
 
-**Read this first when resuming development.** This snapshot covers the Phase 4E acquisition changes and the Phase 4F plan. Update the status section as work lands. Keep field observations separate from implementation claims and performance targets.
+Resume with [development status](DEVELOPMENT_STATUS.md), [current architecture](ARCHITECTURE.md) and the [requirements index](REQUIREMENTS.md). This page preserves product rationale, field history and the earlier Phase 4E and 4F audit. Use [Alpha 30](alpha-30/README.md) for the proposed diagnostic refactor.
 
 ## Product and purpose
 
@@ -23,7 +23,7 @@ The project began with a spare smartphone and a ₹299 scanner. The owner wanted
 
 Earlier documents describe the scope at the time they were written. The current product direction is multi-vehicle operation. Consult the implementation for actual behaviour, original recordings for measured claims and saved designs for exact dashboard appearance.
 
-## Development history and current status
+## Development history and historical Phase 4 status
 
 1. **Acquisition and research.** Establish Bluetooth communication, protocol, reported capabilities, useful PIDs, achievable sampling rates and CSV export. Add stationary diagnostics, phone sensors and proprietary research tools.
 2. **Daily-use application.** Replace the initial engineering interface with Home, Live Data, Vehicle, Diagnostics, Recordings, analysis and storage management. Improve recording reliability.
@@ -101,9 +101,9 @@ The investigation covered Hyundai and legacy services, identification, engine bl
 | Faster road test | Belepole to Khidderpore Tram Depot via Second Hooghly Bridge and Khidderpore flyover. Mostly free-flowing traffic, climbs and descents, fifth gear followed by fourth when sluggish, reversing and parking at the end. AC off, blower on speed one after departure, mixed beams, slightly harder cranking. Fan state unobserved |
 | Parked communication tests | Grouping, expected replies, addressing, timing, scheduling and extended surveys. All 80 tested RPM/speed/MAP triples completed. Both six-PID trials timed out |
 
-## Shared acquisition architecture
+## Ordinary acquisition and shared transport
 
-Use native Android, Kotlin, Jetpack Compose, a foreground recording service and local storage. Keep normal operation offline. A single connection manager owns communication. Protocol handling and identity feed capability discovery and the measurement catalogue. One adaptive scheduler acquires samples and one processor supplies Dashboard, Live Data and the recorder. Recordings and Diagnostics use the same local evidence.
+Use native Android, Kotlin, Jetpack Compose, a foreground recording service and local storage. Keep normal operation offline. A single connection manager owns communication. Protocol handling and identity feed capability discovery and the measurement catalogue. One adaptive scheduler acquires samples and one processor supplies Dashboard, Live Data and the recorder. Recordings and Diagnostics use the same local evidence. A live diagnostic operation takes exclusive control and runs its own test schedule.
 
 Opening another screen must preserve the active recording and avoid starting a second polling loop. Widgets declare their inputs. Deduplicate shared dependencies and update priorities when layouts, selections or graphs change. Removing a widget must preserve essential background logging. Smooth needles during rendering only. Never add interpolated samples to recordings.
 
@@ -163,7 +163,7 @@ For tank calibration, fill consistently, note the odometer, log every journey un
 
 The Eon instrument cluster inspired the request for up/down chevrons beside the gear. Estimate gear from calibrated RPM/speed ratios. Shift advice remains deferred until independently validated.
 
-**Live Data** combines monitoring and logging. Support pinning, custom ordering, selected readings, graphs, current/minimum/maximum/average values, freshness and recording state. Give visible and selected measurements priority. Preserve a single acquisition session across screen changes.
+**Live Data** under Revision 5 uses ordered rows with inline trends and expanded details on tap. Users can choose measurements and restore the default order. Hide empty categories by default. Explicitly included missing measurements show Unavailable. Visible rows drive ordinary demand. Preserve the recording across ordinary screen changes.
 
 ## Recording and export
 
@@ -184,9 +184,9 @@ Use the primary CSV name as a session identifier. Associate vehicle, ECU and ada
 
 ## Consolidated diagnostics
 
-Follow the [Phase 4F implementation plan](PHASE_4F_IMPLEMENTATION_PLAN.md) for the expanded scope. It adds reviewed offline definition updates, evidence across independent drives, personal approval for every new dashboard measurement and mixed-workload polling optimization. Approved sources can fill compatible widgets without moving tiles. The 65% estimate above describes the earlier consolidation audit only. The expanded plan is pending implementation.
+The [Phase 4F plan](PHASE_4F_IMPLEMENTATION_PLAN.md) describes the earlier scope. See [Alpha 30 navigation](alpha-30/DIAGNOSTICS_UI.md) for the new proposal. The following audit and percentage estimates refer to earlier builds.
 
-The desired landing screen offers Quick fault scan, New diagnostic session, Vehicle capabilities, Previous sessions and Advanced tools. Advanced tools include adapter benchmarks, manufacturer diagnostics, experimental measurements, recording with markers and raw response inspection.
+The earlier proposal grouped Quick fault scan, New diagnostic session, Vehicle capabilities, Previous sessions and Advanced tools.
 
 The six-step workflow below is the **target**. Each step should use previous evidence and tell the driver what is still needed.
 
@@ -195,13 +195,13 @@ The six-step workflow below is the **target**. Each step should use previous evi
 | 1. Identification | Identify vehicle, ECU, calibration, protocol, adapter and firmware. Look up existing evidence |
 | 2. Capability discovery | Validate advertised readings, check applicable definitions, optionally test additional candidates and polling strategies, and save results locally |
 | 3. Before drive | Read stored, pending and permanent faults, MIL, readiness, freeze frames, monitor results, engine and electrical conditions, plus applicable additional measurements and optional stationary assessments |
-| 4. Drive | Keep the normal dashboard available. Record adaptively with selected diagnostic readings, optional experimental capture, reliable events, markers, interruptions and enabled phone sensors |
+| 4. Drive | Use exclusive diagnostic capture, test-specific references and timing, a text-only running view, explicit markers and interruption reporting |
 | 5. After drive | Repeat comparable measurements. Identify new and disappeared faults, readiness changes and final engine and electrical conditions. Keep missing responses distinct from zero codes |
 | 6. Report | Combine identity, support, polling performance, faults, before/after changes, trip statistics, reliability, events and coverage. Separate experimental findings and unavailable evidence. Update local capability knowledge |
 
 **Discovery frequency.** Verify identity quickly on each connection. Refresh full standard capabilities on first use or relevant changes. Recommend polling verification for a new pairing. Run full manufacturer and extended research surveys only on explicit request. A lightweight support-map check can help prevent accidental reuse of incompatible settings.
 
-**Current implementation.** Diagnostics already contains Before drive, Record drive and After drive, plus standalone Fault scan, Scanner tools and ECU research. Recordings links the three steps and exports them together. Without verified identity, keep the same connection throughout. Stationary scans require a usable speed reading. The before scan can verify extra PIDs for drive capture. Automatic events include possible stalls, restarts, low idle, RPM recovery, voltage dips and scanner gaps. Accessory inferences remain experimental.
+**Earlier 4F implementation.** Diagnostics already contains Before drive, Record drive and After drive, plus standalone Fault scan, Scanner tools and ECU research. Recordings links the three steps and exports them together. Without verified identity, keep the same connection throughout. Stationary scans require a usable speed reading. The before scan can verify extra PIDs for drive capture. Automatic events include possible stalls, restarts, low idle, RPM recovery, voltage dips and scanner gaps. Accessory inferences remain experimental.
 
 **Remaining gaps from the 4F audit.** Standard discovery repeats on connection. Polling tests are largely manual. Capabilities and previous sessions are in different screens. Additional diagnostic PID selection is limited. Hyundai comparison currently uses individual requests. Automatic comparison covers 03, 07, 0A, 0101, 0142 and ATRV. Expand comparison to operating conditions and additional measurements. Explicitly classify changed faults and produce a consolidated report with export. The existing ZIP collects files but does not provide that report.
 
@@ -211,7 +211,9 @@ Keep every implemented capability open in the demo. No payments, subscription sy
 
 Continue from the existing repository. Keep verification proportionate to the change. Prefer focused checks, replay of actual recordings, APK builds and real-device trials. Avoid extensive test infrastructure or a simulator unless a concrete need arises. Commit, push and supply installable builds when requested. Preserve old recording compatibility and avoid parallel application versions.
 
-### Priorities for the next development sessions
+### Field validation backlog
+
+For the current development sequence follow the [roadmap](ROADMAP.md).
 
 1. Verify [Phase 4E acquisition](../README.md#phase-4e--reliable-acquisition) on the Realme. Exercise Bluetooth loss, adapter removal, ignition cycles, background and screen-off capture, Android process termination and partial-file recovery. Check for duplicate loops, corrupted logs and invented samples.
 2. Validate sustained adaptive performance. Reuse pairing evidence safely and measure gaps during mixed recording.

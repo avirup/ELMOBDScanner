@@ -1,0 +1,16 @@
+# Known gaps and verification queue
+
+Audited against Alpha 29. Priorities indicate sequencing. Each row distinguishes a code observation from a pending trial.
+
+| Priority | Observation | Next check or change |
+|---|---|---|
+| High | AdapterLink.beginCapture still shares ordinary sensor preferences with diagnostic drives. CaptureExecution reuses trip loops. | 30B–C. Trace every request and sensor against the selected test. Verify no persistent settings leak. |
+| High | OperationDispatcher has early returns for unavailable or busy operations. Some requests can end without actionable feedback. | 30B. Surface a specific denial for duplicate start, pending capture and missing prerequisites. |
+| High | Scanner restoration, process death, rapid Stop and unplug during capture require hardware verification. | Test screen-off on Android 13. Check one final file, no duplicated sample, explicit interruption and a clean next connection. |
+| High | Pairing.identify needs strong, consistent identity for persistent reuse. A model or CAN address alone is ambiguous. | 30E. Trial missing VIN, multiple responders, replacement adapter and changed calibration. Keep weak evidence separate. |
+| Medium | DiagnosticWorkspace mixes string routes, repeated benchmark entry points and cycle state with AdapterLink actions. | 30G. Trace every old entry to a single destination and test Back and cancellation. |
+| Medium | CapturePipeline checks imported alternatives for suspension. A review decision alone does not establish ordinary widget substitution. | Verify the entire source path before claiming display. Revisit in the ordinary eligibility phase. |
+| Medium | AdapterLink.scan waits for discovery. The diagnostics-disabled path skips pairing persistence and passes an empty address for identification. | Build both variants and confirm basic operation independently. Progressive ordinary discovery belongs to a later phase. |
+| Medium | Preview and recording construct separate schedules. Alpha 29 still has older Live Data controls. | Follow [roadmap](ROADMAP.md). Keep this work outside the diagnostic extraction. |
+
+Update each resolved item with its change and verification evidence. [Acceptance checks](alpha-30/ACCEPTANCE_CRITERIA.md) are planned checks.

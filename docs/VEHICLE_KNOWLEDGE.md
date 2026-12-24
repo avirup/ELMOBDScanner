@@ -2,7 +2,7 @@
 
 In **Diagnostics → Vehicle knowledge**, import [the Eon example](eon-research.json) from Android Files. Review the source, licence, target, changes, scaling and confidence. Select **Install and enable**. Reconnect from Home if Files disconnected Bluetooth. Confirm the selected package under Vehicle knowledge. Archived versions can be restored, disabled or saved as their original JSON.
 
-On the Eon, enable **Compare Hyundai readings during trips** in **ECU research** and preserve raw responses in recording settings. Record a trip or run an existing parked engine test. The package reads matching responses already requested by the test. It cannot add a command, change timing or request access to another module. A package for a request absent from the test produces no samples. A regular drive without research traffic keeps its existing schedule.
+In Alpha 29, open **Diagnostics → ECU research**, select **Compare Hyundai readings on diagnostic drives** on a matched Eon and choose **Record research drive**. Preserve raw responses. A compatible parked engine test also works. The package reads matching responses already requested by the test. It cannot add a command, change timing or request access to another module. A package for a request absent from the test produces no samples. A regular drive without research traffic keeps its existing schedule.
 
 ## Writing a package
 
@@ -37,7 +37,7 @@ Replay reads the app's local recording history. Preserve the originals. Legacy f
 
 The initial threshold is two development drives and a separate validation drive on the same identified vehicle. Each must be complete, exceed 5 km/h and contain at least three aligned comparisons and a requested condition. Together they must cover all requested conditions, show variation and have no outstanding contradictions. Sample counts alone cannot verify physical meaning. Review unexpected differences against the original time series and adjust the experiment or version the interpretation when warranted.
 
-Only a matching enabled package with a current local approval can fill a compatible standard channel during a comparison drive. The original standard measurement has priority. An approved alternative expires at the earlier of the standard expiry and the imported freshness window. Contradictions suspend the source. No dashboard layout changes, extra ECU requests or background uploads are made.
+**Display target.** A matching approved alternative may eventually fill a compatible channel while fresh and consistent. In Alpha 29, CapturePipeline checks alternatives for suspension. Approval alone does not demonstrate ordinary dashboard substitution. Diagnostic drives remain text-only.
 
 ### Sharing limits
 

@@ -1,5 +1,7 @@
 # Hyundai Eon experimental engine diagnostics
 
+Historical test notes. For Alpha 29 use [current launch instructions](../README.md) and the [field evidence](EON_BLOCKS_AND_POLLING.md). Earlier profile and comparison controls below apply to their original builds.
+
 The December 19 capture identifies calibration `GSHA-CI48FS04500`, CVN `4169623C`, protocol A6, engine reply 7E8. Its 23 advertised Mode 01 parameters remain the baseline. No Eon-specific factory byte map was located. The 139 engine candidate fields overlap across layouts and include reference values. Five of the 30 blocks returned positive replies on this car. Most field meanings remain unconfirmed.
 
 ## Alpha 11 · Eon comparison recording

@@ -1,5 +1,7 @@
 # Phase 4F — Adaptive diagnostics and updatable vehicle knowledge
 
+Historical plan. Follow [Alpha 30](alpha-30/README.md) for current diagnostic scope and [Revision 5](CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md) for ordinary operation.
+
 **Implementation plan · 21 December 2026 · Baseline 6113a2d**
 
 An ordinary drive must work offline with an unfamiliar vehicle and a low-cost adapter. Advanced diagnostics should improve future drives by collecting evidence across recordings, testing communication strategies and importing reviewed measurement definitions without reinstalling the app.

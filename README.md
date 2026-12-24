@@ -1,6 +1,8 @@
 # ELMOBDScanner
 
-Start with the [project context and stabilization roadmap](docs/PROJECT_CONTEXT.md) for product goals, field evidence, design decisions and outstanding work.
+Start with [development status](docs/DEVELOPMENT_STATUS.md), [project context](docs/PROJECT_CONTEXT.md) and the [requirements index](docs/REQUIREMENTS.md). See [repository guidance](AGENTS.md) for handoffs and the [Alpha 30 plan](docs/alpha-30/README.md) for independent Diagnostics.
+
+**Alpha 29** — Start a standalone diagnostic drive in **Diagnostics → ECU research → Record research drive**. Start a guided drive from Diagnostics after Before drive. Both use a dedicated text view. Ordinary Record and auto-start ignore research selections. Earlier release notes below describe their respective builds.
 
 See the [Phase 4F implementation plan](docs/PHASE_4F_IMPLEMENTATION_PLAN.md) for updatable vehicle definitions, multi-drive validation, dashboard approvals and polling optimization.
 
@@ -16,7 +18,7 @@ Open **Diagnostics → Research review** to select recordings, replay a versione
 
 **Targeted experiments** requires the matching Eon engine calibration. Pick one or more existing engine blocks and optional standard references. Start with 2101 alone and automatic references for a comparable five-signal workload. Individual controls, grouped responses and block time are reported separately. Setup and restore are charged once to the block comparison. Other blocks are research observations only. The benchmark keeps raw replies. In the CSV, each trial ID links the before, block and after stages. The larger of the two reference time differences must be within one second for a synchronized set. A parked trial's critical gaps reflect the chosen workload.
 
-For drives, enable comparison under **Diagnostics → ECU research**. The selection lasts until app restart. Leave raw retention enabled for block and pair files. Standard reads use independent groups of up to three PIDs with fallback under the physical engine address. The scheduler rotates references, budgets time for blocks using measured latency and critical freshness, backs off failures and retires a block after three consecutive unusable responses for that connection. On a slow adapter, a block may receive no slots. No imported package can request extra traffic.
+For comparison drives in Alpha 29, select **Compare Hyundai readings on diagnostic drives** in **Diagnostics → ECU research** and choose **Record research drive**. Leave raw retention enabled for replay. Standard reads use independent groups of up to three PIDs with fallback under the physical engine address. The scheduler rotates references, budgets time for blocks using measured latency and critical freshness, backs off failures and retires a block after three consecutive unusable responses for that connection. On a slow adapter, a block may receive no slots. No imported package can request extra traffic.
 
 Drive exports include a performance summary. The valid PID rate counts standard values once per successful wire request, excluding secondary fields. Critical deadlines use background catalogue targets. Drive reference skew uses the nearest preceding selected reference. The parked test uses the widest separation across both reference sets. Timing checks do not validate a field's physical meaning.
 
@@ -97,7 +99,7 @@ The versioned catalogue keeps stable measurement IDs separate from the wire comm
 
 1. Connect from Home and select **Diagnostics → Before drive**. Stay parked outdoors with the parking brake set. The scan reads adapter and vehicle information, codes, readiness, supported freeze frames, monitors and advertised Mode 01 readings. It checks for one zero-speed reply at the start, after each six requests and at the end. A stopped or interrupted scan cannot replace a completed baseline.
 2. Optionally check unadvertised Mode 01 parameters through hexadecimal 64 during the baseline. The report separates decoded, unscaled and missing replies. Eligible additional readings require two decoded replies from the same CAN ECU as speed. These remain diagnostic data. The optional parked optimizer manages the adapter and vehicle polling plan independently.
-3. Choose **Record drive** from Diagnostics while parked. The normal Live data controls take over. Additional readings rotate one at a time at least three seconds apart. A failed extra reading drops out for the rest of that connection’s drive schedule. Ordinary Dashboard and Live data recordings stay independent.
+3. Choose **Record drive** from Diagnostics while parked. Alpha 29 keeps the running test in Diagnostics. Additional readings rotate one at a time at least three seconds apart. A failed extra reading drops out for the rest of that connection’s drive schedule. Ordinary Dashboard and Live data recordings stay independent.
 4. Stop and save when parked, then select **Diagnostics → After drive**. Review stored, pending and permanent codes, readiness and voltage side by side by ECU. A missing reading means unavailable. The after-drive report includes the linked filenames. **Export diagnostic drive** opens the shared file selector. A full ZIP can include VIN, location and motion logs.
 
 The active sequence uses the optimizer’s local pairing key. Without a verified key keep the same connection throughout. A new completed baseline replaces the active links. Unlinking retains individual recordings. Launching with Diagnostics disabled hides the workflow and uses default polling.
