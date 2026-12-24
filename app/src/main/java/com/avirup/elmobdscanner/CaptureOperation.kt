@@ -3,7 +3,7 @@ package com.avirup.elmobdscanner
 import java.io.IOException
 
 // Titles and file suffixes are presentation/compatibility details, never dispatch keys.
-internal sealed class CaptureOperation(val title: String, val suffix: String = "Driving") {
+internal sealed class CaptureOperation(override val title: String, val suffix: String = "Driving") : OperationRequest {
     data object Trip : CaptureOperation("Live data")
     data object Phone : CaptureOperation("Phone recording")
     class Guided(val mode: DriveMode) : CaptureOperation("Diagnostic drive")
@@ -24,9 +24,8 @@ internal sealed class CaptureOperation(val title: String, val suffix: String = "
     data object Verify : Trial("Verify polling", "verification")
     class Research(val plan: ResearchPlan) : Trial("Research benchmark", "research")
 
-    val diagnostic get() = this != Trip && this != Phone
+    override val diagnostic get() = this != Trip && this != Phone
     val background get() = this !is Trial && this !is Snapshot && this !is Manufacturer && this !is Marked
-    val screen get() = if (diagnostic) "Diagnostics" else "Live data"
     val label get() = when (this) {
         is Manufacturer -> condition
         is Marked -> condition

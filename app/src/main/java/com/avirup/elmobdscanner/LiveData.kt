@@ -192,7 +192,7 @@ internal fun LiveData(link: AdapterLink, home: () -> Unit, recordings: () -> Uni
         } else if (link.lastSession.isNotBlank()) {
             Text(link.lastSession, color = colors.primary, style = type.bodySmall)
             if (BuildConfig.DIAGNOSTICS && panel.isEmpty() && link.taskTitle == "Diagnostic drive" &&
-                link.cycle?.let { it.drive.isNotEmpty() && !it.complete } == true) {
+                link.diagnostics.cycle?.let { it.drive.isNotEmpty() && !it.complete } == true) {
                 TextButton(onClick = diagnostics) { Text("Continue to after-drive scan") }
             }
         }
@@ -424,7 +424,7 @@ internal fun RawReplies(window: LiveWindow, modifier: Modifier) {
 
 @Composable
 internal fun FullCaptureSetting(link: AdapterLink, enabled: Boolean) {
-    ToggleRow("Full Hyundai capture",link.fullHyundai,enabled,link::setFullCapture)
-    if (link.fullHyundai) Text("Eon only · raw replies on. Start while parked. Wait for 8/8 recent and the two blank probes. If identity fails, only standard OBD is recorded.",
+    ToggleRow("Full Hyundai capture",link.diagnostics.fullHyundai,enabled,link.diagnostics::setFullCapture)
+    if (link.diagnostics.fullHyundai) Text("Eon only · raw replies on. Start while parked. Wait for 8/8 recent and the two blank probes. If identity fails, only standard OBD is recorded.",
         style=MaterialTheme.typography.bodySmall)
 }

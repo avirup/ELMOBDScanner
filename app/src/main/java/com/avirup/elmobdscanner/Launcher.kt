@@ -47,7 +47,7 @@ private fun connection(link: AdapterLink, access: () -> Unit, settings: () -> Un
         recording || pendingStart -> Panel(if (ecuResponding) "Connected" else "ECU silent", if (stopping) "Saving…" else taskTitle, "View", run = choose)
         reply.isBlank() -> Panel("Connecting", name, "Cancel", true) { disconnect() }
         scanning -> Panel("Scanner linked", "Checking ECU…", "Cancel", true) { disconnect() }
-        !ecuResponding -> Panel("Scanner linked", "ECU not responding", "Retry ECU", run = ::scan)
+        !ecuResponding -> Panel("Scanner linked", "ECU not responding", "Retry ECU", run = ::retryDiscovery)
         else -> Panel("Connected", when (engineRunning) {
             true -> "Engine running"
             false -> "Engine stopped"
@@ -185,14 +185,14 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
     val launch: (Destination) -> Unit = {
         when {
             it == Destination.Recordings -> recordings()
-            link.diagnosticActive -> screen = "Diagnostics"
+            link.diagnostics.active -> screen = "Diagnostics"
             it == Destination.Dashboard && (!link.recording || link.liveSession) && !link.pendingStart -> screen = "Dashboard"
             link.recording || link.pendingStart -> screen = link.taskScreen
             else -> screen = it.title
         }
     }
-    LaunchedEffect(link.diagnosticActive, screen) {
-        if (link.diagnosticActive && screen != "Diagnostics" && screen != "Recordings") screen = "Diagnostics"
+    LaunchedEffect(link.diagnostics.active, screen) {
+        if (link.diagnostics.active && screen != "Diagnostics" && screen != "Recordings") screen = "Diagnostics"
     }
     key(screen) {
         if (screen == "Dashboard") {
