@@ -1,6 +1,5 @@
 package com.avirup.elmobdscanner
 
-import java.io.IOException
 import java.security.MessageDigest
 
 // Key changes with the actual adapter, firmware, vehicle, ECU, bus or support map.
@@ -95,7 +94,6 @@ internal class TuneSession(val pair: Pairing, initial: Tune?, private val persis
     val memory = PollMemory()
     @Volatile var tune = initial
         private set
-    private var applied = Strategy.Standard
     fun save(value: Tune?) {
         tune = value
         persist(value)
@@ -110,23 +108,6 @@ internal class TuneSession(val pair: Pairing, initial: Tune?, private val persis
         } else if (old != null && old.strategy != Strategy.Standard) {
             // A single failing under a timing/addressing override warrants a reset.
             save(null)
-        }
-    }
-    // The single socket owner changes mode before handing the link to another task.
-    fun configure(active: Boolean, send: (String)->String) {
-        val wanted = if (active) tune?.strategy ?: Strategy.Standard else Strategy.Standard
-        if (wanted==applied) return
-        fun reset() {
-            for (cmd in applied.reset()) if (!send(cmd).trim().equals("OK",true))
-                throw IOException("Adapter restore failed. Reconnect.")
-            applied = Strategy.Standard
-        }
-        reset()
-        applied = wanted
-        for (cmd in wanted.setup(pair.ecu)) if (!send(cmd).trim().equals("OK",true)) {
-            save(null)
-            reset()
-            throw IOException("Adapter rejected saved settings. Reconnect for defaults.")
         }
     }
 }

@@ -1,12 +1,8 @@
 package com.avirup.elmobdscanner
 
 import java.io.File
-import java.io.IOException
 import java.io.RandomAccessFile
 import java.time.Instant
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 
 // UTC is anchored once. Android elapsed realtime includes suspend and is also
 // the timestamp domain of sensor events and location fixes.
@@ -21,45 +17,6 @@ internal class SampleTimes {
         if (ns <= (last[channel] ?: -1L)) return false
         last[channel] = ns
         return true
-    }
-}
-
-internal data class Prompt(val raw: String, val receivedMs: Long)
-
-// One slot per physical socket. Unsolicited prompts cannot be queued as future
-// samples. After a timeout only a fresh connection can issue another request.
-internal class PromptSlot {
-    private var pending: CompletableFuture<Prompt?>? = null
-    private var closed = false
-
-    @Synchronized private fun reserve(): CompletableFuture<Prompt?> {
-        if (closed || pending != null) throw IOException("Scanner unavailable or busy")
-        return CompletableFuture<Prompt?>().also { pending = it }
-    }
-
-    @Synchronized fun receive(raw: String, ms: Long) {
-        val slot = pending ?: return
-        if (raw.isBlank()) return
-        pending = null
-        slot.complete(Prompt(raw, ms))
-    }
-
-    @Synchronized fun close() {
-        closed = true
-        pending?.complete(null)
-        pending = null
-    }
-
-    fun exchange(seconds: Long, send: () -> Unit): Prompt {
-        val slot = reserve()
-        try {
-            send()
-            return slot.get(seconds, TimeUnit.SECONDS) ?: throw IOException("Scanner disconnected")
-        } catch (e: TimeoutException) {
-            throw IOException("Scanner prompt timed out", e)
-        } finally {
-            if (!slot.isDone) close()
-        }
     }
 }
 

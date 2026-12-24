@@ -3,7 +3,6 @@ package com.avirup.elmobdscanner
 import android.Manifest
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -20,18 +19,15 @@ import java.io.File
 import android.net.Uri
 import java.util.concurrent.atomic.AtomicBoolean
 import android.os.SystemClock
-import java.util.concurrent.TimeUnit
 import java.util.UUID
 import kotlin.concurrent.thread
 
 data class PairedAdapter(val label: String, val device: BluetoothDevice)
 
-// The main thread owns the session. Closing the socket cancels blocking RFCOMM I/O.
+// The main thread owns the session. Closing the connection cancels blocking RFCOMM I/O.
 class AdapterLink(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
-    private var deadline: Runnable? = null
-    private val spp = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-    private var socket: BluetoothSocket? = null
+    private var connection: ScannerConnection? = null
     var devices by mutableStateOf(emptyList<PairedAdapter>())
         private set
     var selected by mutableStateOf<PairedAdapter?>(null)
@@ -59,20 +55,17 @@ class AdapterLink(private val context: Context) {
     internal var live by mutableStateOf(emptyMap<String, Transaction>())
         private set
     private var stopRequested = AtomicBoolean()
-    private val reports = File(context.filesDir, "diagnostic-reports")
-    private val logs = File(context.filesDir, "sessions")
-    var sessions by mutableStateOf(logs.list()?.sortedDescending().orEmpty())
-        private set
-    var exportStatus by mutableStateOf("")
-        private set
-    private var prompts = PromptSlot()
+    private val recordings = RecordingRepository(context.applicationContext)
+    private val reports = recordings.reports
+    private val logs = recordings.logs
+    val sessions get() = recordings.sessions
+    val exportStatus get() = recordings.exportStatus
     private val history = context.getSharedPreferences("discovery", Context.MODE_PRIVATE)
     var validCounts by mutableStateOf(emptyMap<String, Int>())
         private set
     var startedAt by mutableLongStateOf(0L)
         private set
-    var scanExportStatus by mutableStateOf("")
-        private set
+    val scanExportStatus get() = recordings.scanExportStatus
     var saved by mutableStateOf(history.getString("last", "").orEmpty()
         .replace("Protocol: AUTO, (A6)", "Protocol: $CAN_6 (A6)"))
         private set
@@ -100,7 +93,7 @@ class AdapterLink(private val context: Context) {
         private set
     internal var cycle by mutableStateOf<DiagnosticCycle?>(null)
         private set
-    internal val sessionStore = SessionStore(context.applicationContext)
+    internal val sessionStore = recordings.sessionStore
     private val store = CapabilityStore(context.applicationContext)
     private var storageError by mutableStateOf(false)
     private var evidence by mutableStateOf(emptyMap<String,Evidence>())
@@ -188,49 +181,28 @@ class AdapterLink(private val context: Context) {
             }
         }
     }
-    private data class Transport(val link: BluetoothSocket, val queue: PromptSlot,
-                                 val commands: List<String>, val session: TuneSession?,
-                                 val memory: PollMemory = session?.memory ?: PollMemory()) {
+    // Acquisition context is independent of connection ownership.
+    private data class Acquisition(
+        val lease: ScannerConnection.Lease,
+        val commands: List<String>,
+        val session: TuneSession?,
+        val memory: PollMemory
+    ) {
         fun configure(enabled: Boolean) {
-            session?.configure(enabled) { command ->
-                queue.exchange(4) {
-                    link.outputStream.write("$command\r".toByteArray(Charsets.US_ASCII))
-                }.raw
+            val strategy = if (enabled) session?.tune?.strategy ?: Strategy.Standard else Strategy.Standard
+            try {
+                lease.configure(strategy, session?.pair?.ecu.orEmpty())
+            } catch (e: IOException) {
+                if (strategy != Strategy.Standard) session?.save(null)
+                throw e
             }
         }
     }
-    private var recovery: CompletableFuture<Transport?>? = null
-    var managingFiles by mutableStateOf(false)
-        private set
-
-    private val recoveryIndex = CompletableFuture.runAsync { sessionStore.recover() }
+    private var recovery: CompletableFuture<Acquisition?>? = null
+    val managingFiles get() = recordings.managingFiles
 
     init {
-        history.getString("openLog", null)?.let { name ->
-            managingFiles = true
-            lastSession = "Checking interrupted recording…"
-            val present = name in sessions
-            // Hide the interrupted session until all its files have been checked.
-            sessions = sessions.filterNot { it == name }
-            thread(name = "Trip-recovery") {
-                val repaired = runCatching { recoverRecording(logs,reports,name) }
-                val result = when {
-                    repaired.isFailure -> "Partial recording · recovery failed"
-                    !present -> "Interrupted before the first log was saved"
-                    repaired.getOrThrow() > 0 -> "Interrupted · incomplete CSV tail removed"
-                    else -> "Interrupted · partial log recovered"
-                }
-                val edit = history.edit().remove("openLog").putString("sessionResult",result)
-                if (present) edit.putString("result:$name",result)
-                edit.commit()
-                val files = logs.list()?.sortedDescending().orEmpty()
-                main.post {
-                    lastSession = result
-                    sessions = files
-                    managingFiles = false
-                }
-            }
-        }
+        recordings.recoverInterrupted { lastSession = it }
     }
 
     internal fun serviceFailed() {
@@ -240,23 +212,21 @@ class AdapterLink(private val context: Context) {
     }
 
     internal fun radioOff() {
-        if (!liveSession || phoneOnlySession || socket == null) return
+        if (!liveSession || phoneOnlySession || connection == null) return
         linkFailed("Bluetooth switched off")
     }
 
     private fun dropTransport() {
         tuning = null
-        cancelTimeout()
-        val old = socket
-        socket = null
+        val old = connection
+        connection = null
         scanning = false
         active = false
         engineRunning = null
         ecuResponding = false
         targets = emptyList()
         main.removeCallbacks(heartbeat)
-        prompts.close()
-        runCatching { old?.close() }
+        old?.close()
     }
 
     private fun linkFailed(reason: String) {
@@ -270,11 +240,11 @@ class AdapterLink(private val context: Context) {
     }
 
     // The writer waits off the UI thread. The normal connect/scan path owns the
-    // socket until fresh discovery succeeds. No second polling loop is started.
-    private fun recover(stop: AtomicBoolean): Transport? {
+    // connection until fresh discovery succeeds. No second polling loop is started.
+    private fun recover(stop: AtomicBoolean): Acquisition? {
         val until = SystemClock.elapsedRealtime() + 60_000L
         for (delay in listOf(1000L, 3000L, 6000L, 10000L)) {
-            val attempt = CompletableFuture<Transport?>()
+            val attempt = CompletableFuture<Acquisition?>()
             main.post {
                 if (stopRequested !== stop || stop.get()) return@post
                 reconnecting = true
@@ -286,7 +256,7 @@ class AdapterLink(private val context: Context) {
                 main.postDelayed({
                     if (recovery !== attempt || stop.get() || SystemClock.elapsedRealtime() >= until) return@postDelayed
                     connect()
-                    if (socket == null) attempt.complete(null)
+                    if (connection == null) attempt.complete(null)
                 }, delay)
             }
             while (!stop.get() && SystemClock.elapsedRealtime() < until && !attempt.isDone) Thread.sleep(100)
@@ -304,17 +274,7 @@ class AdapterLink(private val context: Context) {
         return null
     }
 
-    fun exportScan(destination: Uri) {
-        val contents = saved
-        scanExportStatus = "Saving discovery report…"
-        thread(name = "Scan-export") {
-            val result = runCatching {
-                val output = context.contentResolver.openOutputStream(destination) ?: throw IOException()
-                output.bufferedWriter().use { it.write(contents) }
-            }
-            main.post { scanExportStatus = if (result.isSuccess) "Report exported" else "Report export failed" }
-        }
-    }
+    fun exportScan(destination: Uri) = recordings.exportScan(saved, destination)
 
     var bluetoothAvailable by mutableStateOf(true)
         private set
@@ -381,14 +341,14 @@ class AdapterLink(private val context: Context) {
     }
 
     fun connect() {
-        if (liveSession && recovery == null) return
+        if (liveSession && (recovery == null || stopRequested.get())) return
         if (!liveSession) { autoArmed = true; runningSamples = 0 }
         val device = selected?.device ?: return
         if (active) return
         failure = null
         reply = ""
         val link = try {
-            device.createRfcommSocketToServiceRecord(spp)
+            ScannerConnection(device, recovering = recovery != null)
         } catch (_: SecurityException) {
             refresh()
             return
@@ -397,84 +357,45 @@ class AdapterLink(private val context: Context) {
             failure = status
             return
         }
-        socket = link
+        connection = link
         targets = emptyList()
         live = emptyMap()
         report = ""
         transcript = ""
-        val responses = PromptSlot()
-        prompts = responses
         active = true
         status = "Connecting via Bluetooth Classic…"
-        timeout(15_000, "Connection timed out. Check power and close other scanner apps.")
-        thread(name = "ELM-SPP") {
-            var failure = "SPP connection failed. Check pairing and close other scanner apps."
-            try {
-                link.connect()
-                main.post {
-                    if (socket === link) {
-                        status = "Connected · Waiting for ATI…"
-                        timeout(5_000, "Connected but no ATI prompt. Reconnect to retry.")
-                    }
-                }
-                failure = "Bluetooth opened but ATI failed. Check the adapter."
-                val input = link.inputStream.buffered()
-                link.outputStream.apply {
-                    write("ATI\r".toByteArray(Charsets.US_ASCII))
-                    flush()
-                }
-                val response = StringBuilder()
-                while (true) {
-                    val byte = input.read()
-                    if (byte < 0 || response.length >= 1024) throw IOException()
-                    if (byte == '>'.code) break
-                    response.append(byte.toChar())
-                }
-                val lines = response.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                val identity = lines.filterNot { it.equals("ATI", ignoreCase = true) }
-                main.post {
-                    if (socket === link) {
-                        cancelTimeout()
-                        reply = lines.joinToString("\n") + "\n>"
-                        status = if (identity.isEmpty() || identity.any {
-                            it.uppercase() in setOf("?", "ERROR", "NO DATA", "STOPPED", "OK")
-                        }) "Connected · Identity unavailable" else "Connected · ATI received"
-                        scan()
-                    }
-                }
-                failure = "Bluetooth connection lost."
-                // Keep a single reader so disconnects are observed even between scans.
-                response.clear()
-                while (true) {
-                    val byte = input.read()
-                    if (byte < 0 || response.length >= 8192) throw IOException()
-                    if (byte == '>'.code) {
-                        responses.receive(response.toString(), SystemClock.elapsedRealtime())
-                        response.clear()
-                    } else response.append(byte.toChar())
-                }
-            } catch (_: IOException) {
-                // Use the current operation's message below.
-            } catch (_: SecurityException) {
-                failure = "Bluetooth access lost. Check Nearby devices permission."
-            } finally {
-                main.post { if (socket === link) linkFailed(failure) }
-            }
+        fun current(action: () -> Unit) {
+            main.post { if (connection === link) action() }
         }
+        link.open(
+            connected = { current { status = "Connected · Waiting for ATI…" } },
+            identified = { response ->
+                val lines = response.raw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                val identity = lines.filterNot { it.equals("ATI", ignoreCase = true) }
+                current {
+                    reply = lines.joinToString("\n") + "\n>"
+                    status = if (identity.isEmpty() || identity.any {
+                        it.uppercase() in setOf("?", "ERROR", "NO DATA", "STOPPED", "OK")
+                    }) "Connected · Identity unavailable" else "Connected · ATI received"
+                    scan()
+                }
+            },
+            failed = { reason -> current { linkFailed(reason) } }
+        )
     }
 
     fun scan() {
-        val link = socket ?: return
+        val link = connection ?: return
         if (reply.isBlank() || scanning || (recording && recovery == null) || pollBusy) return
+        val lease = link.acquire(ScannerOwner.DISCOVERY) ?: return
         main.removeCallbacks(heartbeat)
         ecuResponding = false
         engineRunning = null
         missingRpm = 0
         protocol = ""
         targets = emptyList()
-        scanExportStatus = ""
+        recordings.clearScanExportStatus()
         live = emptyMap()
-        val responses = prompts
         tuning = null
         val address = selected?.device?.address.orEmpty()
         scanning = true
@@ -483,7 +404,7 @@ class AdapterLink(private val context: Context) {
         thread(name = "ELM-discovery") {
             val log = StringBuilder()
             fun update(action: () -> Unit) {
-                main.post { if (socket === link) action() }
+                main.post { if (connection === link) action() }
             }
             try {
                 val advertised = linkedSetOf<Int>()
@@ -491,16 +412,10 @@ class AdapterLink(private val context: Context) {
                 var firmware = ""
                 var bus = ""
                 fun exchange(command: String, privateId: Boolean = false): String {
-                    val seconds = if (command == "0100") 35L else 10L
-                    update {
-                        status = "Reading $command…"
-                        timeout(seconds * 1000 + 1000, "$command timed out. Reconnect to retry.")
-                    }
-                    val start = SystemClock.elapsedRealtime()
-                    val raw = responses.exchange(seconds) {
-                        link.outputStream.write("$command\r".toByteArray(Charsets.US_ASCII))
-                    }.raw
-                    val elapsed = SystemClock.elapsedRealtime() - start
+                    update { status = "Reading $command…" }
+                    val response = lease.exchange(command, if (command == "0100") 35_000 else 10_000)
+                    val raw = response.raw
+                    val elapsed = response.latencyMs
                     if (privateId) return raw
                     when (command) {
                         "ATI" -> firmware = raw
@@ -515,7 +430,7 @@ class AdapterLink(private val context: Context) {
                 val summary = discover(advertised) { exchange(it) }
                 val ids = advertised.map { id -> "01"+hex(id) }.toSet()
                 val pair = Pairing.identify(if (BuildConfig.DIAGNOSTICS) address else "",firmware,bus,maps) { exchange(it,true) }
-                update { cancelTimeout() }
+                lease.release()
                 var failed = false
                 val prior = if (pair != null && BuildConfig.DIAGNOSTICS) runCatching {
                     store.connect(pair,ids)
@@ -543,7 +458,6 @@ class AdapterLink(private val context: Context) {
                     cycle = session?.pair?.key?.let { key ->
                         DiagnosticCycle.restore(history.getString("cycle-$key", null), sessions)
                     }
-                    cancelTimeout()
                     scanning = false
                     status = "Connected · Discovery finished"
                     report = summary
@@ -554,11 +468,13 @@ class AdapterLink(private val context: Context) {
                         resetPreview()
                         saved = "${java.util.Date()} · ${selected?.label}\n$summary\n\n$transcript"
                         history.edit().putString("last", saved).apply()
-                        scanExportStatus = ""
+                        recordings.clearScanExportStatus()
                     } else status = "No support map · Previous saved report retained"
                     recovery?.let { attempt ->
                         if (targets.isEmpty()) attempt.complete(null)
-                        else attempt.complete(Transport(link, responses, targets.map { "01" + hex(it) } + "ATRV",session,memory))
+                        else attempt.complete(link.acquire(ScannerOwner.RECORDING)?.let {
+                            Acquisition(it, targets.map { pid -> "01" + hex(pid) } + "ATRV", session, memory)
+                        })
                     }
                 }
             } catch (e: IOException) {
@@ -666,7 +582,7 @@ class AdapterLink(private val context: Context) {
     }
 
     private fun pollOnce() {
-        val link = socket ?: return
+        val link = connection ?: return
         if (scanning || recording || pollBusy || !ecuResponding) return
         val plan = preview
         val start = SystemClock.elapsedRealtime()
@@ -674,29 +590,26 @@ class AdapterLink(private val context: Context) {
             if (12 !in targets) return
             "010C"
         } else plan.next(start) ?: run { main.postDelayed(heartbeat, 250); return }
+        val lease = link.acquire(ScannerOwner.PREVIEW) ?: return
         pollBusy = true
-        val responses = prompts
         val session = tuning
-        val fast = plan!=null && session!=null
-        timeout(16000, "Scanner timed out. Reconnect to try again.")
+        val fast = plan != null && session != null
+        val previewAccess = Acquisition(lease, emptyList(), session, polling)
         reader.execute {
-            val raw = try {
-                Transport(link,responses,emptyList(),session).configure(fast)
-                responses.exchange(5) {
-                    link.outputStream.write("$command\r".toByteArray(Charsets.US_ASCII))
-                }.raw
+            val tx = try {
+                previewAccess.configure(fast)
+                val reply = lease.exchange(command, 5_000)
+                Transaction(command, reply.sentMs, reply.receivedMs, "${reply.raw}>",
+                    if (fast && command.startsWith("01")) decodeCan(command, reply.raw, session!!.pair.ecu, true)
+                    else readings(command, reply.raw))
             } catch (_: IOException) {
                 null
-            } catch (_: SecurityException) {
-                null
+            } finally {
+                lease.release()
             }
-            val tx = raw?.let { Transaction(command, start, SystemClock.elapsedRealtime(),
-                "$it>", if (fast && command.startsWith("01")) decodeCan(command,it,session!!.pair.ecu,true)
-                    else readings(command, it)) }
             main.post {
-                if (socket !== link) return@post
+                if (connection !== link) return@post
                 pollBusy = false
-                cancelTimeout()
                 if (tx == null) {
                     if (fast) session?.failed(command)
                     disconnect("Scanner timed out. Reconnect to try again.")
@@ -807,7 +720,7 @@ class AdapterLink(private val context: Context) {
     fun startRecording() {
         if (vehicleEnabled) return queue("Live data", "Live data") { record(false) }
         if (!hasPhoneInput || scanning || pendingStart || recording || managingFiles) return
-        if (socket != null) disconnect()
+        if (connection != null) disconnect()
         taskScreen = "Live data"
         taskTitle = "Phone recording"
         record(false,phoneOnly=true)
@@ -828,11 +741,17 @@ class AdapterLink(private val context: Context) {
                        candidates: Boolean = false, guided: Boolean = false, verify: Boolean = false, phoneOnly: Boolean = false, research: ResearchPlan? = null) {
         if (!BuildConfig.DIAGNOSTICS && (timed || phase!=null || guided)) return
         if ((phase == "before" || phase == "after" || phase == "faults") && 13 !in targets) return
-        val link = socket
+        val link = connection
         if (!phoneOnly && (link == null || targets.isEmpty())) return
         if (recording || scanning || pollBusy) return
         phoneOnlySession = phoneOnly
         if (timed && 0x0C !in targets) return
+        val phone = !timed && phase == null
+        if (phone && !visible) return
+        val diagnostic = !phone || guided || research != null
+        val lease = if (phoneOnly) null else link?.acquire(
+            if (diagnostic) ScannerOwner.DIAGNOSTICS else ScannerOwner.RECORDING
+        ) ?: return
         val marked = phase == "hyundai-Markers"
         markedTest = marked
         userMarkerCount = 0
@@ -840,9 +759,7 @@ class AdapterLink(private val context: Context) {
         requestCount = 0
         benchmarking = timed
         diagnosing = phase != null
-        val phone = !timed && phase == null
         if (phone) {
-            if (!visible) return
             autoArmed = false
             runningSamples = 0
             quality = ""
@@ -853,6 +770,7 @@ class AdapterLink(private val context: Context) {
                 context.startForegroundService(Intent(serviceIntent).putExtra("token",serviceToken))
             } catch (_: RuntimeException) {
                 liveSession = false
+                lease?.release()
                 lastSession = "Recording could not start. Check app permissions."
                 return
             }
@@ -872,7 +790,6 @@ class AdapterLink(private val context: Context) {
         if (phone) window.startTrip() else window.clear()
         sessionBytes = 0
         phoneStatus = ""
-        val responses = prompts
         val stop = AtomicBoolean()
         stopRequested = stop
         val commands = targets.sortedBy { if (it == 12 || it == 13) 0 else 1 }
@@ -894,7 +811,7 @@ class AdapterLink(private val context: Context) {
             phase != null -> "Reading diagnostics…"
             else -> "Recording trip"
         }
-        exportStatus = ""
+        recordings.clearExportStatus()
         val guard = TripGuard(autoEnd,
             graceMinutes * 60_000L, "010D" in commands)
         val initialSession = tuning.takeUnless { phoneOnly }
@@ -907,8 +824,8 @@ class AdapterLink(private val context: Context) {
         val advertised = advertisedPids
         val scannerInfo = selected?.label.orEmpty() + " · " + protocol
         thread(name = "ELM-live") {
-            lateinit var transport: Transport
-            if (link != null) transport = Transport(link, responses, commands, initialSession,initialMemory)
+            lateinit var transport: Acquisition
+            if (lease != null) transport = Acquisition(lease, commands, initialSession, initialMemory)
             var endReason = "Recording saved"
             var sessionName = ""
             var autoStopped = false
@@ -924,7 +841,7 @@ class AdapterLink(private val context: Context) {
             var additional = if (guided) initialCycle?.additional.orEmpty() else emptyMap()
             var receivedDriveData = false
             fun update(action: () -> Unit) {
-                main.post { if ((phone || socket === link) && stopRequested === stop) action() }
+                main.post { if ((phone || connection === link) && stopRequested === stop) action() }
             }
             val capture = if (full) FullCapture { progress ->
                 update { captureProgress=progress }
@@ -964,7 +881,7 @@ class AdapterLink(private val context: Context) {
                     if (guided) add("Diagnostic drive")
                 }.joinToString(" · ")
                 runCatching {
-                    recoveryIndex.join()
+                    recordings.awaitIndexRecovery()
                     val packages = buildList {
                         if (!phoneOnly) add(Definitions.generic)
                         if (useEon || test != null) add(Definitions.eon)
@@ -1035,23 +952,20 @@ class AdapterLink(private val context: Context) {
                         if (phone || verify) try {
                             transport.configure(fast && !compare || verify)
                         } catch (_: IOException) {
-                            transport.session?.save(null)
                             if (verify) throw IOException("Adapter timing rejected. Reconnect.")
                             update { dropTransport() }
                             throw TransportLost()
                         }
-                        val start = SystemClock.elapsedRealtime()
-                        update {
-                            if (phase != null && !stopping) status = "${run?.stage ?: taskTitle} · $wire"
-                            timeout(12_000, "$wire stalled. Reconnect to retry.")
+                        if (phase != null) update {
+                            if (!stopping) status = "${run?.stage ?: taskTitle} · $wire"
                         }
+                        val attempted = SystemClock.elapsedRealtime()
                         val response = try {
-                            transport.queue.exchange(10) {
-                                transport.link.outputStream.write("$wire\r".toByteArray(Charsets.US_ASCII))
-                            }
+                            transport.lease.exchange(wire, 10_000)
                         } catch (_: IOException) {
                             null
                         }
+                        val start = response?.sentMs ?: attempted
                         val raw = response?.raw
                         val end = response?.receivedMs ?: SystemClock.elapsedRealtime()
                         val fields = if ((verify || research!=null) && raw!=null && wire.startsWith("01"))
@@ -1092,7 +1006,7 @@ class AdapterLink(private val context: Context) {
                             (if (retainRaw) original else original.copy(raw="")).appendTo(writer,"group-failed")
                             attempts++
                             misses++
-                            update { cancelTimeout(); requestCount++ }
+                            update { requestCount++ }
                             if (raw == null) {
                                 if (!compare && !stop.get()) transport.session?.failed(wire)
                                 update { dropTransport() }
@@ -1174,7 +1088,6 @@ class AdapterLink(private val context: Context) {
                             counts?.add(transaction,stage)
                             if (share != null && command !in privateCommands) transaction.appendTo(share, stage)
                             update {
-                                cancelTimeout()
                                 if (index==0) requestCount++
                                 if (!phone && !marked) window.accept(transaction)
                                 if ((phone || marked) && stage != "setup" && stage != "diagnostic-live") {
@@ -1341,10 +1254,11 @@ class AdapterLink(private val context: Context) {
                                 monitor?.gap()
                                 fuel?.gap()
                                 update { dropTransport(); window.clear(); live = emptyMap() }
-                                val next = if (!reconnectEnabled || ++consecutiveGaps > 3 ||
+                                val next = if (diagnostic || !reconnectEnabled || ++consecutiveGaps > 3 ||
                                     initialSession?.pair?.key == null) null else recover(stop)
                                 if (next == null) {
                                     if (!stop.get()) endReason = when {
+                                        diagnostic -> "Diagnostic drive interrupted · partial recording saved"
                                         !reconnectEnabled -> "Partial recording saved · reconnect disabled"
                                         initialSession?.pair?.key == null -> "Partial recording saved · unverified vehicle identity"
                                         else -> "Partial recording saved · scanner unavailable"
@@ -1370,6 +1284,7 @@ class AdapterLink(private val context: Context) {
                         }
                     }
                 }
+                if (!phoneOnly) transport.lease.release()
                 if (phone && performance!=null) runCatching {
                     reports.mkdirs()
                     File(reports,"$prefix.txt").writeText(options + "\n" + performance.report() + capture?.summary().orEmpty())
@@ -1445,7 +1360,7 @@ class AdapterLink(private val context: Context) {
                 runCatching { pairs?.close() }
                 recorder?.close()
                 if (phone && !closed && sessionName.isNotEmpty()) {
-                    runCatching { recoverRecording(logs,reports,sessionName) }
+                    runCatching { recordings.repair(sessionName) }
                         .onFailure { endReason += " · CSV recovery failed" }
                 }
                 if (batch.changed.isNotEmpty() && (scanComplete || timed || closed && (phone || test != null || marked))) {
@@ -1466,7 +1381,7 @@ class AdapterLink(private val context: Context) {
                         }
                     }
                 }
-                val files = logs.list()?.sortedDescending().orEmpty()
+                val files = recordings.listFiles()
                 if (phone && serviceError) endReason = "Recording interrupted · background service stopped"
                 if (sessionName in files) runCatching {
                     sessionStore.finish(sessionName,captureEnd ?: clock.utc(SystemClock.elapsedRealtime()),
@@ -1485,11 +1400,11 @@ class AdapterLink(private val context: Context) {
                     edit.commit()
                 }
                 main.post {
-                    sessions = files
+                    recordings.publishFiles(files)
                     if (phone && stopRequested === stop) {
                         if (guided && closed && receivedDriveData && initialCycle != null &&
-                            sessionName in sessions && socket != null &&
-                            (socket === link || (initialSession?.pair?.key != null &&
+                            sessionName in sessions && connection != null &&
+                            (connection === link || (initialSession?.pair?.key != null &&
                                 initialSession.pair.key == tuning?.pair?.key))) {
                             saveCycle(initialCycle.copy(drive = sessionName))
                         }
@@ -1503,7 +1418,7 @@ class AdapterLink(private val context: Context) {
                         lastSession = endReason
                         context.stopService(serviceIntent)
                         markerLog = null
-                        if (autoStopped || !visible || !closed || socket == null || !ecuResponding) disconnect()
+                        if (autoStopped || !visible || !closed || connection == null || !ecuResponding) disconnect()
                         else resetPreview()
                         status = endReason
                     }
@@ -1524,149 +1439,59 @@ class AdapterLink(private val context: Context) {
         status = "Finishing current request…"
         // Do not allow a blocked adapter write to hold a stopped trip open.
         val owner = stopRequested
+        val current = connection
         main.postDelayed({
-            if (liveSession && stopRequested === owner && stopping && !phoneOnlySession) dropTransport()
+            if (current != null && connection === current && stopRequested === owner && stopping)
+                linkFailed("Scanner request cancelled")
         }, 3000)
     }
 
-    internal fun recordingResult(name: String) = history.getString("result:$name", null)
-
-    internal fun analyse(name: String, settings: TripSettings, done: (String) -> Unit) {
-        if (name !in sessions || !isTrip(name)) return
-        thread(name = "Trip-summary") {
-            val report = try {
-                tripReport(File(logs, name), settings)
-            } catch (_: IOException) {
-                "Could not read this recording."
-            }
-            main.post { done(report) }
-        }
-    }
-
-    internal fun readReport(name: String, raw: Boolean): String {
-        if (name !in sessions) return "File unavailable"
-        val file = if (raw) File(logs, name) else File(reports, name.removeSuffix(".csv") + ".txt")
-        return runCatching {
-            file.bufferedReader().use { reader ->
-                val chars = CharArray(64000)
-                val length = reader.read(chars)
-                if (length <= 0) "Empty file" else String(chars, 0, length) +
-                    if (reader.read() >= 0) "\nPreview limited. Export to view the complete file." else ""
-            }
-        }.getOrDefault("No saved summary. Open the raw CSV for captured replies.")
-    }
-
-    fun canFilter(name: String) = "-hyundai-All" in name && name in sessions && File(reports, name).isFile
-
-    internal fun exportParts(name: String, filtered: Boolean = false): List<File> {
-        if (name !in sessions || (filtered && !canFilter(name))) return emptyList()
-        val base = name.removeSuffix(".csv")
-        return buildList {
-            add(File(if (filtered) reports else logs, name))
-            if (isTrip(name)) {
-                for (kind in listOf("gps", "accel", "gyro")) {
-                    val csv = File(logs, "$base-$kind.csv")
-                    val packed = File(csv.path + ".gz")
-                    if (csv.isFile) add(csv)
-                    else if (csv.isMotionLog() && packed.isFile) add(packed)
-                }
-            }
-            File(reports, "$base.txt").takeIf { it.isFile }?.let { add(it) }
-            for (kind in listOf("events", "blocks", "pairs", if (filtered) "filtered-commands" else "commands"))
-                File(reports, "$base-$kind.csv").takeIf { it.isFile }?.let { add(it) }
-        }
-    }
-
-    internal fun clearExportStatus() {
-        if (!managingFiles) exportStatus = ""
-    }
-
-    internal fun export(files: List<File>, destination: Uri, numericOnly: Boolean = false) {
-        if (files.isEmpty() || managingFiles) return
-        managingFiles = true
-        exportStatus = "Saving…"
-        thread(name = "Recording-export") {
-            val result = runCatching {
-                val output = context.contentResolver.openOutputStream(destination) ?: throw IOException()
-                output.use {
-                    if (numericOnly) writeMeasurements(files.single(), it)
-                    else writeRecordingFiles(files, it)
-                }
-            }
-            main.post {
-                managingFiles = false
-                exportStatus = when {
-                    numericOnly && result.exceptionOrNull() is IllegalArgumentException -> "No numeric standard measurements to export."
-                    result.isFailure -> "Export failed. Try another location."
-                    files.size > 1 -> "Exported ZIP · ${files.size} files"
-                    else -> "Exported ${files.single().exportName.substringAfterLast('.').uppercase()}"
-                }
-            }
-        }
-    }
+    internal fun recordingResult(name: String) = recordings.recordingResult(name)
+    internal fun analyse(name: String, settings: TripSettings, done: (String) -> Unit) =
+        recordings.analyse(name, settings, done)
+    internal fun readReport(name: String, raw: Boolean) = recordings.readReport(name, raw)
+    fun canFilter(name: String) = recordings.canFilter(name)
+    internal fun exportParts(name: String, filtered: Boolean = false) = recordings.exportParts(name, filtered)
+    internal fun clearExportStatus() = recordings.clearExportStatus()
+    internal fun export(files: List<File>, destination: Uri, numericOnly: Boolean = false) =
+        recordings.export(files, destination, numericOnly)
 
     internal fun deleteRecording(name: String, done: (Boolean) -> Unit) {
         deleteRecordings(setOf(name), false) { done(name in it) }
     }
 
     internal fun deleteRecordings(names: Set<String>, motionOnly: Boolean, done: (Set<String>) -> Unit) {
-        if (managingFiles || recording || pendingStart || names.any { it !in sessions || !isRecording(it) }) {
+        if (recording || pendingStart) {
             done(emptySet())
             return
         }
-        managingFiles = true
-        thread(name = "Recording-delete") {
-            val removed = mutableSetOf<String>()
-            val completed = names.filterTo(mutableSetOf()) { name ->
-                runCatching {
-                    val parts = if (motionOnly) exportParts(name).filter { it.isMotionLog() }
-                        else (exportParts(name) + exportParts(name, filtered = true)).distinct()
-                    // Delete the primary last so interrupted operations can be retried.
-                    parts.isNotEmpty() && parts.asReversed().all { file ->
-                        (!file.exists() || file.delete()).also { ok ->
-                            if (ok && file.parentFile == logs) removed.add(file.name)
-                        }
-                    }
-                }.getOrDefault(false)
-            }
-            if (!motionOnly) completed.forEach { runCatching { sessionStore.remove(it) } }
-            main.post {
-                sessions = sessions.filterNot { it in removed }
-                if (cycle?.files?.any { it in removed } == true) saveCycle(null)
-                if (!motionOnly) for (name in completed) {
-                    val edit = history.edit().remove("result:$name")
-                    if (latestSnapshot.lineSequence().first() == name) {
-                        latestSnapshot = ""
-                        edit.remove("standardScan")
-                    }
-                    if (lastDiagnostics.lineSequence().first() == name) {
-                        lastDiagnostics = ""
-                        edit.remove("diagnostics")
-                    }
-                    if (lastBenchmark.lineSequence().first() == name) {
-                        lastBenchmark = ""
-                        edit.remove("benchmark")
-                    }
-                    for (test in Experiment.entries) {
-                        val key = "previous-${test.name}"
-                        if (history.getString("$key-file", null) == name) edit.remove(key).remove("$key-file")
-                    }
-                    edit.apply()
-                }
-                managingFiles = false
-                done(completed)
-            }
+        recordings.deleteRecordings(names, motionOnly) { completed, removed ->
+            if (cycle?.files?.any { it in removed } == true) saveCycle(null)
+            if (!motionOnly) clearDiagnosticReferences(completed)
+            done(completed)
         }
     }
 
-    private fun timeout(ms: Long, message: String) {
-        cancelTimeout()
-        deadline = Runnable { linkFailed(message) }.also { main.postDelayed(it, ms) }
-    }
-
-    private fun cancelTimeout() {
-        deadline?.let { main.removeCallbacks(it) }
-        deadline = null
+    private fun clearDiagnosticReferences(deleted: Set<String>) {
+        if (deleted.isEmpty()) return
+        val edit = history.edit()
+        if (latestSnapshot.lineSequence().first() in deleted) {
+            latestSnapshot = ""
+            edit.remove("standardScan")
+        }
+        if (lastDiagnostics.lineSequence().first() in deleted) {
+            lastDiagnostics = ""
+            edit.remove("diagnostics")
+        }
+        if (lastBenchmark.lineSequence().first() in deleted) {
+            lastBenchmark = ""
+            edit.remove("benchmark")
+        }
+        for (test in Experiment.entries) {
+            val key = "previous-${test.name}"
+            if (history.getString("$key-file", null) in deleted) edit.remove(key).remove("$key-file")
+        }
+        edit.apply()
     }
 
     fun disconnect(message: String = "Disconnected") {
@@ -1675,8 +1500,7 @@ class AdapterLink(private val context: Context) {
             linkFailed(message)
             return
         }
-        cancelTimeout()
-        val old = socket ?: return
+        val old = connection ?: return
         main.removeCallbacks(heartbeat)
         tuning=null
         failure = message.takeUnless { it == "Disconnected" }
@@ -1691,17 +1515,16 @@ class AdapterLink(private val context: Context) {
         markerLog = null
         preview = null
         window.clear()
-        socket = null
+        connection = null
         diagnosing = false
         benchmarking = false
         stopRequested.set(true)
-        prompts.close()
         recording = false
         stopping = false
         targets = emptyList()
         scanning = false
         active = false
         status = message
-        runCatching { old.close() }
+        old.close()
     }
 }
