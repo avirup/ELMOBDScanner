@@ -1,6 +1,6 @@
 # Status, bugs and refactors
 
-This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Implementation status includes 30G.
+This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Implementation status includes 30H1.
 
 See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](TECHNICAL_DECISIONS.md).
 
@@ -8,11 +8,11 @@ See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](T
 
 | Item | State |
 |---|---|
-| Latest code | Alpha 30G on `work`. The app still reports `0.1.0-alpha29`, code 29 |
-| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes, and [T01, T04 and T09](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) for the new Diagnostics screens. The next batch is [30H1](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h1--vehicle-file-format) |
+| Latest code | Alpha 30G on `work`, and 30H1 on `claude/inspiring-noether-2u1fxh`. The app still reports `0.1.0-alpha29`, code 29 |
+| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes, and [T01, T04 and T09](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) for the new Diagnostics screens. Import a [vehicle file](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h1-verification) once on the phone. The next batch is [30H1b](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h1b--finish-the-adapterlink-refactor) |
 | Normal build | Compiles |
 | Diagnostics-disabled build | Compiles |
-| Android lint | Fails with 10 errors and 22 warnings ([B11](#smaller-bugs)) |
+| Android lint | Fails with 10 errors and 21 warnings ([B11](#smaller-bugs)) |
 | Automated tests | None, by [decision 015](TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) |
 | Phone, adapter and car checks | Open for everything since Alpha 27 |
 

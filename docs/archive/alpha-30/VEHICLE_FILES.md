@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-**State:** planned for [30H](IMPLEMENTATION_PLAN.md#30h--vehicle-files-and-experiment-engine), not built. Decisions [022 to 031](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The owner approved the matching levels and request limits below on 24 December 2026.
+**State:** the format, checks, matching, import and first two files were built in [30H1](IMPLEMENTATION_PLAN.md#30h1--vehicle-file-format). No request is sent from a file until 30H2. Decisions [022 to 031](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The owner approved the matching levels and request limits below on 24 December 2026.
 
 ## Goal
 
@@ -132,6 +132,22 @@ A file cannot help if the car has no usable OBD connection, needs a session chan
 | `tests` | At most 32. Modes are `once`, `compare`, `markers` and `drive`. `repeat` is 1 to 3 |
 | Whole file | 512 KiB, no scripts, formulas, adapter commands or links |
 
+Details settled while building it:
+
+- **Unknown properties are refused**, with the place named. This catches spelling mistakes and stops an older app from ignoring something it does not understand.
+- **`flags`** fields list their bits in `flags`, for example `{ "0": "AC request" }`. Bit 0 is the lowest. `states` is for `status` fields.
+- **`when`** may give the same `meaning` to several fields, one for each layout. Without `when`, a `meaning` appears once.
+- **Addresses.** 11-bit CAN modules must use `700` to `7FF`, except `7DF`. 29-bit modules must use `18DAxxF1` and `18DAF1xx`. This keeps a file away from normal traffic between modules. Cars with other diagnostic addresses are not covered yet.
+- **One kind of bus for each file.** 11-bit CAN, 29-bit CAN and older protocols cannot be mixed.
+- **`compareWith`** accepts standard readings only. **`check`** needs a request with a length, answered by the matched ECU, that is not private.
+- **Private reads** may appear only in a `once` test.
+
+**Checking a file on a computer.** The build uses the same checks.
+
+```bash
+bash gradlew :vehicle-files:run --args="check vehicles/hyundai/eon-0.8-petrol.json"
+```
+
 Each file is complete on its own and never refers to another file. If several cars share blocks, the shared part is copied in when the files are prepared, not on the phone.
 
 An imported field never starts as trusted. A file may claim class B, but the reading stays experimental on this phone until the evidence checks pass and the driver approves it. This also applies to the Eon readings that the code marks as verified today.
@@ -174,7 +190,7 @@ One file is active for each car. If two files match, the better level wins. If t
 
 ## First two files
 
-Planned for 30H1 ([decision 029](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026)). Neither file exists yet. Both go in a `vehicles` folder with one folder for each make. The same layout can serve an [online catalogue](VEHICLE_CATALOGUE.md) later.
+Written in 30H1 ([decision 029](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026)). Both are in the [`vehicles`](../../../vehicles) folder with one folder for each make. The same layout can serve an [online catalogue](VEHICLE_CATALOGUE.md) later.
 
 | | Hyundai Eon | Tata Nexon petrol |
 |---|---|---|
@@ -196,7 +212,7 @@ Take everything from the code tables and the recorded evidence in [Eon blocks an
 | Read once | `2114`, which never changed, plus `2105` and `2113`, which were always blank |
 | Other reads | The ten `1A` identification reads that answered, marked private, and the older fault count `1800FF00` |
 | Fields with strong evidence | Engine speed, manifold pressure, coolant, intake air, throttle and road speed. These get a shared name |
-| Experimental fields | Supply voltage, idle target, AC, fan, gear candidate, closed throttle, high beam and three raw injection counts. These get no shared name |
+| Experimental fields | Supply voltage, idle target, AC, fan, gear candidate, closed throttle, high beam and three raw injection counts. Also three sensor voltages, the upstream oxygen sensor and purge, which the code tables have and nothing has disproved. These get no shared name |
 | Tests | Block comparison, labelled switch test, full drive capture and identification |
 
 - **Leave out** the cluster, body, climate, steering and brake modules, all service `22` reads and the other blocks. None gave a usable reply on this car. Name them in the file's `notes`.

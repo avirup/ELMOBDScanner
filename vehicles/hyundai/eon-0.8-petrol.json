@@ -1,0 +1,82 @@
+{
+  "format": 2,
+  "needs": [],
+  "id": "hyundai.eon-0.8-petrol",
+  "version": 1,
+  "name": "Hyundai Eon 0.8 petrol",
+  "source": "Recordings from one October 2012 Eon D-Lite+ BS IV, December 2026. Block layouts adapted from OBDb Hyundai-i10, revision cb7ebfa, by OBDb contributors: https://github.com/OBDb/Hyundai-i10. Changes: blocks selected by which ones answered, fields renamed, rescaled or removed after comparison with standard readings, new candidate fields added.",
+  "licence": "CC BY-SA 4.0 · https://creativecommons.org/licenses/by-sa/4.0/",
+  "tested": "yes",
+  "covers": [
+    {"make": "Hyundai", "model": "Eon", "years": [2011, 2019], "markets": ["IN"], "engine": "0.8 petrol"}
+  ],
+  "match": [
+    {"protocol": "6", "ecu": "7E8", "calibrations": ["GSHA-CI48FS04500"]},
+    {"protocol": "6", "ecu": "7E8", "confirm": true, "check": "main"}
+  ],
+  "vehicle": {"energy": "petrol", "engineCc": 814, "cylinders": 3, "airFuelRatio": 13.5, "fuelKgPerLitre": 0.75},
+  "modules": [
+    {"id": "engine", "name": "Engine", "send": "7E0", "reply": "7E8"}
+  ],
+  "requests": [
+    {"id": "main", "module": "engine", "read": "2101", "name": "Engine readings", "length": 38, "blank": [0, 255], "compareWith": ["010C", "010B", "0142", "0105", "010F", "0111"]},
+    {"id": "fuel", "module": "engine", "read": "2102", "name": "Injection and oxygen", "length": 38, "blank": [0, 255], "compareWith": ["010C", "0114", "0106", "010D", "012E", "0103"]},
+    {"id": "switches", "module": "engine", "read": "2103", "name": "Switch candidates", "length": 8, "blank": [0, 255], "compareWith": ["010C", "010D", "010B", "0104", "0111"]},
+    {"id": "accessories", "module": "engine", "read": "2104", "name": "Accessory candidates", "length": 8, "blank": [0, 255], "compareWith": ["010C", "010B", "0142"]},
+    {"id": "gear", "module": "engine", "read": "2110", "name": "Gear candidate", "length": 25, "blank": [0, 255], "compareWith": ["010C", "010D", "010B", "0104", "0111"]},
+    {"id": "unknown-11", "module": "engine", "read": "2111", "name": "Unknown values 1", "length": 27, "blank": [0, 255], "compareWith": ["010C", "010D", "010B", "0104", "0111"]},
+    {"id": "unknown-12", "module": "engine", "read": "2112", "name": "Unknown values 2", "length": 25, "blank": [0, 255], "compareWith": ["010C", "010D", "010B", "0104", "0111"]},
+    {"id": "blank-05", "module": "engine", "read": "2105", "name": "Blank block 1", "length": 5, "blank": [0, 255], "compareWith": ["0104"]},
+    {"id": "blank-13", "module": "engine", "read": "2113", "name": "Blank block 2", "length": 56, "blank": [0, 255], "compareWith": ["010E"]},
+    {"id": "constant", "module": "engine", "read": "2114", "name": "Constant block", "length": 13, "blank": [0, 255], "compareWith": ["0111"]},
+    {"id": "old-faults", "module": "engine", "read": "1800FF00", "name": "Older fault list"},
+    {"id": "identity-80", "module": "engine", "read": "1A80", "name": "Identification 80", "private": true},
+    {"id": "identity-84", "module": "engine", "read": "1A84", "name": "Identification 84", "private": true},
+    {"id": "identity-86", "module": "engine", "read": "1A86", "name": "Identification 86", "private": true},
+    {"id": "identity-8a", "module": "engine", "read": "1A8A", "name": "Identification 8A", "private": true},
+    {"id": "identity-8b", "module": "engine", "read": "1A8B", "name": "Identification 8B", "private": true},
+    {"id": "identity-90", "module": "engine", "read": "1A90", "name": "Identification 90", "private": true},
+    {"id": "identity-92", "module": "engine", "read": "1A92", "name": "Identification 92", "private": true},
+    {"id": "identity-94", "module": "engine", "read": "1A94", "name": "Identification 94", "private": true},
+    {"id": "identity-98", "module": "engine", "read": "1A98", "name": "Identification 98", "private": true},
+    {"id": "identity-99", "module": "engine", "read": "1A99", "name": "Identification 99", "private": true}
+  ],
+  "fields": [
+    {"id": "rpm", "version": 1, "request": "main", "label": "Engine speed", "type": "number", "bit": 56, "width": 16, "order": "LE", "divisor": 4, "unit": "rpm", "min": 0, "max": 16383.75, "confidence": "B", "meaning": "engine.rpm", "validation": "Compare with 010C in the same recording. 1,770 pairs, median difference 12.75 rpm."},
+    {"id": "map", "version": 1, "request": "main", "label": "Manifold pressure", "type": "number", "bit": 128, "width": 16, "order": "LE", "divisor": 256, "unit": "kPa", "min": 0, "max": 255, "confidence": "B", "meaning": "intake.map", "validation": "Compare with 010B in the same recording. 1,767 pairs, median difference 1.27 kPa."},
+    {"id": "coolant", "version": 1, "request": "main", "label": "Coolant temperature", "type": "number", "bit": 200, "width": 8, "factor": 0.75, "offset": -48, "unit": "°C", "min": -40, "max": 215, "confidence": "B", "meaning": "engine.coolant", "validation": "Compare with 0105 in the same recording. 550 pairs, median difference 0.25 °C."},
+    {"id": "intake-air", "version": 1, "request": "main", "label": "Intake air temperature", "type": "number", "bit": 264, "width": 8, "factor": 0.75, "offset": -48, "unit": "°C", "min": -40, "max": 215, "confidence": "B", "meaning": "intake.temperature", "validation": "Compare with 010F in the same recording. 586 pairs, median difference 0.25 °C."},
+    {"id": "throttle", "version": 1, "request": "main", "label": "Throttle", "type": "number", "bit": 160, "width": 8, "factor": 100, "divisor": 255, "unit": "%", "min": 0, "max": 100, "confidence": "B", "meaning": "intake.throttle", "validation": "Compare with 0111 in the same recording. 763 pairs, almost no difference."},
+    {"id": "speed", "version": 1, "request": "fuel", "label": "Vehicle speed", "type": "number", "bit": 96, "width": 8, "factor": 1.25, "unit": "km/h", "min": 0, "max": 255, "confidence": "B", "meaning": "vehicle.speed", "validation": "Compare with 010D in the same recording. 1,022 moving pairs, median difference 0.5 km/h."},
+    {"id": "supply-voltage", "version": 1, "request": "main", "label": "Supply voltage", "type": "number", "bit": 32, "width": 8, "factor": 17.37, "divisor": 255, "unit": "V", "min": 0, "max": 17.37, "confidence": "D", "validation": "Compare with 0142 in the same recording. 573 pairs, median difference 0.076 V but up to 1.18 V."},
+    {"id": "idle-target", "version": 1, "request": "main", "label": "Idle speed target", "type": "number", "bit": 72, "width": 8, "factor": 10, "unit": "rpm", "min": 0, "max": 2550, "confidence": "D", "validation": "Around 840 rpm when warm. Check during cold starts and accessory changes."},
+    {"id": "map-voltage", "version": 1, "request": "main", "label": "Manifold sensor voltage", "type": "number", "bit": 112, "width": 16, "order": "LE", "factor": 0.0048828125, "unit": "V", "min": 0, "max": 5, "confidence": "D", "validation": "Check against the sensor curve."},
+    {"id": "coolant-voltage", "version": 1, "request": "main", "label": "Coolant sensor voltage", "type": "number", "bit": 184, "width": 16, "order": "LE", "factor": 0.0048828125, "unit": "V", "min": 0, "max": 5, "confidence": "D", "validation": "Check against the sensor curve."},
+    {"id": "intake-air-voltage", "version": 1, "request": "main", "label": "Intake air sensor voltage", "type": "number", "bit": 248, "width": 16, "order": "LE", "factor": 0.0048828125, "unit": "V", "min": 0, "max": 5, "confidence": "D", "validation": "Check against the sensor curve."},
+    {"id": "oxygen", "version": 1, "request": "fuel", "label": "Upstream oxygen sensor", "type": "number", "bit": 32, "width": 8, "factor": 0.00521, "offset": -0.2, "unit": "V", "min": -0.2, "max": 1.13, "confidence": "D", "validation": "Compare with 0114. Fast switching limits the comparison."},
+    {"id": "purge", "version": 1, "request": "fuel", "label": "Purge command", "type": "number", "bit": 160, "width": 8, "factor": 0.390625, "unit": "%", "min": 0, "max": 100, "confidence": "D", "validation": "Compare with 012E. Only zero has been seen."},
+    {"id": "injection-1", "version": 1, "request": "fuel", "label": "Injection count 1", "type": "number", "bit": 176, "width": 16, "order": "LE", "unit": "counts", "min": 0, "max": 65535, "confidence": "E", "validation": "Needs an independent pulse-width measurement."},
+    {"id": "injection-2", "version": 1, "request": "fuel", "label": "Injection count 2", "type": "number", "bit": 192, "width": 16, "order": "LE", "unit": "counts", "min": 0, "max": 65535, "confidence": "E", "validation": "Always equal to count 1 so far. Not proof of separate cylinders."},
+    {"id": "injection-3", "version": 1, "request": "fuel", "label": "Injection count 3", "type": "number", "bit": 208, "width": 16, "order": "LE", "unit": "counts", "min": 0, "max": 65535, "confidence": "E", "validation": "Always equal to count 1 so far. Not proof of separate cylinders."},
+    {"id": "closed-throttle", "version": 1, "request": "switches", "label": "Closed throttle", "type": "status", "bit": 45, "width": 1, "states": {"0": "No", "1": "Yes"}, "confidence": "D", "validation": "Median throttle was 7.84% when set and 15.29% when clear. Could be an idle switch."},
+    {"id": "high-beam", "version": 1, "request": "switches", "label": "High beam", "type": "status", "bit": 43, "width": 1, "states": {"0": "Off", "1": "On"}, "confidence": "D", "validation": "Set only on night drives. Mark lights off, low and high while parked."},
+    {"id": "ac", "version": 1, "request": "accessories", "label": "Air conditioning", "type": "status", "bit": 32, "width": 8, "states": {"0": "Off", "32": "Off", "39": "On"}, "confidence": "D", "validation": "Matches driver observations. Mark AC changes while parked. Other values are not understood."},
+    {"id": "fan", "version": 1, "request": "accessories", "label": "Cooling fan", "type": "status", "bit": 32, "width": 8, "states": {"0": "Off", "32": "On", "39": "On"}, "confidence": "D", "validation": "Matches driver observations. Mark fan changes while parked. Other values are not understood."},
+    {"id": "gear", "version": 1, "request": "gear", "label": "Gear", "type": "status", "bit": 136, "width": 8, "states": {"1": "1", "2": "2", "3": "3", "4": "4", "5": "5"}, "confidence": "D", "validation": "Follows five speed ratios. Fifth has few samples. Zero was also seen while moving, so it is not neutral."}
+  ],
+  "tests": [
+    {"id": "blocks", "title": "Compare engine blocks", "mode": "compare", "requests": ["main", "fuel", "switches", "accessories", "gear", "unknown-11", "unknown-12"], "repeat": 3},
+    {"id": "switches", "title": "Mark switches and accessories", "mode": "markers", "requests": ["switches", "accessories", "gear"]},
+    {"id": "drive", "title": "Record engine blocks on a drive", "mode": "drive", "requests": ["main", "fuel", "switches", "accessories", "gear", "unknown-11", "unknown-12"]},
+    {"id": "snapshot", "title": "Read constant and blank blocks", "mode": "once", "requests": ["constant", "blank-05", "blank-13", "old-faults"]},
+    {"id": "identity", "title": "Read identification", "mode": "once", "requests": ["identity-80", "identity-84", "identity-86", "identity-8a", "identity-8b", "identity-90", "identity-92", "identity-94", "identity-98", "identity-99"]}
+  ],
+  "notes": [
+    {"title": "Nothing useful from other modules", "text": "The instrument cluster, body, climate, steering and brake modules gave no usable reply to the addresses tried. They are left out."},
+    {"title": "Other engine reads", "text": "The other 246 service 21 identifiers were refused, and so were all 104 service 22 identifiers tried. They are left out."},
+    {"title": "Fields removed as wrong", "text": "Two voltage fields and oil temperature in 2101, the downstream oxygen sensor in 2102, and all related-model fields for 2105, 2113 and 2114. The raw bytes are still recorded."},
+    {"title": "Injection time is not known", "text": "A related model uses 0.8192 ms per count. This has not been confirmed here, so only counts are shown."},
+    {"title": "Unknown blocks", "text": "2111 and 2112 change while driving, but no meaning has been found."},
+    {"title": "One car only", "text": "Everything here comes from one car. Another calibration must pass the parked check first."}
+  ]
+}

@@ -13,6 +13,7 @@ internal enum class DiagnosticPage(val title: String) {
     Research("ECU research"), Blocks("Blocks and references"), Engine("Engine and emissions"),
     Modules("Other modules"), Targets("Research targets"),
     Review("Research review"), Knowledge("Vehicle knowledge"),
+    Files("Vehicle files"),
     Polling("Polling optimization"), PollingTests("Polling tests"), Benchmark("Last benchmark")
 }
 

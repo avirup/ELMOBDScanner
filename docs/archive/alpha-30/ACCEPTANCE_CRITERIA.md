@@ -97,3 +97,29 @@ Normal and Diagnostics-disabled debug APKs built with JDK 21, Gradle 8.9 and And
 The fixtures also started Verify, Optimize, the sampling benchmark, baseline polling tests, the Eon comparison, full survey, instrument cluster check, marked recording and Rediscover from their new pages. Each one finished and saved a file, except Rediscover, which refreshed discovery and sent only AT, 01 and 09 commands. The optional condition field was hidden in the survey fixture, because its blinking cursor prevents the test tool from settling. A plain Material dialog did the same.
 
 Not run: longer groups, phone sensors, the remaining module and engine checks, and typing a test condition. Try each once while parked.
+
+## 30H1 verification
+
+Normal and Diagnostics-disabled debug APKs built with JDK 21, Gradle 8.9 and Android SDK 35 on the e681ffd baseline plus 30H1. JDK 17 was not available. Temporary JVM and Robolectric fixtures ran the compiled parser, storage and screen against a simulated adapter. No phone, adapter or car was used. No automated suite is retained under decision 015. Lint reports the same 10 false-positive errors as before.
+
+| Check | Observed |
+|---|---|
+| T17 refusals | Refused, each with the place named: write, clear, session, security, routine, reset and actuator services, adapter commands, broadcast and out-of-range addresses, unknown `needs`, unknown or repeated properties, oversized lists and files, hidden characters, broken JSON and format 1. In 6,000 randomly damaged files, every accepted request was still an allowed read and nothing crashed. |
+| T17 import | Five bad files were refused through the screen with nothing saved. A good file was saved only after Install. While the page was open, the simulated adapter received only the standard live readings already running. |
+| T17 Eon values | 16 numeric fields gave the same value and unit as the code tables for 3,000 random replies each. |
+| T17 Nexon | The draft is listed and searchable, matches no car and has no test. |
+| T12 storage | The same file twice changed nothing. Different content under one version, a lower version, and a changed meaning without a higher field version were refused. Restore worked for imported and bundled versions. One unreadable saved file did not hide the others. |
+| Matching | Exact, confirmed and no match behaved as specified for the Eon and the made-up cars, including a missing calibration and a wrong protocol or address. |
+| Build | An Eon file changed to contain a write request stopped the build. The APK contains two vehicle files and no internet permission. |
+| Regression | The 30G fixtures passed again. |
+
+**Differences between the Eon file and the code tables**
+
+| Difference | Reason |
+|---|---|
+| No fields for two voltages and oil temperature in `2101`, the downstream oxygen sensor in `2102`, and everything in `2105`, `2113` and `2114` | Already judged wrong. The raw bytes stay |
+| A reply of only `00` or `FF` gives no values. The code decoded some of these as zero | A blank block is not a reading |
+| `2104` values `03`, `07` and `24` show AC and fan as unknown | Their meaning is not established |
+| Injection words appear only as raw counts | The time per count is unproven |
+
+Still open on a phone: import through the system file picker, large text, and restoring a version after an app restart. On the car: the match shown for the real Eon, and "no file fits" on another car.

@@ -1,0 +1,21 @@
+{
+  "format": 2,
+  "needs": [],
+  "id": "tata.nexon-1.2-petrol",
+  "version": 1,
+  "name": "Tata Nexon 1.2 petrol",
+  "source": "Published specifications for the 1.2 turbo petrol. No Nexon has been connected yet.",
+  "licence": "GPL-3.0, as the app",
+  "tested": "no",
+  "covers": [
+    {"make": "Tata", "model": "Nexon", "years": [2017], "markets": ["IN"], "engine": "1.2 turbo petrol"}
+  ],
+  "match": [],
+  "vehicle": {"energy": "petrol", "engineCc": 1199, "cylinders": 3},
+  "notes": [
+    {"title": "Draft", "text": "This file cannot match a car yet. It needs the protocol, ECU address and calibration read from a real Nexon. Standard readings work without it."},
+    {"title": "Engine size", "text": "Published sources give 1,198 or 1,199 cc. Check the registration certificate."},
+    {"title": "No manufacturer reads", "text": "No reliable source for manufacturer reads was found in December 2026. None have been guessed."},
+    {"title": "Not covered", "text": "Diesel, CNG and electric Nexons need their own files."}
+  ]
+}

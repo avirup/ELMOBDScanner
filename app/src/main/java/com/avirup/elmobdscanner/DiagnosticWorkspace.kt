@@ -255,6 +255,7 @@ internal fun DiagnosticWorkspace(link: AdapterLink, nav: DiagnosticNavigation, h
                 DiagnosticPage.Targets -> ResearchTargets()
                 DiagnosticPage.Review -> ResearchReview(link) { nav.open(DiagnosticPage.Knowledge) }
                 DiagnosticPage.Knowledge -> KnowledgePanel(link)
+                DiagnosticPage.Files -> VehicleFilesPanel(link)
                 DiagnosticPage.Polling -> PollingPage(link, ready, go)
                 DiagnosticPage.PollingTests -> PollingTestsPage(link, ready, tests, go)
                 DiagnosticPage.Benchmark -> BenchmarkPage(link)

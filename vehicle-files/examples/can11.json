@@ -1,0 +1,36 @@
+{
+  "format": 2,
+  "needs": [],
+  "id": "example.can11",
+  "version": 1,
+  "name": "Example CAN 11",
+  "source": "Made up to check the format. Not a real car.",
+  "licence": "CC0 1.0",
+  "tested": "no",
+  "covers": [
+    {"make": "Example", "model": "CAN 11"}
+  ],
+  "match": [
+    {"protocol": "6", "ecu": "7E9", "calibrations": ["EXAMPLE-001", "EXAMPLE-002"]},
+    {"protocol": "8", "ecu": "7E9", "calibrations": ["EXAMPLE-001"]},
+    {"protocol": "6", "ecu": "7E9", "confirm": true, "check": "main"}
+  ],
+  "vehicle": {"energy": "diesel", "engineCc": 1493, "cylinders": 4},
+  "modules": [
+    {"id": "engine", "name": "Engine", "send": "7E1", "reply": "7E9"},
+    {"id": "climate", "name": "Climate", "send": "7B3", "reply": "7BB", "optional": true, "flowControl": true}
+  ],
+  "requests": [
+    {"id": "main", "module": "engine", "read": "2101", "name": "Main block", "length": 20, "blank": [0, 255], "compareWith": ["010C", "0105"]},
+    {"id": "cabin", "module": "climate", "read": "220100", "name": "Cabin", "length": 6},
+    {"id": "raw", "module": "engine", "read": "2155", "name": "Unmapped block"}
+  ],
+  "fields": [
+    {"id": "rpm", "version": 1, "request": "main", "label": "Engine speed", "type": "number", "bit": 16, "width": 16, "divisor": 4, "missing": [65535], "unit": "rpm", "min": 0, "max": 8000, "confidence": "B", "meaning": "engine.rpm", "validation": "Compare with 010C."},
+    {"id": "cabin-temp", "version": 1, "request": "cabin", "label": "Cabin temperature", "type": "number", "bit": 8, "width": 8, "divisor": 2, "offset": -40, "signed": false, "unit": "°C", "min": -40, "max": 87, "confidence": "D", "validation": "Compare with a thermometer."}
+  ],
+  "tests": [
+    {"id": "compare", "title": "Compare main block", "mode": "compare", "requests": ["main"], "repeat": 2},
+    {"id": "all", "title": "Read everything once", "mode": "once", "requests": ["main", "cabin", "raw"]}
+  ]
+}

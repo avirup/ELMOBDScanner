@@ -83,6 +83,7 @@ internal fun ResearchPage(link: AdapterLink, ready: Boolean, go: DiagnosticActio
     TestRow("Other modules") { go.open(DiagnosticPage.Modules) }
     SectionLabel("Evidence and definitions")
     TestRow("Research review", "Replay recordings, review evidence and export a research ZIP") { go.open(DiagnosticPage.Review) }
+    TestRow("Vehicle files", "See which cars are covered, or import a file for another one") { go.open(DiagnosticPage.Files) }
     TestRow("Vehicle knowledge", "Import reviewed JSON, inspect confidence and restore versions") { go.open(DiagnosticPage.Knowledge) }
     TestRow("Research targets", "Unverified signals and source credits") { go.open(DiagnosticPage.Targets) }
     val trips = link.sessions.filter { it.startsWith("Eon-") && isTrip(it) }

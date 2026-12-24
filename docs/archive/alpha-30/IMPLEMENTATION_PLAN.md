@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-Baseline Alpha 29. **30A reviewed and 30B–30G implemented. 30H1 is next.** Batches 30H–30K remain pending. 30H was [revised](#30h--vehicle-files-and-experiment-engine) to remove all vehicle-specific code. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
+Baseline Alpha 29. **30A reviewed and 30B–30G and 30H1 implemented. 30H1b is next.** The rest of 30H and 30I–30K remain pending. 30H was [revised](#30h--vehicle-files-and-experiment-engine) to remove all vehicle-specific code. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
 
 | Batch | Depends on | Scope and completion evidence | Status |
 |---|---|---|---|
@@ -13,7 +13,7 @@ Baseline Alpha 29. **30A reviewed and 30B–30G implemented. 30H1 is next.** Bat
 | 30E | D | Matching and safe shortlist. [T07](ACCEPTANCE_CRITERIA.md#30e-verification) | Implemented, device checks open |
 | 30F | E | Response classification and ranking. [T08](ACCEPTANCE_CRITERIA.md#30f-verification) | Implemented, device checks open |
 | 30G | B–F | Consolidated workspace and guided flow. [T01, T04 and T09](ACCEPTANCE_CRITERIA.md#30g-verification) | Implemented, device checks open |
-| 30H1 | F, G | Vehicle file format 2, the Eon file and a Nexon petrol draft. T12, T17 | Pending · matching levels and request limits approved |
+| 30H1 | F, G | Vehicle file format 2, the Eon file and a Nexon petrol draft. [T12 and T17](ACCEPTANCE_CRITERIA.md#30h1-verification) | Implemented, device checks open |
 | 30H1b | 30H1 | Finish the AdapterLink refactor, with no change in behaviour. T02, T04, T05, T15, T16, T22 | Pending |
 | 30H2 | 30H1b | One test runner and block browser. T03, T05, T10, T14, T18 | Pending |
 | 30H3 | 30H2 | Remove vehicle knowledge and start clean. T15, T19, T20 | Pending |
@@ -72,6 +72,24 @@ Revised on 24 December 2026. The app must hold nothing specific to one vehicle, 
 6. Write four made-up cars: another CAN address, 29-bit CAN, an older protocol and an electric car. If one needs a change to the format, make it now.
 
 The built-in Eon tables stay in use during this step. Checks: T12, T17.
+
+**Implemented on 24 December 2026.**
+
+| Part | Where |
+|---|---|
+| Parser, checks, decoder, matching, update rules and desktop checker, with no Android code | [`vehicle-files`](../../../vehicle-files/src/main/kotlin/com/avirup/elmobdscanner/vehicles) |
+| Eon file and Nexon draft | [`vehicles`](../../../vehicles) |
+| Four made-up cars, not packed in the app | [`vehicle-files/examples`](../../../vehicle-files/examples) |
+| Check, copy and search list at build time | `bundleVehicles` in [`app/build.gradle.kts`](../../../app/build.gradle.kts) |
+| Imported files, in their own `vehicle-files.db` | [`VehicleFileStore.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/VehicleFileStore.kt) |
+| Diagnostics → ECU research → Vehicle files | [`VehicleFilesPanel.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/VehicleFilesPanel.kt) |
+
+Left for later batches:
+
+- **30H2:** the driver's choice between files, the parked check for a confirmed match, and every request. The page only shows which file would fit.
+- **30H2:** generic pairing identifies CAN cars only. A car with an older protocol keeps its standard readings but cannot be matched to a file yet.
+- **30H3:** remove format 1. Until then it keeps its own Vehicle knowledge page.
+- **30H4:** the vehicle list on Home, and the source and licence list in Settings.
 
 ### 30H1b · Finish the AdapterLink refactor
 
