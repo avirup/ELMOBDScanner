@@ -1,6 +1,6 @@
 # Initial connection, Dashboard and Live Data
 
-**Revision 4 · 23 December 2026 · Frozen requirements**
+**Revision 5 · 24 December 2026 · Frozen requirements**
 
 This document defines the agreed behaviour for everyday operation across vehicles and adapters. It is a planning baseline. Implementation status is tracked separately. In later planning discussions, revise this file in place and append the date, decision and affected sections to the revision history. Preserve the baseline until a change is explicitly agreed.
 
@@ -194,7 +194,7 @@ Exclude stale and missing values from current calculations. Clear the previous v
 
 ### 5.5 Shared polling and recording
 
-One scheduler combines five sources of demand across all vehicles and adapters. Everyday use requires no polling profile, frequency control or performance mode.
+The ordinary scheduler combines four sources of demand across all vehicles and adapters. Everyday use requires no polling profile, frequency control or performance mode.
 
 | Source | When it contributes |
 |---|---|
@@ -202,7 +202,6 @@ One scheduler combines five sources of demand across all vehicles and adapters. 
 | Dashboard | Visible widgets on the active layout. Recalculate on layout or orientation changes. During editing, keep demand stable until edits are applied |
 | Live Data | Only while the list is active, using the priorities in section 5.6 |
 | Recording | Independent sampling requirements for enabled measurements throughout the session, including during navigation and with the screen off |
-| Diagnostics | Explicit diagnostic operations through the shared connection, subject to section 6 |
 
 During the connection window, the same scheduler interleaves basic discovery requests under section 2.2. Keep one outstanding scanner command at a time. Defer optional discovery whenever it would delay required sampling.
 
@@ -275,6 +274,10 @@ Recompute shared targets after reductions so a lower display priority cannot can
 
 ## 6. Diagnostics boundary
 
+An active diagnostic operation takes exclusive scanner ownership after the current preview exchange finishes. Refuse admission during a pending or active ordinary recording. Suspend all ordinary demand, including automatic starts and discovery. Guided and research drives have their own schedule, text results and evidence. They can share the connection, decoders and recording infrastructure. Keep diagnostic samples out of ordinary history, calculations and display. A saved research selection applies only to a drive explicitly started in Diagnostics.
+
+On interruption, save partial diagnostic evidence and wait for an explicit restart. On completion, restore verified adapter settings or require reconnection. Resume ordinary monitoring with fresh samples. Browsing previous results requires no scanner ownership.
+
 Keep active capability benchmarking, aggressive timing trials, extended grouping tests, unadvertised PID searches, proprietary discovery, module scans, fault details, freeze frames, emissions monitor investigations, raw responses and experimental interpretations in Diagnostics. A basic MIL indicator and reported code count can still come from standard PID `01`. No diagnostic session is required for everyday use.
 
 ## 7. Acceptance checks
@@ -300,6 +303,8 @@ Keep active capability benchmarking, aggressive timing trials, extended grouping
 18. Reconnect a known combination and verify consistent cached ranges are reused. Change the vehicle, firmware or responding ECU and confirm conservative fallback. A slow cache lookup must not block ordinary operation.
 19. Start recording during discovery and change screens. Verify a single command stream, unchanged deadline, continuous session and no duplicate samples. Repeat with a silent ECU and confirm **Retry ECU** remains available when Bluetooth is healthy.
 
+20. With a saved research mode enabled, start an ordinary trip and confirm that only ordinary demand runs. Stop and save. Start a diagnostic drive explicitly and verify that ordinary controls and sampling pause, that results stay separate, and that cancellation or loss preserves evidence without automatic restart.
+
 ## Revision history
 
 | Revision | Date | Decision |
@@ -308,3 +313,4 @@ Keep active capability benchmarking, aggressive timing trials, extended grouping
 | 2 | 23 December 2026 | Simplify Live Data to one ordered list with inline graphs, preserve unavailable dashboard widgets and separate display choices from recording. Updated sections 2.3, 5 and 7. |
 | 3 | 23 December 2026 | Define shared polling demand, Live Data priorities, refresh targets, adaptive grouping and capacity limits. Updated sections 2.3, 5.5–5.8 and 7. |
 | 4 | 23 December 2026 | Adopt progressive discovery with a five-second target and ten-second maximum after negotiation. Clarify readiness, cache reuse, timing, recovery and shared polling. Updated sections 2.2, 5.5 and 7. |
+| 5 | 24 December 2026 | Separate ordinary polling and live Diagnostics, including guided and research drives. Updated sections 5.5, 6 and 7. |

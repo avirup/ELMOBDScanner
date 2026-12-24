@@ -1,14 +1,16 @@
 # Refactoring AdapterLink for progressive discovery and shared polling
 
-**Proposed implementation sequence · Baseline `9987d3c` · Planning only**
+**Implementation sequence · Original baseline `9987d3c` · Updated through Alpha 29**
 
-[Revision 4 of the connection and display requirements](CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md) governs everyday behaviour. This plan describes how to reach it from the Alpha 26 code. The [project context](PROJECT_CONTEXT.md), [Phase 4F plan](PHASE_4F_IMPLEMENTATION_PLAN.md) and [vehicle knowledge format](VEHICLE_KNOWLEDGE.md) explain the recording and research workflows to preserve. Component names below are proposals.
+Alpha 27 extracted completed recording management. Alpha 28 centralized scanner access. Alpha 29 separates operation admission, active recording, file writing and response processing. The [backend report](BACKEND_ARCHITECTURE_AND_DIAGNOSTICS.md) defines the exclusive Diagnostics boundary.
+
+[Revision 5 of the connection and display requirements](CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md) governs everyday behaviour. This plan describes how to reach it from the Alpha 26 code. The [project context](PROJECT_CONTEXT.md), [Phase 4F plan](PHASE_4F_IMPLEMENTATION_PLAN.md) and [vehicle knowledge format](VEHICLE_KNOWLEDGE.md) explain the recording and research workflows to preserve. Component names below are proposals.
 
 ## Why the order changes
 
 Keep the first extraction small. Move completed recording operations out of [AdapterLink.kt](../app/src/main/java/com/avirup/elmobdscanner/AdapterLink.kt), then establish one owner for commands and one path for processing replies. Split recording responsibilities **before** enabling progressive discovery. Finish the scheduling policy and screen changes once they can use that shared path.
 
-At the baseline, `scan()` publishes results at the end. `pollOnce()` returns while scanning or recording, and `record()` refuses to start during a scan. Starting a trip stops the preview heartbeat. Preview, `recordTrip()` in `EonComparison.kt` and `fullTrip()` in `FullCapture.kt` construct their own schedules and take turns using the connection. Moving only the preview code would preserve those handoffs. Revision 4 requires the driver to be able to tap Record as soon as a usable map arrives, even if a VIN or another PID range is still pending.
+At the baseline, `scan()` publishes results at the end. `pollOnce()` returns while scanning or recording, and `record()` refuses to start during a scan. Starting a trip stops the preview heartbeat. Preview, `recordTrip()` in `EonComparison.kt` and `fullTrip()` in `FullCapture.kt` construct their own schedules and take turns using the connection. Moving only the preview code would preserve those handoffs. Revision 5 requires the driver to be able to tap Record as soon as a usable map arrives, even if a VIN or another PID range is still pending.
 
 ## Ownership after the refactor
 
@@ -53,15 +55,15 @@ Break the large `record()` method into three reviewable moves.
 2. Extract session start, checkpointing, writes, stop and cleanup. Make finalization safe to call once even when the notification, UI and transport report a stop together. Preserve the service token, foreground notification and interrupted CSV recovery.
 3. Extract the nested `request()` processing. Deliver each physical reply with its request time, receipt time, source and operation. Validate and split grouped replies once. Retain raw data once per transaction when enabled. Resolve dependent values after the relevant inputs are available, integrate each interval once and send the same samples to the display and recorder. Keep per-trip totals separate from rolling history.
 
-Then route preview and ordinary trips through one persistent scheduler. Starting a recording adds recording demand and a writer. Stopping removes them. Preserve sampling deadlines, measured costs and valid history across the transition. The recording boundary must exclude earlier preview samples from trip totals. Cached static readings remain labelled as metadata.
+Alpha 29 keeps the preview-to-trip handoff. A later ordinary polling refactor will route preview and ordinary trips through one persistent scheduler. Starting a recording will add recording demand and a writer. Stopping will remove them. Preserve sampling deadlines, measured costs and valid history across the transition. Exclude earlier preview samples from trip totals. Label cached static readings as metadata.
 
-**Exit condition** — Switching screens and starting or stopping recording preserve one acquisition stream. Existing diagnostics still use the serialized command path. A diagnostic routine that changes addressing or timing gets exclusive access while parked, restores settings on exit and cannot interrupt a running trip. Guided and research drives contribute explicit work to the same scheduler.
+**Exit condition** — Only one operation can own the scanner. Ordinary Record and auto-start always use ordinary options. Start guided drives, comparisons and full proprietary capture explicitly in Diagnostics. Each test uses its own schedule and results buffer. No dashboard demand, preview heartbeat or ordinary logger may contribute requests. Finish or cancel the operation and restore settings before returning control. Require a fresh connection if restoration fails. A diagnostic interruption saves partial evidence and requires explicit restart. Ordinary trip recovery requires a verified identity match.
 
 ### 4. Enable progressive discovery and vehicle matching
 
 This step delivers application batches 1 and 2. Replace the blocking discovery sequence with incremental requests. Track scanner communication, ECU readiness, discovery progress and recording independently. Update Home, Dashboard and Live Data eligibility together so a pending optional read cannot disable Record.
 
-- Follow Revision 4 §2.1 for ATI, one reconnect and retry, then reset and retry on an open link if communication still fails. Skip rejected optional identification commands. Allow a responsive unidentified adapter.
+- Follow Revision 5 §2.1 for ATI, one reconnect and retry, then reset and retry on an open link if communication still fails. Skip rejected optional identification commands. Allow a responsive unidentified adapter.
 - Follow §2.2 for stage budgets. Reuse the first valid `0100` reply when it establishes the protocol. Start the discovery clock at negotiation completion. Include the first map read if the protocol is already established.
 - Publish each usable support map by responder immediately. Give requested live readings and essential monitoring priority over optional identity and continuation reads. A supported PID stays in Waiting until a valid sample arrives.
 - Aim to finish in five seconds. Stop queued discovery work at ten seconds across all ECUs and retries. Keep verified results, mark unfinished ranges unknown and isolate outstanding replies. A single slow command can delay other work on a serial link. Schedule the first live request before optional slow reads and skip optional requests when insufficient time remains.
@@ -77,7 +79,7 @@ Application batches 3 and 4 extend the shared path from step 3.
 - Give Dashboard, Live Data and the writer one catalogue of stable measurement IDs. Resolve each to its applicable ECU and wire request, or phone source. Keep equivalent sources under one entry while retaining actual source and units on each sample. Preserve old widget keys and CSV decoding.
 - Apply §§3–4 to standard readings, calculations requiring no setup, verified manufacturer publications and eligible phone data. Keep calibrated gear inference, experimental fuel models, unpublished interpretations and raw inspection in Diagnostics. Preserve owner review, research evidence and historical replay.
 - Track last attempt, last valid reading and current availability independently. Preserve valid zero, dim temporarily stale values and invalidate disconnected sources. Stop calculations across gaps.
-- Merge essential monitoring, Dashboard, Live Data, recording and explicit diagnostic demand by the highest rate per required input. Interleave bounded discovery through the same queue. Replace the Boolean visibility flag and permanent RPM, speed and MAP preference with deadlines based on actual demand.
+- Merge essential monitoring, Dashboard, Live Data and ordinary recording demand by the highest rate per required input. Interleave bounded discovery through the same queue. Suspend this scheduler during live Diagnostics. Replace the Boolean visibility flag and permanent RPM, speed and MAP preference with deadlines based on actual demand.
 - Apply §§5.6–5.8 for rates, grouping and overload. Group compatible requests for the same responding ECU. Fall back from three to two to individual PIDs after repeated failures. Reserve larger groups and timing overrides for verified combinations. Reduce background demand first, preserve independent recording needs and restore rates as capacity returns.
 
 **Exit condition** — A 4 Hz widget and a 2 Hz recording request for RPM produce one 4 Hz target. Closing the widget leaves 2 Hz if no other consumer needs more. Actual timestamps and achieved rates remain visible when the adapter cannot meet the target.
@@ -91,11 +93,11 @@ Application batches 5–7 complete the user experience.
 - Release display demand when the screen turns off. Preserve the recording service, clock and enabled sensors. Keep GPS preference independent of permission and fix availability. Keep motion capture opt-in.
 - On ECU loss, mark a gap, clear affected readings and continue eligible phone recording. Reconnect through the same connection owner. Resume ECU data only after confirming continuity. If identity is uncertain, keep ECU capture suspended and allow the user to save the partial trip. Never join two vehicles' readings silently.
 
-**Exit condition** — UI, background recording and diagnostics follow Revision 4 with existing sessions, layouts, research definitions and reports still readable.
+**Exit condition** — UI, background recording and diagnostics follow Revision 5 with existing sessions, layouts, research definitions and reports still readable.
 
 ## Acceptance and rollout
 
-Use the numbered checks in [Revision 4 §7](CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md#7-acceptance-checks). The following mapping is a validation plan. No results are claimed here.
+Use the numbered checks in [Revision 5 §7](CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md#7-acceptance-checks). The following mapping is a validation plan. No results are claimed here.
 
 | Area | Checks | Evidence to retain |
 |---|---|---|

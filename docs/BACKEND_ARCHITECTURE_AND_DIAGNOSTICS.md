@@ -10,7 +10,15 @@ Browsing saved reports and reviewing definitions are offline activities. Exclusi
 
 Parts I and II distinguish the implementation at the source baseline from the proposed changes. Part III shows how to migrate. The links to Kotlin files are relative to this repository. Line numbers refer to the baseline.
 
-## Part I. The current application
+## Alpha 29 implementation status
+
+The following sections retain the original baseline for comparison. As of Alpha 29, `AdapterLink` presents state and handles preview, discovery and the physical reconnection handoff. `OperationDispatcher` admits one operation, including while a preview request drains. `CaptureExecution` selects the routine. `CapturePipeline` decodes each exchange and supplies the selected result destination. `RecordingSession` controls the clock, service token, sensors, stop signal and cleanup. `RecordingWriter` owns active CSV and report files. `RecordingRepository` manages published files and interrupted recovery.
+
+Normal Record and auto-start ignore stored research switches. For standalone research, select full capture or comparison in **Diagnostics → ECU research → Record research drive**. For guided recording, start the drive after the before-drive scan. Both use the Diagnostics text view and the notification stop action. They use private scheduling state with no widget demand. A diagnostic interruption ends the test. A verified ordinary trip may reconnect with its original session clock and an explicit gap.
+
+Alpha 29 retains the ordinary preview handoff and existing diagnostic scripts. Consolidating diagnostic tools and introducing a persistent ordinary scheduler remain separate follow-up steps.
+
+## Part I. Application at the original baseline
 
 ### 1. Who owns what today
 
@@ -269,9 +277,9 @@ On the next matching connection the everyday engine can use that plan offline. A
 
 ### 11. Align the earlier plans with this boundary
 
-This report proposes the following changes to the [AdapterLink refactor plan](ADAPTERLINK_REFACTOR_PLAN.md) and [Revision 4](CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md). The source documents remain the record of the earlier decisions. The proposed ownership rules below resolve the points where those documents currently imply different designs.
+The [AdapterLink refactor plan](ADAPTERLINK_REFACTOR_PLAN.md) and [Revision 5](CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md) now incorporate the following decisions. The first column records the earlier proposals.
 
-| Earlier decision | Proposed clarification | Practical consequence |
+| Earlier decision | Current decision | Practical consequence |
 |---|---|---|
 | Revision 4 §5.5 lists explicit diagnostics as a fifth demand source. | Four sources drive everyday polling. Explicit diagnostics use the connection manager directly through an independent operation. During a test the ordinary engine and all ordinary displays are suspended. | An oxygen sensor experiment can run at a controlled cadence without dashboard demand changing its results. |
 | The refactor plan gives the polling coordinator serialization and settings responsibilities. | The connection manager enforces exclusive access, command serialization and physical settings. The current strategy requests the settings it needs. | Scans can run with everyday scheduling stopped and still receive timeout and recovery protection. |
@@ -308,7 +316,7 @@ Use separate commits for moving existing behaviour and changing policy. Keep the
 
 ### 14. Evidence needed before calling the separation complete
 
-The [19 Revision 4 checks](CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md#7-acceptance-checks) cover ordinary operation. Add these scenarios to the future manual review of the module boundary.
+The [Revision 5 checks](CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md#7-acceptance-checks) cover ordinary operation. Add these scenarios to the future manual review of the module boundary.
 
 | Scenario | Expected evidence |
 |---|---|
