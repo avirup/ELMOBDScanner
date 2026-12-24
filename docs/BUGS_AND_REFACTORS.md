@@ -1,6 +1,6 @@
 # Status, bugs and refactors
 
-This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Storage and matching status reflects 30E.
+This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Implementation status includes 30F.
 
 See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](TECHNICAL_DECISIONS.md).
 
@@ -8,8 +8,8 @@ See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](T
 
 | Item | State |
 |---|---|
-| Latest code | Alpha 30E on `work`. The app still reports `0.1.0-alpha29`, code 29 |
-| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes. 30F covers outcomes and ranking |
+| Latest code | Alpha 30F on `work`. The app still reports `0.1.0-alpha29`, code 29 |
+| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes. 30G covers the Diagnostics workspace |
 | Normal build | Compiles |
 | Diagnostics-disabled build | Compiles |
 | Android lint | Fails with 10 errors and 22 warnings ([B11](#smaller-bugs)) |
@@ -31,7 +31,7 @@ None has been checked on a phone or car. "Fix with" is the batch that reaches th
 |---|---|---|---|---|---|
 | B1 | One failed group slows polling permanently | High | Storage fixed | Alpha 33 for the schedule | Small |
 | B2 | A diagnostic drive can slow later trips | High | Fixed in code | Verify on device | Small |
-| B4 | Fault codes are decoded on CAN cars only | High for older cars | Reproduced | 30F | Medium |
+| B4 | Fault codes are decoded on CAN cars only | High for older cars | Fixed in code | Verify on device | Medium |
 | B5 | Approved readings never reach the dashboard | Medium | Read | Alpha 31 | Medium |
 | B6 | The vehicle profile has a car-specific default | Medium | Read | Next code change | Small |
 | B7 | A recording that ends at once may crash the app | Medium | Read | 30K at the latest | Small |
@@ -61,9 +61,8 @@ Before 30D, when one combined request such as `010C0D0B` fails once, the app nev
 
 ### B4. Fault codes are decoded on CAN cars only
 
-On older KWP, ISO 9141 and J1850 cars the fault scan shows **Unavailable or incomplete** even when the car reports codes. It never shows a false "no faults", which is the safe way to fail.
+30F decodes three-slot KWP, ISO 9141 and J1850 replies, including optional checksum bytes and headerless fallback. Test real adapters and compare stored, pending and permanent codes with a known scanner.
 
-- **Suggestion:** add decoding for these reply formats. Until then, say "This car's fault code format is not supported yet".
 - **Done when:** sample replies from each protocol give the right codes, and an unreadable reply still says so.
 
 ### B5. Approved readings never reach the dashboard
@@ -123,7 +122,7 @@ These are suggestions. Do each one inside the batch that already changes that co
 | ID | Refactor | Why | Do with | Size |
 |---|---|---|---|---|
 | R2 | Mark stored request results by source | Removes B2 | 30D | Small |
-| R3 | Move shared decoding out of `PollingLab.kt` and `Diagnostics.kt` | Everyday polling depends on files named for tests | 30F | Small |
+| R3 | Move shared decoding out of `PollingLab.kt` and `Diagnostics.kt` | Shared code now lives in `ResponseDecoding.kt` | Done in 30F | Small |
 | R4 | Replace text-based navigation in `DiagnosticWorkspace.kt` (566 lines) and remove duplicate benchmark and experiment routes | Back leads to fixed places, and one task has several entrances | 30G, already planned | Medium |
 | R5 | Split `CapturePipeline.request()` into decode, record and publish | One long function handles every mode, so a change for one test can affect a normal trip | Alpha 31 | Medium |
 | R6 | Remove unused code such as `finishDiagnostics` in `LiveWindow` | It suggests features that do not exist. Keep the fallback functions if Alpha 31 will use them | Alpha 31 | Small |
@@ -154,6 +153,6 @@ These follow the order you chose.
 1. Fix B6 on its own, before anyone else installs the app.
 2. Verify T06 and B1/B2 on a device.
 3. Do checks 1 to 4 on the phone before 30G rebuilds the Diagnostics screens. Problems found later will be harder to trace.
-4. Check T07 on a second adapter and a different car. Continue with 30F response classification and ranking.
+4. Check T07 on a second adapter and a different car. Check T08 on the car, then continue with 30G.
 
 **After each batch:** update this file with what was fixed, what was actually checked, what remains open and the next action. Move fixed bugs to "Already fixed" with the batch name.

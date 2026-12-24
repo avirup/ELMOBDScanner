@@ -106,7 +106,7 @@ internal class VehicleMatch(val summary: String, val protocol: String, val pages
         }
     }
 
-    fun describe() = buildString {
+    fun describe(ranking: List<RankedBlock>) = buildString {
         appendLine(when (identity) {
             is VehicleIdentity.Vin -> "Vehicle identified by VIN"
             is VehicleIdentity.Provisional -> "Provisional vehicle · connection only"
@@ -118,8 +118,8 @@ internal class VehicleMatch(val summary: String, val protocol: String, val pages
         if (exclusion != null) appendLine("Eon comparison excluded · $exclusion")
         else {
             appendLine("Eon comparison · ${manufacturer.first().reason}")
-            for (entry in manufacturer) appendLine(entry.command + " · " +
-                entry.references.joinToString().ifEmpty { "No advertised reference" })
+            for ((entry,_,why) in ranking) appendLine(entry.command + " · " +
+                entry.references.joinToString().ifEmpty { "No advertised reference" } + " · " + why)
         }
     }
 }

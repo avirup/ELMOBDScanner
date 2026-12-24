@@ -50,7 +50,7 @@ internal class DiagnosticsController(
     }
 
     var researchPlan by mutableStateOf(ResearchPlan(activeBlocks, emptyList()))
-    fun startResearch() = dispatcher.request(CaptureOperation.Research(researchPlan.frozen()))
+    fun startResearch(plan: ResearchPlan) = dispatcher.request(CaptureOperation.Research(plan.frozen()))
 
     fun toggleComparison(value: Boolean) {
         if (dispatcher.occupied || !BuildConfig.DIAGNOSTICS) return

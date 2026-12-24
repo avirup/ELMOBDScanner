@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-Baseline Alpha 29. **30A reviewed and 30B–30E implemented. 30F is next.** Batches 30F–30K remain pending. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
+Baseline Alpha 29. **30A reviewed and 30B–30F implemented. 30G is next.** Batches 30G–30K remain pending. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
 
 | Batch | Depends on | Scope and completion evidence | Status |
 |---|---|---|---|
@@ -11,7 +11,7 @@ Baseline Alpha 29. **30A reviewed and 30B–30E implemented. 30F is next.** Batc
 | 30C | B | Independent execution and options at 1755b6c. [T03–T05 evidence](ACCEPTANCE_CRITERIA.md#30c-verification) | Implemented · device checks open |
 | 30D | C | Research database foundation. T06 | Implemented, device checks open |
 | 30E | D | Matching and safe shortlist. [T07](ACCEPTANCE_CRITERIA.md#30e-verification) | Implemented, device checks open |
-| 30F | E | Response classification and ranking. T08 | Pending |
+| 30F | E | Response classification and ranking. [T08](ACCEPTANCE_CRITERIA.md#30f-verification) | Implemented, device checks open |
 | 30G | B–F | Consolidated workspace and guided flow. T01, T04, T09 | Pending |
 | 30H | F, G | Block browser and configurable experiments. T03, T05, T10, T14 | Pending |
 | 30I | D, H | Persistent investigations and evidence. T06, T11, T13 | Pending |
@@ -46,7 +46,7 @@ See the [inventory and T06 evidence](STORAGE_INVENTORY.md). Sessions v4 and capa
 
 ## 30F · Outcomes and ranking
 
-Map ScannerExchange and existing survey responses to explicit outcomes. Persist attempts, costs, exclusions and missing coverage. Rank eligible candidates by goal and evidence. Verify zero, negative replies, blank pages, timeouts and conflicting responders. Do not change ordinary adaptive scheduling.
+Diagnostic captures classify wire transactions and retain attempts and latency. Parked comparisons record exclusions and missing coverage and run in the [displayed order](VEHICLE_MATCHING.md#30f-implementation). Ordinary adaptive scheduling is unchanged. T06 still gates new discovery writes.
 
 ## 30G · Consolidated UI
 

@@ -63,3 +63,17 @@ Built normal and diagnostics-disabled debug APKs with JDK 17, Gradle 8.9 and SDK
 | Request boundaries | The simulated trace matched the existing discovery sequence. Only private identity reads followed eligible discovery. No manufacturer commands ran. The summary and shortlist omitted the synthetic VIN. Confirmation showed an eight-read ceiling for a single reference and skipped an unsupported reference. |
 
 Still open on Android and hardware — compare Capabilities and parked confirmation on-device, verify physical startup traffic, use a second adapter and another vehicle, check multi-ECU attribution, and change calibration before a parked trial. T06 still gates new discovery writes.
+
+## 30F verification
+
+Normal and Diagnostics-disabled debug APKs built with JDK 17, Gradle 8.9 and Android SDK 35. On the 0966fdd baseline plus 30F, temporary host fixtures exercised the compiled Kotlin classes. The JVM harness passed 80 assertions. A separate SQLite fixture used the application history query. No automated suite is retained under decision 015.
+
+| Check | Observed |
+|---|---|
+| T08 replies | Zero speed and a zero support map remained valid. Repeats were static. All-zero and all-FF manufacturer pages were filler. Unknown payloads survived CSV writing. Negative service and reason, temporary, unsupported, busy, unavailable, NO DATA, timeout, disconnect and interruption were distinguishable. |
+| Framing | Padded 11-bit and 29-bit CAN, a targeted module and a long ISO-TP survey reply with sequence wrap decoded. Wrong source, mixed sources, bad sequence, truncated and malformed replies did not earn positive evidence. |
+| Parked runner | Synthetic successful trials reached eight reads. Three consecutive NO DATA replies or one explicit unsupported response stopped a block. Address restoration ran in all three cases. Excluded blocks and unavailable references emitted skip reasons. Confirmation showed the read limit and missing coverage. |
+| Ranking and isolation | Selected references, recent usable replies, static or blank history, mean cost and stable ID ties affected order. Diagnostic observation retained latency without updating ordinary evidence. SQLite excluded mismatched vehicles, protocols and calibrations, ordinary, unavailable, unfinished, skipped and interrupted rows. Replacement pairing remained separately identified. |
+| B4 and R3 | Shared decoders handled CAN counted codes and three-slot ISO 9141, KWP and J1850 samples. Tests included stored, pending, permanent, no codes, legacy source attribution, headerless fallback, optional checksum and incomplete data. |
+
+On Android, verify history refresh after capture and deletion, the displayed order against the wire log, adapter changes, transport loss and retry, and real legacy ECU headers. Continue T06 recovery, export and rollback checks before enabling new discovery writes.

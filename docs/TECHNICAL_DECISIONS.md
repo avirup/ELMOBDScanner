@@ -34,7 +34,7 @@ These choices work today but carry a cost. You have already ruled on the first t
 |---|---|---|
 | 014 | Three current documents replace the overlapping set. Old files move to [`docs/archive`](archive/README.md) | Update these three files at each batch. The archive is reference material |
 | 015 | Keep no automated tests or CI in the repository | Checks stay manual and per batch. Risk: a regression in decoding or polling is found on the road, or not noticed |
-| 016 | Keep the current Alpha 30 to 34 order. Fix each bug when its area is reached | 30E matching is implemented. 30F is next. [Each bug](BUGS_AND_REFACTORS.md#bugs) names the batch that reaches it |
+| 016 | Keep the current Alpha 30 to 34 order. Fix each bug when its area is reached | 30F outcomes and ranking are implemented. 30G is next. [Each bug](BUGS_AND_REFACTORS.md#bugs) names the batch that reaches it |
 | 017 | Your approval is enough to use a vehicle-specific reading as a fallback | The evidence checks must pass first. The reading must be labelled and used only when the standard one is missing. Replaces the publication rule in Revision 5 §3.3 and backend report §10 |
 | 018 | Remove car-specific profile defaults from the source, without rewriting Git history | A small fix, not yet made ([B6](BUGS_AND_REFACTORS.md#b6-the-vehicle-profile-has-a-car-specific-default)) |
 | 019 | Build for you first and others later | The design stays generic. Distribution and pricing stay open |
@@ -153,6 +153,8 @@ flowchart LR
 ```
 
 ## Details still to be settled
+
+30F ranks parked comparisons only. The selected references express the goal. Local diagnostic evidence changes request order without changing decoder confidence, approvals or ordinary polling. See [ranking and scope](archive/alpha-30/VEHICLE_MATCHING.md#30f-implementation).
 
 30E keeps missing VINs provisional. The in-memory confirmation scope includes adapter ID, firmware, protocol, responder, calibration and support pages. Any difference invalidates that scope. Matching details alone cannot enable saved settings or reconnect.
 

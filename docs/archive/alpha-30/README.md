@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-**Planning baseline** — Alpha 29. The [30A design review](DIAGNOSTICS_UI.md) is complete. [30C](IMPLEMENTATION_PLAN.md#30c--independent-diagnostic-acquisition) is implemented. [30D storage](STORAGE_INVENTORY.md) is implemented. [30E matching](VEHICLE_MATCHING.md) is implemented. 30F is next. Device checks remain open. Start with [current status](../DEVELOPMENT_STATUS.md) and check [decisions](../DECISIONS.md).
+**Planning baseline** — Alpha 29. The [30A design review](DIAGNOSTICS_UI.md) is complete. [30C](IMPLEMENTATION_PLAN.md#30c--independent-diagnostic-acquisition) is implemented. [30D storage](STORAGE_INVENTORY.md) is implemented. [30E matching](VEHICLE_MATCHING.md) is implemented. [30F outcomes and ranking](VEHICLE_MATCHING.md#30f-implementation) are implemented. 30G is next. Device checks remain open. Start with [current status](../DEVELOPMENT_STATUS.md) and check [decisions](../DECISIONS.md).
 
 | Read when | Document |
 |---|---|

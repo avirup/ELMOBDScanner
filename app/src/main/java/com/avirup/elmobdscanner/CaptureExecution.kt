@@ -226,7 +226,10 @@ internal class CaptureExecution(
                     }
                 }
                 is CaptureOperation.Research -> result = researchTrial(op.plan, initialSession!!.pair,
-                    commands, stop::get, feedback.status, checkpoint) { cmd, stage -> request(cmd, stage, Long.MAX_VALUE) }
+                    commands, stop::get, feedback.status, checkpoint, skip = { cmd, reason ->
+                        batch.record?.invoke(Attempt(reason,cmd,null,clock.utc(SystemClock.elapsedRealtime()).toEpochMilli(),
+                            0,Reply.SKIPPED.name))
+                    }) { cmd, stage -> request(cmd, stage, Long.MAX_VALUE) }
                 CaptureOperation.Verify -> {
                     feedback.status("Checking polling for 30 seconds")
                     result = verifyPolling(commands, initialSession!!, stop::get, SystemClock::elapsedRealtime) {

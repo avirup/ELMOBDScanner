@@ -44,7 +44,7 @@ The project started with a ₹299 DETACHI adapter and a 2012 Hyundai Eon D-Lite+
 | **Live data** | Values, 60-second graphs, raw replies, pins and ordering | Being replaced by one simpler list in a later release |
 | **Trips** | Records with the screen off. Optional GPS and motion sensors, automatic start and stop, reconnection for up to 60 seconds and recovery after a crash | Reconnection needs a car that reports its VIN |
 | **History** | Search, notes, graphs, comparison of two trips, storage management, CSV and ZIP export with filters | Vehicle, fuel and service records have no export |
-| **Fault scan** | Stored, pending and permanent codes, readiness, freeze frames, monitor results and ECU identity | Codes are decoded on CAN cars only ([B4](BUGS_AND_REFACTORS.md#b4-fault-codes-are-decoded-on-can-cars-only)) |
+| **Fault scan** | Stored, pending and permanent codes, readiness, freeze frames, monitor results and ECU identity | CAN and three-slot legacy replies. Older protocols need hardware checks |
 | **Guided diagnosis** | Before drive, drive, after drive, then a comparison of codes, readiness and voltage | Needs a consistent vehicle identity to resume later |
 | **ECU research** | Hyundai Eon surveys, marked parked tests, comparison drives and full capture | Matching Eon calibration only |
 | **Vehicle knowledge** | Import a reviewed JSON definition, replay old trips against it, review the evidence and approve or reject it. Share a filtered research ZIP | An approved reading does not reach the dashboard yet ([B5](BUGS_AND_REFACTORS.md#b5-approved-readings-never-reach-the-dashboard)) |
@@ -100,7 +100,8 @@ The order below is your decision of 24 December 2026 to keep the current plan.
 | Alpha 30A to 30C | Diagnostics separated from everyday driving | Built, device checks open |
 | **Alpha 30D** | **Local research database** | Implemented, T06 device checks open |
 | Alpha 30E | Vehicle matching and reviewed request shortlist | Implemented, T07 device checks open |
-| Alpha 30F to 30K | Response ranking, simpler Diagnostics screens, experiment engine, investigations, definition updates, then stabilisation | Planned |
+| Alpha 30F | Diagnostic response history and ranked parked comparisons | Implemented, T08 device checks open |
+| Alpha 30G to 30K | Simpler Diagnostics screens, experiment engine, investigations, definition updates, then stabilisation | Planned |
 | Alpha 31 | One rule for which readings may be shown, including approved Hyundai fallbacks | Planned |
 | Alpha 32 | Faster discovery with readings appearing as they are found, several cars, and cars without a VIN | Planned |
 | Alpha 33 | One polling schedule shared by preview and recording | Planned |

@@ -33,6 +33,18 @@ Maintain distinct **definition confidence** A standard, B validated manufacturer
 
 VehicleMatching.kt consumes accepted support pages by responder and keeps the ordinary discovery union for existing callers. A VIN-derived vehicle identity survives adapter replacement. Provisional matches can identify an exact ECU calibration for research while vehicle-specific approvals, saved polling plans and reconnect still require their own keys. Confirmation details stay in memory pending the Alpha 32 workflow.
 
-The current comparison runner supports the reviewed Eon active blocks. No additional family mappings are documented. VehicleKnowledge shares the target checks and remains passive. The Capabilities report shows standard references by source, the eligible comparison blocks and default references, or a reason for exclusion. The parked confirmation uses the same block limit as the runner. Selection order and execution checks remain in the existing runner. Outcome classification and evidence-based ranking follow in 30F.
+The current comparison runner supports the reviewed Eon active blocks. No additional family mappings are documented. VehicleKnowledge shares the target checks and remains passive. The Capabilities report shows standard references by source, the eligible comparison blocks and default references, or a reason for exclusion. The parked confirmation uses the same block limit as the runner. Selection order and execution checks remain in the existing runner.
 
 See [T07 host checks and device follow-up](ACCEPTANCE_CRITERIA.md#30e-verification).
+
+## 30F implementation
+
+The existing Capabilities report explains the shortlist. The parked benchmark confirmation shows the selected subset in execution order with references and read limits. Selecting standard references prioritizes blocks whose automatic references match those selections. Manual overrides still apply to sampling. The runner rechecks stationary idle and calibration. No new commands, permissions or discovery writes are required.
+
+The ranking uses up to 12 recent attempts per block from available, ended diagnostic sessions for the same VIN-derived vehicle, protocol, ECU and calibration. Provisional connections use catalogue information alone. Only default-configured parked block trials on the exact pairing contribute timing. History refreshes at discovery and after diagnostics.
+
+The initial weights are a scheduling heuristic. Each matching goal adds 100 points, each available independent reference adds 3 and untested blocks get 8. A structurally usable reply adds 5 up to 15 total. Each unchanged reply costs 3, each filler costs 6 and other unsuccessful replies cost 5 each. Mean cost deducts one point per 10 ms up to 20. Command ID breaks ties. Verify these weights on hardware before tuning them.
+
+Diagnostic transactions retain the existing CSV and attempt keys. The outcome column stores the class and, for negative replies, the service and reason as separate hex tokens. Unchanged data compares successive usable payloads within one capture and responder. Standard zero is valid. All-zero or all-FF manufacturer payloads are possible filler. Raw unknown data stays in the recording. No ranking changes a field definition, approval, or ordinary polling plan.
+
+Skipped coverage uses a zero-cost SKIPPED row with the reason in the stage column. Skips and interruptions are excluded from ranking. Explicit unsupported replies end that block, other failures back off within the original budget and three consecutive failures stop sampling the block. A transport failure ends the test. Retry requires a new start.

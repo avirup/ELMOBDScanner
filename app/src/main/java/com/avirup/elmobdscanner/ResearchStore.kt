@@ -103,3 +103,30 @@ internal fun SessionStore.appendAttempts(name: String, offset: Long, rows: List<
         }
     }
 }
+
+// Recent diagnostic responses only. A replacement adapter can reuse vehicle
+// support but never inherits timing. Provisional identities have no lookup.
+internal fun SessionStore.blockEvidence(pair: Pairing?): Map<String,List<BlockEvidence>> {
+    val vehicle = pair?.vehicleId ?: return emptyMap()
+    val calibration = pair.calibration ?: return emptyMap()
+    return activeBlocks.associateWith { cmd ->
+        readableDatabase.rawQuery("""SELECT a.outcome,a.elapsed,s.pairing,
+            r.configuration LIKE 'v1|default|false|%' AND a.stage LIKE 'trial-%-block',
+            a.session FROM attempts a
+            JOIN sessions s ON s.name=a.session JOIN runs r ON r.session=a.session
+            WHERE a.command=? AND s.vehicle=? AND s.bus=? AND s.ecu=? AND s.calibration=?
+            AND r.origin='diagnostic' AND r.available=1 AND s.ended IS NOT NULL
+            AND a.outcome NOT IN ('SKIPPED','INTERRUPTED')
+            ORDER BY a.observed DESC,a.sequence DESC LIMIT 12""",
+            arrayOf(cmd,vehicle,pair.bus,pair.ecu,calibration)).use { rows ->
+            buildList {
+                while (rows.moveToNext()) {
+                    val label = rows.getString(0).substringBefore(' ')
+                    val kind = Reply.entries.firstOrNull { it.name == label } ?: continue
+                    val timed = pair.key != null && rows.getString(2) == pair.key && rows.getInt(3) == 1
+                    add(BlockEvidence(kind,if (timed) rows.getLong(1) else null,rows.getString(4)))
+                }
+            }
+        }
+    }
+}

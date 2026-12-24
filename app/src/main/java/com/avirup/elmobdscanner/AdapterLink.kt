@@ -93,6 +93,14 @@ class AdapterLink(private val context: Context) {
     internal val selectable get() = targets.filter { "01"+hex(it) !in excluded }
     private val pairingStore = PairingStore(store,history) { main.post { storageError = true } }
     private var vehicleMatch by mutableStateOf<VehicleMatch?>(null)
+    private var blockHistory by mutableStateOf(emptyMap<String,List<BlockEvidence>>())
+    private val ranking get() = rankBlocks(vehicleMatch?.manufacturer.orEmpty(),
+        diagnostics.researchPlan.references,blockHistory)
+    internal val parkedPlan get() = diagnostics.researchPlan.let { plan ->
+        val order = ranking.map { it.candidate.command }
+        plan.copy(blocks=plan.blocks.sortedBy { order.indexOf(it) })
+    }
+    internal fun parkedScope() = parkedPlan.parkedScope(targets,ranking)
     internal val eon get() = vehicleMatch?.manufacturer?.isNotEmpty() == true
     internal fun capabilityReport() = buildString {
         val pair = tuning?.pair
@@ -103,7 +111,7 @@ class AdapterLink(private val context: Context) {
         }
         if (storageError) appendLine("Capability storage unavailable · results may be temporary")
         if (pair?.key == null) appendLine("Connection only · no verified pairing")
-        vehicleMatch?.let { append(it.describe()) }
+        vehicleMatch?.let { append(it.describe(ranking)) }
         appendLine("Advertised · " + advertisedPids.sorted().joinToString { "01"+hex(it) })
         tuning?.tune?.let { appendLine("Polling · ${it.summary}") }
         val grouped = evidence.filter { (cmd,e) ->
@@ -381,10 +389,12 @@ class AdapterLink(private val context: Context) {
                 lease.release()
                 val advertised = match.advertised
                 val summary = match.summary
+                val ranked = runCatching { sessionStore.blockEvidence(match.pair) }
                 val (session,memory,prior,legacy,failed) = pairingStore.restore(match)
                 update {
                     window.clear()
-                    storageError = failed
+                    storageError = failed || ranked.isFailure
+                    blockHistory = ranked.getOrDefault(emptyMap())
                     polling = memory
                     legacyEvidence = legacy
                     evidence = prior
@@ -627,6 +637,7 @@ class AdapterLink(private val context: Context) {
         val scanner = selected?.label.orEmpty() + " · " + protocol
         val config = if (op.diagnostic) {
             diagnostics.options(op, available, advertisedPids.toSet(), scanner, tuning, useEon)
+                .copy(protocolNumber=vehicleMatch?.protocol)
         } else {
             CaptureOptions(op, gpsEnabled && locationGranted, accelerometer, gyroscope, motionHz,
                 compressLogs && (accelerometer || gyroscope), saveRaw, reconnectEnabled, autoEnd, graceMinutes,
@@ -701,6 +712,12 @@ class AdapterLink(private val context: Context) {
         thread(name = "ELM-capture") {
             try {
                 execution.execute(initial)
+                val pair = config.initialSession?.pair
+                if (config.operation.diagnostic && pair?.definitions === Definitions.eon) {
+                    runCatching { sessionStore.blockEvidence(pair) }
+                        .onSuccess { rows -> update { if (vehicleMatch?.pair == pair) blockHistory = rows } }
+                        .onFailure { feedback.storageError() }
+                }
             } finally {
                 update { completeCapture(execution) }
             }
@@ -785,6 +802,9 @@ class AdapterLink(private val context: Context) {
             return
         }
         recordings.deleteRecordings(names, motionOnly) { completed, removed ->
+            if (removed.isNotEmpty()) blockHistory = blockHistory.mapValues { (_,rows) ->
+                rows.filterNot { it.session in removed }
+            }
             diagnostics.filesRemoved(removed, if (motionOnly) emptySet() else completed)
             done(completed)
         }

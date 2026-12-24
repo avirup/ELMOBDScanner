@@ -23,20 +23,25 @@ internal fun singleFrameBody(frame: String): String? {
 
 // Accept one complete CAN ISO-TP message. Reject extra responders, stale lines,
 // missing frames and truncated groups even when the first PID looks correct.
-internal fun labMessage(raw: String): Pair<String,String>? {
+internal fun labMessage(raw: String) = canMessage(raw,null)
+
+internal fun canMessage(raw: String, target: String?): Pair<String,String>? {
     val lines = raw.lines().map { it.filterNot(Char::isWhitespace).uppercase() }.filter { it.isNotEmpty() }
     if (lines.isEmpty() || lines.any { !canLine.matches(it) }) return null
     val id = lines.first().take(if (lines.first().length % 2 == 0) 8 else 3)
-    if ((id.length == 3 && id.toInt(16) !in 0x7E8..0x7EF) || lines.any { !it.startsWith(id) || (it.length-id.length)%2 != 0 }) return null
+    if (id != target && id.length == 3 && id.toInt(16) !in 0x7E8..0x7EF) return null
+    if (lines.any { !it.startsWith(id) || (it.length-id.length)%2 != 0 }) return null
     val first = lines.first().drop(id.length)
     if (lines.size == 1) return singleFrameBody(first)?.let { id to it }
     if (first[0] != '1' || first.length != 16) return null
     val len = first.substring(1,4).toInt(16)
-    if (len !in 8..64 || lines.size != 1 + ceil((len-6)/7.0).toInt()) return null
+    // Keep the polling limit. Targeted surveys may return longer ISO-TP records.
+    val limit = if (id == target) 4095 else 64
+    if (len !in 8..limit || lines.size != 1 + ceil((len-6)/7.0).toInt()) return null
     val data = StringBuilder(first.drop(4))
     for (i in 1..lines.lastIndex) {
         val part = lines[i].drop(id.length)
-        if (!part.startsWith(hex(0x20+i)) || (i < lines.lastIndex && part.length != 16)) return null
+        if (!part.startsWith(hex(0x20+(i and 15))) || (i < lines.lastIndex && part.length != 16)) return null
         data.append(part.drop(2))
     }
     return if (data.length >= len*2) id to data.substring(0,len*2) else null

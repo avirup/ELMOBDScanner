@@ -17,46 +17,6 @@ internal enum class LabTest(val title: String, val detail: String) {
     Six("Six PIDs only", "Separate trial after the RPM baseline. Some adapters stop responding. Selecting this clears the other tests.")
 }
 
-internal val blockSizes = mapOf("2101" to 38,"2102" to 38,"2103" to 8,"2104" to 8,"2105" to 5,
-    "2110" to 25,"2111" to 27,"2112" to 25,"2113" to 56,"2114" to 13)
-
-internal fun labDecode(cmd: String, raw: String, expected: String?) = decodeCan(cmd,raw,expected,false)
-
-internal fun decodeCan(cmd: String, raw: String, expected: String?, extras: Boolean): List<Reading> {
-    if (cmd.startsWith("AT")) return diagnosticReadings(cmd,raw)
-    fun bad(reason: String) = listOf(Reading(cmd,"Unknown","","",reason))
-    val error = raw.trim().uppercase()
-    if (error in listOf("NO DATA","?","STOPPED","CAN ERROR","BUS ERROR","ERROR","UNABLE TO CONNECT"))
-        return bad(error)
-    val (id,body) = labMessage(raw) ?: return bad("Malformed or multiple replies")
-    if (expected != null && expected != id) return bad("Wrong ECU")
-    if (body.startsWith("7F")) return bad("Negative reply")
-    if (cmd == "0904") return diagnosticReadings(cmd,raw)
-    if (cmd == "0100") return if (body.startsWith("4100") && body.length == 12)
-        listOf(Reading("PID support",id,body.drop(4),"")) else bad("Invalid bitmap")
-    if (cmd in blockSizes) {
-        if (id != "7E8" || !body.startsWith("61"+cmd.drop(2)) || body.length != 4+2*blockSizes.getValue(cmd))
-            return bad("Invalid block")
-        val value = body.drop(4)
-        return listOf(Reading("Payload",id,value,"hex",if (value.all { it=='0' }) "Blank block" else "unscaled"))
-    }
-    if (!cmd.startsWith("01") || !body.startsWith("41")) return bad("Unexpected service")
-    val pids = cmd.drop(2).take((cmd.length-2)/2*2).chunked(2)
-    var rest = body.drop(2)
-    val decoded = mutableListOf<Reading>()
-    for (pid in pids) {
-        val width = measurements["01$pid"]?.bytes ?: return bad("Unsupported PID")
-        if (!rest.startsWith(pid) || rest.length < 2+width*2) return bad("Incomplete or reordered PIDs")
-        val fields = readings("01$pid","41"+rest.take(2+width*2))
-        val item = fields.firstOrNull()
-        if (item?.quality != "valid") return bad("Unsupported PID")
-        decoded.add(item.copy(source=id))
-        if (extras) decoded.addAll(fields.drop(1).map { it.copy(source=id) })
-        rest = rest.drop(2+width*2)
-    }
-    return if (rest.isEmpty() && decoded.isNotEmpty()) decoded else bad("Unexpected payload")
-}
-
 private val Transaction.goodLab get() = samples.isNotEmpty() && samples.all { it.quality in listOf("valid","unscaled") }
 private val priority = listOf("010C","010D","010B","0111","0105","010F")
 private val slow = mapOf("0133" to 60000L,"011F" to 30000L,"0101" to 30000L,

@@ -79,8 +79,12 @@ internal enum class Experiment(val title: String, val description: String, val h
     }
 }
 
-internal fun replyData(raw: String, source: String, prefix: String) =
-    payloads(raw.removeSuffix(">"), prefix).singleOrNull { it.first == source }?.second?.drop(prefix.length)
+internal fun replyData(raw: String, source: String, prefix: String): String? {
+    val reply = raw.removeSuffix(">")
+    val message = if (prefix.startsWith("61") || prefix.startsWith("62"))
+        canMessage(reply,source) else payloads(reply,prefix).singleOrNull { it.first == source }
+    return message?.takeIf { it.first == source && it.second.startsWith(prefix) }?.second?.drop(prefix.length)
+}
 
 private fun monitorTests(mid: String, data: String, source: String): List<Reading> {
     // Each nine-byte monitor record repeats the MID. The first one was stripped with 4601.
@@ -158,6 +162,8 @@ internal class ExperimentalRun(val test: Experiment, private val previous: Map<S
         }
         if (error != null) return unavailable(error)
         if (rejection != null) return unavailable("Negative response 0x$rejection")
+        if (source == "7E8" && cmd in blockSizes && data != null && data.length != 2*blockSizes.getValue(cmd))
+            return unavailable("Unexpected layout")
         if (data != null && service == "19") {
             val rows = udsFaults(cmd, data, source)
             if (header == "7E0" && cmd in listOf("1902FF","1903") && rows.first().quality == "experimental") {

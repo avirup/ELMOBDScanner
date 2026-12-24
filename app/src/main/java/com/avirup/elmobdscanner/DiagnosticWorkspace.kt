@@ -511,7 +511,7 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                             label = { Text("Test condition (optional)") }, singleLine = true)
                     } else if (chosen == "Research benchmark") {
                         Text("Keep the engine idling outdoors. Raw replies and calibration are saved. No settings are promoted.\n" +
-                            link.diagnostics.researchPlan.parkedScope(link.targets))
+                            link.parkedScope())
                     } else if (chosen == "Verify polling") {
                         Text("Idle outdoors for 30 seconds. This checks the current standard polling schedule with RPM, speed and MAP prioritized. Failed groups can fall back during the test.")
                     } else if (chosen in setOf("Optimize polling","Test longer groups")) {
@@ -547,7 +547,7 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                     "After drive" -> link.diagnostics.startSnapshot(false)
                     "Fault scan" -> link.diagnostics.startSnapshot(false, standalone = true)
                     "Benchmark" -> link.diagnostics.startBenchmark()
-                    "Research benchmark" -> link.diagnostics.startResearch()
+                    "Research benchmark" -> link.diagnostics.startResearch(link.parkedPlan)
                     "Verify polling" -> link.diagnostics.verifySchedule()
                     "Optimize polling", "Test longer groups" -> link.diagnostics.optimize(chosen=="Test longer groups")
                     "Polling tests" -> link.diagnostics.startLab(suite)

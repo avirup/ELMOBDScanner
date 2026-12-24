@@ -16,14 +16,22 @@ internal class Observations(private val ecu: String?, previous: Map<String,Evide
     fun snapshot() = entries.toMap()
     private var target = ""
     var record: ((Attempt) -> Unit)? = null
-    fun observe(tx: Transaction, stage: String = "") {
+    private val history = ResponseHistory()
+    fun observe(tx: Transaction, stage: String = "", diagnostic: Boolean = false): Reply? {
         val wire = tx.command
         if (wire.startsWith("ATSH") && tx.raw.removeSuffix(">").trim() == "OK") {
             target = wire.drop(4).takeUnless { it == "7DF" || it == "7E0" }.orEmpty()
         }
-        if (wire != "ATRV" && wire.startsWith("AT")) return
+        if (wire != "ATRV" && wire.startsWith("AT")) return null
         val cmd = if (target.isEmpty() || wire == "ATRV") wire else "$target.$wire"
         val quality = tx.samples.firstOrNull()?.quality ?: "unverified"
+        if (diagnostic) {
+            val expected = target.toIntOrNull(16)?.let { hex(it+8) } ?: ecu
+            val reply = history.classify(tx,expected)
+            record?.invoke(Attempt(stage,cmd,reply.source,tx.utc.toEpochMilli(),
+                (tx.endMs-tx.startMs).coerceAtLeast(0),reply.label))
+            return reply.kind
+        }
         val old = entries[cmd]
         val outcome = when {
             quality == "valid" && (wire.startsWith("21") || wire.startsWith("22")) -> "experimental"
@@ -37,7 +45,7 @@ internal class Observations(private val ecu: String?, previous: Map<String,Evide
         }
         record?.invoke(Attempt(stage,cmd,tx.samples.map { it.source }.distinct().singleOrNull(),
             tx.utc.toEpochMilli(),(tx.endMs-tx.startMs).coerceAtLeast(0),quality.takeIf { it=="Interrupted" } ?: outcome))
-        if (quality == "Interrupted" || tx.samples.isEmpty()) return
+        if (quality == "Interrupted" || tx.samples.isEmpty()) return null
         val success = outcome == "validated" || outcome == "experimental"
         entries[cmd] = Evidence(outcome,(old?.checks ?: 0L)+1,(old?.successes ?: 0L)+if(success) 1 else 0,
             (old?.elapsed ?: 0L) + (tx.endMs-tx.startMs).coerceAtLeast(0),
@@ -55,6 +63,7 @@ internal class Observations(private val ecu: String?, previous: Map<String,Evide
                 }
             }
         }
+        return null
     }
 }
 

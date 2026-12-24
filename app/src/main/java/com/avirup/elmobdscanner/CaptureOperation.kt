@@ -49,7 +49,8 @@ internal data class CaptureOptions(
     val autoEnd: Boolean, val graceMinutes: Int,
     val commands: List<String>, val advertised: Set<Int>, val scannerInfo: String,
     val initialSession: TuneSession?, val initialMemory: PollMemory, val initialCycle: DiagnosticCycle?,
-    val selectedResearch: ResearchPlan, val useEon: Boolean, val compare: Boolean
+    val selectedResearch: ResearchPlan, val useEon: Boolean, val compare: Boolean,
+    val protocolNumber: String? = null
 ) {
     val phoneOnly = operation == CaptureOperation.Phone
     val drive = operation as? CaptureOperation.Drive

@@ -76,9 +76,11 @@ internal class CapturePipeline(
             }
             if (parked) feedback.status("${run?.stage ?: operation.title} · $wire")
             val attempted = SystemClock.elapsedRealtime()
+            var failure = "Timeout"
             val response = try {
                 transport.lease.exchange(wire, 10_000)
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                if (operation.diagnostic && e.message?.contains("timed out") != true) failure = "Disconnected"
                 null
             }
             val start = response?.sentMs ?: attempted
@@ -100,20 +102,26 @@ internal class CapturePipeline(
                 surveyReading(wire, raw)
             else if (raw != null && liveDecoder != null && (stage == "setup" || wire in driveBlocks))
                 liveDecoder.decode(wire, raw)
-            else if (raw != null && parked) diagnosticReadings(wire, raw)
+            else if (raw != null && parked) diagnosticReadings(wire, raw, protocolNumber)
             else if (raw != null) readings(wire, raw) else listOf(
                 Reading(if (run != null || lab != null || optimizer!=null) wire else names[wire.drop(2).toIntOrNull(16)] ?: "Adapter voltage",
-                    "Unknown", "", "", if (stop.get()) "Interrupted" else "Timeout")
+                    "Unknown", "", "", if (stop.get()) "Interrupted" else failure)
             )
-            val original = Transaction(wire, start, end,
+            val exchange = Transaction(wire, start, end,
                 if (raw == null) "" else "$raw>", fields, clock.utc(end))
+            val outcome = if (BuildConfig.DIAGNOSTICS &&
+                (operation.diagnostic || stage != "setup" || wire.startsWith("ATSH")))
+                batch.observe(exchange,stage,operation.diagnostic) else null
+            val original = if (outcome != null && outcome in rejectedReplies && fields.any { it.value.isNotEmpty() } &&
+                (wire.startsWith("01") || wire.startsWith("21") || wire.startsWith("22")))
+                exchange.copy(samples=listOf(Reading(wire,"Unknown","","",outcome.name)))
+            else exchange
             if (stage!="setup" && stage!="restore") performance?.add(original)
             if (compare && stage=="live") {
                 for (id in members(wire)) if (original.received) referenceTimes[id]=end else referenceTimes.remove(id)
             } else if (stage=="hyundai-live" && original.usableBlock()) {
                 selectedResearch.refs(wire,commands).mapNotNull(referenceTimes::get).maxOrNull()?.let { performance?.reference(end-it) }
             }
-            if (BuildConfig.DIAGNOSTICS && (stage != "setup" || wire.startsWith("ATSH"))) batch.observe(original,stage)
             // A malformed group belongs to the wire request only. It is
             // not a missing RPM sample or a failure of every member.
             if (fast && stage=="live" && members(wire).size > 1 && !original.received) {
@@ -240,7 +248,7 @@ internal class CapturePipeline(
                         it.signal == names[13] && it.quality == "valid" && it.value.toDoubleOrNull() != 0.0
                     }) throw IOException("Parked test stopped · vehicle moving")
             }
-            if (raw == null) throw IOException(if (stop.get()) "Link interrupted" else "$wire timed out")
+            if (raw == null) throw IOException(if (stop.get()) "Link interrupted" else "$wire · $failure")
             return original
         } }
     }

@@ -92,12 +92,15 @@ internal data class ResearchPlan(val blocks: List<String>, val references: List<
 private fun blockReadLimit(refs: List<String>) =
     if (refs.isEmpty()) 0 else maxOf(8,refs.chunked(3).size*4)
 
-internal fun ResearchPlan.parkedScope(targets: List<Int>): String {
+internal fun ResearchPlan.parkedScope(targets: List<Int>, ranking: List<RankedBlock>): String {
     val commands = targets.map { "01" + hex(it) }
-    return blocks.joinToString("\n") { block ->
+    val skipped = references - commands.toSet()
+    val note = if (skipped.isEmpty()) "" else "Unavailable references · " + skipped.joinToString() + "\n"
+    return note + blocks.joinToString("\n") { block ->
         val refs = refs(block,commands)
         if (refs.isEmpty()) "$block · skipped, no supported reference"
-        else "$block · up to ${blockReadLimit(refs)} reads · ${refs.joinToString()}"
+        else "$block · up to ${blockReadLimit(refs)} reads · ${refs.joinToString()}" +
+            " · " + ranking.firstOrNull { it.candidate.command == block }?.explanation.orEmpty()
     }
 }
 
@@ -115,7 +118,7 @@ private class EndTrial(val reason: String): Exception()
 // per group and keep the raw before/after responses under a common trial ID.
 internal fun researchTrial(plan: ResearchPlan, pair: Pairing, commands: List<String>,
     stopped: ()->Boolean, progress: (String)->Unit, checkpoint: (String)->Unit,
-    request: (String,String)->Transaction): String {
+    skip: (String,String)->Unit, request: (String,String)->Transaction): String {
     require(pair.definitions === Definitions.eon)
     val stats = AcquisitionStats(criticalPids.filter { it in commands })
     val log = StringBuilder()
@@ -124,6 +127,9 @@ internal fun researchTrial(plan: ResearchPlan, pair: Pairing, commands: List<Str
     var overhead = 0L
     var sameWorkload: Pair<Long,Long>? = null
     val rejected = mutableSetOf<String>()
+    val remaining = plan.blocks.toMutableSet()
+    for (block in activeBlocks - remaining) skip(block,"not selected")
+    for (ref in plan.references - commands.toSet()) skip(ref,"reference unavailable")
     fun send(cmd: String, stage: String): Transaction {
         if (stopped() && stage!="restore") throw EndTrial("Stopped")
         val tx = try { request(cmd,stage) } catch (e: IOException) {
@@ -169,6 +175,8 @@ internal fun researchTrial(plan: ResearchPlan, pair: Pairing, commands: List<Str
         for (block in plan.blocks) {
             val refs = plan.refs(block,commands)
             if (refs.isEmpty()) {
+                remaining.remove(block)
+                skip(block,"no available references")
                 log.appendLine("$block · no available references")
                 continue
             }
@@ -197,26 +205,41 @@ internal fun researchTrial(plan: ResearchPlan, pair: Pairing, commands: List<Str
                 progress("$block · sample " + (i+1) + " · " + ids.joinToString())
                 val before = ids.chunked(3).flatMap { reference(it,"$tag-before") }
                 if (before.sumOf { members(it.command).size } != ids.size) {
+                    skip(block,"$tag · missing reference")
                     missedReferences++
                     continue
                 }
+                remaining.remove(block)
                 val tx = send(block,"$tag-block")
                 attempts++
                 times.add(tx.endMs-tx.startMs)
                 if (!tx.usableBlock()) {
-                    if (++failures>=3) break
+                    val nrc = labMessage(tx.raw.removeSuffix(">"))?.second
+                    if (nrc in setOf("7F2111","7F2112","7F2131") || ++failures>=3) {
+                        skip(block,"remaining samples · rejected or failure limit")
+                        break
+                    }
+                    // Only retry within the preflight budget, with fresh guards and references.
+                    if (!stopped() && i+1 < blockReadLimit(refs)) Thread.sleep(100L*failures)
                     continue
                 }
                 failures = 0
                 val after = ids.chunked(3).asReversed().flatMap { reference(it,"$tag-after") }
-                if (after.sumOf { members(it.command).size } != ids.size) continue
+                if (after.sumOf { members(it.command).size } != ids.size) {
+                    skip(block,"$tag · missing trailing reference")
+                    continue
+                }
                 val age = maxOf(tx.endMs-before.first().endMs,after.last().endMs-tx.endMs)
                 stats.reference(age)
-                if (age > 1000) continue
+                if (age > 1000) {
+                    skip(block,"$tag · stale reference")
+                    continue
+                }
                 complete++
                 pairedCost += tx.endMs-tx.startMs
                 standard.add((before+after).sumOf { it.endMs-it.startMs }/2)
             }
+            remaining.remove(block)
             log.appendLine("$block · $complete synchronized / $attempts reads · $times")
             if (missedReferences>0) log.appendLine("$missedReferences skipped · missing reference")
             log.appendLine("References " + refs.joinToString() + " · " + standard)
@@ -231,6 +254,7 @@ internal fun researchTrial(plan: ResearchPlan, pair: Pairing, commands: List<Str
     } catch (e: EndTrial) {
         log.appendLine("Stopped · " + e.reason)
     } finally {
+        for (block in remaining) skip(block,"test ended before coverage")
         if (addressed && !lost && send("ATSH7DF","restore").samples.singleOrNull()?.value!="OK")
             throw IOException("Cannot restore functional address. Reconnect.")
     }
