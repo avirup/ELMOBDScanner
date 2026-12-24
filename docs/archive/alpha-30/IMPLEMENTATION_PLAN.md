@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-Baseline Alpha 29. **30A reviewed and 30B–30G, 30H1 and 30H1b implemented. 30H2 is next.** The rest of 30H and 30I–30K remain pending. 30H was [revised](#30h--vehicle-files-and-experiment-engine) to remove all vehicle-specific code. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
+Baseline Alpha 29. **30A reviewed and 30B–30G, 30H1, 30H1b and 30H2 implemented. 30H3 is next.** The rest of 30H and 30I–30K remain pending. 30H was [revised](#30h--vehicle-files-and-experiment-engine) to remove all vehicle-specific code. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
 
 | Batch | Depends on | Scope and completion evidence | Status |
 |---|---|---|---|
@@ -15,7 +15,7 @@ Baseline Alpha 29. **30A reviewed and 30B–30G, 30H1 and 30H1b implemented. 30H
 | 30G | B–F | Consolidated workspace and guided flow. [T01, T04 and T09](ACCEPTANCE_CRITERIA.md#30g-verification) | Implemented, device checks open |
 | 30H1 | F, G | Vehicle file format 2, the Eon file and a Nexon petrol draft. [T12 and T17](ACCEPTANCE_CRITERIA.md#30h1-verification) | Implemented, device checks open |
 | 30H1b | 30H1 | Finish the AdapterLink refactor, with no change in behaviour. [T02, T04, T05, T15, T16, T22](ACCEPTANCE_CRITERIA.md#30h1b-verification) | Implemented, device checks open |
-| 30H2 | 30H1b | One test runner and block browser. T03, T05, T10, T14, T18 | Pending |
+| 30H2 | 30H1b | One test runner and block browser. [T03, T05, T10, T14, T18](ACCEPTANCE_CRITERIA.md#30h2-verification) | Implemented, device checks open |
 | 30H3 | 30H2 | Remove vehicle knowledge and start clean. T15, T19, T20 | Pending |
 | 30H4 | 30H1, 30H3 | Choose a vehicle on Home and warn about a mismatch. T02, T07, T15, T21 | Pending |
 | 30I | D, H | Persistent investigations and evidence. T06, T11, T13 | Pending |
@@ -86,8 +86,7 @@ The built-in Eon tables stay in use during this step. Checks: T12, T17.
 
 Left for later batches:
 
-- **30H2:** the driver's choice between files, the parked check for a confirmed match, and every request. The page only shows which file would fit.
-- **30H2:** generic pairing identifies CAN cars only. A car with an older protocol keeps its standard readings but cannot be matched to a file yet.
+- **30H2, now done:** the driver's choice between files, the parked check for a confirmed match, and every request. Cars with an older protocol can also be matched.
 - **30H3:** remove format 1. Until then it keeps its own Vehicle knowledge page.
 - **30H4:** the vehicle list on Home, and the source and licence list in Settings.
 
@@ -124,6 +123,36 @@ One commit for each part, in this order. Class names are proposals.
 4. Check that the requests sent match the plan. Run the four made-up cars and the Eon file through every mode. Include the confirmed path for a car without a calibration.
 
 No typed commands. No automatic use of a faster source. Checks: T03, T05, T10, T14, T18.
+
+**Built in this batch**
+
+| Part | Where |
+|---|---|
+| Fixed plan, app limits and skip reasons | [`VehicleTestPlan.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/VehicleTestPlan.kt) |
+| The runner, with all four modes and the parked check | [`VehicleTestRunner.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/VehicleTestRunner.kt) |
+| Addresses and message framing for each protocol | [`EcuMessages.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/EcuMessages.kt) |
+| Reply checks and the block and pair tables | [`BlockReplies.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/BlockReplies.kt) |
+| File choice, passed checks and earlier replies, in `vehicle-files.db` v2 | [`VehicleTests.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/VehicleTests.kt) |
+| Block browser and tests for the connected car | [`VehicleTestPages.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/VehicleTestPages.kt) |
+
+**How the limits work**
+
+| Situation | What the app does |
+|---|---|
+| Any command outside the confirmed plan | The runner refuses to send it |
+| Read once | One pass, up to 30 reads or 60 seconds, no retries |
+| Compare and Record with markers | Up to 10 minutes. A block is dropped after three failures in a row, or at once if the ECU does not support it |
+| Drive | Standard readings first. After one pass over the blocks, at most one request in three and about a third of the time |
+| The fresh check does not match | A parked test does not start. A drive keeps recording standard readings only, and says why |
+| The car moves or its speed is missing | A parked test stops and keeps what it has |
+| The scanner disconnects | The test or drive ends, keeps its data and does not restart |
+| A standard reading is more than one second from the block | The pair is counted but not used |
+
+**Not covered**
+
+- Extended addresses, J1850 (protocols 1 and 2) and separate modules on ISO 9141 (protocol 3). Blocks there are skipped with a reason. On KWP (protocols 4 and 5) only the main ECU can be read.
+- The earlier Eon tests stay under **ECU research → Earlier Eon tests**, only for comparison. 30H3 deletes them, along with the Eon timing options in Polling tests.
+- The marker buttons have fixed labels. A custom marker covers everything else.
 
 ### 30H3 · Remove vehicle knowledge and start clean
 

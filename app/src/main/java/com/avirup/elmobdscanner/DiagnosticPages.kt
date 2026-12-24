@@ -10,7 +10,7 @@ internal enum class DiagnosticPage(val title: String) {
     Overview("Diagnostics"),
     Vehicle("Vehicle diagnostics"), Report("Diagnostic report"),
     Capabilities("Vehicle capabilities"), RawReplies("Raw replies"),
-    Research("ECU research"), Blocks("Blocks and references"), Engine("Engine and emissions"),
+    Research("ECU research"), Blocks("Blocks and references"), EonTests("Earlier Eon tests"), EonBlocks("Eon blocks"), Engine("Engine and emissions"),
     Modules("Other modules"), Targets("Research targets"),
     Review("Research review"), Knowledge("Vehicle knowledge"),
     Files("Vehicle files"),
@@ -49,21 +49,22 @@ internal enum class TestAction(val title: String) {
     FaultScan("Quick fault scan"), Before("Before drive"), GuidedDrive("Record drive"), After("After drive"),
     Rediscover("Rediscover ECU"), ResearchDrive("Record research drive"), Blocks("Benchmark selected blocks"),
     Markers("Record with markers"), Experiment("Parked experiment"),
+    VehicleTest("Vehicle test"),
     Benchmark("Sampling benchmark"), PollingTests("Polling tests"), Verify("Verify polling"),
     Optimize("Optimize polling"), LongGroups("Test longer groups");
 
     // Timed tests share the Last benchmark result.
     val timed get() = this in setOf(Blocks, Benchmark, PollingTests, Verify, Optimize, LongGroups)
-    val drive get() = this == GuidedDrive || this == ResearchDrive
 }
 
 // Everything chosen before Start. Creating or closing one sends nothing.
 internal data class TestSetup(
     val action: TestAction, val experiment: Experiment? = null, val candidates: Boolean = false,
     val condition: String = "", val streams: DiagnosticStreams = DiagnosticStreams(),
-    val tests: Set<LabTest> = emptySet()
+    val tests: Set<LabTest> = emptySet(), val plan: FrozenTest? = null
 ) {
-    val title get() = experiment?.title ?: action.title
+    val title get() = plan?.title ?: experiment?.title ?: action.title
+    val drive get() = action == TestAction.GuidedDrive || action == TestAction.ResearchDrive || plan?.drive == true
 }
 
 internal enum class TestEnd(val title: String) {

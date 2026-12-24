@@ -336,7 +336,7 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
             metadata?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             if (isTrip(name)) TripDetails(name)
             else r.duration?.let { InfoRow("Recorded span", it) }
-            if ((isTrip(name) && !name.startsWith("Phone-")) || "-hyundai-" in name || name.endsWith("-benchmark.csv")) {
+            if ((isTrip(name) && !name.startsWith("Phone-")) || "-hyundai-" in name || isVehicleTest(name) || name.endsWith("-benchmark.csv")) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = { tool = "Graphs" }, modifier = Modifier.weight(1f)) { Text("Graphs") }
                     OutlinedButton(onClick = { tool = "Compare" }, modifier = Modifier.weight(1f)) { Text("Compare") }
@@ -359,7 +359,7 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
                 exporting = true
             }
             TestRow("Driver notes", notes(name).ifBlank { "Add a note" }) { editing = true }
-            if (isTrip(name) || "-hyundai-Markers" in name) DriveEvents(r.parts.first().file)
+            if (isTrip(name) || "-hyundai-Markers" in name || "Z-test-Markers" in name) DriveEvents(r.parts.first().file)
             if (isTrip(name)) {
                 if (name.startsWith("Eon-")) FuelReview(r.parts.first().file)
                 if (!name.startsWith("Phone-")) TripAnalysis(link, name, garage.factor)
@@ -373,7 +373,7 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
                 }
             } else {
                 Results(link, name)
-                if ("-hyundai-" !in name && !name.endsWith("-benchmark.csv")) {
+                if ("-hyundai-" !in name && !isVehicleTest(name) && !name.endsWith("-benchmark.csv")) {
                     TestRow("View recorded signals") { tool = "Graphs" }
                     TestRow("Compare readings") { tool = "Compare" }
                 }
@@ -413,7 +413,7 @@ private fun RecordingExport(link: AdapterLink, steps: List<Recording>, title: St
             Text(title, style = MaterialTheme.typography.headlineSmall)
             Text(stamp(recording.name), color = colors.onSurfaceVariant)
             if (!grouped && recording.limited.isNotEmpty()) {
-                ToggleRow("Omit VIN, serial and tester requests", filtered, !link.managingFiles) {
+                ToggleRow(if (isVehicleTest(recording.name)) "Omit private reads" else "Omit VIN, serial and tester requests", filtered, !link.managingFiles) {
                     filtered = it
                     select(listOf(recording.name))
                 }

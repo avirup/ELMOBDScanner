@@ -16,6 +16,7 @@ internal fun CapabilitiesPage(link: AdapterLink, go: DiagnosticActions) {
         InfoRow("Vehicle", link.identityLabel())
         InfoRow("Protocol", link.protocol.ifBlank { "Unknown" })
         link.tuning?.pair?.calibration?.let { InfoRow("Calibration", it) }
+        link.vehicles.vehicle?.let { InfoRow("Vehicle file", it.file.name) }
         InfoRow("Eon comparison", match.exclusion ?: "Exact protocol, ECU and calibration match")
         SectionLabel("Responding ECUs")
         if (match.pages.isEmpty()) Text("No support map was received.")
@@ -58,29 +59,11 @@ private fun Discovery(link: AdapterLink, rediscover: () -> Unit) {
 
 @Composable
 internal fun ResearchPage(link: AdapterLink, ready: Boolean, go: DiagnosticActions) {
-    val diagnostics = link.diagnostics
     Note("Signal meanings are unverified. Nothing here changes the dashboard.")
-    SectionLabel("Blocks")
-    TestRow("Blocks and references", "Choose manufacturer blocks and synchronized references") { go.open(DiagnosticPage.Blocks) }
-    SectionLabel("Research drive")
-    FullCaptureSetting(link, !link.scanning)
-    if (!diagnostics.fullHyundai) {
-        if (link.eon) {
-            ToggleRow("Compare Hyundai readings on diagnostic drives", diagnostics.compareEon,
-                !link.scanning, diagnostics::toggleComparison)
-            if (diagnostics.compareEon) Text("Comparison reads up to three reference PIDs together and retries rejected groups individually.")
-        } else Text("Trip comparison requires a matching Eon calibration.")
-    }
-    if (diagnostics.fullHyundai || link.eon && diagnostics.compareEon)
-        Button(enabled = ready, onClick = { go.choose(TestAction.ResearchDrive, null) }) { Text("Record research drive") }
-    SectionLabel("Parked surveys")
-    TestRow("Full survey", "Standard and Hyundai commands in one private archive. Includes ECU identifiers") {
-        go.choose(TestAction.Experiment, Experiment.All)
-    }
-    TestRow("Record with markers", "Compare 10 Hyundai blocks with standard readings") { go.choose(TestAction.Markers, null) }
-    TestRow("Eon comparison", Experiment.Compare.description) { go.choose(TestAction.Experiment, Experiment.Compare) }
-    TestRow("Engine and emissions") { go.open(DiagnosticPage.Engine) }
-    TestRow("Other modules") { go.open(DiagnosticPage.Modules) }
+    VehicleChoice(link, ready, go)
+    FileTests(link, go)
+    TestRow("Blocks and references", "Block details, earlier replies and your own tests") { go.open(DiagnosticPage.Blocks) }
+    TestRow("Earlier Eon tests", "Built-in surveys, kept to compare with the vehicle file") { go.open(DiagnosticPage.EonTests) }
     SectionLabel("Evidence and definitions")
     TestRow("Research review", "Replay recordings, review evidence and export a research ZIP") { go.open(DiagnosticPage.Review) }
     TestRow("Vehicle files", "See which cars are covered, or import a file for another one") { go.open(DiagnosticPage.Files) }
@@ -100,7 +83,7 @@ internal fun ResearchPage(link: AdapterLink, ready: Boolean, go: DiagnosticActio
 }
 
 @Composable
-internal fun BlocksPage(link: AdapterLink, ready: Boolean, go: DiagnosticActions) {
+internal fun EonBlocksPage(link: AdapterLink, ready: Boolean, go: DiagnosticActions) {
     val diagnostics = link.diagnostics
     if (!link.eon) Text("Block testing requires the matching Eon calibration. Standard polling optimization is available for other supported vehicles.")
     else {
@@ -188,7 +171,7 @@ internal fun PollingPage(link: AdapterLink, ready: Boolean, go: DiagnosticAction
     SectionLabel("Timing tests")
     TestRow("Polling tests", "Benchmark polling and run an optional extended ECU survey") { go.open(DiagnosticPage.PollingTests) }
     TestRow("Sampling benchmark", "RPM and paired readings · up to 30 seconds") { go.choose(TestAction.Benchmark, null) }
-    TestRow("Blocks and references", "Time manufacturer blocks. Opens ECU research selections") { go.open(DiagnosticPage.Blocks) }
+    TestRow("Blocks and references", "Read and time manufacturer blocks from a vehicle file") { go.open(DiagnosticPage.Blocks) }
     LastBenchmark(link, go)
 }
 

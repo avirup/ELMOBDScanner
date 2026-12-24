@@ -57,9 +57,12 @@ internal fun compressMotion(csv: File, cache: File): Boolean {
     }.getOrDefault(false)
 }
 
+// A parked test from a vehicle file.
+internal fun isVehicleTest(name: String) = "Z-test-" in name
+
 internal fun isRecording(name: String): Boolean {
     val suffix = name.substringAfter("Z-", "").removeSuffix(".csv")
-    return name.endsWith(".csv") && (isTrip(name) || suffix.startsWith("hyundai-") ||
+    return name.endsWith(".csv") && (isTrip(name) || suffix.startsWith("hyundai-") || isVehicleTest(name) ||
         suffix in setOf("before", "after", "faults", "benchmark", "polling-tests", "combined-tests", "optimizer", "research", "verification"))
 }
 
@@ -72,7 +75,7 @@ internal data class RecordingPart(val file: File, val bytes: Long = file.length(
             "accel" -> "Accelerometer"
             "gyro" -> "Gyroscope"
             "events" -> "Driver event markers"
-            "blocks" -> "Hyundai payload bytes"
+            "blocks" -> "Block payload bytes"
             "pairs" -> "Paired Hyundai and OBD readings"
             "commands" -> "Request counts and latency"
             else -> "ECU readings and recorded replies"

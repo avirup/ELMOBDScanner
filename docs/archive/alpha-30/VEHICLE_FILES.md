@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-**State:** the format, checks, matching, import and first two files were built in [30H1](IMPLEMENTATION_PLAN.md#30h1--vehicle-file-format). No request is sent from a file until 30H2. Decisions [022 to 031](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The owner approved the matching levels and request limits below on 24 December 2026.
+**State:** the format, checks, matching, import and first two files were built in [30H1](IMPLEMENTATION_PLAN.md#30h1--vehicle-file-format). [30H2](IMPLEMENTATION_PLAN.md#30h2--one-test-runner) reads the listed blocks in tests the driver starts. Decisions [022 to 031](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The owner approved the matching levels and request limits below on 24 December 2026.
 
 ## Goal
 

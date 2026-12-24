@@ -28,6 +28,7 @@ internal class CaptureExecution(
     }
 
     private val capture = if (config.full) FullCapture(feedback.progress) else null
+    val runner = config.vehicleTest?.let(::VehicleTestRunner)
     private val baseline = "previous-${config.test?.name}"
     private var pipeline: CapturePipeline? = null
     private var description = ""
@@ -41,7 +42,7 @@ internal class CaptureExecution(
         with(config) {
             open()
             val pair = initialSession?.pair
-            val knowledge = if (BuildConfig.DIAGNOSTICS && pair != null && operation.diagnostic)
+            val knowledge = if (BuildConfig.DIAGNOSTICS && pair != null && operation.diagnostic && runner == null)
                 runCatching { sessionStore.resolveKnowledge(pair) }
                     .onFailure { feedback.storageError() }.getOrNull() else null
             val vehicle = initialSession?.pair?.vehicleId
@@ -56,6 +57,7 @@ internal class CaptureExecution(
                 if (gyro) add("Gyroscope $motionHz Hz")
                 if (full) add("Full Hyundai · " + eonSweep.joinToString())
                 else if (compare || research!=null) add("Research " + selectedResearch.blocks.joinToString() + " · refs " + selectedResearch.references.joinToString().ifEmpty { "automatic" })
+                vehicleTest?.let { add(it.file.tag + " · " + it.mode.label + " · " + it.levelText) }
                 if (drive != null) {
                     add(if (guided) "Diagnostic drive" else "Research drive")
                     add("Standard requests " + commands.joinToString())
@@ -77,11 +79,11 @@ internal class CaptureExecution(
                 }
                 val configuration = listOf("v1",initialSession?.tune?.encode() ?: "default",
                     compress,description).joinToString("|")
-                val plan = listOf(commands.joinToString(","),selectedResearch.blocks.joinToString(","),
+                val plan = vehicleTest?.encode() ?: listOf(commands.joinToString(","),selectedResearch.blocks.joinToString(","),
                     selectedResearch.references.joinToString(","),additional.toSortedMap(),
                     (operation as? CaptureOperation.Optimize)?.extended,
                     scan,operation.label).joinToString("|")
-                sessionStore.begin(name,clock.origin,pair,description,packages,fuel?.config,origin,
+                sessionStore.begin(name,clock.origin,pair ?: vehicleTest?.identity,description,packages,fuel?.config,origin,
                     operation.title,configuration,plan)
                 if (BuildConfig.DIAGNOSTICS) batch.record = {
                     pending.add(it)
@@ -96,8 +98,9 @@ internal class CaptureExecution(
                 val old = history.getStringSet(baseline, emptySet()).orEmpty()
                 ExperimentalRun(it, old.associate { entry -> entry.substringBefore('=') to entry.substringAfter('=') })
             }
+            if (runner != null && !runner.plan.check) runner.log = output.blockLog()
             startSensors(feedback.sensors)
-            main to CapturePipeline(session, feedback, main, knowledge, approved, batch, fuel, additional, comparison, run, initial)
+            main to CapturePipeline(session, feedback, main, knowledge, approved, batch, fuel, additional, comparison, run, runner, initial)
         }
     }
 
@@ -113,7 +116,7 @@ internal class CaptureExecution(
             partial = true
             endReason = "Recording interrupted · ${e.message ?: "unknown error"}"
         } finally {
-            if (!partial && stop.get() && (config.timed || config.test != null || config.scan != null)) {
+            if (!partial && stop.get() && config.endsItself) {
                 partial = true
                 endReason = "Test cancelled · partial evidence saved"
             }
@@ -202,6 +205,18 @@ internal class CaptureExecution(
                     }
                     val prior = history.getString("$baseline-file", null)
                     if (prior != null) result += "\nComparison baseline · $prior"
+                }
+                is CaptureOperation.VehicleTest -> {
+                    val runner = requireNotNull(runner)
+                    try {
+                        runner.run(stop::get, SystemClock::elapsedRealtime, feedback.status, pipe::requestTest)
+                    } catch (e: java.io.IOException) {
+                        runner.interrupted((if (op.plan.drive) "Drive interrupted · " else "Test interrupted · ") + e.message)
+                    }
+                    if (runner.broken) partial = true
+                    // Low storage has already given its own reason.
+                    if (!partial || runner.broken) endReason = runner.headline
+                    result = file.name + "\n" + runner.report()
                 }
                 is CaptureOperation.Snapshot -> {
                     val scan = parkedReport(op.kind == CaptureOperation.Scan.BEFORE, advertised, op.candidates, stop::get) {

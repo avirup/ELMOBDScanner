@@ -25,6 +25,7 @@ internal class DiagnosticSchedule(commands: List<String>, grouped: Boolean) {
             slow.getOrNull(i)?.let(rotation::addLast)
         }
     }
+    val wires = rotation.toList()
 
     fun next(now: Long): String? {
         repeat(rotation.size) {

@@ -139,3 +139,29 @@ A temporary JVM harness ran the compiled controllers, scanner, dispatcher, recor
 | T16, T22 | With Diagnostics enabled, the same simulated vehicle reconnected after a lost request. One trip contained the gap and reconnection markers. |
 
 Device checks remain open. Verify rotation, background and notification Stop, actual sensors, storage and exports, scanner restoration, ignition cycling, repeated reconnects, a long screen-off run and process death on the phone. Check reconnection on a real drive before 30H3. The harness does not establish physical timing or Bluetooth reliability.
+
+## 30H2 verification
+
+Normal and Diagnostics-disabled debug APKs built with JDK 21, Gradle 8.9 and Android SDK 35 on the `ccb23f3` baseline plus 30H2. JDK 17 was not available. Temporary JVM and Robolectric fixtures ran the compiled app against simulated cars that answer by scanner address, as a real bus would. No phone, adapter or car was used. No automated suite is retained under decision 015. Lint reports the same 10 false-positive errors and 21 warnings as before.
+
+| Check | Observed in simulation |
+|---|---|
+| T18 every mode | The Eon and all four made-up cars finished Read once, Compare, Record with markers and Record a drive through the app. Every request belonged to the confirmed plan. Every block was read at its own address. Scanner addressing was back to normal after each test. |
+| T18 car without a calibration | The older-protocol car offered no test until it was chosen by name and its parked check passed. The check sent one block request. Blocks that had not passed a parked test were left out of the drive. Reconnecting the same car kept the result. |
+| T18 stops | A changed calibration, protocol or set of supported readings, or no reply, stopped every parked test before the first block request. Drives continued with standard readings only. A moving car or missing speed stopped a parked test. |
+| Failed check | No answer, a short or long reply, a refusal, or a reply to another request all failed the check. No answer was tried three times. The others were tried once. |
+| T03 | Tests sent only their plan and the listed safety checks. An ordinary trip on the same car sent nothing from the vehicle file. |
+| T05 | Moving, cancelling and losing the scanner each saved a partial result with its reason. Nothing restarted. |
+| T10 | Reports showed actual rates, time between a block and its reference, rejected pairs and skipped blocks. With a slow scanner, pairs more than one second apart were counted and not used. |
+| T14 | Missing, cut, mixed, short and refused replies gave no values. A rejected group was read one by one. If the ECU asked for more time during a drive, only standard readings continued. |
+| Private reads | Replies were absent from the screen, the report, earlier replies and the filtered export. They stay in the full recording. |
+| Storage | A version 1 `vehicle-files.db` opened with its imported file intact. Deleting a recording removed its earlier replies. |
+| Regression | The fixtures from earlier batches passed after updating them for the moved pages, including the older Eon tests, guided session and reconnection. |
+
+**Still open**
+
+- **Parked Eon:** run Compare engine blocks, Mark switches and accessories, and Read identification. Compare the values with the same tests under Earlier Eon tests.
+- **Eon drive:** record one drive with blocks and check that speed and RPM stay smooth.
+- **Another car:** check that an unlisted car offers no test.
+- **Older protocols:** addressing follows the ELM327 command set and has never been tried on a real older car.
+- **Phone:** large text, screen off during a drive, and export through the file picker.

@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.avirup.elmobdscanner.vehicles.TestMode
 
 internal val standardTests = ((1 shl LabTest.entries.size) - 1) and (1 shl LabTest.Six.ordinal).inv()
 internal fun labTests(bits: Int) = LabTest.entries.filter { bits and (1 shl it.ordinal) != 0 }.toSet()
@@ -104,12 +105,33 @@ internal fun briefing(link: AdapterLink, setup: TestSetup): Briefing {
             "Validated settings replace this pairing’s previous results. $RAW",
             "Allow several minutes including two 30-second mixed runs. $untilDone Reconnect if a request stalls.",
             "Each timing trial restores defaults before the next one.")
+        TestAction.VehicleTest -> testBriefing(setup.plan, target, untilDone)
         TestAction.LongGroups -> Briefing("Tests groups of four to six readings.", target,
             "$IDLING Skip this test if your adapter has already stalled on long requests.",
             "Validated settings replace this pairing’s previous results. $RAW",
             "Each candidate must pass two 30-second mixed runs. $untilDone Reconnect if a request stalls.",
             "Failed candidates keep the previous settings.")
     }
+}
+
+private fun testBriefing(plan: FrozenTest?, target: String, untilDone: String): Briefing {
+    if (plan == null) return Briefing("Reads blocks listed in a vehicle file.", target, "", "", "", "")
+    val minutes = "${plan.limitMs / 60_000} min"
+    val saved = "$RAW " + if (plan.private) "Some of these reads can identify the car. They are hidden on screen and in reports, and you can leave them out of an export." else ""
+    return Briefing(when {
+        plan.check -> "Reads one block to confirm that this file suits your car."
+        plan.mode == TestMode.Once -> "Reads each block" + if (plan.repeat == 1) " once." else " ${plan.repeat} times."
+        plan.mode == TestMode.Compare -> "Reads each block between standard readings and compares the values."
+        plan.mode == TestMode.Markers -> "Repeats the blocks while you mark events, such as switching the lights on."
+        else -> "Records standard readings with the blocks between them."
+    }, target + "\n" + plan.file.name + " · version ${plan.file.version} · " + plan.levelText,
+        if (plan.drive) "Start while parked and do not use the phone while driving. Dashboard and Live data pause until you stop."
+            else if (plan.mode == TestMode.Compare) "$PARKED Let the engine idle if you want to compare engine values." else PARKED,
+        saved.trim(), when {
+            plan.drive -> "Records until you stop here or from the notification. If the car no longer matches, only standard readings continue. A lost connection ends the drive and keeps what was saved."
+            plan.mode == TestMode.Markers -> "Records until you stop, for up to $minutes. It also stops if speed is missing or the car moves."
+            else -> "$untilDone The limit is $minutes."
+        }, "Values stay experimental. Dashboard and polling settings do not change.")
 }
 
 @Composable
@@ -122,7 +144,7 @@ private fun Section(title: String, text: String) {
 }
 
 @Composable
-internal fun Preflight(link: AdapterLink, action: TestAction, experiment: Experiment?, tests: Set<LabTest>,
+internal fun Preflight(link: AdapterLink, action: TestAction, experiment: Experiment?, tests: Set<LabTest>, draft: TestDraft?,
                        candidates: MutableState<Boolean>, condition: MutableState<String>,
                        close: () -> Unit, started: () -> Unit) {
     val context = LocalContext.current
@@ -131,8 +153,11 @@ internal fun Preflight(link: AdapterLink, action: TestAction, experiment: Experi
     var accel by rememberSaveable(action) { mutableStateOf(false) }
     var gyro by rememberSaveable(action) { mutableStateOf(false) }
     var denied by rememberSaveable(action) { mutableStateOf(false) }
+    // Fixed when the confirmation opens. Start uses exactly this plan, or refuses if the car has changed.
+    val vehicle = link.vehicles.vehicle
+    val plan = remember(action, draft, vehicle == null) { if (action == TestAction.VehicleTest) vehicle?.let { draft?.freeze(it) } else null }
     val setup = TestSetup(action, experiment, candidates.value, condition.value,
-        DiagnosticStreams(gps, accel, gyro), tests)
+        DiagnosticStreams(gps, accel, gyro), tests, plan)
     fun start() {
         // A refusal leaves the confirmation open with its reason.
         if (link.diagnostics.start(setup, link.parkedPlan) !is Admission.Denied) {
@@ -151,6 +176,7 @@ internal fun Preflight(link: AdapterLink, action: TestAction, experiment: Experi
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (refusal != null) Text("Cannot start yet · " + refusal.message, color = colors.error)
             Text(info.purpose)
+            setup.plan?.let { Section("Requests from the vehicle file", it.sends()) }
             if (action == TestAction.Before) {
                 ToggleRow("Also check unadvertised standard PIDs", candidates.value, true) { candidates.value = it }
                 if (candidates.value) Text("Tests Mode 01 through PID 64 hex. Repeated valid replies can be logged during the diagnostic drive. Allow additional time.")
@@ -158,7 +184,7 @@ internal fun Preflight(link: AdapterLink, action: TestAction, experiment: Experi
             if (action == TestAction.Experiment || action == TestAction.Markers)
                 OutlinedTextField(condition.value, { condition.value = cleanLabel(it) },
                     label = { Text("Test condition (optional)") }, singleLine = true)
-            if (action.drive) {
+            if (setup.drive) {
                 Text("Optional phone data for this drive", color = colors.primary, style = MaterialTheme.typography.labelMedium)
                 ToggleRow("GPS location", gps, true) {
                     if (it) location.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION,
@@ -173,11 +199,15 @@ internal fun Preflight(link: AdapterLink, action: TestAction, experiment: Experi
             Section("Vehicle", info.target)
             Section("When it stops", info.ends)
             Section("What is saved", info.saves)
+            setup.plan?.let { plan ->
+                Section("Skipped", plan.skipped.joinToString("\n") { it.label + " · " + it.reason })
+                Section("Safety checks", plan.safeguards)
+            }
             Section("Not included", info.skips)
         }
     }, confirmButton = {
         TextButton(enabled = refusal == null, onClick = {
-            if (action.drive && Build.VERSION.SDK_INT >= 33 &&
+            if (setup.drive && Build.VERSION.SDK_INT >= 33 &&
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                 notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
             else start()

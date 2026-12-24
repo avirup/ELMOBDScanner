@@ -1,6 +1,6 @@
 # Status, bugs and refactors
 
-This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Implementation status includes 30H1b.
+This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Implementation status includes 30H2.
 
 See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](TECHNICAL_DECISIONS.md).
 
@@ -8,8 +8,8 @@ See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](T
 
 | Item | State |
 |---|---|
-| Latest code | Alpha 30H1b on `work`. The app still reports `0.1.0-alpha29`, code 29 |
-| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes, and [T01, T04 and T09](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) for the new Diagnostics screens. Import a [vehicle file](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h1-verification) once on the phone. Next is [30H2](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h2--one-test-runner). Verify reconnection on a real drive before 30H3 |
+| Latest code | Alpha 30H2 on `work`. The app still reports `0.1.0-alpha29`, code 29 |
+| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes, and [T01, T04 and T09](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) for the new Diagnostics screens. Import a [vehicle file](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h1-verification) once on the phone. Run the [30H2 checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h2-verification) on the parked Eon and compare them with the earlier Eon tests. Verify reconnection on a real drive. Then start [30H3](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h3--remove-vehicle-knowledge-and-start-clean) |
 | Normal build | Compiles |
 | Diagnostics-disabled build | Compiles |
 | Android lint | Fails with 10 errors and 21 warnings ([B11](#smaller-bugs)) |
@@ -103,7 +103,6 @@ Android requires a foreground service to show its notification soon after it sta
 | B10 | The Diagnostics-disabled build cannot reconnect during a trip because it has no saved identity (`DiscoveryController.scan()`) | Read | 30H4, check in 30K |
 | B11 | Lint fails on 10 `produceState` calls. The ones I read are correct, so these look like false alarms from the lint rule | Reproduced | 30K |
 | B13 | Vehicle details, fuel log and service records cannot be exported or backed up | Read | Not planned. I suggest Alpha 32 |
-| B14 | VIN, freeze frame and monitor replies from older protocols still show as unavailable when headers are on. Fault codes and readiness work | Reproduced | 30H2, or with the first older car |
 | B15 | Request history has no size limit. A simulated 30,000 rows took about 5 MB | Reproduced | 30I |
 
 ### Already fixed
@@ -117,6 +116,7 @@ Android requires a foreground service to show its notification soon after it sta
 | When two ECUs answered a fault scan, readiness and the warning light were discarded as a conflict | 30G. Each ECU's reply is kept if every reading names its source. Comparisons and timing tests still need one ECU |
 | Every partial scan or parked test reported "CSV recovery failed", because the repair accepted only trips. An incomplete last row was left in place | 30G. The repair covers every recording type |
 | An optimizer run that found nothing better reported "Optimization complete · null" | 30G |
+| B14 · VIN, freeze frame and monitor replies from older protocols showed as unavailable | 30H2, for protocols 3 to 5. Checked with simulated replies. J1850 cars (1 and 2) remain |
 | B12 · Settings showed the old label "Phase 3C" | 30G |
 
 I also fed 200,000 malformed replies to the main decoders. None caused a crash.

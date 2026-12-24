@@ -1,5 +1,6 @@
 package com.avirup.elmobdscanner
 
+import com.avirup.elmobdscanner.vehicles.TestMode
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -27,8 +28,8 @@ internal fun sessionTitle(name: String): String {
         "optimizer" -> "Polling optimization"
         "benchmark" -> "Sampling benchmark"
         else -> {
-            val id = suffix.removePrefix("hyundai-").substringBefore('_')
-            val label = when (id) {
+            val id = suffix.removePrefix("hyundai-").removePrefix("test-").substringBefore('_')
+            val label = if (isVehicleTest(name)) TestMode.entries.find { it.name == id }?.label ?: "Parked check" else when (id) {
                 "All" -> "Full ECU survey"
                 "Markers" -> "Parked recording"
                 else -> Experiment.entries.find { it.name == id }?.title

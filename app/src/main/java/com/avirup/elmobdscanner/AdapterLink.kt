@@ -12,11 +12,12 @@ class AdapterLink(context: Context) {
     private val dispatcher: OperationDispatcher =
         OperationDispatcher(::admissionState, ::startOperation, ::reportDenial)
     internal val diagnostics: DiagnosticsController = DiagnosticsController(history, dispatcher) { tuning?.pair }
-    private val discovery = DiscoveryController(context, history, recordings, diagnostics, dispatcher)
+    internal val vehicles = VehicleTests(context)
+    private val discovery = DiscoveryController(context, history, recordings, diagnostics, dispatcher, vehicles)
     private val bluetooth = ConnectionController(context, history, dispatcher, discovery, ::livePreview)
     private val preview = LivePreview(discovery, dispatcher, bluetooth, recordings, ::autoStartEnabled)
     private val capture = CaptureController(
-        context, history, recordings, dispatcher, diagnostics, discovery, preview, bluetooth
+        context, history, recordings, dispatcher, diagnostics, discovery, preview, bluetooth, vehicles
     )
 
     private fun livePreview(): LivePreview = preview
@@ -133,6 +134,7 @@ class AdapterLink(context: Context) {
         }
         recordings.deleteRecordings(names, motionOnly) { completed, removed ->
             discovery.filesRemoved(removed)
+            if (!motionOnly) vehicles.recordingsRemoved(completed)
             diagnostics.filesRemoved(removed, if (motionOnly) emptySet() else completed)
             done(completed)
         }

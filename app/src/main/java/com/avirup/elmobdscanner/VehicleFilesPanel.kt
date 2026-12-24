@@ -18,19 +18,18 @@ private const val SHOWN = 25
 private class ImportReview(val file: VehicleFile, val previous: VehicleFile?)
 
 @Composable
-internal fun VehicleFilesPanel(link: AdapterLink) {
+internal fun VehicleFilesPanel(link: AdapterLink, go: DiagnosticActions) {
     val context = LocalContext.current
-    val store = remember { VehicleFileStore(context.applicationContext) }
-    DisposableEffect(store) { onDispose { store.close() } }
+    val owner = link.vehicles
+    val store = owner.store
     val scope = rememberCoroutineScope()
-    var revision by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
     var list by remember { mutableStateOf<VehicleList?>(null) }
     var review by remember { mutableStateOf<ImportReview?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
     var opened by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(revision) {
+    LaunchedEffect(owner.revision) {
         runCatching { list = withContext(Dispatchers.IO) { store.list() } }
             .onFailure { message = "Could not load vehicle files" }
     }
@@ -74,28 +73,14 @@ internal fun VehicleFilesPanel(link: AdapterLink) {
                 withContext(Dispatchers.IO) { store.install(next.file) }
                 review = null
                 message = next.file.name + " installed"
-                revision++
+                owner.filesChanged()
             }
         },cancel = { review = null })
         return
     }
-    Note("Each file describes one car model. No test uses them yet, and nothing on this page is sent to the car. Standard readings work without a file.")
+    Note("Each file describes one car model. Its requests are sent only in a test you start. Standard readings work without a file.")
     val vehicles = list?.vehicles ?: return Text("Loading…")
-    val pair = link.tuning?.pair
-    SectionLabel("Connected car")
-    if (pair == null) Text(if (link.ecuResponding) "This car's ECU could not be identified, so no file can be matched."
-        else "Connect from Home to see which file fits your car.")
-    else {
-        val found = bestMatches(vehicles.map { it.current },pair.facts)
-        Text(when {
-            found == null -> "No file fits this car."
-            found.first == MatchLevel.Exact && found.second.size == 1 -> found.second[0].name + " · exact match"
-            found.first == MatchLevel.Exact -> "More than one file is an exact match. You will choose one before a test."
-            else -> "The software version is not listed. If your car is one of these, a parked check comes first."
-        })
-        if (found != null && (found.second.size > 1 || found.first == MatchLevel.Confirm)) found.second.forEach { Text("• " + it.name) }
-        Note("CAN protocol ${pair.bus} · ECU ${pair.ecu} · " + (pair.calibration ?: "software version unknown"))
-    }
+    VehicleChoice(link,enabled && link.ecuResponding,go)
     SectionLabel("Vehicles · ${vehicles.size}")
     Button(enabled = enabled,onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import a file") }
     Note("Opening Files may disconnect Bluetooth. Maximum 512 KiB.")
@@ -128,7 +113,7 @@ internal fun VehicleFilesPanel(link: AdapterLink) {
                     work("Could not change the version") {
                         withContext(Dispatchers.IO) { store.use(version) }
                         message = "Now using version ${version.version}"
-                        revision++
+                        owner.filesChanged()
                     }
                 }) { Text("Use version ${version.version}") }
             }
@@ -188,7 +173,7 @@ private fun FileDetails(file: VehicleFile) {
             " · claims ${f.confidence}")
         Note("${file.request(f.request).read} · ${f.scaling()}\n${f.validation}")
     }
-    if (file.tests.isNotEmpty()) SectionLabel("Tests · not available yet")
+    if (file.tests.isNotEmpty()) SectionLabel("Tests · ${file.tests.size}")
     for (test in file.tests) Text(test.title + " · ${test.requests.size} reads" + if (test.repeat > 1) " · ${test.repeat} times" else "")
     if (file.notes.isNotEmpty()) SectionLabel("Notes")
     for (note in file.notes) {
@@ -197,12 +182,12 @@ private fun FileDetails(file: VehicleFile) {
     }
 }
 
-private fun VehicleField.scaling(): String {
+internal fun VehicleField.scaling(): String {
     val place = "bit $bit, $width bits" + (if (little) ", low byte first" else "") + (if (signed) ", signed" else "") +
         (condition?.let { ", only when bit ${it.bit} (${it.width} bits) is ${it.equals}" } ?: "")
     return place + when (type) {
         FieldType.Number -> (if (factor == 1.0) "" else " × ${number(factor)}") + (if (divisor == 1.0) "" else " / ${number(divisor)}") +
-            (if (offset == 0.0) "" else " + ${number(offset)}") + " · ${number(min)} to ${number(max)}"
+            (if (offset == 0.0) "" else (if (offset < 0) " − " else " + ") + number(kotlin.math.abs(offset))) + " · ${number(min)} to ${number(max)}"
         FieldType.Text -> ", text"
         else -> " · " + names.entries.joinToString { "${it.key} = ${it.value}" }
     }

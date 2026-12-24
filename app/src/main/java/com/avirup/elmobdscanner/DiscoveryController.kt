@@ -17,7 +17,8 @@ internal class DiscoveryController(
     private val history: SharedPreferences,
     private val recordings: RecordingRepository,
     private val diagnostics: DiagnosticsController,
-    private val dispatcher: OperationDispatcher
+    private val dispatcher: OperationDispatcher,
+    private val vehicles: VehicleTests
 ) {
     private val main = Handler(Looper.getMainLooper())
     var report by mutableStateOf("")
@@ -124,6 +125,7 @@ internal class DiscoveryController(
 
     fun clearVehicle(disconnected: Boolean) {
         vehicleMatch = null
+        vehicles.connected(null)
         tuning = null
         scanning = false
         targets = emptyList()
@@ -212,6 +214,7 @@ internal class DiscoveryController(
         targets = emptyList()
         recordings.clearScanExportStatus()
         vehicleMatch = null
+        vehicles.connected(null)
         tuning = null
         val address = bluetooth.selected?.device?.address.orEmpty()
         scanning = true
@@ -249,6 +252,7 @@ internal class DiscoveryController(
                     noData.clear()
                     excluded = prior.filterValues { it.unsupported }.keys
                     vehicleMatch = match
+                    if (BuildConfig.DIAGNOSTICS) vehicles.connected(match)
                     tuning = session
                     advertisedPids = advertised.toSet()
                     diagnostics.restore(session?.pair?.key, recordings.sessions)

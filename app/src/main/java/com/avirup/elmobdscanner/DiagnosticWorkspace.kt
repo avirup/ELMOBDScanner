@@ -49,7 +49,8 @@ internal fun Note(value: String) =
 internal class DiagnosticActions(
     val open: (DiagnosticPage) -> Unit,
     val choose: (TestAction, Experiment?) -> Unit,
-    val review: (String, Boolean) -> Unit
+    val review: (String, Boolean) -> Unit,
+    val run: (TestDraft) -> Unit
 )
 
 @Composable
@@ -103,7 +104,9 @@ private fun OutcomeCard(link: AdapterLink, outcome: TestOutcome, go: DiagnosticA
                     TextButton(onClick = { go.review(file, true) }) { Text("Export") }
                 }
                 if (outcome.end != TestEnd.Saved && outcome.setup != null)
-                    TextButton(onClick = { go.choose(outcome.setup.action, outcome.setup.experiment) }) { Text("Retry") }
+                    TextButton(onClick = {
+                        outcome.setup.plan?.let { go.run(it.draft) } ?: go.choose(outcome.setup.action, outcome.setup.experiment)
+                    }) { Text("Retry") }
                 TextButton(onClick = link.diagnostics::dismissOutcome) { Text("Dismiss") }
             }
         }
@@ -198,6 +201,7 @@ internal fun DiagnosticWorkspace(link: AdapterLink, nav: DiagnosticNavigation, h
     val busy = link.recording || link.pendingStart
     var action by rememberSaveable { mutableStateOf<TestAction?>(null) }
     var experiment by rememberSaveable { mutableStateOf<Experiment?>(null) }
+    var draft by rememberSaveable(stateSaver = DraftSaver) { mutableStateOf<TestDraft?>(null) }
     val candidates = rememberSaveable { mutableStateOf(false) }
     val condition = rememberSaveable { mutableStateOf("") }
     val tests = rememberSaveable { mutableIntStateOf(standardTests) }
@@ -208,7 +212,10 @@ internal fun DiagnosticWorkspace(link: AdapterLink, nav: DiagnosticNavigation, h
     val go = DiagnosticActions(nav::open, { next, test ->
         experiment = test
         action = next
-    }, review)
+    }, review, { next ->
+        draft = next
+        action = TestAction.VehicleTest
+    })
     fun back() {
         when {
             // Never leave a running test behind. A waiting start has sent nothing yet.
@@ -250,12 +257,14 @@ internal fun DiagnosticWorkspace(link: AdapterLink, nav: DiagnosticNavigation, h
                 DiagnosticPage.Capabilities -> CapabilitiesPage(link, go)
                 DiagnosticPage.Research -> ResearchPage(link, ready, go)
                 DiagnosticPage.Blocks -> BlocksPage(link, ready, go)
+                DiagnosticPage.EonTests -> EonTestsPage(link, ready, go)
+                DiagnosticPage.EonBlocks -> EonBlocksPage(link, ready, go)
                 DiagnosticPage.Engine -> ExperimentList(false, go)
                 DiagnosticPage.Modules -> ExperimentList(true, go)
                 DiagnosticPage.Targets -> ResearchTargets()
                 DiagnosticPage.Review -> ResearchReview(link) { nav.open(DiagnosticPage.Knowledge) }
                 DiagnosticPage.Knowledge -> KnowledgePanel(link)
-                DiagnosticPage.Files -> VehicleFilesPanel(link)
+                DiagnosticPage.Files -> VehicleFilesPanel(link, go)
                 DiagnosticPage.Polling -> PollingPage(link, ready, go)
                 DiagnosticPage.PollingTests -> PollingTestsPage(link, ready, tests, go)
                 DiagnosticPage.Benchmark -> BenchmarkPage(link)
@@ -264,7 +273,7 @@ internal fun DiagnosticWorkspace(link: AdapterLink, nav: DiagnosticNavigation, h
         }
     }
     action?.let { chosen ->
-        Preflight(link, chosen, experiment, labTests(tests.intValue), candidates, condition, close = { action = null }) {
+        Preflight(link, chosen, experiment, labTests(tests.intValue), draft, candidates, condition, close = { action = null }) {
             if (chosen.timed) nav.open(DiagnosticPage.Benchmark)
         }
     }

@@ -75,6 +75,8 @@ Pages are listed in DiagnosticPages.kt. Back returns to the page that opened the
 | Research review, Vehicle knowledge, research targets, experimental fuel models | ECU research |
 | Last benchmark | One page, linked from Polling optimization and the block editor |
 
+**Changed in 30H2** — **Blocks and references** is now the block browser for the connected car's vehicle file. The full Hyundai capture, surveys, markers, Eon comparison, engine and other modules moved to **ECU research → Earlier Eon tests** until 30H3.
+
 **Before Start** — Every test shows its purpose, vehicle, preparation, stopping rule, saved data and exclusions. Start is disabled with a reason when the test cannot run. Closing the confirmation starts nothing.
 
 **While running** — Text only. Back offers Stay or Stop and save. Back while waiting for the scanner cancels the start, because nothing has been sent.

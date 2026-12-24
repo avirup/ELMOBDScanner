@@ -23,7 +23,8 @@ internal class CaptureController(
     private val diagnostics: DiagnosticsController,
     private val discovery: DiscoveryController,
     private val preview: LivePreview,
-    private val bluetooth: ConnectionController
+    private val bluetooth: ConnectionController,
+    private val vehicles: VehicleTests
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val session get() = dispatcher.active
@@ -112,6 +113,7 @@ internal class CaptureController(
         guidedReady = diagnostics.cycle?.drive == "",
         paired = discovery.tuning != null,
         eon = discovery.eon,
+        vehicle = vehicles.vehicle,
         previewBusy = preview.pollBusy,
         storageAvailable = context.filesDir.usableSpace >= RecordingWriter.MIN_FREE_BYTES,
         locationGranted = locationGranted
@@ -151,7 +153,7 @@ internal class CaptureController(
                 discovery.polling, null,
                 ResearchPlan(activeBlocks, emptyList()), useEon, false)
         }
-        val fuel = if (config.marked || background && useEon) FuelEngine(context.fuelConfig()) else null
+        val fuel = if (op is CaptureOperation.Marked || background && useEon && config.vehicleTest == null) FuelEngine(context.fuelConfig()) else null
         val current = RecordingSession(context, config, recordings, ::cancelCapture, bluetooth::radioOff) {
             diagnostics.progress?.headline(SystemClock.elapsedRealtime()) ?: bluetooth.status
         }
@@ -218,6 +220,10 @@ internal class CaptureController(
         thread(name = "ELM-capture") {
             try {
                 execution.execute(initial)
+                execution.runner?.takeIf { current.name in execution.files }?.let { runner ->
+                    runCatching { vehicles.save(runner.plan, current.name, System.currentTimeMillis(), runner.results(), runner.passed) }
+                        .onFailure { feedback.storageError() }
+                }
                 val pair = config.initialSession?.pair
                 if (config.operation.diagnostic && pair?.definitions === Definitions.eon) {
                     runCatching { recordings.sessionStore.blockEvidence(pair) }
@@ -243,6 +249,7 @@ internal class CaptureController(
         if (op.background) lastSession = current.endReason
         bluetooth.showStatus(current.endReason)
         discovery.publishEvidence(run)
+        if (run.runner != null) vehicles.reload()
         if (op.diagnostic) {
             diagnostics.finished(run, recordings.sessions, bluetooth.connection != null)?.let(bluetooth::showStatus)
         }

@@ -26,7 +26,7 @@ internal class CapturePipeline(
     private val fuel: FuelEngine?,
     private val additional: Map<String, String>,
     private val comparison: ComparisonLog?,
-    val run: ExperimentalRun?,
+    val run: ExperimentalRun?, private val runner: VehicleTestRunner?,
     initial: Acquisition?
 ) {
     private val config = session.options
@@ -40,7 +40,7 @@ internal class CapturePipeline(
     private val liveDecoder = if (config.compare || config.research != null) ExperimentalRun(Experiment.Engine, emptyMap()) else null
     val performance = if (phone && !config.phoneOnly) AcquisitionStats(criticalPids.filter { it in config.commands }) else null
     val counts = if (config.research != null || config.compare || config.test != null) CommandSummary() else null
-    val share = if (config.test == Experiment.All) java.io.StringWriter().apply { write(Transaction.HEADER) } else null
+    val share = if (config.test == Experiment.All || runner?.plan?.private == true) java.io.StringWriter().apply { write(Transaction.HEADER) } else null
     val stats = mutableMapOf<String,FieldStats>()
     private val referenceTimes = mutableMapOf<String,Long>()
     private var sizeCheckedAt = 0L
@@ -62,6 +62,52 @@ internal class CapturePipeline(
         monitor?.gap()
         fuel?.gap()
         feedback.gap()
+    }
+
+    // One request of a test from a vehicle file. The runner owns the order, the meaning of the
+    // reply and every safety decision. This only stores the exchange and shows it.
+    fun requestTest(wire: String, stage: String): Transaction = with(session) {
+        val runner = requireNotNull(runner)
+        val attempted = SystemClock.elapsedRealtime()
+        var failure = "Timeout"
+        val response = try {
+            requireNotNull(acquisition).lease.exchange(wire, 10_000)
+        } catch (e: IOException) {
+            if (e.message?.contains("timed out") != true) failure = "Disconnected"
+            null
+        }
+        val end = response?.receivedMs ?: SystemClock.elapsedRealtime()
+        val tx = Transaction(wire, response?.sentMs ?: attempted, end, response?.raw?.let { "$it>" }.orEmpty(),
+            if (response != null) runner.decode(wire, response.raw)
+            else listOf(Reading(wire, "Unknown", "", "", if (stop.get()) "Interrupted" else failure)), clock.utc(end))
+        runner.attempt(stage, tx)?.let { batch.record?.invoke(it) }
+        val block = runner.blockRequest
+        val parts = if (!block && tx.received) tx.logical() else listOf(tx)
+        for (part in parts) part.appendTo(writer, if (part.command == wire) stage else "$stage-$wire", flush = false)
+        if (share != null && !runner.privateRequest) tx.appendTo(share, stage)
+        for (part in parts) if (!block) {
+            if (phone && stage == "live") stream.process(part, true).forEach { it.appendTo(writer, "calculated-v1", flush = false) }
+            if (phone) part.samples.forEach { monitor?.accept(end, part.command, it.source, it.quality, it.value) }
+        }
+        writer.flush()
+        events?.drain(output.eventCsv)
+        attempts++
+        if (response == null || !block && !wire.startsWith("AT") && !tx.received) misses++
+        if (end - sizeCheckedAt >= 1000L) {
+            sizeCheckedAt = end
+            if (output.lowSpace) {
+                partial = true
+                endReason = "Stopped · low storage"
+                stop.set(true)
+            }
+            feedback.size(output.size, "")
+        }
+        feedback.count()
+        // Private replies stay in the recording and never reach the screen.
+        feedback.sample(if (!runner.privateRequest) tx else tx.copy(raw = "", samples = listOf(
+            Reading(wire, tx.samples.first().source, "", "", "Private · saved in the recording"))), emptyList())
+        if (response == null) throw IOException(if (stop.get()) "Link interrupted" else "$wire · $failure")
+        tx
     }
 
     fun request(wire: String, stage: String, deadlineMs: Long): Transaction {

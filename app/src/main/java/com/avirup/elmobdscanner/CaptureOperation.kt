@@ -1,5 +1,6 @@
 package com.avirup.elmobdscanner
 
+import com.avirup.elmobdscanner.vehicles.TestMode
 import java.io.IOException
 
 // Titles and file suffixes are presentation/compatibility details, never dispatch keys.
@@ -22,6 +23,12 @@ internal sealed class CaptureOperation(override val title: String, val suffix: S
     class Manufacturer(val test: Experiment, val condition: String) :
         CaptureOperation(test.title, "hyundai-${test.name}")
     class Marked(val condition: String) : CaptureOperation("Parked recording", "hyundai-Markers")
+    // The plan is fixed here. The runner cannot add to it.
+    class VehicleTest(val plan: FrozenTest, val streams: DiagnosticStreams) : CaptureOperation(plan.title, when {
+        plan.drive -> "Driving"
+        plan.check -> "test-Check"
+        else -> "test-" + plan.mode.name
+    })
     sealed class Trial(title: String, suffix: String) : CaptureOperation(title, suffix)
     data object Benchmark : Trial("Sampling benchmark", "benchmark")
     class Lab(val lab: PollingLab) : Trial("Polling tests", if (lab.includeSurvey) "combined-tests" else "polling-tests")
@@ -30,10 +37,12 @@ internal sealed class CaptureOperation(override val title: String, val suffix: S
     class Research(val plan: ResearchPlan) : Trial("Research benchmark", "research")
 
     override val diagnostic get() = this != Trip && this != Phone
-    val background get() = this !is Trial && this !is Snapshot && this !is Manufacturer && this !is Marked
+    val background get() = this !is Trial && this !is Snapshot && this !is Manufacturer && this !is Marked &&
+        (this as? VehicleTest)?.plan?.drive != false
     val label get() = when (this) {
         is Manufacturer -> condition
         is Marked -> condition
+        is VehicleTest -> if (plan.drive) "" else title
         else -> ""
     }.filter { it.isLetterOrDigit() || it in " -_" }.take(36).replace(' ', '_')
 }
@@ -56,8 +65,12 @@ internal data class CaptureOptions(
     val drive = operation as? CaptureOperation.Drive
     val guided = drive?.guided == true
     val full = drive?.mode == CaptureOperation.DriveMode.FULL
-    val marked = operation is CaptureOperation.Marked
+    val vehicleTest = (operation as? CaptureOperation.VehicleTest)?.plan
+    val marked = operation is CaptureOperation.Marked || vehicleTest?.mode == TestMode.Markers
     val timed = operation is CaptureOperation.Trial
+    // Tests with their own end point. Stopping one early leaves a partial result.
+    val endsItself get() = timed || test != null || scan != null ||
+        vehicleTest != null && !marked && !operation.background
     val test = (operation as? CaptureOperation.Manufacturer)?.test
     val scan = (operation as? CaptureOperation.Snapshot)?.kind
     val lab = (operation as? CaptureOperation.Lab)?.lab

@@ -34,9 +34,9 @@ internal fun readLimited(input: InputStream, limit: Int): ByteArray {
     }
 }
 
-// Imported files only. Files that come with the app stay in its assets. This database is
-// separate from recordings, so a problem here cannot affect them. Nothing here reaches the scanner.
-internal class VehicleFileStore(context: Context) : SQLiteOpenHelper(context,"vehicle-files.db",null,1) {
+// Imported files, and what each car has answered to them. Files that come with the app stay in
+// its assets. This database is separate from recordings, so a problem here cannot affect them. Nothing here reaches the scanner.
+internal class VehicleFileStore(context: Context) : SQLiteOpenHelper(context,"vehicle-files.db",null,2) {
     private val assets = context.assets
     private val bundled by lazy {
         assets.open("vehicles/index.json").use { readIndex(it.readBytes().decodeToString()) }
@@ -47,8 +47,54 @@ internal class VehicleFileStore(context: Context) : SQLiteOpenHelper(context,"ve
         db.execSQL("""CREATE TABLE files(id TEXT NOT NULL, version INTEGER NOT NULL, json TEXT NOT NULL,
             active INTEGER NOT NULL, replaces INTEGER, PRIMARY KEY(id,version))""")
         db.execSQL("CREATE UNIQUE INDEX active_file ON files(id) WHERE active=1")
+        createTestTables(db)
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createTestTables(db)
+    }
+
+    // "scope" is VehicleMatch.scopeKey, so nothing here carries over to another car or scanner.
+    // An empty request in "passed" is the parked check of a file whose match the driver confirmed.
+    private fun createTestTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE chosen(scope TEXT PRIMARY KEY, id TEXT NOT NULL)")
+        db.execSQL("""CREATE TABLE passed(scope TEXT NOT NULL, file TEXT NOT NULL, request TEXT NOT NULL,
+            PRIMARY KEY(scope,file,request))""")
+        db.execSQL("""CREATE TABLE replies(scope TEXT NOT NULL, session TEXT NOT NULL, send TEXT NOT NULL, read TEXT NOT NULL,
+            at INTEGER NOT NULL, outcome TEXT NOT NULL, ms INTEGER NOT NULL, payload TEXT,
+            PRIMARY KEY(session,send,read))""")
+        db.execSQL("CREATE INDEX replies_scope ON replies(scope,at)")
+    }
+
+    fun choose(scope: String, id: String) {
+        writableDatabase.execSQL("INSERT OR REPLACE INTO chosen VALUES(?,?)",arrayOf(scope,id))
+    }
+    fun chosen(scope: String): String? = readableDatabase.rawQuery("SELECT id FROM chosen WHERE scope=?",arrayOf(scope))
+        .use { if (it.moveToFirst()) it.getString(0) else null }
+
+    // The exact file contents. A new version of a file starts again with its parked check.
+    private val VehicleFile.digest get() = digest(json)
+    fun passed(scope: String, file: VehicleFile): Set<String> = readableDatabase.rawQuery(
+        "SELECT request FROM passed WHERE scope=? AND file=?",arrayOf(scope,file.digest)).use { c ->
+        buildSet { while (c.moveToNext()) add(c.getString(0)) }
+    }
+    fun checked(scope: String, file: VehicleFile) = "" in passed(scope,file)
+
+    fun save(scope: String, file: VehicleFile, session: String, at: Long, results: List<BlockResult>,
+             passed: List<String>, check: Boolean) = writableDatabase.atomic {
+        for (r in results) writableDatabase.execSQL("INSERT OR REPLACE INTO replies VALUES(?,?,?,?,?,?,?,?)",
+            arrayOf(scope,session,r.send,r.request.read,at,r.outcome,r.medianMs,r.payload))
+        for (id in passed + (if (check) listOf("") else emptyList()))
+            writableDatabase.execSQL("INSERT OR IGNORE INTO passed VALUES(?,?,?)",arrayOf(scope,file.digest,id))
+    }
+    // The newest replies only. Older ones stay in their recordings.
+    fun earlier(scope: String): List<EarlierReply> = readableDatabase.rawQuery(
+        "SELECT send,read,session,at,outcome,ms,payload FROM replies WHERE scope=? ORDER BY at DESC LIMIT 400",arrayOf(scope)).use { c ->
+        buildList { while (c.moveToNext()) add(EarlierReply(c.getString(0),c.getString(1),c.getString(2),c.getLong(3),
+            c.getString(4),c.getLong(5),if (c.isNull(6)) null else c.getString(6))) }
+    }
+    fun forget(sessions: Set<String>) = writableDatabase.atomic {
+        for (name in sessions) writableDatabase.execSQL("DELETE FROM replies WHERE session=?",arrayOf(name))
+    }
 
     private class Row(val id: String, val version: Int, val active: Boolean, val replaces: Int?)
     private fun rows(id: String? = null) = readableDatabase.rawQuery("SELECT id,version,active,replaces FROM files" +

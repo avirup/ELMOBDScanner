@@ -20,9 +20,7 @@ internal class ScannerSettings {
             return
         }
         if (command == "ATDPN") {
-            // Only 11-bit CAN has the 7DF functional request header.
-            if (raw.trim().uppercase().removePrefix("A") in setOf("6", "8"))
-                values.putIfAbsent("ATSH", "ATSH7DF")
+            broadcastHeader(raw.trim().uppercase().removePrefix("A"))?.let { values.putIfAbsent("ATSH", it) }
             return
         }
         if (raw.lineSequence().none { it.trim().equals("OK", true) }) return
