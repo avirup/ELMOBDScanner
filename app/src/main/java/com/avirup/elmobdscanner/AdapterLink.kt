@@ -11,7 +11,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
@@ -41,10 +40,6 @@ class AdapterLink(private val context: Context) {
         private set
     private val dispatcher: OperationDispatcher = OperationDispatcher(::admissionState, ::startOperation, ::reportDenial)
     private val session get() = dispatcher.active
-    val recording get() = session != null
-    val stopping get() = session?.stopping == true
-    val pendingStart get() = dispatcher.pending != null
-    internal val control: RecordingControl? get() = session?.takeIf { it.options.operation.background }
     private val recordings = RecordingRepository(context.applicationContext)
     val sessions get() = recordings.sessions
     val exportStatus get() = recordings.exportStatus
@@ -76,30 +71,67 @@ class AdapterLink(private val context: Context) {
     internal fun dashboardPreview(commands: Set<String>) = preview.dashboardPreview(commands)
     fun viewLive(enabled: Boolean) = preview.viewLive(enabled)
 
-    var validCounts by mutableStateOf(emptyMap<String, Int>())
-        private set
-    var startedAt by mutableLongStateOf(0L)
-        private set
+    private val capture: CaptureController = CaptureController(
+        context, history, recordings, dispatcher, diagnostics, discovery, preview, this
+    )
+    private fun admissionState() = capture.admissionState()
+    private fun startOperation(request: OperationRequest) = capture.startOperation(request)
+    internal fun reportDenial(reason: Refusal) = capture.reportDenial(reason)
+
+    val recording get() = capture.recording
+    val stopping get() = capture.stopping
+    val pendingStart get() = capture.pendingStart
+    internal val control get() = capture.control
+    internal val liveSession get() = capture.liveSession
+    internal val reconnecting get() = capture.reconnecting
+    internal val phoneOnlySession get() = capture.phoneOnlySession
+    val validCounts get() = capture.validCounts
+    val startedAt get() = capture.startedAt
+    internal val quality get() = capture.quality
+    internal val lastSession get() = capture.lastSession
+    val taskScreen get() = capture.taskScreen
+    val taskTitle get() = capture.taskTitle
+    val requestCount get() = capture.requestCount
+    val markedTest get() = capture.markedTest
+    internal val markers get() = capture.markers
+    internal val userMarkerCount get() = capture.userMarkerCount
+    val sessionBytes get() = capture.sessionBytes
+    val hasPhoneInput get() = capture.hasPhoneInput
+    val phoneStatus get() = capture.phoneStatus
+
+    internal var visible by capture::visible
+    internal var autoStart by capture::autoStart
+    internal var compressLogs by capture::compressLogs
+    internal var graceMinutes by capture::graceMinutes
+    internal var autoEnd by capture::autoEnd
+    var vehicleEnabled by capture::vehicleEnabled
+    var reconnectEnabled by capture::reconnectEnabled
+    var gpsEnabled by capture::gpsEnabled
+    var accelerometer by capture::accelerometer
+    var motionHz by capture::motionHz
+    var gyroscope by capture::gyroscope
+    var saveRaw by capture::saveRaw
+
+    internal fun mark(label: String) = capture.mark(label)
+    fun saveOptions() = capture.saveOptions()
+    fun startRecording() = capture.startRecording()
+    fun stopRecording() = capture.stopRecording()
+
     val scanExportStatus get() = recordings.scanExportStatus
 
-    internal var visible = false
-    internal val liveSession get() = control != null
-    internal val reconnecting get() = session?.state == SessionState.RECOVERING
-    internal var autoStart by mutableStateOf(history.getBoolean("autoStart", true))
-    internal var compressLogs by mutableStateOf(history.getBoolean("compressLogs", true))
-    internal var graceMinutes by mutableStateOf(history.getInt("graceMinutes", 2))
-    internal var autoEnd by mutableStateOf(history.getBoolean("autoEnd", true))
-    internal var quality by mutableStateOf("")
-        private set
-    internal var lastSession by mutableStateOf(history.getString("sessionResult", "").orEmpty())
-        private set
     internal val sessionStore = recordings.sessionStore
     internal var recovery: CompletableFuture<Acquisition?>? = null
         private set
     val managingFiles get() = recordings.managingFiles
 
-    init {
-        recordings.recoverInterrupted { lastSession = it }
+    internal fun finishRecovery() { recovery = null }
+
+    internal fun cancelRecovery() {
+        recovery?.let {
+            it.complete(null)
+            recovery = null
+            dropTransport()
+        }
     }
 
     internal fun radioOff() {
@@ -107,7 +139,7 @@ class AdapterLink(private val context: Context) {
         linkFailed("Bluetooth switched off")
     }
 
-    private fun dropTransport() {
+    internal fun dropTransport() {
         discovery.clearVehicle(disconnected = false)
         val old = connection
         connection = null
@@ -128,7 +160,7 @@ class AdapterLink(private val context: Context) {
 
     // The writer waits off the UI thread. The normal connect/scan path owns the
     // connection until fresh discovery succeeds. No second polling loop is started.
-    private fun recover(stop: AtomicBoolean): Acquisition? {
+    internal fun recover(stop: AtomicBoolean): Acquisition? {
         val until = SystemClock.elapsedRealtime() + 60_000L
         for (delay in listOf(1000L, 3000L, 6000L, 10000L)) {
             val attempt = CompletableFuture<Acquisition?>()
@@ -259,216 +291,6 @@ class AdapterLink(private val context: Context) {
             },
             failed = { reason -> current { linkFailed(reason) } }
         )
-    }
-
-    private var lastScreen by mutableStateOf("Live data")
-    private var lastTitle by mutableStateOf("")
-    val taskScreen get() = dispatcher.pending?.screen ?: lastScreen
-    val taskTitle get() = dispatcher.pending?.title ?: lastTitle
-    var requestCount by mutableStateOf(0)
-        private set
-    val markedTest get() = session?.options?.marked == true
-    internal var markers by mutableStateOf(emptyList<Marker>())
-        private set
-    internal var userMarkerCount by mutableStateOf(0)
-        private set
-
-    internal fun mark(label: String) {
-        if (!recording || (!markedTest && !liveSession) || stopping) return
-        val marker = session?.events?.mark(if (liveSession) "User marker ${userMarkerCount + 1}" else label) ?: return
-        userMarkerCount++
-        markers = listOf(marker) + markers.take(9)
-    }
-
-    var sessionBytes by mutableLongStateOf(0L)
-        private set
-
-    var vehicleEnabled by mutableStateOf(history.getBoolean("vehicleEnabled",true))
-    var reconnectEnabled by mutableStateOf(history.getBoolean("reconnectEnabled",true))
-    internal val phoneOnlySession get() = session?.phoneOnly == true
-    val hasPhoneInput get() = gpsEnabled || accelerometer || gyroscope
-    var gpsEnabled by mutableStateOf(history.getBoolean("gps", true) &&
-        context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
-    var accelerometer by mutableStateOf(history.getBoolean("accel", false))
-    var motionHz by mutableStateOf(history.getInt("motionHz", 100))
-    var gyroscope by mutableStateOf(history.getBoolean("gyro", false))
-    var saveRaw by mutableStateOf(history.getBoolean("saveRaw", true))
-
-    fun saveOptions() {
-        history.edit().putInt("graceMinutes", graceMinutes).putBoolean("compressLogs", compressLogs).putBoolean("autoStart", autoStart).putBoolean("autoEnd", autoEnd)
-            .putInt("motionHz", motionHz).putBoolean("accel", accelerometer).putBoolean("gyro", gyroscope)
-            .putBoolean("vehicleEnabled",vehicleEnabled).putBoolean("reconnectEnabled",reconnectEnabled)
-            .putBoolean("saveRaw", saveRaw).putBoolean("gps", gpsEnabled).apply()
-    }
-    var phoneStatus by mutableStateOf("")
-        private set
-    fun startRecording() {
-        dispatcher.request(if (vehicleEnabled) CaptureOperation.Trip else CaptureOperation.Phone)
-    }
-
-    private val locationGranted get() =
-        context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-
-    private fun admissionState() = AdmissionState(
-        scanning = scanning,
-        managingFiles = managingFiles,
-        visible = visible,
-        phoneInput = accelerometer || gyroscope || (gpsEnabled && locationGranted),
-        needsAccess = needsAccess,
-        connected = active && ecuResponding,
-        targets = targets,
-        guidedReady = diagnostics.cycle?.drive == "",
-        paired = tuning != null,
-        eon = eon,
-        previewBusy = preview.pollBusy,
-        storageAvailable = context.filesDir.usableSpace >= RecordingWriter.MIN_FREE_BYTES,
-        locationGranted = locationGranted
-    )
-
-    internal fun reportDenial(reason: Refusal) {
-        if (!recording && !pendingStart && !scanning) status = reason.message
-        if (reason == Refusal.STORAGE || reason == Refusal.SERVICE) lastSession = reason.message
-        if (visible) android.widget.Toast.makeText(context, reason.message, android.widget.Toast.LENGTH_SHORT).show()
-    }
-
-    private fun startOperation(request: OperationRequest): Admission = when (request) {
-        OperationRequest.Rediscover -> discovery.scan().also {
-            if (it == Admission.Started) {
-                lastScreen = request.screen
-                lastTitle = request.title
-            }
-        }
-        is CaptureOperation -> beginCapture(request)
-    }
-
-    private fun beginCapture(op: CaptureOperation): Admission {
-        val phoneOnly = op == CaptureOperation.Phone
-        if (phoneOnly && connection != null) disconnect()
-        val background = op.background
-        val useEon = !phoneOnly && eon
-        val available = targets.sortedBy { if (it == 12 || it == 13) 0 else 1 }.map { "01" + hex(it) } + "ATRV"
-        val scanner = selected?.label.orEmpty() + " · " + protocol
-        val config = if (op.diagnostic) {
-            diagnostics.options(op, available, discovery.advertisedPids.toSet(), scanner, tuning, useEon)
-                .copy(protocolNumber=match?.protocol)
-        } else {
-            CaptureOptions(op, gpsEnabled && locationGranted, accelerometer, gyroscope, motionHz,
-                compressLogs && (accelerometer || gyroscope), saveRaw, reconnectEnabled, autoEnd, graceMinutes,
-                available, discovery.advertisedPids.toSet(), scanner, tuning.takeUnless { phoneOnly }, discovery.polling, null,
-                ResearchPlan(activeBlocks, emptyList()), useEon, false)
-        }
-        val fuel = if (config.marked || background && useEon) FuelEngine(context.fuelConfig()) else null
-        val current = RecordingSession(context, config, recordings, ::cancelCapture, ::radioOff) {
-            diagnostics.progress?.headline(SystemClock.elapsedRealtime()) ?: status
-        }
-        val lease = if (phoneOnly) null else connection?.acquire(
-            if (op.diagnostic) ScannerOwner.DIAGNOSTICS else ScannerOwner.RECORDING
-        ) ?: return Admission.Denied(Refusal.LEASE)
-        dispatcher.begin(current)
-        try {
-            current.startService()
-        } catch (_: RuntimeException) {
-            dispatcher.complete(current)
-            lease?.release()
-            preview.resetPreview()
-            return Admission.Denied(Refusal.SERVICE)
-        }
-        preview.captureStarted()
-        lastScreen = op.screen
-        lastTitle = op.title
-        startedAt = current.clock.startMs
-        userMarkerCount = 0
-        markers = emptyList()
-        requestCount = 0
-        sessionBytes = 0
-        phoneStatus = ""
-        quality = ""
-        preview.clearLive()
-        validCounts = emptyMap()
-        if (op.diagnostic) {
-            diagnostics.started(config.full)
-            window.clear()
-        } else {
-            window.startTrip()
-            config.cachedReadings.filter { it.command !in window.signals }.forEach(window::accept)
-        }
-        status = "Starting ${op.title}…"
-        recordings.clearExportStatus()
-        fun update(action: () -> Unit) {
-            main.post { if (session === current) action() }
-        }
-        val feedback = CaptureFeedback(
-            status = { message -> update { if (!stopping) status = message } },
-            count = { update { requestCount++ } },
-            size = { bytes, summary -> update { sessionBytes = bytes; quality = summary } },
-            sample = { tx, derived -> update {
-                if (op.diagnostic) diagnostics.window.accept(tx) else {
-                    window.accept(tx)
-                    derived.forEach(window::accept)
-                    preview.recorded(tx)
-                    if (tx.received) validCounts = validCounts + (tx.command to (validCounts.getOrDefault(tx.command, 0) + 1))
-                }
-            } },
-            sensors = { message -> update { phoneStatus = message } },
-            progress = { progress -> update { diagnostics.updateProgress(progress) } },
-            gap = { update { dropTransport(); window.clear(); preview.clearLive() } },
-            storageError = { update { discovery.storageFailed() } }
-        )
-        val initial = lease?.let { Acquisition(it, config.commands, config.initialSession, config.initialMemory) }
-        val execution = CaptureExecution(current, feedback, fuel, Observations(config.initialSession?.pair?.ecu,
-            if (config.operation == CaptureOperation.Trip) discovery.evidence else emptyMap()),
-            discovery.store, ::recover) { preview.dashboardMetrics }
-        thread(name = "ELM-capture") {
-            try {
-                execution.execute(initial)
-                val pair = config.initialSession?.pair
-                if (config.operation.diagnostic && pair?.definitions === Definitions.eon) {
-                    runCatching { sessionStore.blockEvidence(pair) }
-                        .onSuccess { rows -> update { discovery.replaceHistory(pair, rows) } }
-                        .onFailure { feedback.storageError() }
-                }
-            } finally {
-                update { completeCapture(execution) }
-            }
-        }
-        return Admission.Started
-    }
-
-    private fun completeCapture(run: CaptureExecution) {
-        val current = run.session
-        val config = current.options
-        val op = config.operation
-        recordings.publishFiles(run.files)
-        current.stopService()
-        dispatcher.complete(current)
-        recovery = null
-        if (!op.diagnostic) window.endTrip()
-        if (op.background) lastSession = current.endReason
-        status = current.endReason
-        discovery.publish(run)
-        if (op.diagnostic) diagnostics.finished(run, sessions, connection != null)?.let { status = it }
-        if (current.autoStopped || !visible || current.partial || !ecuResponding) {
-            disconnect()
-            status = current.endReason
-        } else preview.resetPreview()
-    }
-
-    fun stopRecording() { session?.stopRecording() }
-
-    private fun cancelCapture() {
-        recovery?.let {
-            it.complete(null)
-            recovery = null
-            dropTransport()
-        }
-        status = "Finishing current request…"
-        // Do not allow a blocked adapter write to hold a stopped trip open.
-        val owner = session
-        val current = connection
-        main.postDelayed({
-            if (current != null && connection === current && session === owner && owner?.state == SessionState.STOPPING)
-                linkFailed("Scanner request cancelled")
-        }, 3000)
     }
 
     internal fun recordingResult(name: String) = recordings.recordingResult(name)
