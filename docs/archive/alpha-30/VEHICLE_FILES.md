@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-**State:** planned for [30H](IMPLEMENTATION_PLAN.md#30h--vehicle-files-and-experiment-engine), not built. Decisions [022 to 024](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The request limits below are a proposal and need the owner's agreement before 30H1 starts.
+**State:** planned for [30H](IMPLEMENTATION_PLAN.md#30h--vehicle-files-and-experiment-engine), not built. Decisions [022 to 025](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The matching levels and request limits below are a proposal and need the owner's agreement before 30H1 starts.
 
 ## Goal
 
@@ -20,42 +20,85 @@ Without a matching file, every car is treated alike. The app sends standard requ
 
 ## Why the present format is not enough
 
-| Need | Format 1 today | The Eon tables in the code |
+| Need | Format 1 today | Needed |
 |---|---|---|
-| Fields | 96 at most | About 200 |
-| Modules | One engine ECU | Seven request addresses |
+| Fields | 96 at most | The Eon alone has about 200 |
+| Modules | One engine ECU on CAN | Several modules, on CAN or an older protocol |
 | Read services | `21` and `22`, for decoding only | `17`, `18`, `19`, `1A`, `21` and `22` |
 | Sending requests | Never | Required |
-| Values that mean "no data" | One fill byte for a whole reply | Also single values inside a field |
-| Tests | None | Thirteen named surveys |
+| Cars covered by a file | One calibration | Many calibrations of the same car, and cars that report none |
+| Meaning of a reading | Private to the file | A shared name, so a dashboard works on every car |
+| Reply layouts | One fixed layout | Variants, repeated records, text and "no data" values |
+| Tests | None | Defined in the file |
 
 Format 1 files are not accepted after 30H3. There is no converter in the app.
+
+## One format for every vehicle
+
+A new car should need a new file and no new app code. These are the differences between cars that the format has to describe:
+
+| Cars differ in | How a file describes it |
+|---|---|
+| Protocol: CAN with 11 or 29 bits, KWP, ISO 9141, J1850 | `protocol` in each match. Address rules depend on it |
+| Module addresses. The reply address does not always follow a pattern | `send` and `reply` are both written out, with an optional `extended` address byte |
+| Which modules are fitted | Mark a module `optional`. No reply is then normal, not an error |
+| Block layouts that change with equipment or software | `when` makes a field apply only if another part of the reply has a given value |
+| Many equal items, such as battery cells or cylinders | `repeat` gives a count and a step |
+| Codes, switches, text and numbers | `type` is number, status, flags or text |
+| Petrol, diesel, gas, hybrid or electric | `vehicle.energy`, with only the values that apply. An electric car has no engine size |
+| Names used by each maker | `meaning` links a field to the app's own name, such as `engine.oilTemperature` |
+
+**Shared names.** The app keeps one list of reading names, each with a fixed unit. A field with a `meaning` must use that unit. Fields without one still work in Diagnostics, but a dashboard cannot rely on them. New names are added to the app's list as more kinds of car need them.
+
+**Future versions.** `format` changes only when old apps would misread a file. Smaller additions are listed in `needs`. An app that does not know an entry in `needs` refuses the file and says an app update is required. It never guesses.
+
+### Cars it cannot cover
+
+A file cannot help if the car has no usable OBD connection, needs a session change or security unlock before it answers, hides its data behind a locked gateway, or uses a bus the adapter cannot reach. Some cheap adapters also lack extended addressing. The app says which of these applies where it can tell.
 
 ## Structure
 
 ```json
 {
   "format": 2,
-  "id": "example.car",
+  "needs": [],
+  "id": "example.city-car",
   "version": 1,
-  "name": "Example car, 1.0 petrol",
+  "name": "Example City 1.0 petrol",
   "source": "Where the information came from",
   "licence": "CC BY-SA 4.0",
-  "match": { "protocol": "6", "ecu": "7E9", "calibration": "EXAMPLE-001" },
-  "vehicle": { "engineCc": 998, "cylinders": 3, "airFuelRatio": 14.7, "fuelKgPerLitre": 0.745 },
+  "covers": [
+    { "make": "Example", "model": "City", "years": [2012, 2018], "markets": ["IN"], "engine": "1.0 petrol" }
+  ],
+  "match": [
+    { "protocol": "6", "ecu": "7E9", "calibrations": ["EXAMPLE-001", "EXAMPLE-002"] },
+    { "protocol": "6", "ecu": "7E9", "confirm": true, "check": "main" }
+  ],
+  "vehicle": { "energy": "petrol", "engineCc": 998, "cylinders": 3, "airFuelRatio": 14.7, "fuelKgPerLitre": 0.745 },
   "modules": [
-    { "id": "engine", "name": "Engine", "send": "7E1", "reply": "7E9" }
+    { "id": "engine", "name": "Engine", "send": "7E1", "reply": "7E9" },
+    { "id": "climate", "name": "Climate", "send": "7B3", "reply": "7BB", "optional": true, "flowControl": true }
   ],
   "requests": [
     { "id": "main", "module": "engine", "read": "2101", "name": "Main engine block",
-      "length": 38, "blank": [0, 255], "compareWith": ["010C", "010B"] }
+      "length": 38, "blank": [0, 255], "compareWith": ["010C", "010B"] },
+    { "id": "cells", "module": "engine", "read": "220105", "name": "Cell voltages", "length": 24 }
   ],
   "fields": [
-    { "id": "rpm", "version": 1, "request": "main", "label": "Engine speed",
+    { "id": "rpm", "version": 1, "request": "main", "label": "Engine speed", "type": "number",
       "bit": 56, "width": 16, "order": "LE", "signed": false,
       "factor": 1, "divisor": 4, "offset": 0, "unit": "rpm", "min": 0, "max": 8500,
-      "missing": [65535], "confidence": "B", "equivalent": "010C",
-      "validation": "Compare with 010C at idle and raised speed." }
+      "missing": [65535], "confidence": "B", "meaning": "engine.rpm",
+      "validation": "Compare with 010C at idle and raised speed." },
+    { "id": "fan", "version": 1, "request": "main", "label": "Cooling fan", "type": "status",
+      "bit": 32, "width": 8, "states": { "0": "Off", "32": "On" },
+      "when": { "bit": 0, "width": 8, "equals": 1 }, "confidence": "D",
+      "validation": "Watch the fan while parked." },
+    { "id": "cell", "version": 1, "request": "cells", "label": "Cell", "type": "number",
+      "bit": 0, "width": 16, "order": "BE", "signed": false,
+      "factor": 1, "divisor": 1000, "offset": 0, "unit": "V", "min": 0, "max": 5,
+      "repeat": { "count": 12, "stepBits": 16 }, "confidence": "D",
+      "validation": "Compare the total with pack voltage." }
   ],
   "tests": [
     { "id": "compare", "title": "Main block comparison", "mode": "compare",
@@ -67,41 +110,56 @@ Format 1 files are not accepted after 30H3. There is no converter in the app.
 
 | Part | Rules |
 |---|---|
-| `match` | Protocol, reply address and calibration must all equal what the car reports. A model name never matches |
+| `covers` | For searching and display only. It never allows a request |
+| `match` | At most 64 entries. See [Matching a car](#matching-a-car) |
 | `vehicle` | Suggestions only. The driver confirms them in the vehicle profile |
-| `modules` | At most 8. Physical addresses only, never the broadcast address. `flowControl` is a yes or no option |
-| `requests` | At most 128. `length` may be left out for an unmapped block, which is then stored as raw bytes. `private` keeps the reply off the screen and out of filtered exports |
-| `fields` | At most 256. Same bit, scaling and lookup rules as format 1, plus `missing` values. `equivalent` names the standard reading it could stand in for |
-| `tests` | At most 16. Modes are `once`, `compare`, `markers` and `drive`. `repeat` is 1 to 3 |
-| Whole file | 256 KiB, no scripts, formulas, adapter commands or links |
+| `modules` | At most 16. Physical addresses only, never a broadcast address |
+| `requests` | At most 256. `length` may be left out for an unmapped block, which is then stored as raw bytes. `private` keeps the reply off the screen and out of filtered exports |
+| `fields` | At most 1,000, counting each repeated item. Values up to 32 bits, or text up to 64 bytes. Fixed scaling only |
+| `tests` | At most 32. Modes are `once`, `compare`, `markers` and `drive`. `repeat` is 1 to 3 |
+| Whole file | 512 KiB, no scripts, formulas, adapter commands or links |
 
-An imported field never starts as trusted. A file may claim class B, but the reading stays experimental on this phone until the evidence checks pass and the driver approves it. This now also applies to the Eon readings that the code marks as verified today.
+Each file is complete on its own and never refers to another file. If several cars share blocks, the shared part is copied in when the files are prepared, not on the phone.
+
+An imported field never starts as trusted. A file may claim class B, but the reading stays experimental on this phone until the evidence checks pass and the driver approves it. This also applies to the Eon readings that the code marks as verified today.
+
+## Matching a car
+
+| Level | What must be true | What it allows |
+|---|---|---|
+| **Exact** | Protocol, reply address and calibration all equal an entry | Every test in the file |
+| **Confirmed** | Protocol and address match, but the calibration is missing or not listed. The file permits this with `confirm`, and the driver picks the car by name | First, one parked check of the request named in `check`. If its address and length are right, parked tests are allowed. Drives are allowed after each block used has passed a parked test |
+| **Name only** | The make and model look right | A suggestion to review. Nothing is sent |
+
+A confirmation belongs to one car and adapter. The app asks again if the adapter, ECU address, supported readings or calibration changes. This follows decision 020. Every car still gets standard readings without a file.
+
+A confirmed match weakens the present exact-calibration rule. Without it, a file would cover only cars whose exact software version somebody has already recorded.
 
 ## What a file may ask the app to send
 
 This replaces the rule that an imported file can never add a request.
 
 1. **Read services only.** The app has a fixed list: `21`, `22`, `1A`, `17`, `18`, and the reading subfunctions of `19` already in use. These are the services the app sends to the Eon now. Anything else makes the whole file invalid. Clearing codes, writing, security access, session changes, resets and actuator control cannot be expressed.
-2. **Exact match, checked twice.** Once when choosing a test, and again with fresh replies just before the first manufacturer request.
-3. **Only in a test the driver starts.** Importing or enabling a file sends nothing. Ordinary trips, Home and Dashboard never use these requests. Alpha 31 needs its own decision before an approved fallback can be requested during a trip.
+2. **Matched twice.** Once when choosing a test, and again with fresh replies just before the first manufacturer request.
+3. **Only in a test the driver starts.** Importing, downloading or enabling a file sends nothing to the car. Ordinary trips, Home and Dashboard never use these requests. Alpha 31 needs its own decision before an approved fallback can be requested during a trip.
 4. **The app owns the limits.** A file cannot set priority, timing, retries or duration. Discovery keeps its limit of 60 seconds or 30 requests. Other parked tests stop after 10 minutes. On a drive, manufacturer requests get at most one slot in three after the first pass.
 5. **Shown before use.** Import lists every module and request. The confirmation before a test lists what will be sent and what will be skipped.
 6. **Parked tests stay parked.** Speed is checked from the matched ECU throughout, as now.
 
-A file from someone else is still a risk, because a read can upset a poorly designed ECU. The import screen says so and names the source. There is no signature check in this phase.
+A file from someone else is still a risk, because a read can upset a poorly designed ECU. The import screen says so and names the source.
 
 ## Importing and updating
 
-1. Choose a file. The app checks all of it before saving anything, and names the first problem it finds.
+1. Choose a file, or download one from the [online catalogue](VEHICLE_CATALOGUE.md). The app checks all of it before saving anything, and names the first problem it finds.
 2. Review the car, source, licence, modules, requests, fields and changes from the installed version.
 3. Install. The previous version is kept and can be restored.
 4. A field whose meaning changed needs a higher field version and a new approval. The same file imported twice changes nothing. Different content under the same version is refused.
 
-One file is active for each car. Two files that match the same car need the driver to choose.
+One file is active for each car. If two files match, the better level wins. If they are equal, the driver chooses.
 
 ## The Eon file
 
-Create `docs/vehicles/hyundai-eon-gsha-ci48fs04500.json` in 30H1 from the tables in the code.
+Create `vehicles/hyundai/eon-d-lite-2012.json` in 30H1 from the tables in the code. The folder layout is the one the [catalogue](VEHICLE_CATALOGUE.md#layout) will use.
 
 - Include requests with a recorded reply on the Eon. Take the evidence from [Eon blocks and polling](../EON_BLOCKS_AND_POLLING.md) and [Eon findings](../EON_FINDINGS.md). List anything left out in the file's `notes`.
 - Keep the OBDb attribution and CC BY-SA 4.0 licence with the file.
@@ -142,6 +200,7 @@ Create `docs/vehicles/hyundai-eon-gsha-ci48fs04500.json` in 30H1 from the tables
    ```
 
 2. A simulated Eon with no file sends the same requests as any unknown car.
-3. A made-up car with another ECU address, calibration and block length runs every test mode from its file, using the same app.
-4. The Eon with its file matches the results recorded before the change, apart from the removals above.
-5. Files with a write service, broadcast address, oversized list, wrong length or adapter command are refused with nothing saved.
+3. Four made-up cars run from their files alone, using the same app: another CAN address and block length, a 29-bit CAN car with an irregular reply address, an older-protocol car, and an electric car with repeated cells and no engine details.
+4. A car without a calibration follows the confirmed path, and a wrong block length in its first check stops it.
+5. The Eon with its file matches the results recorded before the change, apart from the removals above.
+6. Files with a write service, broadcast address, oversized list, unknown `needs` entry or adapter command are refused with nothing saved.

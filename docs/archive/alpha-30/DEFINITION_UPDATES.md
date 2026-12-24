@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 >
-> **Revised plan:** format 2 [vehicle files](VEHICLE_FILES.md) replace decoder 1 in 30H. The rules here that prevent a package from adding requests are replaced by the [request limits](VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send) once the owner agrees them. The review, version and approval rules still apply.
+> **Revised plan:** format 2 [vehicle files](VEHICLE_FILES.md) replace decoder 1 in 30H. The rules here that prevent a package from adding requests are replaced by the [request limits](VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send) once the owner agrees them. The [online catalogue](VEHICLE_CATALOGUE.md) replaces "Later distribution" below. The review, version and approval rules still apply.
 
 ## Compatibility baseline
 
