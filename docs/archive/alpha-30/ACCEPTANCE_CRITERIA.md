@@ -123,3 +123,19 @@ Normal and Diagnostics-disabled debug APKs built with JDK 21, Gradle 8.9 and And
 | Injection words appear only as raw counts | The time per count is unproven |
 
 Still open on a phone: import through the system file picker, large text, and restoring a version after an app restart. On the car: the match shown for the real Eon, and "no file fits" on another car.
+
+## 30H1b verification
+
+Baseline `769a34e` on `work`. Default and Diagnostics-disabled debug builds passed before the refactor and after each extraction with JDK 17, Gradle 8.9 and SDK 35. A temporary offline Gradle init script mapped the missing Kotlin JVM plugin marker to the cached Kotlin Gradle plugin at the same version (2.0.21). No build settings changed in the repository.
+
+A temporary JVM harness ran the compiled controllers, scanner, dispatcher, recording session, execution and CSV writers with a simulated Bluetooth socket, synthetic CAN replies and stand-ins for Android services, preferences and SQLite. It advanced scheduled callbacks explicitly. T22 compared six traces and eight CSV files after each extraction with the baseline. Request order, observed statuses, final state and CSV contents apart from UTC timestamps matched on the comparison runs. One unpaced parked test skipped intermediate status updates when the writer finalized before the UI queue drained. Repeating with a short simulated response delay reproduced the baseline messages.
+
+| Check | Observed in simulation |
+|---|---|
+| T02 | A start waited for the preview prompt. A second tap was refused. Disconnect cancelled a pending start without a file. |
+| T04 | Two stops saved one trip. On the final code, live preview started a trip after two running RPM samples. Stopping through the service control and then the screen saved it once. |
+| T05 | Invoking the three-second stop callback closed a blocked request. A normal parked scan finished. On the final code, losing the link during a parked speed request saved an interrupted session with no further request. A queued preview reply from an old connection did not set engine state on its replacement. |
+| T15 | Both builds passed. The final disabled build also ran ordinary capture, blocked Stop, pending cancellation and phone-only recording. The simulated phone registered an accelerometer with compression off and sent no scanner requests. |
+| T16, T22 | With Diagnostics enabled, the same simulated vehicle reconnected after a lost request. One trip contained the gap and reconnection markers. |
+
+Device checks remain open. Verify rotation, background and notification Stop, actual sensors, storage and exports, scanner restoration, ignition cycling, repeated reconnects, a long screen-off run and process death on the phone. Check reconnection on a real drive before 30H3. The harness does not establish physical timing or Bluetooth reliability.

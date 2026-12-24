@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-Baseline Alpha 29. **30A reviewed and 30B–30G and 30H1 implemented. 30H1b is next.** The rest of 30H and 30I–30K remain pending. 30H was [revised](#30h--vehicle-files-and-experiment-engine) to remove all vehicle-specific code. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
+Baseline Alpha 29. **30A reviewed and 30B–30G, 30H1 and 30H1b implemented. 30H2 is next.** The rest of 30H and 30I–30K remain pending. 30H was [revised](#30h--vehicle-files-and-experiment-engine) to remove all vehicle-specific code. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
 
 | Batch | Depends on | Scope and completion evidence | Status |
 |---|---|---|---|
@@ -14,7 +14,7 @@ Baseline Alpha 29. **30A reviewed and 30B–30G and 30H1 implemented. 30H1b is n
 | 30F | E | Response classification and ranking. [T08](ACCEPTANCE_CRITERIA.md#30f-verification) | Implemented, device checks open |
 | 30G | B–F | Consolidated workspace and guided flow. [T01, T04 and T09](ACCEPTANCE_CRITERIA.md#30g-verification) | Implemented, device checks open |
 | 30H1 | F, G | Vehicle file format 2, the Eon file and a Nexon petrol draft. [T12 and T17](ACCEPTANCE_CRITERIA.md#30h1-verification) | Implemented, device checks open |
-| 30H1b | 30H1 | Finish the AdapterLink refactor, with no change in behaviour. T02, T04, T05, T15, T16, T22 | Pending |
+| 30H1b | 30H1 | Finish the AdapterLink refactor, with no change in behaviour. [T02, T04, T05, T15, T16, T22](ACCEPTANCE_CRITERIA.md#30h1b-verification) | Implemented, device checks open |
 | 30H2 | 30H1b | One test runner and block browser. T03, T05, T10, T14, T18 | Pending |
 | 30H3 | 30H2 | Remove vehicle knowledge and start clean. T15, T19, T20 | Pending |
 | 30H4 | 30H1, 30H3 | Choose a vehicle on Home and warn about a mismatch. T02, T07, T15, T21 | Pending |

@@ -11,7 +11,9 @@ import java.io.IOException
 internal class LivePreview(
     private val discovery: DiscoveryController,
     private val dispatcher: OperationDispatcher,
-    private val host: AdapterLink
+    private val bluetooth: ConnectionController,
+    private val recordings: RecordingRepository,
+    private val autoStartEnabled: () -> Boolean
 ) {
     private val main = Handler(Looper.getMainLooper())
     internal var live by mutableStateOf(emptyMap<String, Transaction>())
@@ -22,6 +24,7 @@ internal class LivePreview(
         private set
     private var runningSamples = 0
     private var autoArmed = true
+
     // The launcher and the live viewer share a single serial request slot.
     // A pending recording takes ownership only after its previous prompt arrives.
     private val reader = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -94,9 +97,10 @@ internal class LivePreview(
         if (!enabled) dashboardMetrics = emptySet()
         if (!enabled) runningSamples = 0
         viewing = enabled
-        if (enabled && host.vehicleEnabled && host.autoStart && host.visible && !host.active && !host.liveSession && !host.needsAccess && host.bluetoothOn &&
-            host.selected != null) host.connect()
-        if (!host.recording && !host.pendingStart) resetPreview()
+        if (enabled && autoStartEnabled() && !bluetooth.active &&
+            dispatcher.active?.options?.operation?.background != true && !bluetooth.needsAccess &&
+            bluetooth.bluetoothOn && bluetooth.selected != null) bluetooth.connect()
+        if (!dispatcher.occupied) resetPreview()
     }
 
     internal fun resetPreview() {
@@ -104,10 +108,11 @@ internal class LivePreview(
         preview = null
         previewStats?.let { lastPreview = it.report() }
         previewStats = null
-        if (!ecuResponding || host.recording || discovery.scanning) return
+        if (!ecuResponding || dispatcher.active != null || discovery.scanning) return
         if (viewing) {
             previewStats = AcquisitionStats(criticalPids.filter { it.drop(2).toInt(16) in discovery.targets })
-            preview = TunedSchedule(discovery.targets.map { "01" + hex(it) } + "ATRV", discovery.tuning, discovery.polling) { dashboardMetrics }
+            val commands = discovery.targets.map { "01" + hex(it) } + "ATRV"
+            preview = TunedSchedule(commands, discovery.tuning, discovery.polling) { dashboardMetrics }
             discovery.polling.snapshots.values.filter { it.command !in window.signals }.forEach(window::accept)
         }
         if (viewing || 12 in discovery.targets) main.post(heartbeat)
@@ -116,23 +121,25 @@ internal class LivePreview(
     private var missingRpm = 0
 
     private fun updateEngine(tx: Transaction) {
-        discovery.accept(tx)
+        discovery.updateAvailability(tx)
         if (tx.command != "010C") return
         engineRunning = tx.samples.firstOrNull { it.quality == "valid" }
             ?.value?.toDoubleOrNull()?.let { it > 0 }
         if (engineRunning == null) missingRpm++ else missingRpm = 0
         ecuResponding = missingRpm < 3
-        if (!ecuResponding && host.recording && !host.liveSession && !host.stopping) host.stopRecording()
-        if (!host.recording && !host.pendingStart && host.visible && host.vehicleEnabled && host.autoStart && autoArmed && viewing) {
+        val session = dispatcher.active
+        if (!ecuResponding && session != null && !session.options.operation.background && !session.stopping)
+            session.stopRecording()
+        if (!dispatcher.occupied && autoStartEnabled() && autoArmed && viewing) {
             val rpm = tx.samples.firstOrNull { it.quality == "valid" }?.value?.toDoubleOrNull()
             runningSamples = if (rpm != null && rpm >= 450) runningSamples + 1 else 0
-            if (runningSamples >= 2 && !host.managingFiles) host.startRecording()
+            if (runningSamples >= 2 && !recordings.managingFiles) dispatcher.request(CaptureOperation.Trip)
         }
     }
 
     private fun pollOnce() {
-        val link = host.connection ?: return
-        if (discovery.scanning || host.recording || pollBusy || !ecuResponding) return
+        val link = bluetooth.connection ?: return
+        if (discovery.scanning || dispatcher.active != null || pollBusy || !ecuResponding) return
         val plan = preview
         val start = SystemClock.elapsedRealtime()
         val command = if (plan == null) {
@@ -157,20 +164,20 @@ internal class LivePreview(
                 lease.release()
             }
             main.post {
-                if (host.connection !== link) return@post
+                if (bluetooth.connection !== link) return@post
                 pollBusy = false
                 if (tx == null) {
                     if (fast) session?.failed(command)
-                    host.disconnect("Scanner timed out. Reconnect to try again.")
+                    bluetooth.disconnect("Scanner timed out. Reconnect to try again.")
                     return@post
                 }
                 val parts = if (!tx.received && members(command).size>1) emptyList() else tx.logical()
                 if (plan!=null && plan===preview) previewStats?.add(tx)
                 plan?.accept(tx)
                 for (part in parts) updateEngine(part)
-                if (host.recording) return@post
+                if (dispatcher.active != null) return@post
                 if (plan != null && preview === plan) parts.forEach(window::preview)
-                if (host.pendingStart) {
+                if (dispatcher.pending != null) {
                     if (dispatcher.previewFinished() is Admission.Denied) resetPreview()
                 } else if (ecuResponding) {
                     main.postDelayed(heartbeat, if (viewing) 15L else 3000L)

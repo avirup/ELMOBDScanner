@@ -17,7 +17,7 @@ internal class DiscoveryController(
     private val history: SharedPreferences,
     private val recordings: RecordingRepository,
     private val diagnostics: DiagnosticsController,
-    private val host: AdapterLink
+    private val dispatcher: OperationDispatcher
 ) {
     private val main = Handler(Looper.getMainLooper())
     var report by mutableStateOf("")
@@ -101,10 +101,12 @@ internal class DiscoveryController(
         appendLine("Last result · successful checks / total · mean and maximum latency")
         for ((cmd,e) in evidence.toSortedMap()) {
             val state = if (cmd in excluded) "unavailable" else e.outcome
-            appendLine("$cmd · $state · ${e.successes}/${e.checks} · ${e.elapsed/e.checks} ms mean · ${e.worstMs} ms max")
+            appendLine("$cmd · $state · ${e.successes}/${e.checks} · " +
+                "${e.elapsed/e.checks} ms mean · ${e.worstMs} ms max")
             appendLine(java.util.Date(e.checked).toString())
         }
     }
+
     var advertisedPids = emptySet<Int>()
         private set
     var polling = PollMemory()
@@ -135,12 +137,12 @@ internal class DiscoveryController(
     }
 
     fun filesRemoved(removed: Set<String>) {
-            if (removed.isNotEmpty()) blockHistory = blockHistory.mapValues { (_,rows) ->
-                rows.filterNot { it.session in removed }
-            }
+        if (removed.isNotEmpty()) blockHistory = blockHistory.mapValues { (_, rows) ->
+            rows.filterNot { it.session in removed }
+        }
     }
 
-    fun accept(tx: Transaction) {
+    fun updateAvailability(tx: Transaction) {
         if (tx.command in measurements && tx.command != "ATRV") {
             val id = tx.command
             if (tx.samples.any { it.quality == "valid" }) {
@@ -153,7 +155,7 @@ internal class DiscoveryController(
         }
     }
 
-    fun publish(run: CaptureExecution) {
+    fun publishEvidence(run: CaptureExecution) {
         val current = run.session
         val config = current.options
         val op = config.operation
@@ -180,44 +182,48 @@ internal class DiscoveryController(
         }
     }
 
-    internal fun forgetTuning() {
-        if (!host.recording && !host.pendingStart && !host.preview.pollBusy && !scanning) {
+    internal fun forgetTuning(bluetooth: ConnectionController, preview: LivePreview) {
+        if (!dispatcher.occupied && !preview.pollBusy && !scanning) {
             tuning?.save(null)
             polling.rejected.clear()
             tuning?.memory?.rejected?.clear()
-            host.status = "Default polling restored"
-            host.preview.resetPreview()
+            bluetooth.showStatus("Default polling restored")
+            preview.resetPreview()
         }
     }
 
-    fun retryDiscovery() {
-        if (host.pendingStart) return host.reportDenial(Refusal.PENDING)
-        val result = scan()
-        if (result is Admission.Denied) host.reportDenial(result.reason)
+    fun retryDiscovery(bluetooth: ConnectionController, preview: LivePreview) {
+        if (dispatcher.pending != null) {
+            dispatcher.deny(Refusal.PENDING)
+            return
+        }
+        val result = scan(bluetooth, preview)
+        if (result is Admission.Denied) dispatcher.deny(result.reason)
     }
 
-    fun scan(): Admission {
-        val link = host.connection ?: return Admission.Denied(Refusal.CONNECTION)
-        if (host.reply.isBlank() || scanning || (host.recording && host.recovery == null) || host.preview.pollBusy)
+    fun scan(bluetooth: ConnectionController, preview: LivePreview): Admission {
+        val link = bluetooth.connection ?: return Admission.Denied(Refusal.CONNECTION)
+        if (bluetooth.reply.isBlank() || scanning ||
+            (dispatcher.active != null && !bluetooth.recovering) || preview.pollBusy)
             return Admission.Denied(Refusal.LEASE)
         val lease = link.acquire(ScannerOwner.DISCOVERY) ?: return Admission.Denied(Refusal.LEASE)
-        host.preview.prepareDiscovery()
+        preview.prepareDiscovery()
         protocol = ""
         targets = emptyList()
         recordings.clearScanExportStatus()
         vehicleMatch = null
         tuning = null
-        val address = host.selected?.device?.address.orEmpty()
+        val address = bluetooth.selected?.device?.address.orEmpty()
         scanning = true
         clearReport()
         thread(name = "ELM-discovery") {
             val log = StringBuilder()
             fun update(action: () -> Unit) {
-                main.post { if (host.connection === link) action() }
+                main.post { if (bluetooth.connection === link) action() }
             }
             try {
                 fun exchange(command: String, privateId: Boolean): String {
-                    update { host.status = "Reading $command…" }
+                    update { bluetooth.showStatus("Reading $command…") }
                     val response = lease.exchange(command, if (command == "0100") 35_000 else 10_000)
                     val raw = response.raw
                     val elapsed = response.latencyMs
@@ -234,7 +240,7 @@ internal class DiscoveryController(
                 val ranked = runCatching { recordings.sessionStore.blockEvidence(match.pair) }
                 val (session,memory,prior,legacy,failed) = pairingStore.restore(match)
                 update {
-                    host.preview.window.clear()
+                    preview.window.clear()
                     storageError = failed || ranked.isFailure
                     blockHistory = ranked.getOrDefault(emptyMap())
                     polling = memory
@@ -243,31 +249,26 @@ internal class DiscoveryController(
                     noData.clear()
                     excluded = prior.filterValues { it.unsupported }.keys
                     vehicleMatch = match
-                    tuning=session
+                    tuning = session
                     advertisedPids = advertised.toSet()
                     diagnostics.restore(session?.pair?.key, recordings.sessions)
                     scanning = false
-                    host.status = "Connected · Discovery finished"
+                    bluetooth.showStatus("Connected · Discovery finished")
                     report = summary
                     targets = advertised.filter { it in names }
                     if (advertised.isNotEmpty()) {
                         protocol = summary.lineSequence().first().removePrefix("Protocol: ")
-                        host.preview.discoveryReady()
-                        saved = "${java.util.Date()} · ${host.selected?.label}\n$summary\n\n$transcript"
+                        preview.discoveryReady()
+                        saved = "${java.util.Date()} · ${bluetooth.selected?.label}\n$summary\n\n$transcript"
                         history.edit().putString("last", saved).apply()
                         recordings.clearScanExportStatus()
-                    } else host.status = "No support map · Previous saved report retained"
-                    host.recovery?.let { attempt ->
-                        if (targets.isEmpty()) attempt.complete(null)
-                        else attempt.complete(link.acquire(ScannerOwner.RECORDING)?.let {
-                            Acquisition(it, targets.map { pid -> "01" + hex(pid) } + "ATRV", session, memory)
-                        })
-                    }
+                    } else bluetooth.showStatus("No support map · Previous saved report retained")
+                    bluetooth.discoveryFinished(link)
                 }
             } catch (e: IOException) {
-                update { host.linkFailed("Scan stopped: ${e.message}. Reconnect to retry.") }
+                update { bluetooth.linkFailed("Scan stopped: ${e.message}. Reconnect to retry.") }
             } catch (_: SecurityException) {
-                update { host.linkFailed("Bluetooth access lost. Check Nearby devices permission.") }
+                update { bluetooth.linkFailed("Bluetooth access lost. Check Nearby devices permission.") }
             }
         }
         return Admission.Started

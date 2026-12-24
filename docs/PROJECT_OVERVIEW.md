@@ -1,6 +1,6 @@
 # ELMOBDScanner: idea and capabilities
 
-This document says what the app is for, what it can do today and what is planned. It describes the source through Alpha 30H1 (24 December 2026).
+This document says what the app is for, what it can do today and what is planned. It describes the source through Alpha 30H1b (24 December 2026).
 
 - [Technical decisions and architecture](TECHNICAL_DECISIONS.md) explains how it is built and why.
 - [Status, bugs and refactors](BUGS_AND_REFACTORS.md) says what is wrong and what comes next.
@@ -102,7 +102,7 @@ The order below is your decision of 24 December 2026. You later changed Alpha 30
 | Alpha 30E | Vehicle matching and reviewed request shortlist | Implemented, T07 device checks open |
 | Alpha 30F | Diagnostic response history and ranked parked comparisons | Implemented, T08 device checks open |
 | Alpha 30G | Diagnostics grouped into five destinations, with a guided report | Implemented, T01, T04 and T09 device checks open |
-| Alpha 30H | Everything specific to one car moves out of the app into [vehicle files](archive/alpha-30/VEHICLE_FILES.md), with one test runner for all cars. Many files come with the app. You [choose your vehicle on Home](archive/alpha-30/VEHICLE_SELECTION.md), add your own details to it, and are warned if a different one is connected. Older recordings cannot be opened afterwards | First of five steps implemented: the file format, import page, Eon file and Nexon draft. No test uses a file yet |
+| Alpha 30H | Everything specific to one car moves out of the app into [vehicle files](archive/alpha-30/VEHICLE_FILES.md), with one test runner for all cars. Many files come with the app. You [choose your vehicle on Home](archive/alpha-30/VEHICLE_SELECTION.md), add your own details to it, and are warned if a different one is connected. Older recordings cannot be opened afterwards | 30H1 added the file format, import page, Eon file and Nexon draft. 30H1b separated the scanner controllers. No test uses a file yet |
 | Alpha 30I to 30K | Investigations, vehicle file updates, then stabilisation | Planned |
 | Alpha 31 | One rule for which readings may be shown, including approved Hyundai fallbacks | Planned |
 | Alpha 32 | Faster discovery with readings appearing as they are found, and reconnection for cars without a VIN | Planned |

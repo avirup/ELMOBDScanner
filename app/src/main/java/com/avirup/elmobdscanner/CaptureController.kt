@@ -23,7 +23,7 @@ internal class CaptureController(
     private val diagnostics: DiagnosticsController,
     private val discovery: DiscoveryController,
     private val preview: LivePreview,
-    private val host: AdapterLink
+    private val bluetooth: ConnectionController
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val session get() = dispatcher.active
@@ -39,6 +39,7 @@ internal class CaptureController(
     internal val liveSession get() = control != null
     internal val reconnecting get() = session?.state == SessionState.RECOVERING
     internal var autoStart by mutableStateOf(history.getBoolean("autoStart", true))
+    val autoStartEnabled get() = visible && vehicleEnabled && autoStart
     internal var compressLogs by mutableStateOf(history.getBoolean("compressLogs", true))
     internal var graceMinutes by mutableStateOf(history.getInt("graceMinutes", 2))
     internal var autoEnd by mutableStateOf(history.getBoolean("autoEnd", true))
@@ -85,7 +86,8 @@ internal class CaptureController(
     var saveRaw by mutableStateOf(history.getBoolean("saveRaw", true))
 
     fun saveOptions() {
-        history.edit().putInt("graceMinutes", graceMinutes).putBoolean("compressLogs", compressLogs).putBoolean("autoStart", autoStart).putBoolean("autoEnd", autoEnd)
+        history.edit().putInt("graceMinutes", graceMinutes).putBoolean("compressLogs", compressLogs)
+            .putBoolean("autoStart", autoStart).putBoolean("autoEnd", autoEnd)
             .putInt("motionHz", motionHz).putBoolean("accel", accelerometer).putBoolean("gyro", gyroscope)
             .putBoolean("vehicleEnabled",vehicleEnabled).putBoolean("reconnectEnabled",reconnectEnabled)
             .putBoolean("saveRaw", saveRaw).putBoolean("gps", gpsEnabled).apply()
@@ -104,8 +106,8 @@ internal class CaptureController(
         managingFiles = recordings.managingFiles,
         visible = visible,
         phoneInput = accelerometer || gyroscope || (gpsEnabled && locationGranted),
-        needsAccess = host.needsAccess,
-        connected = host.active && preview.ecuResponding,
+        needsAccess = bluetooth.needsAccess,
+        connected = bluetooth.active && preview.ecuResponding,
         targets = discovery.targets,
         guidedReady = diagnostics.cycle?.drive == "",
         paired = discovery.tuning != null,
@@ -116,13 +118,13 @@ internal class CaptureController(
     )
 
     internal fun reportDenial(reason: Refusal) {
-        if (!recording && !pendingStart && !discovery.scanning) host.status = reason.message
+        if (!recording && !pendingStart && !discovery.scanning) bluetooth.showStatus(reason.message)
         if (reason == Refusal.STORAGE || reason == Refusal.SERVICE) lastSession = reason.message
         if (visible) android.widget.Toast.makeText(context, reason.message, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     fun startOperation(request: OperationRequest): Admission = when (request) {
-        OperationRequest.Rediscover -> discovery.scan().also {
+        OperationRequest.Rediscover -> discovery.scan(bluetooth, preview).also {
             if (it == Admission.Started) {
                 lastScreen = request.screen
                 lastTitle = request.title
@@ -133,25 +135,27 @@ internal class CaptureController(
 
     private fun beginCapture(op: CaptureOperation): Admission {
         val phoneOnly = op == CaptureOperation.Phone
-        if (phoneOnly && host.connection != null) host.disconnect()
+        if (phoneOnly && bluetooth.connection != null) bluetooth.disconnect()
         val background = op.background
         val useEon = !phoneOnly && discovery.eon
-        val available = discovery.targets.sortedBy { if (it == 12 || it == 13) 0 else 1 }.map { "01" + hex(it) } + "ATRV"
-        val scanner = host.selected?.label.orEmpty() + " · " + discovery.protocol
+        val available = discovery.targets.sortedBy { if (it == 12 || it == 13) 0 else 1 }
+            .map { "01" + hex(it) } + "ATRV"
+        val scanner = bluetooth.selected?.label.orEmpty() + " · " + discovery.protocol
         val config = if (op.diagnostic) {
             diagnostics.options(op, available, discovery.advertisedPids.toSet(), scanner, discovery.tuning, useEon)
                 .copy(protocolNumber=discovery.match?.protocol)
         } else {
             CaptureOptions(op, gpsEnabled && locationGranted, accelerometer, gyroscope, motionHz,
                 compressLogs && (accelerometer || gyroscope), saveRaw, reconnectEnabled, autoEnd, graceMinutes,
-                available, discovery.advertisedPids.toSet(), scanner, discovery.tuning.takeUnless { phoneOnly }, discovery.polling, null,
+                available, discovery.advertisedPids.toSet(), scanner, discovery.tuning.takeUnless { phoneOnly },
+                discovery.polling, null,
                 ResearchPlan(activeBlocks, emptyList()), useEon, false)
         }
         val fuel = if (config.marked || background && useEon) FuelEngine(context.fuelConfig()) else null
-        val current = RecordingSession(context, config, recordings, ::cancelCapture, host::radioOff) {
-            diagnostics.progress?.headline(SystemClock.elapsedRealtime()) ?: host.status
+        val current = RecordingSession(context, config, recordings, ::cancelCapture, bluetooth::radioOff) {
+            diagnostics.progress?.headline(SystemClock.elapsedRealtime()) ?: bluetooth.status
         }
-        val lease = if (phoneOnly) null else host.connection?.acquire(
+        val lease = if (phoneOnly) null else bluetooth.connection?.acquire(
             if (op.diagnostic) ScannerOwner.DIAGNOSTICS else ScannerOwner.RECORDING
         ) ?: return Admission.Denied(Refusal.LEASE)
         dispatcher.begin(current)
@@ -182,13 +186,13 @@ internal class CaptureController(
             preview.window.startTrip()
             config.cachedReadings.filter { it.command !in preview.window.signals }.forEach(preview.window::accept)
         }
-        host.status = "Starting ${op.title}…"
+        bluetooth.showStatus("Starting ${op.title}…")
         recordings.clearExportStatus()
         fun update(action: () -> Unit) {
             main.post { if (session === current) action() }
         }
         val feedback = CaptureFeedback(
-            status = { message -> update { if (!stopping) host.status = message } },
+            status = { message -> update { if (!stopping) bluetooth.showStatus(message) } },
             count = { update { requestCount++ } },
             size = { bytes, summary -> update { sessionBytes = bytes; quality = summary } },
             sample = { tx, derived -> update {
@@ -196,18 +200,21 @@ internal class CaptureController(
                     preview.window.accept(tx)
                     derived.forEach(preview.window::accept)
                     preview.recorded(tx)
-                    if (tx.received) validCounts = validCounts + (tx.command to (validCounts.getOrDefault(tx.command, 0) + 1))
+                    if (tx.received) {
+                        val count = validCounts.getOrDefault(tx.command, 0) + 1
+                        validCounts = validCounts + (tx.command to count)
+                    }
                 }
             } },
             sensors = { message -> update { phoneStatus = message } },
             progress = { progress -> update { diagnostics.updateProgress(progress) } },
-            gap = { update { host.dropTransport(); preview.window.clear(); preview.clearLive() } },
+            gap = { update { bluetooth.dropTransport(); preview.window.clear(); preview.clearLive() } },
             storageError = { update { discovery.storageFailed() } }
         )
         val initial = lease?.let { Acquisition(it, config.commands, config.initialSession, config.initialMemory) }
         val execution = CaptureExecution(current, feedback, fuel, Observations(config.initialSession?.pair?.ecu,
             if (config.operation == CaptureOperation.Trip) discovery.evidence else emptyMap()),
-            discovery.store, host::recover) { preview.dashboardMetrics }
+            discovery.store, bluetooth::recover) { preview.dashboardMetrics }
         thread(name = "ELM-capture") {
             try {
                 execution.execute(initial)
@@ -231,29 +238,32 @@ internal class CaptureController(
         recordings.publishFiles(run.files)
         current.stopService()
         dispatcher.complete(current)
-        host.finishRecovery()
+        bluetooth.finishRecovery()
         if (!op.diagnostic) preview.window.endTrip()
         if (op.background) lastSession = current.endReason
-        host.status = current.endReason
-        discovery.publish(run)
-        if (op.diagnostic) diagnostics.finished(run, recordings.sessions, host.connection != null)?.let { host.status = it }
+        bluetooth.showStatus(current.endReason)
+        discovery.publishEvidence(run)
+        if (op.diagnostic) {
+            diagnostics.finished(run, recordings.sessions, bluetooth.connection != null)?.let(bluetooth::showStatus)
+        }
         if (current.autoStopped || !visible || current.partial || !preview.ecuResponding) {
-            host.disconnect()
-            host.status = current.endReason
+            bluetooth.disconnect()
+            bluetooth.showStatus(current.endReason)
         } else preview.resetPreview()
     }
 
     fun stopRecording() { session?.stopRecording() }
 
     private fun cancelCapture() {
-        host.cancelRecovery()
-        host.status = "Finishing current request…"
+        bluetooth.cancelRecovery()
+        bluetooth.showStatus("Finishing current request…")
         // Do not allow a blocked adapter write to hold a stopped trip open.
         val owner = session
-        val current = host.connection
+        val current = bluetooth.connection
         main.postDelayed({
-            if (current != null && host.connection === current && session === owner && owner?.state == SessionState.STOPPING)
-                host.linkFailed("Scanner request cancelled")
+            if (current != null && bluetooth.connection === current &&
+                session === owner && owner?.state == SessionState.STOPPING)
+                bluetooth.linkFailed("Scanner request cancelled")
         }, 3000)
     }
 

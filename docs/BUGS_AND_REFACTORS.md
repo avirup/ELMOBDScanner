@@ -1,6 +1,6 @@
 # Status, bugs and refactors
 
-This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Implementation status includes 30H1.
+This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Implementation status includes 30H1b.
 
 See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](TECHNICAL_DECISIONS.md).
 
@@ -8,15 +8,15 @@ See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](T
 
 | Item | State |
 |---|---|
-| Latest code | Alpha 30G on `work`, and 30H1 on `claude/inspiring-noether-2u1fxh`. The app still reports `0.1.0-alpha29`, code 29 |
-| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes, and [T01, T04 and T09](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) for the new Diagnostics screens. Import a [vehicle file](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h1-verification) once on the phone. The next batch is [30H1b](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h1b--finish-the-adapterlink-refactor) |
+| Latest code | Alpha 30H1b on `work`. The app still reports `0.1.0-alpha29`, code 29 |
+| Next action | Complete [T06 device checks](archive/alpha-30/STORAGE_INVENTORY.md) before enabling discovery writes, and [T01, T04 and T09](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) for the new Diagnostics screens. Import a [vehicle file](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h1-verification) once on the phone. Next is [30H2](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h2--one-test-runner). Verify reconnection on a real drive before 30H3 |
 | Normal build | Compiles |
 | Diagnostics-disabled build | Compiles |
 | Android lint | Fails with 10 errors and 21 warnings ([B11](#smaller-bugs)) |
 | Automated tests | None, by [decision 015](TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) |
 | Phone, adapter and car checks | Open for everything since Alpha 27 |
 
-I built and linted a scratch copy with JDK 21. The project documents JDK 17, which batch 30C used for its own builds.
+The lint figures above come from the earlier JDK 21 review. [30H1b verification](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h1b-verification) used JDK 17 for both builds and simulated scanner checks.
 
 ## Bugs
 
@@ -100,7 +100,7 @@ Android requires a foreground service to show its notification soon after it sta
 |---|---|---|---|
 | B8 | If two ECUs answer, grouping and identity are switched off, and a reading both send shows as "Ambiguous" | 30E separates support by responder and keeps automatic pairing off | Alpha 32 for ECU selection |
 | B9 | The Vehicle screen always says "D-Lite+ · October 2012" (`Vehicle.kt:94`) and 814 cc, whichever car is connected | Read | 30H3 |
-| B10 | The Diagnostics-disabled build cannot reconnect during a trip because it has no saved identity (`AdapterLink.kt:395`) | Read | 30H4, check in 30K |
+| B10 | The Diagnostics-disabled build cannot reconnect during a trip because it has no saved identity (`DiscoveryController.scan()`) | Read | 30H4, check in 30K |
 | B11 | Lint fails on 10 `produceState` calls. The ones I read are correct, so these look like false alarms from the lint rule | Reproduced | 30K |
 | B13 | Vehicle details, fuel log and service records cannot be exported or backed up | Read | Not planned. I suggest Alpha 32 |
 | B14 | VIN, freeze frame and monitor replies from older protocols still show as unavailable when headers are on. Fault codes and readiness work | Reproduced | 30H2, or with the first older car |
@@ -133,7 +133,7 @@ These are suggestions. Do each one inside the batch that already changes that co
 | R5 | Split `CapturePipeline.request()` into decode, record and publish | One long function handles every mode, so a change for one test can affect a normal trip | Alpha 31 | Medium |
 | R6 | Remove unused code such as `finishDiagnostics` in `LiveWindow` | It suggests features that do not exist. Keep the fallback functions if Alpha 31 will use them | Alpha 31 | Small |
 | R7 | Move the Eon constants, engine size and names into the vehicle definition | Needed for other cars. Extended by decision 022 to every vehicle detail | 30H | Large |
-| R8 | Move the remaining four parts out of `AdapterLink.kt`: discovery, live preview, starting recordings, and connecting. See the [plan](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h1b--finish-the-adapterlink-refactor) | It is the file most changes collide in, and 30H2 to 30H4 all change it | 30H1b | Large |
+| R8 | Extract discovery, preview, capture and Bluetooth connection management from `AdapterLink.kt`. See the [plan](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h1b--finish-the-adapterlink-refactor) | Screens and the service keep one entry point while each controller owns its state | Done in 30H1b | Large |
 | R9 | Give the core its own package with no Android imports | Makes the rules in the architecture enforceable | As files move | Medium |
 | R10 | Break up the 300 lines longer than 120 characters when touching them | Easier to review | As files change | Small |
 
@@ -160,6 +160,6 @@ These follow the order you chose.
 2. Verify T06 and B1/B2 on a device.
 3. Do checks 1 to 4 on the phone. They have not been done, and 30G has since rebuilt the Diagnostics screens. If a check fails, compare with the 30F build to see which batch caused it.
 4. Walk through the [30G checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30g-verification) with one real before, drive and after session.
-5. Check T07 on a second adapter and a different car, ideally a petrol Nexon so its [vehicle file](archive/alpha-30/VEHICLE_FILES.md#the-nexon-petrol-file) can be filled in, and T08 on the car. Record the Eon results you want to compare with. Also note how connecting, live readings and a short recording behave, as a baseline for the [AdapterLink refactor](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h1b--finish-the-adapterlink-refactor). 30H1 does not have to wait for these.
+5. Check T07 on a second adapter and a different car, ideally a petrol Nexon so its [vehicle file](archive/alpha-30/VEHICLE_FILES.md#the-nexon-petrol-file) can be filled in, and T08 on the car. Record the Eon results you want to compare with. Compare connection, preview and recording with 30H1. Verify that a reconnect resumes the same trip before starting 30H3.
 
 **After each batch:** update this file with what was fixed, what was actually checked, what remains open and the next action. Move fixed bugs to "Already fixed" with the batch name.
