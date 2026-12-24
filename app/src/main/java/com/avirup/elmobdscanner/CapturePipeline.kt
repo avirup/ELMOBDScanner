@@ -68,8 +68,8 @@ internal class CapturePipeline(
         val transport = requireNotNull(acquisition)
         with(session) { with(config) {
             val fast = phone && transport.session!=null
-            if (phone || verify) try {
-                transport.configure(fast && !compare || verify)
+            if (operation == CaptureOperation.Trip || verify) try {
+                transport.configure(fast || verify)
             } catch (_: IOException) {
                 if (verify) throw IOException("Adapter timing rejected. Reconnect.")
                 throw TransportLost()
@@ -229,7 +229,17 @@ internal class CapturePipeline(
                 }
             }
             if (phone && consecutiveMisses >= 8) throw TransportLost()
-            if (verify && raw == null && !stop.get()) initialSession?.failed(wire)
+            // Preserve the triggering reply before aborting. Snapshots produce their
+            // own incomplete report and require a consistent speed responder.
+            if (!phone && scan == null && raw != null) {
+                if (wire.withoutCount() == "010D") {
+                    val speed = readings("010D", raw).singleOrNull()
+                    if (speed?.quality != "valid" || speed.value.toDoubleOrNull() != 0.0)
+                        throw IOException("Parked test stopped · moving or speed unavailable")
+                } else if ("010D" in members(wire) && fields.any {
+                        it.signal == names[13] && it.quality == "valid" && it.value.toDoubleOrNull() != 0.0
+                    }) throw IOException("Parked test stopped · vehicle moving")
+            }
             if (raw == null) throw IOException(if (stop.get()) "Link interrupted" else "$wire timed out")
             return original
         } }

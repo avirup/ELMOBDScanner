@@ -77,8 +77,8 @@ internal class FullCapture(private val publish: (CaptureProgress)->Unit) {
 
 // Acquisition stays on the single trip socket. Even on slow adapters, allocate
 // a block slot after bounded standard work instead of waiting for unused capacity.
-internal fun fullTrip(commands: List<String>, session: TuneSession?, capture: FullCapture,
-    stopped: ()->Boolean, status: (String)->Unit, now: ()->Long, demand: ()->Set<String>,
+internal fun runFullDiagnosticDrive(commands: List<String>, pair: Pairing?, capture: FullCapture,
+    stopped: ()->Boolean, status: (String)->Unit, now: ()->Long, schedule: DiagnosticSchedule,
     additional: Set<String>, request: (String,String)->Transaction) {
     capture.reset()
     var direct=false
@@ -94,8 +94,8 @@ internal fun fullTrip(commands: List<String>, session: TuneSession?, capture: Fu
         if (stopped()) return false
         if (setup("ATDPN") !in setOf("6","A6")) return capture.unavailable("CAN protocol 6 required")
         if (stopped() || setup("ATH1")!="OK") return capture.unavailable("ECU headers unavailable")
-        if (session!=null && (session.pair.ecu!="7E8" || session.pair.bus!="6" ||
-            session.pair.calibration?.let { it!=Definitions.EON_CAL }==true))
+        if (pair!=null && (pair.ecu!="7E8" || pair.bus!="6" ||
+            pair.calibration?.let { it!=Definitions.EON_CAL }==true))
             return capture.unavailable("different engine ECU")
         if (stopped()) return false
         fun calibration() = request("0904","setup").samples.singleOrNull {
@@ -127,8 +127,6 @@ internal fun fullTrip(commands: List<String>, session: TuneSession?, capture: Fu
         val matched=identify()
         if (!matched) restore()
         status(if (matched) "Recording · checking all Hyundai blocks" else "Recording · standard OBD only")
-        val local=session?.let { TuneSession(it.pair,null) {} }
-        val schedule=TunedSchedule(commands,local) { demand() }
         val extra=ArrayDeque(additional.filterNot { it in commands })
         var nextExtra=now()+3000
         var nextProbe=0L

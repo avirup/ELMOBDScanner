@@ -50,7 +50,7 @@ internal class DiagnosticsController(
     }
 
     var researchPlan by mutableStateOf(ResearchPlan(activeBlocks, emptyList()))
-    fun startResearch() = dispatcher.request(CaptureOperation.Research(researchPlan))
+    fun startResearch() = dispatcher.request(CaptureOperation.Research(researchPlan.frozen()))
 
     fun toggleComparison(value: Boolean) {
         if (dispatcher.occupied || !BuildConfig.DIAGNOSTICS) return
@@ -66,19 +66,52 @@ internal class DiagnosticsController(
             before -> CaptureOperation.Scan.BEFORE
             else -> CaptureOperation.Scan.AFTER
         }, candidates))
-    fun startDiagnosticDrive(guided: Boolean): Admission {
+    fun startDiagnosticDrive(guided: Boolean, streams: DiagnosticStreams = DiagnosticStreams()): Admission {
         val mode = when {
             fullHyundai -> CaptureOperation.DriveMode.FULL
             compareEon && pairing()?.definitions === Definitions.eon -> CaptureOperation.DriveMode.COMPARISON
             else -> CaptureOperation.DriveMode.STANDARD
         }
-        return if (guided) dispatcher.request(CaptureOperation.Guided(mode))
-        else when (mode) {
-            CaptureOperation.DriveMode.FULL -> dispatcher.request(CaptureOperation.Full)
-            CaptureOperation.DriveMode.COMPARISON -> dispatcher.request(CaptureOperation.Comparison)
-            CaptureOperation.DriveMode.STANDARD -> dispatcher.deny(Refusal.PLAN)
-        }
+        if (!guided && mode == CaptureOperation.DriveMode.STANDARD) return dispatcher.deny(Refusal.PLAN)
+        val plan = if (mode == CaptureOperation.DriveMode.COMPARISON) researchPlan.frozen()
+            else ResearchPlan(activeBlocks, emptyList())
+        return dispatcher.request(CaptureOperation.Drive(guided, mode, streams, plan))
     }
+
+    private fun ResearchPlan.frozen() = copy(blocks = blocks.toList(), references = references.toList())
+
+    // The admitted test owns its streams, request list and failure history. Only explicit
+    // timing tests get a copy of the pairing's verified strategy.
+    fun options(op: CaptureOperation, available: List<String>, advertised: Set<Int>,
+                scanner: String, source: TuneSession?, useEon: Boolean): CaptureOptions {
+        require(op.diagnostic)
+        val drive = op as? CaptureOperation.Drive
+        val streams = drive?.streams ?: DiagnosticStreams()
+        val plan = drive?.plan ?: (op as? CaptureOperation.Research)?.plan ?: ResearchPlan(activeBlocks, emptyList())
+        val commands = when {
+            drive == null || drive.guided -> available
+            else -> {
+                val refs = plan.blocks.flatMap { plan.refs(it, available) }.distinct()
+                // Only full capture permits a standard-only fallback without matching references.
+                if (refs.isEmpty() && drive.mode == CaptureOperation.DriveMode.FULL)
+                    available.filter { it.startsWith("01") }
+                else refs
+            }
+        }
+        val local = source?.let {
+            val tune = if (op == CaptureOperation.Verify || op is CaptureOperation.Optimize) it.tune else null
+            TuneSession(it.pair, tune) {}
+        }
+        val linked = if (drive?.guided == true || (op as? CaptureOperation.Snapshot)?.kind == CaptureOperation.Scan.AFTER)
+            cycle?.let { it.copy(additional = it.additional.toMap()) } else null
+        return CaptureOptions(op, streams.gps, streams.accel, streams.gyro, motionHz = 100,
+            compress = streams.accel || streams.gyro, retainRaw = true, reconnectEnabled = false,
+            autoEnd = false, graceMinutes = 0, commands = commands.toList(), advertised = advertised.toSet(),
+            scannerInfo = scanner, initialSession = local, initialMemory = local?.memory ?: PollMemory(),
+            initialCycle = linked, selectedResearch = plan, useEon = useEon,
+            compare = op is CaptureOperation.Marked || (drive != null && drive.mode != CaptureOperation.DriveMode.STANDARD))
+    }
+
     fun startBenchmark() = dispatcher.request(CaptureOperation.Benchmark)
     fun startLab(tests: Set<LabTest>) = dispatcher.request(CaptureOperation.Lab(PollingLab(tests.toSet())))
     fun verifySchedule() = dispatcher.request(CaptureOperation.Verify)

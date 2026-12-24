@@ -28,6 +28,7 @@ internal enum class Refusal(val message: String) {
     FILES("Wait for file operations to finish."),
     DISABLED("Diagnostics is disabled in this build."),
     HIDDEN("Return to the app to start recording."),
+    LOCATION("Allow precise location or deselect GPS for this drive."),
     PHONE("Enable a phone sensor or allow location access."),
     ACCESS("Allow Nearby devices access and reconnect."),
     CONNECTION("Connect to the ECU from Home first."),
@@ -37,6 +38,7 @@ internal enum class Refusal(val message: String) {
     CYCLE("Complete Before drive before starting a guided drive."),
     PAIRING("Verify the vehicle and scanner pairing first."),
     CALIBRATION("This test requires a matching Eon calibration."),
+    REFERENCES("No selected references are supported. Choose different references or automatic selection."),
     PLAN("Select full capture or a compatible research comparison first."),
     STORAGE("Low storage · free up space before recording"),
     LEASE("Scanner unavailable. Reconnect and try again."),
@@ -47,7 +49,7 @@ internal data class AdmissionState(
     val scanning: Boolean, val managingFiles: Boolean, val visible: Boolean,
     val phoneInput: Boolean, val needsAccess: Boolean, val connected: Boolean,
     val targets: List<Int>, val guidedReady: Boolean, val paired: Boolean,
-    val eon: Boolean, val previewBusy: Boolean, val storageAvailable: Boolean
+    val eon: Boolean, val previewBusy: Boolean, val storageAvailable: Boolean, val locationGranted: Boolean
 ) {
     fun refusal(request: OperationRequest): Refusal? {
         if (scanning) return Refusal.SCANNING
@@ -61,11 +63,21 @@ internal data class AdmissionState(
         if (request !is CaptureOperation) return null
         if (targets.isEmpty()) return Refusal.TARGETS
         if (request is CaptureOperation.Trial && 12 !in targets) return Refusal.RPM
-        if ((!request.background || request is CaptureOperation.Guided) && 13 !in targets) return Refusal.SPEED
-        if (request is CaptureOperation.Guided && !guidedReady) return Refusal.CYCLE
+        if (!request.background && 13 !in targets) return Refusal.SPEED
+        if (request is CaptureOperation.Drive) {
+            if (request.streams.gps && !locationGranted) return Refusal.LOCATION
+            if (request.guided && 13 !in targets) return Refusal.SPEED
+            if (request.guided && !guidedReady) return Refusal.CYCLE
+            if (request.mode == CaptureOperation.DriveMode.COMPARISON && !eon) return Refusal.CALIBRATION
+            if (!request.guided && request.mode == CaptureOperation.DriveMode.COMPARISON) {
+                val available = targets.map { "01" + hex(it) }
+                if (request.plan.blocks.all { request.plan.refs(it, available).isEmpty() })
+                    return Refusal.REFERENCES
+            }
+        }
         if ((request == CaptureOperation.Verify || request is CaptureOperation.Optimize) && !paired)
             return Refusal.PAIRING
-        if ((request is CaptureOperation.Research || request == CaptureOperation.Comparison) && !eon)
+        if (request is CaptureOperation.Research && !eon)
             return Refusal.CALIBRATION
         return null
     }

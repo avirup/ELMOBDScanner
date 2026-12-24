@@ -608,14 +608,14 @@ class AdapterLink(private val context: Context) {
         dispatcher.request(if (vehicleEnabled) CaptureOperation.Trip else CaptureOperation.Phone)
     }
 
-    private val locationAllowed get() = gpsEnabled &&
+    private val locationGranted get() =
         context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     private fun admissionState() = AdmissionState(
         scanning = scanning,
         managingFiles = managingFiles,
         visible = visible,
-        phoneInput = accelerometer || gyroscope || locationAllowed,
+        phoneInput = accelerometer || gyroscope || (gpsEnabled && locationGranted),
         needsAccess = needsAccess,
         connected = active && ecuResponding,
         targets = targets,
@@ -623,7 +623,8 @@ class AdapterLink(private val context: Context) {
         paired = tuning != null,
         eon = eon,
         previewBusy = pollBusy,
-        storageAvailable = context.filesDir.usableSpace >= RecordingWriter.MIN_FREE_BYTES
+        storageAvailable = context.filesDir.usableSpace >= RecordingWriter.MIN_FREE_BYTES,
+        locationGranted = locationGranted
     )
 
     private fun reportDenial(reason: Refusal) {
@@ -647,21 +648,16 @@ class AdapterLink(private val context: Context) {
         if (phoneOnly && connection != null) disconnect()
         val background = op.background
         val useEon = !phoneOnly && eon
-        val guidedMode = (op as? CaptureOperation.Guided)?.mode
-        val full = op == CaptureOperation.Full || guidedMode == CaptureOperation.DriveMode.FULL
-        val compare = full || op is CaptureOperation.Marked || op == CaptureOperation.Comparison ||
-            guidedMode == CaptureOperation.DriveMode.COMPARISON
-        val selectedPlan = if (full) ResearchPlan(activeBlocks, emptyList()) else
-            (op as? CaptureOperation.Research)?.plan ?: diagnostics.researchPlan
-        val gps = background && locationAllowed
-        val config = CaptureOptions(op, gps, background && accelerometer, background && gyroscope, motionHz,
-            background && compressLogs && (accelerometer || gyroscope), op.diagnostic || saveRaw,
-            reconnectEnabled, autoEnd, graceMinutes,
-            targets.sortedBy { if (it == 12 || it == 13) 0 else 1 }.map { "01" + hex(it) } + "ATRV",
-            advertisedPids.toSet(), selected?.label.orEmpty() + " · " + protocol, tuning.takeUnless { phoneOnly },
-            polling, diagnostics.cycle,
-            selectedPlan.copy(blocks = selectedPlan.blocks.toList(), references = selectedPlan.references.toList()),
-            useEon, compare)
+        val available = targets.sortedBy { if (it == 12 || it == 13) 0 else 1 }.map { "01" + hex(it) } + "ATRV"
+        val scanner = selected?.label.orEmpty() + " · " + protocol
+        val config = if (op.diagnostic) {
+            diagnostics.options(op, available, advertisedPids.toSet(), scanner, tuning, useEon)
+        } else {
+            CaptureOptions(op, gpsEnabled && locationGranted, accelerometer, gyroscope, motionHz,
+                compressLogs && (accelerometer || gyroscope), saveRaw, reconnectEnabled, autoEnd, graceMinutes,
+                available, advertisedPids.toSet(), scanner, tuning.takeUnless { phoneOnly }, polling, null,
+                ResearchPlan(activeBlocks, emptyList()), useEon, false)
+        }
         val fuel = if (config.marked || background && useEon) FuelEngine(context.fuelConfig()) else null
         val current = RecordingSession(context, config, recordings, ::cancelCapture, ::radioOff) {
             diagnostics.progress?.headline(SystemClock.elapsedRealtime()) ?: status
@@ -694,7 +690,7 @@ class AdapterLink(private val context: Context) {
         live = emptyMap()
         validCounts = emptyMap()
         if (op.diagnostic) {
-            diagnostics.started(full)
+            diagnostics.started(config.full)
             window.clear()
         } else {
             window.startTrip()
@@ -723,10 +719,7 @@ class AdapterLink(private val context: Context) {
             gap = { update { dropTransport(); window.clear(); live = emptyMap() } },
             storageError = { update { storageError = true } }
         )
-        val initial = lease?.let {
-            val local = if (op.diagnostic && background) tuning?.let { t -> TuneSession(t.pair, null) {} } else tuning
-            Acquisition(it, config.commands, local, if (op.diagnostic) PollMemory() else polling)
-        }
+        val initial = lease?.let { Acquisition(it, config.commands, config.initialSession, config.initialMemory) }
         val execution = CaptureExecution(current, feedback, fuel, Observations(config.initialSession?.pair?.ecu, evidence),
             store, ::recover) { dashboardMetrics }
         thread(name = "ELM-capture") {
@@ -751,14 +744,24 @@ class AdapterLink(private val context: Context) {
         if (op.background) lastSession = current.endReason
         status = current.endReason
         val key = config.initialSession?.pair?.key
-        if (run.batch.changed.isNotEmpty() && (!current.partial || config.timed) &&
-            (tuning === config.initialSession || key != null && tuning?.pair?.key == key)) {
+        if (run.batch.changed.isNotEmpty() && !current.partial &&
+            (tuning === config.initialSession || tuning?.pair === config.initialSession?.pair ||
+                key != null && tuning?.pair?.key == key)) {
             evidence = run.batch.snapshot()
             excluded = evidence.filterValues { it.unsupported }.keys
             for (id in run.batch.changed) if (evidence[id]?.outcome == "validated") {
                 polling.retired.remove(id)
                 polling.failures.remove(id)
                 polling.retry.remove(id)
+            }
+        }
+        // Only publish verified optimization after the lease and files closed successfully.
+        val target = tuning
+        if (op is CaptureOperation.Optimize && !current.partial && !current.stop.get() &&
+            current.name in sessions && target != null && target.pair == config.initialSession?.pair) {
+            config.initialSession.tune?.takeIf { it != target.tune }?.let { plan ->
+                target.memory.verified(plan)
+                target.save(plan)
             }
         }
         if (op.diagnostic) diagnostics.finished(run, sessions, connection != null)?.let { status = it }

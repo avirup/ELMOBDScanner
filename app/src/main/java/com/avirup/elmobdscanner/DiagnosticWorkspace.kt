@@ -101,7 +101,7 @@ private fun DiagnosticOverview(link: AdapterLink, open: (String) -> Unit, run: (
         Text("${link.targets.size} readings · " + when {
             link.diagnostics.fullHyundai -> "Full Hyundai capture"
             link.eon && link.diagnostics.compareEon -> "Hyundai comparison"
-            else -> "Default polling"
+            else -> "Guided OBD"
         }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     } else if (link.ecuResponding) Text("A speed reading is required for parked scans.")
     steps.forEachIndexed { i, title ->
@@ -271,8 +271,17 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
     var candidates by rememberSaveable { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var guided by rememberSaveable { mutableStateOf(false) }
+    var gps by rememberSaveable { mutableStateOf(false) }
+    var accel by rememberSaveable { mutableStateOf(false) }
+    var gyro by rememberSaveable { mutableStateOf(false) }
+    var locationDenied by rememberSaveable { mutableStateOf(false) }
+    val location = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        gps = it[android.Manifest.permission.ACCESS_FINE_LOCATION] == true
+        locationDenied = !gps
+    }
+    fun startDrive() = link.diagnostics.startDiagnosticDrive(guided, DiagnosticStreams(gps, accel, gyro))
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        link.diagnostics.startDiagnosticDrive(guided)
+        startDrive()
     }
     LaunchedEffect(link.liveSession) { if (link.liveSession && !link.diagnostics.active) showDrive() }
     val sixOnly = 1 shl LabTest.Six.ordinal
@@ -283,7 +292,13 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
     var chosen by rememberSaveable { mutableStateOf("") }
     var condition by rememberSaveable { mutableStateOf("") }
     val ready = link.ecuResponding && link.active && !link.scanning && link.targets.isNotEmpty()
-    val run: (String) -> Unit = { chosen = it }
+    val run: (String) -> Unit = {
+        gps = false
+        accel = false
+        gyro = false
+        locationDenied = false
+        chosen = it
+    }
     val open: (String) -> Unit = { panel = it }
     fun back() {
         when {
@@ -413,7 +428,7 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                     if (link.eon && !link.diagnostics.fullHyundai) ToggleRow("Compare Hyundai readings on diagnostic drives", link.diagnostics.compareEon,
                         !link.scanning, link.diagnostics::toggleComparison)
                     else if (!link.diagnostics.fullHyundai) Text("Trip comparison requires a matching Eon calibration.")
-                    if (!link.diagnostics.fullHyundai && link.eon && link.diagnostics.compareEon) Text("Comparison uses adaptive groups of up to three PIDs under the engine ECU address.")
+                    if (!link.diagnostics.fullHyundai && link.eon && link.diagnostics.compareEon) Text("Comparison reads up to three reference PIDs together and retries rejected groups individually.")
                     if (link.diagnostics.fullHyundai || link.eon && link.diagnostics.compareEon) {
                         Button(enabled = ready, onClick = { run("Record research drive") }) { Text("Record research drive") }
                     }
@@ -460,12 +475,35 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                 if (!ready) Text("Connect to the ECU from Home first.")
                 else if (chosen == "Record drive" || chosen == "Record research drive") {
                     Text("Start while parked. Dashboard and Live Data pause until you stop and save here or from the notification.")
-                    Text(if (link.diagnostics.fullHyundai) "Full Hyundai capture" else if (link.eon && link.diagnostics.compareEon) "Hyundai comparison enabled" else "Automatic polling")
-                    if (link.gpsEnabled) Text("This recording includes location data.")
+                    if (chosen == "Record drive") {
+                        Text("Guided drive · supported readings, adapter voltage and any additional readings verified before the drive.")
+                    }
+                    if (link.diagnostics.fullHyundai || link.eon && link.diagnostics.compareEon) {
+                        val plan = link.diagnostics.researchPlan
+                        if (link.diagnostics.fullHyundai) Text("Full Hyundai capture · ten blocks and automatic references.")
+                        else {
+                            Text("Blocks · " + plan.blocks.joinToString())
+                            Text("References · " + plan.references.joinToString().ifEmpty { "automatic" })
+                            val skipped = plan.references.filter { it.drop(2).toInt(16) !in link.targets }
+                            if (skipped.isNotEmpty()) Text("Unsupported references skipped · " + skipped.joinToString())
+                        }
+                        Text("Protocol, calibration and RPM checks precede Hyundai reads. If identification fails, only standard readings continue.")
+                    }
+                    Text("Raw replies are saved locally and may contain identifiers. A lost connection ends this drive.")
+                    SectionLabel("Optional phone data for this drive")
+                    ToggleRow("GPS location", gps, true) {
+                        if (it) location.launch(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                            android.Manifest.permission.ACCESS_FINE_LOCATION))
+                        else gps = false
+                    }
+                    if (locationDenied) Text("Precise location permission is required. GPS is off.", color = colors.error)
+                    ToggleRow("Accelerometer · 100 Hz", accel, true) { accel = it }
+                    ToggleRow("Gyroscope · 100 Hz", gyro, true) { gyro = it }
                 } else {
                     if (chosen in setOf("Before drive", "After drive", "Fault scan") && 13 !in link.targets)
                         Text("A supported speed reading is required.")
                     Text("Park outdoors in neutral with the parking brake set. Keep the ignition on and stay parked until the test ends.")
+                    if (chosen == "Benchmark") Text("Periodic speed checks use test time and are excluded from sample counts.")
                     if (test != null || chosen == "Parked recording") {
                         Text(test?.description ?: "Record raw Hyundai blocks and timestamped events until stopped.")
                         Text("Experimental readings are unverified. Files can include private identifiers.")
@@ -502,7 +540,7 @@ internal fun DiagnosticWorkspace(link: AdapterLink, screen: String, home: () -> 
                             android.content.pm.PackageManager.PERMISSION_GRANTED) {
                             notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                             null
-                        } else link.diagnostics.startDiagnosticDrive(guided)
+                        } else startDrive()
                     }
                     "Before drive" -> link.diagnostics.startSnapshot(true, candidates)
                     "After drive" -> link.diagnostics.startSnapshot(false)

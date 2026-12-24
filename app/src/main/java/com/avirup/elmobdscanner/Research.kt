@@ -232,7 +232,7 @@ internal fun researchTrial(plan: ResearchPlan, pair: Pairing, commands: List<Str
 // reference and a block to the same budget. Phones with slow adapters yield
 // research coverage first when a critical update would slip past one second.
 internal class ResearchBudget(private val plan: ResearchPlan, private val commands: List<String>) {
-    private val critical = criticalPids.filter { it in commands }
+    private val critical = criticalPids.filter { it in commands }.ifEmpty { commands.take(1) }
     private val last = mutableMapOf<String,Long>()
     private val costs = mutableMapOf<String,Double>()
     private val due = mutableMapOf<String,Long>()

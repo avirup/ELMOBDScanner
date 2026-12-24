@@ -1,7 +1,6 @@
 package com.avirup.elmobdscanner
 
 import android.os.SystemClock
-import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 // Worker-side dispatch. No UI state or Bluetooth socket access.
@@ -44,7 +43,11 @@ internal class CaptureExecution(
                 if (gyro) add("Gyroscope $motionHz Hz")
                 if (full) add("Full Hyundai · " + eonSweep.joinToString())
                 else if (compare || research!=null) add("Research " + selectedResearch.blocks.joinToString() + " · refs " + selectedResearch.references.joinToString().ifEmpty { "automatic" })
-                if (guided) add("Diagnostic drive")
+                if (drive != null) {
+                    add(if (guided) "Diagnostic drive" else "Research drive")
+                    add("Standard requests " + commands.joinToString())
+                    if (additional.isNotEmpty()) add("Verified extras " + additional.keys.joinToString())
+                }
             }.joinToString(" · ")
             runCatching {
                 recordings.awaitIndexRecovery()
@@ -73,13 +76,17 @@ internal class CaptureExecution(
             val (writer, pipe) = prepare(initial)
             pipeline = pipe
             if (!stop.get()) {
-                if (!config.operation.background) initial?.configure(false)
-                dispatch(writer, pipe)
+                if (config.operation.diagnostic) initial?.configure(false)
+                if (!stop.get()) dispatch(writer, pipe)
             }
         } catch (e: Exception) {
             partial = true
             endReason = "Recording interrupted · ${e.message ?: "unknown error"}"
         } finally {
+            if (!partial && stop.get() && (config.timed || config.test != null || config.scan != null)) {
+                partial = true
+                endReason = "Test cancelled · partial evidence saved"
+            }
             val end = clock.utc(SystemClock.elapsedRealtime())
             val pipe = pipeline
             finalizeCapture({ (pipe?.acquisition ?: initial)?.lease?.release() }) {
@@ -88,9 +95,15 @@ internal class CaptureExecution(
             if (capture != null) endReason += " · " + capture.summary().lineSequence().first()
             if (gaps > 0) endReason += " · $gaps scanner gaps"
             val key = config.initialSession?.pair?.key
-            if (key != null && batch.changed.isNotEmpty() && (!partial || config.timed))
+            if (key != null && batch.changed.isNotEmpty() && !partial)
                 runCatching { store.save(key,batch) }.onFailure { feedback.storageError() }
             files = recordings.listFiles()
+            // Promote only after settings restoration and all writer/report closes succeeded.
+            val experiment = pipe?.run
+            if (!partial && !stop.get() && name in files && experiment?.finished == true && experiment.current.isNotEmpty()) {
+                val values = experiment.current.map { "${it.key}=${it.value}" }.toSet()
+                history.edit().putStringSet(baseline, values).putString("$baseline-file", name).apply()
+            }
             if (name in files) runCatching {
                 sessionStore.finish(name, end, endReason, gaps, fuel)
                 config.initialCycle?.let { cycle ->
@@ -158,16 +171,16 @@ internal class CaptureExecution(
                     }
                     val prior = history.getString("$baseline-file", null)
                     if (prior != null) result += "\nComparison baseline · $prior"
-                    if (run.finished && run.current.isNotEmpty()) {
-                        val values = run.current.map { "${it.key}=${it.value}" }.toSet()
-                        history.edit().putStringSet(baseline, values).putString("$baseline-file", file.name).apply()
-                    }
                 }
                 is CaptureOperation.Snapshot -> {
                     val scan = parkedReport(op.kind == CaptureOperation.Scan.BEFORE, advertised, op.candidates, stop::get) {
                         request(it, op.suffix, Long.MAX_VALUE)
                     }
                     scanComplete = scan.complete
+                    if (!scan.complete) {
+                        partial = true
+                        endReason = "Incomplete scan · " + scan.text.lineSequence().first()
+                    }
                     additional = scan.additional
                     result = buildString {
                         appendLine(file.name)
@@ -198,24 +211,31 @@ internal class CaptureExecution(
                 CaptureOperation.Benchmark -> result = if (!request("010D", "parked", Long.MAX_VALUE).stationary())
                     "Stopped · speed unavailable or vehicle moving"
                 else benchmark(commands, stop::get, feedback.status, request)
-                CaptureOperation.Trip, is CaptureOperation.Guided, CaptureOperation.Full,
-                CaptureOperation.Comparison -> drive(pipe)
+                CaptureOperation.Trip -> ordinaryDrive(pipe)
+                is CaptureOperation.Drive -> {
+                    try {
+                        runDiagnosticDrive(commands, initialSession?.pair, compare, selectedResearch,
+                            additional.keys, capture, stop::get, feedback.status, SystemClock::elapsedRealtime
+                        ) { cmd, stage -> pipe.request(cmd, stage, Long.MAX_VALUE) }
+                    } catch (_: TransportLost) {
+                        pipe.gap()
+                        gaps++
+                        partial = true
+                        endReason = "Diagnostic drive interrupted · partial recording saved"
+                        events?.mark("Scanner gap")
+                    }
+                }
             }
         }
     }
 
-    private fun drive(pipe: CapturePipeline) = with(session) {
-        val diagnostic = config.operation.diagnostic
-        val demandForDrive = if (diagnostic) ({ emptySet<String>() }) else demand
+    private fun ordinaryDrive(pipe: CapturePipeline) = with(session) {
         while (!stop.get()) {
             val transport = requireNotNull(pipe.acquisition)
             try {
-                val send = { cmd: String, stage: String -> pipe.request(cmd, stage, Long.MAX_VALUE) }
-                if (capture != null) fullTrip(transport.commands, transport.session, capture, stop::get,
-                    feedback.status, SystemClock::elapsedRealtime, demandForDrive, additional.keys, send)
-                else recordTrip(transport.commands, config.compare, stop::get, feedback.status,
-                    SystemClock::elapsedRealtime, transport.session, demandForDrive, additional.keys,
-                    transport.memory, config.selectedResearch, send)
+                recordTrip(transport, stop::get, SystemClock::elapsedRealtime, demand) { cmd, stage ->
+                    pipe.request(cmd, stage, Long.MAX_VALUE)
+                }
                 break
             } catch (_: TransportLost) {
                 pipe.gap()
@@ -224,7 +244,7 @@ internal class CaptureExecution(
                 events?.mark("Scanner gap")
                 events?.drain(output.eventCsv)
                 val original = config.initialSession?.pair
-                val next = if (diagnostic || !config.reconnectEnabled || ++pipe.consecutiveGaps > 3 ||
+                val next = if (!config.reconnectEnabled || ++pipe.consecutiveGaps > 3 ||
                     original?.key == null) null else {
                     transition(SessionState.RECOVERING)
                     recover(stop)
@@ -232,7 +252,6 @@ internal class CaptureExecution(
                 if (next == null || !sameRecordingSource(original, next.session?.pair)) {
                     partial = true
                     endReason = when {
-                        diagnostic -> "Diagnostic drive interrupted · partial recording saved"
                         !config.reconnectEnabled -> "Partial recording saved · reconnect disabled"
                         original?.key == null -> "Partial recording saved · unverified vehicle identity"
                         next == null -> "Partial recording saved · scanner unavailable"

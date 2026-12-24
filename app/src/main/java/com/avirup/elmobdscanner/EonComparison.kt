@@ -1,6 +1,5 @@
 package com.avirup.elmobdscanner
 
-import java.io.IOException
 import java.io.Writer
 
 internal val observedBlocks = setOf("2101", "2102", "2105", "2113", "2114")
@@ -93,62 +92,14 @@ internal class ComparisonLog(private val bytes: Writer, private val pairs: Write
     }
 }
 
-// Research uses the same scheduler, isolated from functional-address tuning.
-// A weak adapter can drop individual blocks without starving the original schedule.
-@JvmOverloads internal fun recordTrip(commands: List<String>, compare: Boolean,
-    stopped: () -> Boolean, status: (String) -> Unit, now: () -> Long,
-    tuning: TuneSession?, demand: ()->Set<String>, additional: Set<String>,
-    memory: PollMemory = tuning?.memory ?: PollMemory(),
-    research: ResearchPlan = ResearchPlan(activeBlocks,emptyList()), request: (String,String) -> Transaction) {
-    val local = if (compare && tuning!=null) TuneSession(tuning.pair,null) {} else tuning
-    val poll = TunedSchedule(commands, local, if (compare && local!=null) local.memory else memory, demand)
-    val budget = ResearchBudget(research,commands)
-    var addressed = false
-    fun setup(cmd: String) = request(cmd,"setup").samples.singleOrNull()?.value
-    fun restore() {
-        if (addressed && setup("ATSH7DF") != "OK") throw IOException("Restore failed. Rediscover.")
-        addressed = false
-    }
-    try {
-        if (compare && !stopped() && setup("ATDPN") in setOf("6","A6") && !stopped()) {
-            val cal = request("0904","setup").samples.singleOrNull { it.source == "7E8" }
-            if (cal?.value == Definitions.EON_CAL && !stopped()) {
-                addressed = true
-                if (setup("ATSH7E0") != "OK" || (!stopped() &&
-                        request("010C","live").samples.none { it.source == "7E8" && it.quality == "valid" })) restore()
-            }
-        }
-        if (compare) status(if (addressed) "Recording · standard + Hyundai" else "Recording · standard only (comparison unavailable)")
-        val extra = ArrayDeque(additional.filterNot { it in commands })
-        var nextExtra = now() + 3000
-        fun standard(cmd: String): Transaction {
-            val tx = request(cmd,"live")
-            poll.accept(tx)
-            if (addressed) budget.observe(tx)
-            return tx
-        }
-        while (!stopped()) {
-            val cmd = poll.next(now())
-            if (cmd == null) { Thread.sleep(100); continue }
-            val reading = standard(cmd)
-            if (!stopped() && extra.isNotEmpty() && now() >= nextExtra) {
-                val id = extra.removeFirst()
-                val result = request(id, "diagnostic-live")
-                if (result.received) extra.addLast(id)
-                nextExtra = now() + 3000
-            }
-            if (!addressed || stopped() || !reading.received) continue
-            val (block,ref) = budget.slot(now()) ?: continue
-            if (ref!=null && !standard(ref).received) continue
-            if (stopped()) break
-            budget.accept(request(block,"hyundai-live"))
-        }
-    } catch (e: TransportLost) {
-        // A new socket is reset by discovery. Never send another command on a lost prompt.
-        addressed = false
-        throw e
-    } finally {
-        restore()
+// Only ordinary trips consume dashboard demand and long-lived polling memory.
+internal fun recordTrip(transport: Acquisition, stopped: () -> Boolean, now: () -> Long,
+                        demand: () -> Set<String>, request: (String, String) -> Transaction) {
+    val poll = TunedSchedule(transport.commands, transport.session, transport.memory, demand)
+    while (!stopped()) {
+        val cmd = poll.next(now())
+        if (cmd == null) { Thread.sleep(100); continue }
+        poll.accept(request(cmd, "live"))
     }
 }
 

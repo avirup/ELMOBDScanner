@@ -69,6 +69,7 @@ internal fun benchmark(
         "B03" to listOf(RPM),
         other?.let { "B04" to listOf(RPM, it) }
     )
+    var nextGuard = SystemClock.elapsedRealtime() + 3000L
     for ((stage, pids) in stages) {
         val window = Window(stage, pids)
         var index = 0
@@ -80,6 +81,13 @@ internal fun benchmark(
             if (seconds != shown) {
                 progress("$stage · ${pids.joinToString(" + ")} · $seconds s left")
                 shown = seconds
+            }
+            // Guard traffic consumes wall time but never earns a benchmark sample.
+            if (SystemClock.elapsedRealtime() >= nextGuard) {
+                if (!request("010D", "guard", Long.MAX_VALUE).stationary())
+                    throw java.io.IOException("Stationary speed check lost")
+                nextGuard = SystemClock.elapsedRealtime() + 3000L
+                continue
             }
             val tx = request(pids[index], stage, window.deadline)
             window.add(tx)

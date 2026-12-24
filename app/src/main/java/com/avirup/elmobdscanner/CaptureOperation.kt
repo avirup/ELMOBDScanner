@@ -6,10 +6,15 @@ import java.io.IOException
 internal sealed class CaptureOperation(override val title: String, val suffix: String = "Driving") : OperationRequest {
     data object Trip : CaptureOperation("Live data")
     data object Phone : CaptureOperation("Phone recording")
-    class Guided(val mode: DriveMode) : CaptureOperation("Diagnostic drive")
+    class Drive(val guided: Boolean, val mode: DriveMode, val streams: DiagnosticStreams,
+                val plan: ResearchPlan) : CaptureOperation(when {
+        guided -> "Diagnostic drive"
+        mode == DriveMode.FULL -> "Full proprietary capture"
+        else -> "Research comparison"
+    }) {
+        init { require(guided || mode != DriveMode.STANDARD) }
+    }
     enum class DriveMode { STANDARD, FULL, COMPARISON }
-    data object Full : CaptureOperation("Full proprietary capture")
-    data object Comparison : CaptureOperation("Research comparison")
     enum class Scan(val label: String, val fileTag: String) {
         QUICK("Fault scan", "faults"), BEFORE("Before drive", "before"), AFTER("After drive", "after")
     }
@@ -33,6 +38,10 @@ internal sealed class CaptureOperation(override val title: String, val suffix: S
     }.filter { it.isLetterOrDigit() || it in " -_" }.take(36).replace(' ', '_')
 }
 
+internal data class DiagnosticStreams(
+    val gps: Boolean = false, val accel: Boolean = false, val gyro: Boolean = false
+)
+
 internal data class CaptureOptions(
     val operation: CaptureOperation,
     val gps: Boolean, val accel: Boolean, val gyro: Boolean, val motionHz: Int,
@@ -43,8 +52,9 @@ internal data class CaptureOptions(
     val selectedResearch: ResearchPlan, val useEon: Boolean, val compare: Boolean
 ) {
     val phoneOnly = operation == CaptureOperation.Phone
-    val guided = operation is CaptureOperation.Guided
-    val full = operation == CaptureOperation.Full || (operation as? CaptureOperation.Guided)?.mode == CaptureOperation.DriveMode.FULL
+    val drive = operation as? CaptureOperation.Drive
+    val guided = drive?.guided == true
+    val full = drive?.mode == CaptureOperation.DriveMode.FULL
     val marked = operation is CaptureOperation.Marked
     val timed = operation is CaptureOperation.Trial
     val test = (operation as? CaptureOperation.Manufacturer)?.test
@@ -53,7 +63,7 @@ internal data class CaptureOptions(
     val research = (operation as? CaptureOperation.Research)?.plan
     val verify = operation == CaptureOperation.Verify
     val optimizer = (operation as? CaptureOperation.Optimize)?.let { Optimizer(requireNotNull(initialSession), it.extended) }
-    val cachedReadings = if (phoneOnly) emptyList() else initialMemory.snapshots.values.toList()
+    val cachedReadings = if (phoneOnly || operation.diagnostic) emptyList() else initialMemory.snapshots.values.toList()
 }
 
 // Acquisition context is independent of connection ownership.
