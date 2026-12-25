@@ -10,7 +10,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 
 | Part | What it covers | Main files | Progress |
 |---|---|---|---|
-| **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done |
+| **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) half done |
 | **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | |
 | **3. Connecting to a car** | Finding out what the car supports | `ConnectionController`, `DiscoveryController`, `AdapterLink` | |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
@@ -124,6 +124,60 @@ Think of a restaurant kitchen. One person places an order and waits by the count
 - **`raw`** is the text exactly as it arrived. Decoding happens later, in other files.
 - **No Android code** is used here, so this file can also run on an ordinary computer.
 
+### Stop 2: ScannerConnection.kt
+
+[Open the file](../app/src/main/java/com/avirup/elmobdscanner/ScannerConnection.kt)
+
+**Purpose:** owns the Bluetooth link to the adapter. It is the only file that sends commands or receives replies, so every reading in the app passes through it.
+
+The file does two jobs, so this stop has two parts: opening the connection, then sending commands through it.
+
+#### Part 1: opening the connection
+
+When you tap Connect, `ConnectionController` creates a `ScannerConnection` and calls `open()`. The app can also do this by itself, for example to reconnect during a trip. Then:
+
+1. A new thread starts, and `open()` returns straight away so the screen stays responsive.
+2. That thread calls `socket.connect()` and waits. A timer gives up after 15 seconds.
+3. Once connected, it starts a second thread, the listener.
+4. It sends `ATI`, which asks the adapter who it is, and waits up to 5 seconds.
+5. The listener collects the reply and hands it over through a `PromptSlot`, as in Stop 1.
+6. The state becomes `READY`, and other parts of the app can use the adapter.
+
+A connection is used once. If the link drops during a trip, the app creates a new `ScannerConnection`, so nothing left over from the old link can cause confusion.
+
+#### The threads and what each one does
+
+| Thread | Job | Lives for |
+|---|---|---|
+| `ELM-connect` | Connects, then sends `ATI` | A few seconds |
+| `ELM-reader` | Listens for letters until it sees `>` | The whole connection |
+| `ELM-deadline` (two of them) | Run the timers | As long as the app runs |
+
+After this, commands are sent from whichever part of the app is using the adapter. Part 2 covers that.
+
+#### Blocking, and how a stuck thread is freed
+
+`connect()` and `read()` are *blocking* calls: the thread stops on that line until something happens. That could be forever if the adapter loses power at the wrong moment, and a stuck thread cannot rescue itself.
+
+So another thread closes the socket. The blocked call then fails with an `IOException`, and the stuck thread carries on into its error handling. This is why the timers close the connection instead of only setting a flag.
+
+#### Why there is a lock
+
+The threads share a few variables, such as `state` and `pending`. Suppose the 15 second timer fires at the moment Bluetooth connects. One thread would be marking the connection as failed while the other marks it as connected.
+
+`synchronized(lock) { ... }` prevents this. It works like the only key to a room: a thread takes the key, does its work and gives it back. Any other thread that needs the key waits. Whichever thread gets there second sees what the first one did, and can stop.
+
+The key is held only for quick changes, never while waiting for Bluetooth. Otherwise every other thread would be stuck outside too.
+
+#### Kotlin in this part
+
+- **`?` after a type** means the value may be missing. `PromptSlot?` is a `PromptSlot` or `null`, which means nothing. Kotlin makes you deal with the missing case before using it.
+- **`?.`** means "only if it is not null". `pending?.receive(...)` does nothing when no command is waiting.
+- **Passing a function:** `connected: () -> Unit` means "give me a function to call later". It takes nothing and returns nothing. This is often called a callback, like leaving your number so someone can ring you with news.
+- **`{ ... }` after a call**, as in `thread { ... }`, passes that block of code as a function. Here it becomes the new thread's instructions.
+- **`try`, `catch` and `finally`:** try something, catch the error if it fails, and finally do the tidying up either way.
+- **`companion object`** holds things shared by all objects of a class, such as the timers.
+
 ## Glossary
 
 | Word | Meaning | First seen |
@@ -142,3 +196,11 @@ Think of a restaurant kitchen. One person places an order and waits by the count
 | **`internal`** | Kotlin for "usable only inside this module", which here means the app | Stop 1 |
 | **`CompletableFuture`** | A box that starts empty. One thread waits for it to be filled, and another fills it with a result or an error | Stop 1 |
 | **`@Volatile`** | Makes a change by one thread visible to the others straight away | Stop 1 |
+| **Socket** | One end of a connection. The app reads replies from it and writes commands to it | Stop 2 |
+| **Serial Port Profile (SPP)** | The Bluetooth mode that acts like a cable carrying text | Stop 2 |
+| **Blocking call** | A line where the thread stops and waits until something happens | Stop 2 |
+| **Lock, `synchronized`** | Lets only one thread at a time into a piece of code | Stop 2 |
+| **Callback** | A function you hand over so that it can be called later with news | Stop 2 |
+| **`null`, `?` and `?.`** | Nothing here, may be nothing, and only if there is something | Stop 2 |
+| **Exception** | An error that stops the current code and jumps to the nearest matching `catch` | Stop 2 |
+| **Main thread** | The thread that draws the screen. It must never be kept waiting | Stop 2 |
