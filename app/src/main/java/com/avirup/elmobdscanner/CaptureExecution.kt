@@ -271,6 +271,7 @@ internal class CaptureExecution(
                     break
                 }
                 next.memory.rejected.addAll(transport.memory.rejected)
+                next.memory.missed.putAll(transport.memory.missed)
                 pipe.acquisition = next
                 transition(SessionState.RUNNING)
                 events?.mark("Scanner reconnected")

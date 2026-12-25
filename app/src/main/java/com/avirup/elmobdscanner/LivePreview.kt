@@ -60,6 +60,7 @@ internal class LivePreview(
     }
 
     fun transportLost() {
+        afterCheck = null
         engineRunning = null
         ecuResponding = false
         main.removeCallbacks(heartbeat)
@@ -110,7 +111,11 @@ internal class LivePreview(
         preview = null
         previewStats?.let { lastPreview = it.report() }
         previewStats = null
-        if (!ecuResponding || dispatcher.active != null || discovery.scanning) return
+        if (dispatcher.active != null || discovery.scanning) return
+        if (!ecuResponding) {
+            if (silent) main.postDelayed(heartbeat, silentDelay)
+            return
+        }
         if (viewing) {
             previewStats = AcquisitionStats(criticalPids.filter { it.drop(2).toInt(16) in discovery.targets })
             val commands = discovery.targets.map { "01" + hex(it) } + "ATRV"
@@ -122,6 +127,14 @@ internal class LivePreview(
 
     private var missingRpm = 0
     private var turn = 0
+
+    // The ECU answered on this connection and then stopped, usually because the ignition is off.
+    // The scanner takes its power from the car's socket, so the car cannot change while it stays connected.
+    private val silent get() = missingRpm >= 3 && 12 in discovery.targets
+    private val silentDelay get() = if (missingRpm < 20) 3000L else 10_000L
+    internal val checkingSilent get() = pollBusy && !ecuResponding
+    private var afterCheck: (() -> Unit)? = null
+    internal fun afterCheck(action: () -> Unit) { afterCheck = action }
 
     private fun updateEngine(tx: Transaction) {
         discovery.updateAvailability(tx)
@@ -142,10 +155,11 @@ internal class LivePreview(
 
     private fun pollOnce() {
         val link = bluetooth.connection ?: return
-        if (discovery.scanning || dispatcher.active != null || pollBusy || !ecuResponding) return
-        val plan = preview
+        if (discovery.scanning || dispatcher.active != null || pollBusy || !ecuResponding && !silent) return
+        val waking = !ecuResponding
+        val plan = preview.takeUnless { waking }
         val start = SystemClock.elapsedRealtime()
-        val asking = plan == null && 13 in discovery.targets && askSpeed()
+        val asking = !waking && plan == null && 13 in discovery.targets && askSpeed()
         val command = if (plan == null) {
             if (12 !in discovery.targets && !asking) return
             if (asking && (turn++ % 3 != 0 || 12 !in discovery.targets)) "010D" else "010C"
@@ -154,24 +168,31 @@ internal class LivePreview(
         pollBusy = true
         val session = discovery.tuning
         val fast = plan != null && session != null
+        // A scanner that restarted has lost its headers. Check those before trusting the reply.
+        val strict = fast || waking && session != null
         val previewAccess = Acquisition(lease, emptyList(), session, discovery.polling)
         reader.execute {
+            var timedOut = false
             val tx = try {
                 previewAccess.configure(fast)
-                val reply = lease.exchange(command, 5_000)
+                val reply = lease.exchange(command, if (waking) 35_000 else 5_000)
                 Transaction(command, reply.sentMs, reply.receivedMs, "${reply.raw}>",
-                    if (fast && command.startsWith("01")) decodeCan(command, reply.raw, session!!.pair.ecu, true)
+                    if (strict && command.startsWith("01")) decodeCan(command, reply.raw, session!!.pair.ecu, true)
                     else readings(command, reply.raw))
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                timedOut = (e as? ScannerTimeout)?.command == command
                 null
             } finally {
                 lease.release()
             }
             main.post {
+                // The timeout also closes the connection. Record it whichever callback runs first.
+                if (timedOut && fast) session?.timedOut(command)
                 if (bluetooth.connection !== link) return@post
                 pollBusy = false
+                val retry = afterCheck
+                afterCheck = null
                 if (tx == null) {
-                    if (fast) session?.failed(command)
                     bluetooth.disconnect("Scanner timed out. Reconnect to try again.")
                     return@post
                 }
@@ -179,12 +200,18 @@ internal class LivePreview(
                 if (plan!=null && plan===preview) previewStats?.add(tx)
                 plan?.accept(tx)
                 for (part in parts) updateEngine(part)
+                if (waking && ecuResponding) discovery.polling.awake()
                 if (dispatcher.active != null) return@post
                 if (plan != null && preview === plan || plan == null && command == "010D") parts.forEach(window::preview)
                 if (dispatcher.pending != null) {
                     if (dispatcher.previewFinished() is Admission.Denied) resetPreview()
-                } else if (ecuResponding) {
-                    main.postDelayed(heartbeat, if (viewing) 15L else if (askSpeed()) 700L else 3000L)
+                } else if (waking && ecuResponding) {
+                    resetPreview()
+                } else if (retry != null) {
+                    retry()
+                } else {
+                    main.postDelayed(heartbeat, if (!ecuResponding) silentDelay else if (viewing) 15L
+                        else if (askSpeed()) 700L else 3000L)
                 }
             }
         }

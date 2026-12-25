@@ -50,8 +50,10 @@ internal data class Tune(val strategy: Strategy, val costs: Map<String,Int>) {
 
 // Only settings tested by the parked optimizer are sent. Never replay stored AT text.
 // "known" is false while the connected car may not be the chosen one. Its saved settings and evidence stay unused and unchanged.
-internal class TuneSession(val pair: Pairing, initial: Tune?, val known: Boolean = true, private val persist: (Tune?)->Unit) {
+internal class TuneSession(val pair: Pairing, initial: Tune?, val known: Boolean = true,
+                           val timeouts: GroupTimeouts? = null, private val persist: (Tune?)->Unit) {
     val memory = PollMemory()
+    init { timeouts?.active(pair)?.let(memory.rejected::addAll) }
     @Volatile var tune = initial
         private set
     fun save(value: Tune?) {
@@ -63,12 +65,53 @@ internal class TuneSession(val pair: Pairing, initial: Tune?, val known: Boolean
         val cmd = wire.withoutCount()
         val old = tune
         if (members(cmd).size > 1) {
-            memory.rejected += cmd
-            // Group fallback lasts for this connection. Keep the verified plan intact.
+            // Cheap adapters drop replies at random. Only repeated failures reject a group,
+            // for this connection. Keep the verified plan intact.
+            val n = (memory.missed[cmd] ?: 0)+1
+            memory.missed[cmd] = n
+            if (n >= GROUP_FAILURES) memory.rejected += cmd
         } else if (old != null && old.strategy != Strategy.Standard) {
             // A single failing under a timing/addressing override warrants a reset.
             save(null)
         }
+    }
+    // A missing prompt costs the whole connection, so one is enough to avoid the group.
+    fun timedOut(wire: String) {
+        val cmd = wire.withoutCount()
+        if (!cmd.startsWith("01") || members(cmd).size < 2) return failed(wire)
+        memory.rejected += cmd
+        timeouts?.add(pair,cmd)
+    }
+    fun adopt(plan: Tune) {
+        memory.verified(plan)
+        timeouts?.clear(pair,plan.costs.keys)
+        save(plan)
+    }
+    fun forget() {
+        save(null)
+        timeouts?.clear(pair)
+        memory.restoreDefaults()
+    }
+}
+
+internal const val GROUP_FAILURES = 3
+
+// Groups that ended a connection without a prompt. Kept only while the app runs, so that
+// reconnecting to the same car and scanner does not start with the same request again.
+// The first timeout counts for ten minutes. A repeated one counts until it is cleared.
+internal class GroupTimeouts(private val now: () -> Long) {
+    private class Entry(val count: Int, val at: Long)
+    private val entries = mutableMapOf<String,MutableMap<String,Entry>>()
+    private fun scope(p: Pairing) = p.key ?: listOf(p.adapterId,p.firmware,p.bus,p.ecu,p.calibration,p.vehicleId).joinToString("|")
+
+    @Synchronized fun add(pair: Pairing, cmd: String) {
+        val groups = entries.getOrPut(scope(pair)) { mutableMapOf() }
+        groups[cmd] = Entry((groups[cmd]?.count ?: 0)+1,now())
+    }
+    @Synchronized fun active(pair: Pairing): Set<String> = entries[scope(pair)].orEmpty()
+        .filterValues { it.count > 1 || now()-it.at < 600_000 }.keys.toSet()
+    @Synchronized fun clear(pair: Pairing, groups: Set<String>? = null) {
+        if (groups == null) entries.remove(scope(pair)) else entries[scope(pair)]?.keys?.removeAll(groups)
     }
 }
 
@@ -77,7 +120,11 @@ internal fun String.withoutCount() = if (startsWith("01") && length%2 == 1) drop
 // Shared by preview and the trip writer, which take turns owning the socket.
 internal class PollMemory {
     val rejected = mutableSetOf<String>()
+    // Group failures in a row. A valid reply starts the count again.
+    val missed = mutableMapOf<String,Int>()
     val retired = mutableSetOf<String>()
+    // Gave no data on earlier trips. Asked once more, alone, on each connection.
+    val probe = mutableSetOf<String>()
     val snapshots = mutableMapOf<String,Transaction>()
     val costs = mutableMapOf<String,Double>()
     val failures = mutableMapOf<String,Int>()
@@ -85,12 +132,27 @@ internal class PollMemory {
 
     fun restore(records: Map<String,Evidence>) {
         for ((cmd,e) in records) {
-            if (cmd in measurements && cmd !in criticalPids && e.unsupported) retired += cmd
+            if (cmd in measurements && cmd !in criticalPids && e.unsupported) probe += cmd
         }
+    }
+
+    // The ECU was silent, for example with the ignition off. What failed meanwhile says nothing about the car.
+    fun awake() {
+        missed.clear()
+        failures.clear()
+        retry.clear()
+        probe += retired
+        retired.clear()
+    }
+
+    fun restoreDefaults() {
+        rejected.clear()
+        awake()
     }
 
     fun verified(plan: Tune) {
         rejected.removeAll(plan.costs.keys)
+        missed.keys.removeAll(plan.costs.keys)
         for (cmd in plan.costs.keys) costs.remove(cmd)
     }
 }
@@ -111,6 +173,8 @@ internal fun automaticGroups(available: Collection<String>, demand: Set<String>)
         .thenBy { measurements.getValue(it).intervalMs }).chunked(3).filter { it.size >= 2 }
 }
 
+private const val PROBE_MS = 5000L
+
 internal class TunedSchedule @JvmOverloads constructor(
     private val commands: List<String>, private val session: TuneSession?,
     private val memory: PollMemory = session?.memory ?: PollMemory(),
@@ -122,15 +186,20 @@ internal class TunedSchedule @JvmOverloads constructor(
     private var criticalRun = 0
     private var consecutiveFast = 0
     private var fallback: List<String> = emptyList()
+    // A group failure counts only if the ECU answers the next request.
+    private var suspect: String? = null
+    private var nextProbe = 0L
 
     fun next(now: Long): String? {
         val tune = session?.tune
         if (started == null) started = now
         val shown = visible()
         val waiting = (now-started!!)/1600.0
+        val probing = if (now-started!! < PROBE_MS || now < nextProbe) null
+            else commands.firstOrNull { it in memory.probe && now >= (memory.retry[it] ?: 0L) }
         val due = commands.associateWith { id ->
             val def = measurements[id] ?: return@associateWith -1.0
-            if (id in memory.retired || id in memory.snapshots || now < (memory.retry[id] ?: 0L))
+            if (id in memory.retired || id in memory.probe && id != probing || id in memory.snapshots || now < (memory.retry[id] ?: 0L))
                 return@associateWith -1.0
             val period = def.period(id in shown)
             val elapsed = last[id]?.let { now-it } ?: return@associateWith 1.0+300.0/period+waiting
@@ -141,9 +210,11 @@ internal class TunedSchedule @JvmOverloads constructor(
             }
         }
         val eligible = commands.filter { due.getValue(it) >= 0 }
+        // One unsupported member would spoil a whole group.
+        val proven = eligible.filter { it != probing }
         val options = linkedSetOf<String>()
         if (session != null && tune == null) {
-            for (family in automaticGroups(eligible,shown)) {
+            for (family in automaticGroups(proven,shown)) {
                 // Keep the primary triple intact. Split slow groups when only one member is due.
                 val useful = family.filter { due.getValue(it)>0 || it in criticalPids }
                 for (size in useful.size downTo 2) {
@@ -152,7 +223,7 @@ internal class TunedSchedule @JvmOverloads constructor(
                 }
             }
         }
-        tune?.costs?.keys?.filterTo(options) { it !in memory.rejected && members(it).all(eligible::contains) }
+        tune?.costs?.keys?.filterTo(options) { it !in memory.rejected && members(it).all(proven::contains) }
         options += eligible
         fun wire(cmd: String) = if (tune?.strategy == Strategy.Count && cmd in tune.costs) cmd+"1" else cmd
         if (fallback.isNotEmpty()) {
@@ -225,11 +296,17 @@ internal class TunedSchedule @JvmOverloads constructor(
         val ms = (tx.endMs-tx.startMs).coerceAtLeast(1).toDouble()
         val average = (memory.costs[cmd] ?: ms)*.8 + ms*.2
         memory.costs[cmd] = average
+        if (cmd.startsWith("01")) {
+            if (tx.received) suspect?.let { session?.failed(it) }
+            suspect = null
+        }
         if (!tx.received && ids.size > 1) {
-            session?.failed(cmd)
+            suspect = cmd
             fallback = ids
             return
         }
+        memory.missed.remove(cmd)
+        if (cmd in memory.probe) nextProbe = tx.endMs+PROBE_MS
         consecutiveFast = if (ids.any { it in criticalPids }) consecutiveFast+1 else 0
         if (tx.received && ids.containsAll(criticalPids)) {
             criticalRun++
@@ -241,6 +318,7 @@ internal class TunedSchedule @JvmOverloads constructor(
         for (id in ids) {
             if (tx.received) {
                 last[id]=tx.endMs
+                memory.probe.remove(id)
                 if (id in snapshotCommands && tx.samples.size == 1) memory.snapshots[id] = tx
                 memory.failures.remove(id)
                 memory.retry.remove(id)
@@ -248,8 +326,10 @@ internal class TunedSchedule @JvmOverloads constructor(
                 val n = (memory.failures[id] ?: 0)+1
                 memory.failures[id]=n
                 val essential = id == "010C" || id == "010D"
-                if (!essential && id !in last && n >= 3 && tx.samples.any { it.quality == "NO DATA" })
+                if (!essential && id !in last && (n >= 3 || id in memory.probe) && tx.samples.any { it.quality == "NO DATA" }) {
+                    memory.probe.remove(id)
                     memory.retired += id
+                }
                 val limit = if (essential) 2000L else 60000L
                 memory.retry[id] = tx.endMs + (2000L shl (n-1).coerceAtMost(5)).coerceAtMost(limit)
             }

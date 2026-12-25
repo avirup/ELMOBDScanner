@@ -120,8 +120,8 @@ internal fun PollingPage(link: AdapterLink, ready: Boolean, go: DiagnosticAction
         TestRow("Optimize polling", "Test 2–3 PIDs, response count, addressing and adapter timing") { go.choose(TestAction.Optimize) }
         if (session.tune != null) {
             TestRow("Test longer groups", "Optional · 4–6 PIDs can stall some adapters") { go.choose(TestAction.LongGroups) }
-            TextButton(onClick = link::forgetTuning) { Text("Restore default polling") }
         }
+        TextButton(onClick = link::forgetTuning) { Text("Restore default polling") }
     } else Text(if (ready) "Individual requests · optimization needs one CAN ECU with headers, RPM and speed."
         else "Connect to verify or optimize the polling for this vehicle and scanner.")
     SectionLabel("Timing tests")

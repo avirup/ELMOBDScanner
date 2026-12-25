@@ -39,7 +39,7 @@ The project started with a ₹299 DETACHI adapter and a 2012 Hyundai Eon D-Lite+
 | Area | Built | Limits |
 |---|---|---|
 | **Connection** | Pairs with Bluetooth Classic adapters, identifies the adapter, finds the protocol and lists what the ECU says it supports | No BLE or Wi-Fi adapters. Live readings wait until discovery finishes |
-| **Polling** | Requests up to three readings at once on CAN cars and adapts to what is on screen and how fast replies arrive. A parked optimizer can find better settings | One failed group can reduce speed until the next connection ([B1](BUGS_AND_REFACTORS.md#b1-one-failed-group-slows-polling-permanently)) |
+| **Polling** | Requests up to three readings at once on CAN cars and adapts to what is on screen and how fast replies arrive. A parked optimizer can find better settings | A group that fails three times in a row is split until the next connection ([B1](BUGS_AND_REFACTORS.md#b1-one-failed-group-slows-polling-permanently)) |
 | **Dashboard** | Modern Digital, Motorsport and OEM Classic styles, each with separate portrait and landscape layouts. Widgets can be added, moved and resized | Editing is blocked while moving or recording |
 | **Live data** | Values, 60-second graphs, raw replies, pins and ordering | Being replaced by one simpler list in a later release |
 | **Trips** | Records with the screen off. Optional GPS and motion sensors, automatic start and stop, reconnection for up to 60 seconds and recovery after a crash | Reconnection needs a car that reports its VIN |

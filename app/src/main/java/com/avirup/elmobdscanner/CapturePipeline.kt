@@ -111,11 +111,16 @@ internal class CapturePipeline(
             if (parked && survey == null) feedback.status("${operation.title} · $wire")
             val attempted = SystemClock.elapsedRealtime()
             var failure = "Timeout"
+            var timedOut = false
             val response = try {
                 transport.lease.exchange(wire, 10_000)
             } catch (e: IOException) {
+                timedOut = e is ScannerTimeout
                 if (operation.diagnostic && e.message?.contains("timed out") != true) failure = "Disconnected"
                 null
+            }
+            fun learnFailure() {
+                if (timedOut) transport.session?.timedOut(wire) else transport.session?.failed(wire)
             }
             val start = response?.sentMs ?: attempted
             val raw = response?.raw
@@ -157,7 +162,7 @@ internal class CapturePipeline(
                 misses++
                 feedback.count()
                 if (raw == null) {
-                    if (!operation.diagnostic && !stop.get()) transport.session?.failed(wire)
+                    if (!operation.diagnostic && !stop.get()) learnFailure()
                     throw TransportLost()
                 }
                 return original
@@ -221,7 +226,7 @@ internal class CapturePipeline(
                 if (operation.diagnostic || stage == "live") feedback.sample(if (!private) transaction else transaction.copy(raw = "",
                     samples = listOf(Reading(command, transaction.samples.first().source, "", "", "Private · saved in the recording"))), derived)
                 if (phone && raw == null) {
-                    if (!operation.diagnostic && fast && !stop.get() && stage != "diagnostic-live") transport.session?.failed(wire)
+                    if (!operation.diagnostic && fast && !stop.get() && stage != "diagnostic-live") learnFailure()
                     throw TransportLost()
                 }
                 if (phone && command == "010D" && stage == "live")

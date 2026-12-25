@@ -17,6 +17,7 @@ internal interface RecordingControl {
     val stopping: Boolean
     val notification: String
     fun stopRecording()
+    fun serviceReady()
     fun serviceFailed()
     fun radioOff()
 }
@@ -40,6 +41,7 @@ internal class RecordingSession(
     override val gps = options.gps
     override val notification get() = if (state == SessionState.RECOVERING) "Scanner interrupted · retrying" else headline()
     private val intent = Intent(context, RecordingService::class.java).putExtra("token", token)
+        .putExtra("phoneOnly", phoneOnly).putExtra("gps", gps)
     val clock = CaptureClock(SystemClock.elapsedRealtime(), java.time.Instant.now())
     val output = RecordingWriter(recordings.logs, recordings.reports, clock, options)
     val history = context.getSharedPreferences("discovery", Context.MODE_PRIVATE)
@@ -67,8 +69,13 @@ internal class RecordingSession(
         if (options.operation.background) context.startForegroundService(intent)
     }
 
+    private var serviceRunning = false
+    override fun serviceReady() { serviceRunning = true }
+
+    // Android closes the app if a service is stopped before its notification is up.
+    // Until then the service stops itself, because its session is no longer current.
     fun stopService() {
-        if (options.operation.background) runCatching { context.stopService(intent) }
+        if (serviceRunning) runCatching { context.stopService(intent) }
     }
 
     @Synchronized fun transition(next: SessionState) {

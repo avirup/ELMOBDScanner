@@ -17,6 +17,9 @@ internal data class ScannerExchange(
     val latencyMs get() = receivedMs - sentMs
 }
 
+// The scanner gave no prompt in time. Other I/O failures say nothing about the request.
+internal class ScannerTimeout(val command: String, message: String) : IOException(message)
+
 // One reservation per exchange. A prompt is a transport success even for NO DATA or ?.
 // I/O failures complete exceptionally and invalidate the entire physical connection.
 internal class PromptSlot(
@@ -33,11 +36,15 @@ internal class PromptSlot(
 
     fun receive(raw: String, now: Long) {
         if (raw.isBlank() && command != "ATI") return
-        if (now >= deadlineMs) fail("$command timed out")
+        if (now >= deadlineMs) expire("$command timed out")
         else result.complete(ScannerExchange(connectionId, requestId, owner, command, sentMs, now, raw))
     }
 
     fun fail(reason: String) {
         result.completeExceptionally(IOException(reason))
+    }
+
+    fun expire(reason: String) {
+        result.completeExceptionally(ScannerTimeout(command,reason))
     }
 }

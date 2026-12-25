@@ -82,7 +82,7 @@ internal class Optimizer(private val session: TuneSession, private val extended:
             val mode = plan?.strategy ?: Strategy.Standard
             val trial = TuneSession(session.pair,plan) {}
             val readings = commands.filter { it.startsWith("01") && it in measurements &&
-                it !in snapshotCommands && it !in session.memory.retired }
+                it !in snapshotCommands && it !in session.memory.retired && it !in session.memory.probe }
             val critical = criticalPids.filter { it in readings }
             val stats = AcquisitionStats(critical)
             progress("$label · 30 seconds")

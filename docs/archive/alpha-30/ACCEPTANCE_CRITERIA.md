@@ -223,3 +223,25 @@ Normal and Diagnostics-disabled debug APKs built with JDK 21, Gradle 8.9 and And
 - **While driving:** confirm that no question appears over the screen until the car stops.
 - **Speed of the list** with many files on the phone. Only two files come with the app so far.
 - **Reconnection** on a real drive, in both builds.
+
+## Live data fixes after 30H4
+
+Covers B1, B7 and issues #24, #25 and #31, on the `9eb7e0f` baseline. Both variants were compiled with JDK 21 and Android SDK 35. No APK was built, and lint was not run. A temporary JVM and Robolectric harness ran the app's connection, preview, trip and service code against a simulated ELM327. The four checks for the reported full-app faults (#24, #31 twice, B7) were also run on the baseline and failed there. No phone, adapter or car was used. The harness was not kept, under decision 015.
+
+| Check | Observed in simulation |
+|---|---|
+| B1 one lost reply | RPM stayed at 3.7 updates per second, against 3.75 with no loss. Scattered losses rejected no group. |
+| B1 group that always fails | Tried three times, then replaced by a pair. |
+| Silent ECU | Thirty seconds of NO DATA rejected no group. |
+| #24 live data | After a timeout on `010C0D0B`, the next connection started with `010C0D`. The timeout expired after ten minutes, a repeated one did not, and another car was unaffected. |
+| #24 trip | A trip resumed without the group and stayed one recording. |
+| Unplugged scanner | The trip resumed as one recording and still used the group. |
+| #25 | A reading marked unavailable was asked again after 5 seconds, alone, and then polled normally. One that still gave no data cost one request in a simulated hour. |
+| #31 | With the ignition off, the app sent one RPM request in 5 seconds. Live data returned within 7 seconds of the ECU answering, also after leaving and reopening the screen. Auto-start worked. **Retry ECU** worked during a check. |
+| B7 | With storage blocked, the recording ended with a message. The service showed its notification before stopping. An ordinary start and stop still saved one trip. |
+
+**Still open**
+
+- **Key cycle in the car:** with Live data open, turn the ignition off for a minute, then start the engine. Try it with auto-start on and off. Some scanners restart when the engine cranks, and then need a manual reconnect.
+- **Polling speed:** compare RPM updates with the previous build on the real scanner.
+- **B7 on a phone:** Android's own rule was not exercised, because Robolectric does not enforce it.

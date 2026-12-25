@@ -62,30 +62,46 @@ class RecordingService : Service() {
         }
     }
 
+    // Android closes the app if a foreground start ends without a notification.
+    // Show it even when the recording has already failed.
+    private fun showForeground(intent: Intent) {
+        notifications.createNotificationChannel(NotificationChannel(channel, "Live recording",
+            NotificationManager.IMPORTANCE_LOW))
+        if (Build.VERSION.SDK_INT < 29) {
+            startForeground(id, notification())
+            return
+        }
+        val gps = intent.getBooleanExtra("gps", false)
+        var type = if (!intent.getBooleanExtra("phoneOnly", false)) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            else if (Build.VERSION.SDK_INT >= 34 && !gps) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        if (gps && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        startForeground(id, notification(), type)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val session = current
-        if (session == null) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
         if (intent?.action == "stop") {
-            if (intent.data?.lastPathSegment == session.token) session.stopRecording()
+            if (session == null) stopSelf(startId)
+            else if (intent.data?.lastPathSegment == session.token) session.stopRecording()
             return START_NOT_STICKY
         }
-        if (intent?.getStringExtra("token") != session.token) return START_NOT_STICKY
+        val token = intent?.getStringExtra("token")
+        if (token == null) {
+            if (session == null) stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (session?.token != token) {
+            // That recording ended before its service started. A newer start keeps the service.
+            runCatching { showForeground(intent) }
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (owner == session.token && lock != null) return START_NOT_STICKY
         owner = session.token
         try {
-            notifications.createNotificationChannel(NotificationChannel(channel, "Live recording",
-                NotificationManager.IMPORTANCE_LOW))
-            if (Build.VERSION.SDK_INT >= 29) {
-                var type = if (!session.phoneOnly) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-                    else if (Build.VERSION.SDK_INT >= 34 && !session.gps)
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-                if (session.gps && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
-                    PackageManager.PERMISSION_GRANTED) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-                startForeground(id, notification(), type)
-            } else startForeground(id, notification())
+            showForeground(intent)
+            session.serviceReady()
             if (!listening) {
                 registerReceiver(radio, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
                 listening = true

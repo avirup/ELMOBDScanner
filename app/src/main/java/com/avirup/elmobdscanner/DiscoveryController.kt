@@ -164,6 +164,7 @@ internal class DiscoveryController(
             excluded = evidence.filterValues { it.unsupported }.keys
             for (id in run.batch.changed) if (evidence[id]?.outcome == "validated") {
                 polling.retired.remove(id)
+                polling.probe.remove(id)
                 polling.failures.remove(id)
                 polling.retry.remove(id)
             }
@@ -172,18 +173,14 @@ internal class DiscoveryController(
         val target = tuning
         if (op is CaptureOperation.Optimize && !current.partial && !current.stop.get() &&
             current.name in recordings.sessions && target != null && target.pair == config.initialSession?.pair) {
-            config.initialSession.tune?.takeIf { it != target.tune }?.let { plan ->
-                target.memory.verified(plan)
-                target.save(plan)
-            }
+            config.initialSession.tune?.takeIf { it != target.tune }?.let(target::adopt)
         }
     }
 
     internal fun forgetTuning(bluetooth: ConnectionController, preview: LivePreview) {
         if (!dispatcher.occupied && !preview.pollBusy && !scanning) {
-            tuning?.save(null)
-            polling.rejected.clear()
-            tuning?.memory?.rejected?.clear()
+            tuning?.forget()
+            polling.restoreDefaults()
             bluetooth.showStatus("Default polling restored")
             preview.resetPreview()
         }
@@ -192,6 +189,11 @@ internal class DiscoveryController(
     fun retryDiscovery(bluetooth: ConnectionController, preview: LivePreview) {
         if (dispatcher.pending != null) {
             dispatcher.deny(Refusal.PENDING)
+            return
+        }
+        // The slow check of a silent ECU may hold the scanner for a moment.
+        if (preview.checkingSilent) {
+            preview.afterCheck { retryDiscovery(bluetooth, preview) }
             return
         }
         val result = scan(bluetooth, preview)

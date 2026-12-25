@@ -1,6 +1,6 @@
 # Status, bugs and refactors
 
-This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Implementation status includes 30H4.
+This document says where the project stands, what is wrong, and what I suggest cleaning up. The original audit covered Alpha 30C. Implementation status includes 30H4 and the live data fixes that followed it.
 
 See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](TECHNICAL_DECISIONS.md).
 
@@ -8,8 +8,8 @@ See also the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](T
 
 | Item | State |
 |---|---|
-| Latest code | Alpha 30H4. The app still reports `0.1.0-alpha29`, code 29 |
-| Next action | Install over the present app and check the [first start](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h3-verification): save the ZIP, then decide about the old files. Answer which vehicle your saved details belong to, and enter the engine details on the Vehicle screen. Do the [30H4 checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h4-verification). Run the [30H2 checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h2-verification) on the parked Eon. Choose it on Home. No file needs importing. Verify reconnection on a real drive. Then start [30I](archive/alpha-30/IMPLEMENTATION_PLAN.md#30i--investigation-history) |
+| Latest code | Alpha 30H4 with [live data fixes](archive/alpha-30/ACCEPTANCE_CRITERIA.md#live-data-fixes-after-30h4). The app still reports `0.1.0-alpha29`, code 29 |
+| Next action | Install over the present app and check the [first start](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h3-verification): save the ZIP, then decide about the old files. Answer which vehicle your saved details belong to, and enter the engine details on the Vehicle screen. Check the [live data fixes](archive/alpha-30/ACCEPTANCE_CRITERIA.md#live-data-fixes-after-30h4) while parked. Do the [30H4 checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h4-verification). Run the [30H2 checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30h2-verification) on the parked Eon. Choose it on Home. No file needs importing. Verify reconnection on a real drive. Then start [30I](archive/alpha-30/IMPLEMENTATION_PLAN.md#30i--investigation-history) |
 | Normal build | Compiles |
 | Diagnostics-disabled build | Compiles |
 | Android lint | Fails with 10 errors and 23 warnings ([B11](#smaller-bugs)) |
@@ -29,27 +29,21 @@ None has been checked on a phone or car. "Fix with" is the batch that reaches th
 
 | ID | Problem | Impact | Sure | Fix with | Size |
 |---|---|---|---|---|---|
-| B1 | One failed group slows polling permanently | High | Storage fixed | Alpha 33 for the schedule | Small |
+| B1 | One failed group slows polling permanently | High | Fixed in code | Verify on device | Small |
 | B2 | A diagnostic drive can slow later trips | High | Fixed in code | Verify on device | Small |
 | B4 | Fault codes are decoded on CAN cars only | High for older cars | Fixed in code | Verify on device | Medium |
 | B5 | Approved readings never reach the dashboard | Medium | Read | Alpha 31 | Medium |
-| B7 | A recording that ends at once may crash the app | Medium | Read | 30K at the latest | Small |
+| B7 | A recording that ends at once may crash the app | Medium | Fixed in code | Verify on device | Small |
 
 ### B1. One failed group slows polling permanently
 
-Before 30D, when one combined request such as `010C0D0B` fails once, the app never used that group again with that car and adapter, including on later trips.
+One lost reply to a combined request such as `010C0D0B` used to stop the app using that group. In simulation RPM fell from about 3.7 to 2 updates per second.
 
-| Simulated 200 ms triple and 170 ms single | RPM updates | All readings |
-|---|---|---|
-| No failures | 3.65 per second | 13.1 per second |
-| After one lost reply | 2.05 per second | 8.3 per second |
-| Next two trips, no failures | 2.05 per second | 8.3 per second |
-
-- **30D:** Rejection lasts for the connection. It leaves the stored plan intact and Restore defaults clears it. The first failure still triggers immediate fallback.
-- **Original cause:** `TuneSession.failed()` rejects on the first failure (`Adaptive.kt:101`). The result is saved, and `PollMemory.restore()` rejects the group again on the next connection.
-- **Old workaround:** a successful **Optimize polling** run clears groups in its plan. **Restore default polling** does not clear them, although its name suggests it should.
-- **Suggestion:** reject after three failures in a row. Never carry a rejection from a single failure into the next connection. Make **Restore default polling** clear rejections too.
-- **Done when:** one lost reply leaves later trips at full speed, and a group that always fails still falls back.
+- **30D:** the rejection lasted for the connection instead of for ever.
+- **After 30H4:** a group is rejected only after three failures in a row, and only if the ECU answers the next request. A silent ECU no longer counts against a group.
+- **A missing prompt** ends the connection, so one is enough. The group is then avoided for ten minutes with that car and scanner, or until the app closes if it happens twice ([#24](https://github.com/avirup/ELMOBDScanner/issues/24)).
+- **Restore default polling** clears all of this. It is now always shown for a car that supports grouping.
+- **Done when:** on the car, one lost reply leaves polling at full speed, and a group that always fails still falls back. Both passed in [simulation](archive/alpha-30/ACCEPTANCE_CRITERIA.md#live-data-fixes-after-30h4).
 
 ### B2. A diagnostic drive can slow later trips
 
@@ -81,10 +75,10 @@ An approved reading is meant to stand in for a missing standard one, but in prac
 
 ### B7. A recording that ends at once may crash the app
 
-Android requires a foreground service to show its notification soon after it starts. If capture fails first, for example because storage is unavailable, `RecordingService` stops without doing so (`RecordingService.kt:57`). Android can then close the app.
+Android closes an app whose foreground service ends before showing its notification. This could happen if capture failed first, for example because storage was unavailable.
 
-- **Suggestion:** always show the notification first, then stop.
-- **Done when:** a forced failure at start shows a message and the app stays open.
+- **After 30H4:** the service always shows its notification before it stops, and the app no longer stops it earlier than that.
+- **Done when:** a forced failure at start shows a message and the app stays open on a phone.
 
 ### Smaller bugs
 
@@ -99,6 +93,9 @@ Android requires a foreground service to show its notification soon after it sta
 
 | Problem | Fixed in |
 |---|---|
+| [#25](https://github.com/avirup/ELMOBDScanner/issues/25) · A reading with three NO DATA replies was never requested again | After 30H4. It is asked once more, alone, on each connection. Checked in simulation |
+| [#24](https://github.com/avirup/ELMOBDScanner/issues/24) · Live data repeated a timed-out group after every reconnect | After 30H4, see [B1](#b1-one-failed-group-slows-polling-permanently). Checked in simulation |
+| [#31](https://github.com/avirup/ELMOBDScanner/issues/31) · Live data and auto-start stayed off after a key cycle | After 30H4. A silent ECU is checked every 3 seconds, then every 10, while the app is open. Checked in simulation |
 | B3 · Valid padded CAN replies lost identity and grouping during discovery | 30E · shared single-frame decoding. [T07 checks](archive/alpha-30/ACCEPTANCE_CRITERIA.md#30e-verification) passed on JVM |
 | Starting an unavailable test did nothing and gave no reason | 30B |
 | Diagnostic drives used the ordinary GPS and motion settings | 30C |

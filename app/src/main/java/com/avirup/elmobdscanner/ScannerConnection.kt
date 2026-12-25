@@ -128,8 +128,8 @@ internal class ScannerConnection(device: BluetoothDevice, recovering: Boolean) :
                 return reply
             } catch (e: Exception) {
                 val error = when (e) {
-                    is TimeoutException -> IOException(timeout, e)
-                    is ExecutionException -> IOException(e.cause?.message, e.cause)
+                    is TimeoutException -> ScannerTimeout(command, timeout)
+                    is ExecutionException -> e.cause as? ScannerTimeout ?: IOException(e.cause?.message, e.cause)
                     is SecurityException -> IOException("Bluetooth access lost. Check Nearby devices permission.", e)
                     is IOException -> e
                     else -> IOException("Scanner exchange interrupted", e)
@@ -176,7 +176,7 @@ internal class ScannerConnection(device: BluetoothDevice, recovering: Boolean) :
             if (state == State.CLOSING || state == State.FAILED || state == State.DISCONNECTED) return
             state = State.CLOSING
             owner = null
-            pending?.fail(reason ?: "Disconnected")
+            if (deadline && reason != null) pending?.expire(reason) else pending?.fail(reason ?: "Disconnected")
             pending = null
             failure.also { failure = null }
         }

@@ -1,16 +1,20 @@
 package com.avirup.elmobdscanner
 
+import android.os.SystemClock
+
 internal data class RestoredPairing(val session: TuneSession?, val memory: PollMemory,
     val ordinary: Map<String,Evidence>, val storageError: Boolean) {
     // The same connection as for a car that was never seen.
     fun unknown(): RestoredPairing {
-        val plain = session?.let { TuneSession(it.pair,null,known = false) {} }
+        val plain = session?.let { TuneSession(it.pair,null,known = false,timeouts = it.timeouts) {} }
         return RestoredPairing(plain,plain?.memory ?: PollMemory(),emptyMap(),storageError)
     }
 }
 
 // Load performance only for the exact scanner configuration after releasing the lease.
 internal class PairingStore(private val store: CapabilityStore, private val storageError: () -> Unit) {
+    private val timeouts = GroupTimeouts(SystemClock::elapsedRealtime)
+
     fun restore(match: VehicleMatch): RestoredPairing {
         val pair = match.pair
         val ids = match.commands
@@ -21,14 +25,11 @@ internal class PairingStore(private val store: CapabilityStore, private val stor
         val session = pair?.let {
             runCatching { makeSession(it,ids) }.getOrElse { _ ->
                 failed = true
-                TuneSession(it,null) {}
+                TuneSession(it,null,timeouts = timeouts) {}
             }
         }
         val memory = session?.memory ?: PollMemory()
         memory.restore(prior)
-        // An optimizer checkpoint takes precedence over earlier failed
-        // trials of the same command with other timing settings.
-        session?.tune?.let(memory::verified)
         return RestoredPairing(session,memory,prior,failed)
     }
 
@@ -41,7 +42,7 @@ internal class PairingStore(private val store: CapabilityStore, private val stor
                 Tune.parse(store.loadPlan(key),ids,pair.ecu)
             }.get()
         } else null
-        return TuneSession(pair,plan) { value ->
+        return TuneSession(pair,plan,timeouts = timeouts) { value ->
             if (key != null) planIo.execute {
                 runCatching { store.savePlan(key,value) }.onFailure { storageError() }
             }
