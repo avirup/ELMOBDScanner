@@ -31,13 +31,13 @@ private fun OldFilesActions(link: AdapterLink) {
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
 }
 
-// Shown once. Afterwards the same choice stays under Recordings, Manage.
+// Shown once. Afterwards the same choice stays under Recordings, Manage. "next" waits until this is answered.
 @Composable
-internal fun OldFilesNotice(link: AdapterLink) {
-    val bytes = link.oldFiles ?: return
+internal fun OldFilesNotice(link: AdapterLink, next: @Composable () -> Unit) {
+    val bytes = link.oldFiles ?: return next()
     val prefs = LocalContext.current.getSharedPreferences("discovery", 0)
     var open by remember { mutableStateOf(!prefs.getBoolean(SEEN, false)) }
-    if (!open) return
+    if (!open) return next()
     fun close() {
         prefs.edit().putBoolean(SEEN, true).apply()
         open = false

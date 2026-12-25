@@ -24,9 +24,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-internal fun gearKey(link: AdapterLink, garage: Garage): String? =
-    (link.tuning?.pair?.vehicleId ?: garage.plate.takeIf { it.isNotBlank() })?.let { "verified-ratios-$it" }
-
 @Composable
 internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
     val activity = LocalContext.current as Activity
@@ -34,7 +31,7 @@ internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
     var style by remember { mutableStateOf(DashStyle.entries.find { it.name == prefs.getString("style", "") } ?: DashStyle.Digital) }
     var orientation by remember { mutableIntStateOf(prefs.getInt("orientation", 0).coerceIn(0,2)) }
     val orientations = listOf("Portrait", "Landscape", "Automatic")
-    val ratioKey = gearKey(link,garage)
+    val garages = link.garages
     val ratios = link.window.ratios
     val ratioText = ratios.joinToString(", ")
     var menu by remember { mutableStateOf(false) }
@@ -118,7 +115,7 @@ internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
                     Box(Modifier.weight(1f)) {
                         Column(Modifier.fillMaxWidth().clickable { menu = true }) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(garage.name, style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                                Text(garage.title, style = MaterialTheme.typography.titleMedium, maxLines = 1,
                                     modifier = Modifier.weight(1f,fill=false), overflow = TextOverflow.Ellipsis)
                                 Text("  " + garage.plate, color = colors.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodySmall, maxLines = 1)
@@ -129,7 +126,7 @@ internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
                                 link.ecuResponding && link.active -> "OBD"
                                 else -> "Offline"
                             }
-                            Text("$status · ${style.title} ▾", color = accent, maxLines = 1,
+                            Text((if (garages.unconfirmed) "Not confirmed · " else "") + "$status · ${style.title} ▾", color = accent, maxLines = 1,
                                 style = MaterialTheme.typography.bodySmall)
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -149,7 +146,7 @@ internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
                                 })
                             }
                             HorizontalDivider()
-                            DropdownMenuItem(enabled = allowed, text = { Text("Gear calibration") }, onClick = {
+                            DropdownMenuItem(enabled = allowed && !garages.mismatch, text = { Text("Gear calibration") }, onClick = {
                                 calibrate = true; menu = false
                             })
                             DropdownMenuItem(enabled = allowed, text = { Text("Edit widgets") }, onClick = {
@@ -260,18 +257,18 @@ internal fun Dashboard(link: AdapterLink, garage: Garage, home: () -> Unit) {
             confirmButton = { TextButton(onClick = { save(grid.preset(style)); selected = -1 }) { Text("Reset") } },
             dismissButton = { TextButton(onClick = { selected = -1 }) { Text("Cancel") } })
     }
-    if (calibrate && allowed) {
-        var text by remember(ratioKey) { mutableStateOf(ratioText.ifBlank { prefs.getString("verified-ratios-${garage.plate}",prefs.getString("ratios", "")).orEmpty() }) }
+    if (calibrate && allowed && !garages.mismatch) {
+        var text by remember(garage.id) { mutableStateOf(ratioText.ifBlank { garage.gears }.ifBlank { if (garage.first) prefs.getString("ratios", "").orEmpty() else "" }) }
         AlertDialog(onDismissRequest = { calibrate = false }, title = { Text("Gear calibration") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Enter verified RPM per km/h for ${garage.plate.ifBlank { garage.name }}, starting with first gear. Leave blank to disable.")
+                Text("Enter verified RPM per km/h for ${garage.plate.ifBlank { garage.title }}, starting with first gear. Leave blank to disable.")
                 OutlinedTextField(text, { text = it }, label = { Text("Ratios, separated by commas") })
-                if (ratioKey == null) Text("Without a VIN or registration, ratios apply until you disconnect.")
+                if (!garage.chosen) Text("Without a vehicle chosen on Home, ratios apply until you disconnect.")
                 Text("Gear appears only when two recent RPM and speed readings agree. Verify any previous ratios before saving.")
             } }, confirmButton = {
                 TextButton(enabled = text.isBlank() || parseRatios(text) != null, onClick = {
                     link.window.calibrate(parseRatios(text).orEmpty())
-                    if (ratioKey != null) prefs.edit().putString(ratioKey, text).apply()
+                    if (garage.chosen) garage.calibrate(text)
                     calibrate = false
                 }) { Text("Save") }
             }, dismissButton = { TextButton(onClick = { calibrate = false }) { Text("Cancel") } })

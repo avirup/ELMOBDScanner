@@ -13,12 +13,25 @@ class AdapterLink(context: Context) {
         OperationDispatcher(::admissionState, ::startOperation, ::reportDenial)
     internal val diagnostics: DiagnosticsController = DiagnosticsController(history, dispatcher) { tuning?.pair }
     internal val vehicles = VehicleTests(context)
+    internal val garages get() = vehicles.garages
     private val discovery = DiscoveryController(context, history, recordings, diagnostics, dispatcher, vehicles)
     private val bluetooth = ConnectionController(context, history, dispatcher, discovery, ::livePreview)
-    private val preview = LivePreview(discovery, dispatcher, bluetooth, recordings, ::autoStartEnabled)
+    private val preview = LivePreview(discovery, dispatcher, bluetooth, recordings, ::autoStartEnabled) {
+        garages.unconfirmed && !garages.postponed
+    }
     private val capture = CaptureController(
-        context, history, recordings, dispatcher, diagnostics, discovery, preview, bluetooth, vehicles
+        context, history, recordings, dispatcher, diagnostics, discovery, preview, bluetooth, vehicles, garages
     )
+
+    init {
+        garages.changed = {
+            discovery.carChanged(preview)
+            vehicles.refresh()
+        }
+    }
+
+    // The vehicle stays the same during a trip or test, or while one waits to start.
+    internal val choiceLocked get() = recording || pendingStart
 
     private fun livePreview(): LivePreview = preview
     private fun autoStartEnabled(): Boolean = capture.autoStartEnabled

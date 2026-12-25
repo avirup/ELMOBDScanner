@@ -8,6 +8,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun CapabilitiesPage(link: AdapterLink, go: DiagnosticActions) {
@@ -78,7 +80,11 @@ internal fun ResearchPage(link: AdapterLink, ready: Boolean, go: DiagnosticActio
         if (choosing) trips.forEach { name ->
             TextButton(onClick = { trip = name; choosing = false }) { Text(stamp(name)) }
         }
-        link.exportParts(trip).firstOrNull()?.let { FuelReview(it) }
+        var owners by remember { mutableStateOf(emptyMap<String, String>()) }
+        LaunchedEffect(trip) {
+            owners = withContext(Dispatchers.IO) { runCatching { link.sessionStore.owners() }.getOrDefault(emptyMap()) }
+        }
+        link.exportParts(trip).firstOrNull()?.let { FuelReview(it, link.garages.owner(owners[trip])) }
     }
 }
 

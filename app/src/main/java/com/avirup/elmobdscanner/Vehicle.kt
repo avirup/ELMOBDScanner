@@ -1,6 +1,7 @@
 package com.avirup.elmobdscanner
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -13,6 +14,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.avirup.elmobdscanner.vehicles.VehicleFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -35,22 +38,34 @@ internal data class Entry(
     }
 }
 
-// Every new record carries the ID of the local profile it was made with. There is one profile for now.
-// The ID is random and says nothing about the car.
-@Synchronized
-internal fun Context.profileId(): String {
-    val prefs = getSharedPreferences("garage", Context.MODE_PRIVATE)
-    return prefs.getString("profile", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("profile", it).commit() }
-}
+internal const val OTHER_VEHICLE = "Other vehicle"
 
-internal fun Context.engineSpec() = EngineSpec.parse(getSharedPreferences("garage", Context.MODE_PRIVATE).getString("engine", null))
-
-internal class Garage(context: Context) {
-    private val prefs = context.getSharedPreferences("garage", Context.MODE_PRIVATE)
-    var name by mutableStateOf(prefs.getString("name", "Vehicle")!!)
+// One local profile: the driver's own details for one car. They stay on this phone and never enter
+// a vehicle file. The ID is random and says nothing about the car. An empty ID means nothing is chosen.
+internal class Garage(private val context: Context, val id: String, private val prefs: SharedPreferences,
+                      // The only profile before Alpha 30H4.
+                      val first: Boolean, private val register: ((Garage) -> Unit)?) {
+    val chosen get() = id.isNotEmpty()
+    // The vehicle file. Empty for a car without one. Null until the driver says which vehicle older details belong to.
+    var file by mutableStateOf(prefs.getString("file", null))
+        private set
+    var model by mutableStateOf(prefs.getString("model", "")!!)
+        private set
+    // The driver's own name. Earlier versions saved "Vehicle" when none was entered.
+    var name by mutableStateOf(prefs.getString("name", "")!!.takeUnless { it == "Vehicle" }.orEmpty())
     var plate by mutableStateOf(prefs.getString("plate", "")!!)
+    val title get() = name.ifBlank { model }.ifBlank { "Vehicle" }
+    val label get() = listOf(title, plate).filter { it.isNotBlank() }.joinToString(" · ")
+    var identity by mutableStateOf(CarIdentity.parse(prefs.getString("identity", null)))
+        private set
     // Empty until the driver enters it. Fuel estimates stay off without it.
     var engine by mutableStateOf(EngineSpec.parse(prefs.getString("engine", null)))
+    var fuel by mutableStateOf(FuelConfig.parse(prefs.getString("fuel-v1", null)) ?: FuelConfig())
+    // Ratios saved before Alpha 30H4 are found by registration, or by VIN once that is known.
+    private var ownGears = prefs.contains("gears")
+    private fun olderGears(key: String) = context.getSharedPreferences("dashboard", Context.MODE_PRIVATE).getString("verified-ratios-$key", null)
+    var gears by mutableStateOf(prefs.getString("gears", null) ?: plate.takeIf { it.isNotBlank() }?.let(::olderGears).orEmpty())
+        private set
     var odometer by mutableIntStateOf(prefs.getInt("km", 0))
     var records by mutableStateOf(JSONArray(prefs.getString("entries", "[]")!!).let { data ->
         List(data.length()) { Entry.read(data.getJSONObject(it)) }
@@ -69,8 +84,37 @@ internal class Garage(context: Context) {
     }
 
     fun save() {
-        prefs.edit().putString("name", name).putString("plate", plate).putInt("km", odometer).putString("engine", engine?.encode())
+        val add = register ?: return
+        prefs.edit().putString("file", file).putString("model", model)
+            .putString("name", name).putString("plate", plate).putInt("km", odometer).putString("engine", engine?.encode())
+            .putString("fuel-v1", fuel.encode()).putString("identity", identity?.encode()).putString("gears", gears.takeIf { ownGears })
             .putString("entries", JSONArray(records.map { it.json() }).toString()).apply()
+        add(this)
+    }
+
+    // Neither saves anything. The first saved detail, trip or remembered car creates the profile.
+    fun link(file: String, model: String) {
+        this.file = file
+        this.model = model
+    }
+    fun rename(model: String) { this.model = model }
+
+    fun clear() { prefs.edit().clear().apply() }
+
+    fun calibrate(ratios: String) {
+        gears = ratios
+        ownGears = true
+        save()
+    }
+
+    fun remember(car: CarIdentity?) {
+        if (car == identity) return
+        identity = car
+        if (!ownGears) car?.vehicleId?.let(::olderGears)?.let {
+            gears = it
+            ownGears = true
+        }
+        save()
     }
 
     fun replace(old: Entry?, new: Entry?) {
@@ -91,7 +135,23 @@ internal data class Tank(val end: Entry, val km: Int, val litres: Double, val co
 internal fun Double.display2() = "%.2f".format(this)
 
 @Composable
-internal fun VehicleScreen(garage: Garage, file: VehicleFile?) {
+internal fun VehicleScreen(link: AdapterLink, choose: () -> Unit) {
+    val garage = link.garages.garage
+    if (!garage.chosen) {
+        Text("Choose a vehicle first. Its details, fuel log and service records are kept here.", Modifier.padding(vertical = 16.dp))
+        Action("Choose your vehicle", onClick = choose)
+        return
+    }
+    val listed = link.vehicles.list?.vehicles?.find { it.current.id == garage.file }
+    var file by remember(listed) { mutableStateOf<VehicleFile?>(null) }
+    LaunchedEffect(listed) {
+        if (listed != null) file = withContext(Dispatchers.IO) { runCatching { link.vehicles.store.open(listed.current) }.getOrNull() }
+    }
+    key(garage.id) { VehicleDetails(link, garage, listed, file, choose) }
+}
+
+@Composable
+private fun VehicleDetails(link: AdapterLink, garage: Garage, listed: ListedVehicle?, file: VehicleFile?, choose: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var form by rememberSaveable { mutableStateOf("") }
     var editId by rememberSaveable { mutableStateOf("") }
@@ -100,7 +160,7 @@ internal fun VehicleScreen(garage: Garage, file: VehicleFile?) {
         form = kind
     }
     val type = MaterialTheme.typography
-    Text("${garage.name}  ${garage.plate}".trim(), Modifier.padding(top = 16.dp), style = type.headlineSmall)
+    Text("${garage.title}  ${garage.plate}".trim(), Modifier.padding(top = 16.dp), style = type.headlineSmall)
     TabRow(tab, modifier = Modifier.padding(top = 12.dp), containerColor = colors.background) {
         listOf("Overview","Fuel","Service").forEachIndexed { i, title ->
             Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) })
@@ -108,6 +168,8 @@ internal fun VehicleScreen(garage: Garage, file: VehicleFile?) {
     }
     when (tab) {
         0 -> {
+            Spacer(Modifier.height(12.dp))
+            ConnectedCar(link, choose)
             SectionLabel("Odometer · manual")
             Text(if (garage.odometer > 0) "%,d km".format(garage.odometer) else "No reading yet",
                 style = type.headlineLarge)
@@ -125,6 +187,7 @@ internal fun VehicleScreen(garage: Garage, file: VehicleFile?) {
             TestRow("Refuelling and calibration", "${garage.fills.size} entries") { tab = 1 }
             val due = garage.records.count { it.kind == "Reminder" && it.due(garage.odometer) }
             TestRow("Maintenance and reminders", "$due due") { tab = 2 }
+            ProfileActions(link, garage, listed)
         }
         1 -> {
             if (garage.engine != null) FuelSetup(garage)
@@ -179,6 +242,65 @@ internal fun VehicleScreen(garage: Garage, file: VehicleFile?) {
     }
 }
 
+// The file behind this vehicle, a second one of the same model, and removal.
+@Composable
+private fun ProfileActions(link: AdapterLink, garage: Garage, listed: ListedVehicle?) {
+    val garages = link.garages
+    val enabled = !link.choiceLocked && !link.managingFiles
+    var changing by rememberSaveable { mutableStateOf(false) }
+    var removing by rememberSaveable { mutableStateOf(false) }
+    SectionLabel("Vehicle file")
+    TestRow(listed?.current?.name ?: garage.model.ifBlank { OTHER_VEHICLE },
+        listed?.current?.let { it.status + " · version ${it.version}" } ?: "No file. Standard readings work without one.") { if (enabled) changing = true }
+    TextButton(enabled = enabled, onClick = garages::addAnother) {
+        Text(if (garage.file.isNullOrEmpty()) "Add another vehicle without a file" else "Add another of this model")
+    }
+    if (garages.owner(garage.id) != null)
+        TextButton(enabled = enabled, onClick = { removing = true }) { Text("Remove this vehicle", color = colors.error) }
+    if (changing) AlertDialog(onDismissRequest = { changing = false }, title = { Text("Which model is it?") },
+        text = {
+            Column {
+                Text("Your own details stay with this vehicle.")
+                VehicleList(link, Modifier.heightIn(max = 380.dp), mine = false) { _, entry ->
+                    garages.link(garage, entry)
+                    changing = false
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { changing = false }) { Text("Cancel") } })
+    if (removing) RemoveVehicle(link, garage) { removing = false }
+}
+
+@Composable
+private fun RemoveVehicle(link: AdapterLink, garage: Garage, close: () -> Unit) {
+    val context = LocalContext.current
+    var trips by remember { mutableStateOf<Set<String>?>(null) }
+    var also by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val owned = withContext(Dispatchers.IO) { runCatching { link.sessionStore.owners().filterValues { it == garage.id }.keys }.getOrDefault(emptySet()) }
+        trips = link.sessions.filter { it in owned }.toSet()
+    }
+    val found = trips
+    AlertDialog(onDismissRequest = close, title = { Text("Remove ${garage.label}?") }, text = {
+        Column {
+            Text("This deletes its number, name, engine details, odometer, fuel log, service records, gear ratios and remembered car from this phone. The vehicle file stays in the list.")
+            if (!found.isNullOrEmpty()) {
+                ToggleRow("Also delete its ${found.size} ${if (found.size == 1) "recording" else "recordings"}", also, true) { also = it }
+                Note(if (also) "Recordings are deleted permanently." else "Its recordings are kept as Unassigned.")
+            }
+        }
+    }, confirmButton = {
+        TextButton(enabled = found != null && !link.choiceLocked && !link.managingFiles, onClick = {
+            if (also && found != null) link.deleteRecordings(found, false) { gone ->
+                val labels = context.getSharedPreferences("recording-labels", 0).edit()
+                for (name in gone) labels.remove("title:$name").remove("notes:$name")
+                labels.apply()
+            }
+            link.garages.remove(garage)
+            close()
+        }) { Text("Remove", color = colors.error) }
+    }, dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
+}
+
 private fun Entry.due(current: Int) = (km > 0 && current >= km) ||
     (date.isNotEmpty() && date <= LocalDate.now().toString())
 
@@ -205,7 +327,7 @@ private fun VehicleForm(g: Garage, kind: String, old: Entry?, close: () -> Unit)
         val day = runCatching { LocalDate.parse(date) }.getOrNull()
         val others = g.fills.filter { it.id != old?.id }
         error = when {
-            label.isBlank() -> "Enter the required details."
+            !profile && label.isBlank() -> "Enter the required details."
             !profile && !(reminder && date.isEmpty()) && day == null -> "Use YYYY-MM-DD."
             !profile && !reminder && day!!.isAfter(LocalDate.now()) -> "Enter a past or current date."
             km.isNotEmpty() && mileage <= 0 -> "Enter a positive whole odometer reading."
@@ -234,10 +356,10 @@ private fun VehicleForm(g: Garage, kind: String, old: Entry?, close: () -> Unit)
             if (deleting) Text("The manual odometer will stay unchanged.")
             else Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!profile) EntryField(if (reminder) "Due date · YYYY-MM-DD" else "Date · YYYY-MM-DD", date) { date = it }
-                EntryField(when { profile -> "Car name"; fuel -> "Fuel type"; reminder -> "Service due"; else -> "Work done" }, label) {
-                    label = it.take(if (profile) 10 else 90)
+                EntryField(when { profile -> "Your own name for it · optional"; fuel -> "Fuel type"; reminder -> "Service due"; else -> "Work done" }, label) {
+                    label = it.take(if (profile) 24 else 90)
                 }
-                if (profile) EntryField("Registration · optional", plate) { plate = it.take(14) }
+                if (profile) EntryField("Vehicle number · optional", plate) { plate = it.take(14) }
                 EntryField(if (reminder) "Due at km" else "Odometer · km", km, true) { km = it }
                 if (reminder) Text("Enter a date, distance or both. The first one reached marks it due.", style = MaterialTheme.typography.bodySmall)
                 if (fuel) {

@@ -53,7 +53,7 @@ internal class VehicleFileStore(context: Context) : SQLiteOpenHelper(context,"ve
         if (oldVersion < 2) createTestTables(db)
     }
 
-    // "scope" is VehicleMatch.scopeKey, so nothing here carries over to another car or scanner.
+    // "scope" is Garages.scope, so nothing here carries over to another car or scanner.
     // An empty request in "passed" is the parked check of a file whose match the driver confirmed.
     private fun createTestTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE chosen(scope TEXT PRIMARY KEY, id TEXT NOT NULL)")
@@ -65,9 +65,7 @@ internal class VehicleFileStore(context: Context) : SQLiteOpenHelper(context,"ve
         db.execSQL("CREATE INDEX replies_scope ON replies(scope,at)")
     }
 
-    fun choose(scope: String, id: String) {
-        writableDatabase.execSQL("INSERT OR REPLACE INTO chosen VALUES(?,?)",arrayOf(scope,id))
-    }
+    // Written only before Alpha 30H4. The choice now belongs to Home.
     fun chosen(scope: String): String? = readableDatabase.rawQuery("SELECT id FROM chosen WHERE scope=?",arrayOf(scope))
         .use { if (it.moveToFirst()) it.getString(0) else null }
 

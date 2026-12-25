@@ -46,6 +46,30 @@ internal class DiscoveryController(
     private val pairingStore = PairingStore(store) { main.post { storageError = true } }
     private var vehicleMatch by mutableStateOf<VehicleMatch?>(null)
     internal val match get() = vehicleMatch
+    private var restored: RestoredPairing? = null
+
+    // During a mismatch the car is handled like one that was never seen.
+    private fun applySettings() {
+        val saved = restored ?: return
+        val use = if (vehicles.garages.mismatch) saved.unknown() else saved
+        tuning = use.session
+        polling = use.memory
+        evidence = use.ordinary
+        noData.clear()
+        excluded = evidence.filterValues { it.unsupported }.keys
+    }
+    private var unknownCar = false
+
+    // The driver chose another vehicle or answered a question about this one.
+    fun carChanged(preview: LivePreview) {
+        if (vehicleMatch == null || vehicles.garages.mismatch == unknownCar) return preview.resetPreview()
+        // Keep what this connection has added since.
+        if (!unknownCar) restored = RestoredPairing(tuning,polling,evidence,storageError)
+        unknownCar = !unknownCar
+        applySettings()
+        preview.resetPreview()
+    }
+
     internal fun capabilityReport() = buildString {
         val pair = tuning?.pair
         if (pair != null) {
@@ -105,6 +129,7 @@ internal class DiscoveryController(
     fun clearVehicle(disconnected: Boolean) {
         vehicleMatch = null
         vehicles.connected(null)
+        restored = null
         tuning = null
         scanning = false
         targets = emptyList()
@@ -132,6 +157,7 @@ internal class DiscoveryController(
         val op = config.operation
         val key = config.initialSession?.pair?.key
         if (op == CaptureOperation.Trip && run.batch.changed.isNotEmpty() && !current.partial &&
+            config.initialSession?.known == true &&
             (tuning === config.initialSession || tuning?.pair === config.initialSession?.pair ||
                 key != null && tuning?.pair?.key == key)) {
             evidence = run.batch.snapshot()
@@ -184,6 +210,7 @@ internal class DiscoveryController(
         recordings.clearScanExportStatus()
         vehicleMatch = null
         vehicles.connected(null)
+        restored = null
         tuning = null
         val address = bluetooth.selected?.device?.address.orEmpty()
         scanning = true
@@ -205,23 +232,22 @@ internal class DiscoveryController(
                     update { transcript = snapshot }
                     return raw
                 }
-                val match = matchVehicle(if (BuildConfig.DIAGNOSTICS) address else "",::exchange)
+                val match = matchVehicle(address,::exchange)
                 lease.release()
                 val advertised = match.advertised
                 val summary = match.summary
-                val (session,memory,prior,failed) = pairingStore.restore(match)
+                val found = pairingStore.restore(match)
+                vehicles.awaitFiles()
                 update {
                     preview.window.clear()
-                    storageError = failed
-                    polling = memory
-                    evidence = prior
-                    noData.clear()
-                    excluded = prior.filterValues { it.unsupported }.keys
+                    storageError = found.storageError
                     vehicleMatch = match
-                    if (BuildConfig.DIAGNOSTICS) vehicles.connected(match)
-                    tuning = session
+                    vehicles.connected(match)
+                    restored = found
+                    unknownCar = vehicles.garages.mismatch
+                    applySettings()
                     advertisedPids = advertised.toSet()
-                    diagnostics.restore(session?.pair?.key, recordings.sessions)
+                    diagnostics.restore(match.pair?.key, recordings.sessions)
                     scanning = false
                     bluetooth.showStatus("Connected · Discovery finished")
                     report = summary

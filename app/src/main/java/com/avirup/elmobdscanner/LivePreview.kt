@@ -13,7 +13,9 @@ internal class LivePreview(
     private val dispatcher: OperationDispatcher,
     private val bluetooth: ConnectionController,
     private val recordings: RecordingRepository,
-    private val autoStartEnabled: () -> Boolean
+    private val autoStartEnabled: () -> Boolean,
+    // A question about the car waits until speed is known to be zero.
+    private val askSpeed: () -> Boolean
 ) {
     private val main = Handler(Looper.getMainLooper())
     internal var live by mutableStateOf(emptyMap<String, Transaction>())
@@ -115,10 +117,11 @@ internal class LivePreview(
             preview = TunedSchedule(commands, discovery.tuning, discovery.polling) { dashboardMetrics }
             discovery.polling.snapshots.values.filter { it.command !in window.signals }.forEach(window::accept)
         }
-        if (viewing || 12 in discovery.targets) main.post(heartbeat)
+        if (viewing || 12 in discovery.targets || askSpeed()) main.post(heartbeat)
     }
 
     private var missingRpm = 0
+    private var turn = 0
 
     private fun updateEngine(tx: Transaction) {
         discovery.updateAvailability(tx)
@@ -142,9 +145,10 @@ internal class LivePreview(
         if (discovery.scanning || dispatcher.active != null || pollBusy || !ecuResponding) return
         val plan = preview
         val start = SystemClock.elapsedRealtime()
+        val asking = plan == null && 13 in discovery.targets && askSpeed()
         val command = if (plan == null) {
-            if (12 !in discovery.targets) return
-            "010C"
+            if (12 !in discovery.targets && !asking) return
+            if (asking && (turn++ % 3 != 0 || 12 !in discovery.targets)) "010D" else "010C"
         } else plan.next(start) ?: run { main.postDelayed(heartbeat, 250); return }
         val lease = link.acquire(ScannerOwner.PREVIEW) ?: return
         pollBusy = true
@@ -176,11 +180,11 @@ internal class LivePreview(
                 plan?.accept(tx)
                 for (part in parts) updateEngine(part)
                 if (dispatcher.active != null) return@post
-                if (plan != null && preview === plan) parts.forEach(window::preview)
+                if (plan != null && preview === plan || plan == null && command == "010D") parts.forEach(window::preview)
                 if (dispatcher.pending != null) {
                     if (dispatcher.previewFinished() is Admission.Denied) resetPreview()
                 } else if (ecuResponding) {
-                    main.postDelayed(heartbeat, if (viewing) 15L else 3000L)
+                    main.postDelayed(heartbeat, if (viewing) 15L else if (askSpeed()) 700L else 3000L)
                 }
             }
         }

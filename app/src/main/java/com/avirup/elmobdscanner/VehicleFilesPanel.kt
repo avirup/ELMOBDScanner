@@ -25,14 +25,10 @@ internal fun VehicleFilesPanel(link: AdapterLink, go: DiagnosticActions) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
-    var list by remember { mutableStateOf<VehicleList?>(null) }
+    val list = owner.list
     var review by remember { mutableStateOf<ImportReview?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
     var opened by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(owner.revision) {
-        runCatching { list = withContext(Dispatchers.IO) { store.list() } }
-            .onFailure { message = "Could not load vehicle files" }
-    }
     fun work(failure: String, action: suspend () -> Unit) {
         scope.launch {
             busy = true
@@ -79,7 +75,7 @@ internal fun VehicleFilesPanel(link: AdapterLink, go: DiagnosticActions) {
         return
     }
     Note("Each file describes one car model. Its requests are sent only in a test you start. Standard readings work without a file.")
-    val vehicles = list?.vehicles ?: return Text("Loading…")
+    val vehicles = list?.vehicles ?: return Text(if (owner.listFailed) "Could not load vehicle files." else "Loading…")
     VehicleChoice(link,enabled && link.ecuResponding,go)
     SectionLabel("Vehicles · ${vehicles.size}")
     Button(enabled = enabled,onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import a file") }
@@ -120,6 +116,21 @@ internal fun VehicleFilesPanel(link: AdapterLink, go: DiagnosticActions) {
         }
     }
     if (results.size > SHOWN) Note("${results.size - SHOWN} more. Search to narrow the list.")
+}
+
+// Where every file comes from and under which licence.
+@Composable
+internal fun FileSources(link: AdapterLink) {
+    val list = link.vehicles.list
+    var files by remember(list) { mutableStateOf<List<VehicleFile>?>(null) }
+    LaunchedEffect(list) {
+        if (list != null) files = withContext(Dispatchers.IO) { list.vehicles.mapNotNull { runCatching { link.vehicles.store.open(it.current) }.getOrNull() } }
+    }
+    val loaded = files ?: return Text("Loading…")
+    for (file in loaded) {
+        Text(file.name + " · version ${file.version}", style = MaterialTheme.typography.titleMedium)
+        Note(file.source + "\n" + file.licence + "\n")
+    }
 }
 
 @Composable

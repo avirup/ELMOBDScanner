@@ -9,6 +9,8 @@ data class CatalogueEntry(val path: String, val id: String, val version: Int, va
     val tag get() = "$id@$version"
     val draft get() = matches.isEmpty()
     val status get() = fileStatus(draft, tested)
+    // Make and model alone, where the space is small.
+    val short get() = covers.map { it.make + " " + it.model }.distinct().singleOrNull() ?: name
     fun finds(query: String): Boolean {
         val text = (listOf(name) + covers.map { it.label + " " + it.markets.joinToString(" ") }).joinToString(" ").lowercase()
         val years = covers.flatMap { c -> c.from?.let { it..(c.to ?: 2100) } ?: IntRange.EMPTY }.toSet()

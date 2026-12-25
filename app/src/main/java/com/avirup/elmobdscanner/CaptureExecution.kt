@@ -103,7 +103,7 @@ internal class CaptureExecution(
             if (gaps > 0) endReason += " · $gaps scanner gaps"
             val key = config.initialSession?.pair?.key
             flushAttempts()
-            if (config.operation == CaptureOperation.Trip && key != null && batch.changed.isNotEmpty() && !partial)
+            if (config.operation == CaptureOperation.Trip && key != null && config.initialSession.known && batch.changed.isNotEmpty() && !partial)
                 runCatching { store.save(key,batch) }.onFailure { feedback.storageError() }
             files = recordings.listFiles()
             if (name in files) runCatching {

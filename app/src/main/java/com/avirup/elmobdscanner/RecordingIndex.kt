@@ -61,7 +61,8 @@ internal data class Recording(val name: String, val parts: List<RecordingPart>,
     }
 }
 
-internal class RecordingIndex(val recordings: List<Recording>) {
+// "owners" holds the local profile ID of each recording, empty when unassigned.
+internal class RecordingIndex(val recordings: List<Recording>, val owners: Map<String,String> = emptyMap()) {
     private val byName = recordings.associateBy { it.name }
     private val groups = mutableMapOf<String,List<Recording>>()
     init {

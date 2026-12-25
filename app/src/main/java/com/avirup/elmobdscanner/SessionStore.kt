@@ -8,7 +8,7 @@ import java.time.Instant
 
 // The immutable primary CSV name is the session key. All sidecars share its stem.
 // Files remain independently recoverable even if the secondary index is lost.
-internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "recordings.db", null, 1) {
+internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "recordings.db", null, 2) {
     val directory = java.io.File(context.filesDir,RECORDINGS)
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE catalogues(id INTEGER PRIMARY KEY, manifest TEXT NOT NULL UNIQUE)")
@@ -16,11 +16,23 @@ internal class SessionStore(context: Context) : SQLiteOpenHelper(context, "recor
             name TEXT PRIMARY KEY, started TEXT NOT NULL, ended TEXT, outcome TEXT,
             vehicle TEXT, adapter TEXT, ecu TEXT, calibration TEXT, pairing TEXT,
             options TEXT, definitions INTEGER REFERENCES catalogues(id), fuel TEXT, calibration_state TEXT,
-            baseline TEXT, followup TEXT, gaps INTEGER, air_seconds REAL, bus TEXT, profile TEXT NOT NULL, vehicle_file TEXT)""")
+            baseline TEXT, followup TEXT, gaps INTEGER, air_seconds REAL, bus TEXT, profile TEXT NOT NULL, vehicle_file TEXT, assigned TEXT)""")
         createReviewTables(db)
         createResearchTables(db)
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE sessions ADD COLUMN assigned TEXT")
+    }
+
+    // The local profile of each recording. The driver's later choice comes first and the original stays.
+    // An empty ID means Unassigned.
+    fun owners(): Map<String,String> = readableDatabase.rawQuery("SELECT name,COALESCE(assigned,profile) FROM sessions",null).use { c ->
+        buildMap { while (c.moveToNext()) put(c.getString(0),c.getString(1)) }
+    }
+
+    fun assign(name: String, profile: String) {
+        check(writableDatabase.update("sessions",ContentValues().apply { put("assigned",profile) },"name=?",arrayOf(name)) == 1)
+    }
 
     fun begin(name: String, start: Instant, pair: Pairing?, options: String,
               definitions: DefinitionPackage?, fuel: FuelEngine?, origin: String,

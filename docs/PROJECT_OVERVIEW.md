@@ -1,6 +1,6 @@
 # ELMOBDScanner: idea and capabilities
 
-This document says what the app is for, what it can do today and what is planned. It describes the source through Alpha 30H3 (24 December 2026).
+This document says what the app is for, what it can do today and what is planned. It describes the source through Alpha 30H4 (25 December 2026).
 
 - [Technical decisions and architecture](TECHNICAL_DECISIONS.md) explains how it is built and why.
 - [Status, bugs and refactors](BUGS_AND_REFACTORS.md) says what is wrong and what comes next.
@@ -43,18 +43,18 @@ The project started with a ₹299 DETACHI adapter and a 2012 Hyundai Eon D-Lite+
 | **Dashboard** | Modern Digital, Motorsport and OEM Classic styles, each with separate portrait and landscape layouts. Widgets can be added, moved and resized | Editing is blocked while moving or recording |
 | **Live data** | Values, 60-second graphs, raw replies, pins and ordering | Being replaced by one simpler list in a later release |
 | **Trips** | Records with the screen off. Optional GPS and motion sensors, automatic start and stop, reconnection for up to 60 seconds and recovery after a crash | Reconnection needs a car that reports its VIN |
-| **History** | Search, notes, graphs, comparison of two trips, storage management, CSV and ZIP export with filters | Vehicle, fuel and service records have no export |
+| **History** | Trips listed by car, search, notes, graphs, comparison of two trips, storage management, CSV and ZIP export with filters | Vehicle, fuel and service records have no export |
 | **Fault scan** | Stored, pending and permanent codes, readiness, freeze frames, monitor results and ECU identity | Results are listed for each ECU, and a missing reply is never shown as a clean result. Older protocols need hardware checks |
 | **Guided diagnosis** | Six steps from identifying the car to a report. The report lists new and disappeared codes, readiness changes, voltage and trip totals. Unfinished sessions are offered again on the Diagnostics screen | Needs a consistent vehicle identity to resume later |
 | **ECU research** | Browse the ECU blocks listed in a vehicle file. Read them once, compare them with standard readings, mark switches, or record a drive | Needs a vehicle file that fits. Only the Eon file lists blocks so far, and the tests have not been tried on a car |
 | **Vehicle files** | The app recognises cars from files that come with it, and can import more. Replay recordings against a file, review the evidence and share a filtered research ZIP | Approval is off until tolerances are agreed, and an approved reading would not reach the dashboard yet ([B5](BUGS_AND_REFACTORS.md#b5-approved-readings-never-reach-the-dashboard)) |
-| **Vehicle and fuel** | One vehicle profile, odometer, fuel log with full-tank mileage, service reminders | One car only |
+| **Vehicle and fuel** | Choose your car from one list on Home. Each car keeps its own number, odometer, fuel log with full-tank mileage, service reminders, gear ratios and trips. The app warns if a different car is connected | Dashboard layouts are shared. Two cars of the same model without a VIN cannot be told apart |
 | **Fuel estimates** | One experimental air-based model for any car with speed, manifold pressure and intake temperature. Off until you enter the engine details | No tank calibration has been completed, so the figures are not measurements |
 
 ### A normal drive
 
 1. Pair the adapter in Android settings, plug it in and switch on the ignition.
-2. Tap **Connect** on Home and wait for discovery.
+2. Choose your car from the name at the top of Home. This is needed once. Then tap **Connect** and wait for discovery.
 3. Open **Dashboard** or **Live data** and tap **Record**, or allow automatic start.
 4. Stop and save before unplugging the adapter. Open the trip in **Recordings**.
 
@@ -102,7 +102,7 @@ The order below is your decision of 24 December 2026. You later changed Alpha 30
 | Alpha 30E | Vehicle matching and reviewed request shortlist | Implemented, T07 device checks open |
 | Alpha 30F | Diagnostic response history and ranked parked comparisons | Implemented, T08 device checks open |
 | Alpha 30G | Diagnostics grouped into five destinations, with a guided report | Implemented, T01, T04 and T09 device checks open |
-| Alpha 30H | Everything specific to one car moves out of the app into [vehicle files](archive/alpha-30/VEHICLE_FILES.md), with one test runner for all cars. Many files come with the app. You [choose your vehicle on Home](archive/alpha-30/VEHICLE_SELECTION.md), add your own details to it, and are warned if a different one is connected. Recordings from before 30H3 cannot be opened | 30H1 added the file format, import page, Eon file and Nexon draft. 30H1b separated the scanner controllers. 30H2 added the test runner and block browser. 30H3 removed all vehicle details from the code and started new storage. Choosing a vehicle on Home is next, in 30H4 |
+| Alpha 30H | Everything specific to one car moves out of the app into [vehicle files](archive/alpha-30/VEHICLE_FILES.md), with one test runner for all cars. Many files come with the app. You [choose your vehicle on Home](archive/alpha-30/VEHICLE_SELECTION.md), add your own details to it, and are warned if a different one is connected. Recordings from before 30H3 cannot be opened | 30H1 added the file format, import page, Eon file and Nexon draft. 30H1b separated the scanner controllers. 30H2 added the test runner and block browser. 30H3 removed all vehicle details from the code and started new storage. 30H4 added the vehicle list on Home, several cars and the mismatch warning. Device checks open |
 | Alpha 30I to 30K | Investigations, vehicle file updates, then stabilisation | Planned |
 | Alpha 31 | One rule for which readings may be shown, including approved readings from vehicle files | Planned |
 | Alpha 32 | Faster discovery with readings appearing as they are found, and reconnection for cars without a VIN | Planned |

@@ -38,7 +38,7 @@ internal class SkippedRead(val label: String, val reason: String)
 // Everything a test may send, fixed before the driver presses Start. The runner refuses
 // any command outside wires, so the requests sent cannot differ from what was confirmed.
 internal class FrozenTest(val draft: TestDraft, val file: VehicleFile, val level: MatchLevel, val match: VehicleMatch,
-                          val identity: Pairing, val reads: List<PlannedRead>, val skipped: List<SkippedRead>,
+                          val scope: String?, val identity: Pairing, val reads: List<PlannedRead>, val skipped: List<SkippedRead>,
                           val repeat: Int, val standard: List<String>, val refusal: Refusal?) {
     val title get() = draft.title
     val mode get() = draft.mode
@@ -89,7 +89,9 @@ internal fun driveGroups(commands: List<String>): List<String> = DiagnosticSched
 
 internal class TestVehicle(val file: VehicleFile, val level: MatchLevel, val match: VehicleMatch,
                            // Confirmed matches only. An exact match needs neither.
-                           val checked: Boolean, val passed: Set<String>)
+                           val checked: Boolean, val passed: Set<String>,
+                           // Where results are kept: one car, one scanner and, without a VIN, one local profile.
+                           val scope: String? = match.scopeKey)
 
 // Only local data is used here. Nothing is sent. A block that cannot run is listed with its reason.
 internal fun TestDraft.freeze(vehicle: TestVehicle): FrozenTest? {
@@ -136,5 +138,5 @@ internal fun TestDraft.freeze(vehicle: TestVehicle): FrozenTest? {
         mode == TestMode.Drive && standard.isEmpty() -> Refusal.REFERENCES
         else -> null
     }
-    return FrozenTest(this,file,vehicle.level,vehicle.match,identity,kept,skipped,rounds,standard,refusal)
+    return FrozenTest(this,file,vehicle.level,vehicle.match,vehicle.scope,identity,kept,skipped,rounds,standard,refusal)
 }

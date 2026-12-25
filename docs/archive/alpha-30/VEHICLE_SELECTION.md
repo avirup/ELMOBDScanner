@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-**State:** planned for [30H4](IMPLEMENTATION_PLAN.md#30h4--choose-a-vehicle-on-home), not built. Decisions [030 and 031](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The details below are proposed defaults.
+**State:** built in [30H4](IMPLEMENTATION_PLAN.md#30h4--choose-a-vehicle-on-home), with the [checks](ACCEPTANCE_CRITERIA.md#30h4-verification) done in simulation only. Decisions [030 and 031](../../TECHNICAL_DECISIONS.md#decisions-made-on-24-december-2026) set the goal. The implementation record lists how the open points were settled.
 
 ## Goal
 
@@ -61,7 +61,7 @@ It stores the scrambled form of the VIN that the app already uses, never the VIN
 
 ## Checking for a mismatch
 
-The check uses only what [generic pairing](VEHICLE_FILES.md#from-pairing-to-extra-readings) already reads. It adds no requests.
+The check uses only what [generic pairing](VEHICLE_FILES.md#from-pairing-to-extra-readings) already reads. It adds no requests. While a question is open, Home also reads speed to know when the car is parked.
 
 | What the car reports | Result |
 |---|---|

@@ -1,7 +1,13 @@
 package com.avirup.elmobdscanner
 
 internal data class RestoredPairing(val session: TuneSession?, val memory: PollMemory,
-    val ordinary: Map<String,Evidence>, val storageError: Boolean)
+    val ordinary: Map<String,Evidence>, val storageError: Boolean) {
+    // The same connection as for a car that was never seen.
+    fun unknown(): RestoredPairing {
+        val plain = session?.let { TuneSession(it.pair,null,known = false) {} }
+        return RestoredPairing(plain,plain?.memory ?: PollMemory(),emptyMap(),storageError)
+    }
+}
 
 // Load performance only for the exact scanner configuration after releasing the lease.
 internal class PairingStore(private val store: CapabilityStore, private val storageError: () -> Unit) {

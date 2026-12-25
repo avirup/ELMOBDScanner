@@ -2,7 +2,7 @@
 
 > **Detailed reference, still in use.** The [current documents](../../archive/README.md) win if they disagree with this one.
 
-Baseline Alpha 29. **30A reviewed and 30B–30G and 30H1–30H3 implemented. 30H4 is next.** 30H4 and 30I–30K remain pending. 30H was [revised](#30h--vehicle-files-and-experiment-engine) to remove all vehicle-specific code. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
+Baseline Alpha 29. **30A reviewed and 30B–30G and 30H1–30H4 implemented. 30I is next.** 30I–30K remain pending. 30H was [revised](#30h--vehicle-files-and-experiment-engine) to remove all vehicle-specific code. Follow [repository guidance](../../../AGENTS.md). Use [acceptance IDs](ACCEPTANCE_CRITERIA.md) below. Paths refer to the [Kotlin package](../../../app/src/main/java/com/avirup/elmobdscanner) unless indicated otherwise.
 
 | Batch | Depends on | Scope and completion evidence | Status |
 |---|---|---|---|
@@ -17,7 +17,7 @@ Baseline Alpha 29. **30A reviewed and 30B–30G and 30H1–30H3 implemented. 30H
 | 30H1b | 30H1 | Finish the AdapterLink refactor, with no change in behaviour. [T02, T04, T05, T15, T16, T22](ACCEPTANCE_CRITERIA.md#30h1b-verification) | Implemented, device checks open |
 | 30H2 | 30H1b | One test runner and block browser. [T03, T05, T10, T14, T18](ACCEPTANCE_CRITERIA.md#30h2-verification) | Implemented, device checks open |
 | 30H3 | 30H2 | Remove vehicle knowledge and start clean. [T15, T19 and T20](ACCEPTANCE_CRITERIA.md#30h3-verification) | Implemented, device checks open |
-| 30H4 | 30H1, 30H3 | Choose a vehicle on Home and warn about a mismatch. T02, T07, T15, T21 | Pending |
+| 30H4 | 30H1, 30H3 | Choose a vehicle on Home and warn about a mismatch. [T02, T07, T15, T21](ACCEPTANCE_CRITERIA.md#30h4-verification) | Implemented, device checks open |
 | 30I | D, H | Persistent investigations and evidence. T06, T11, T13 | Pending |
 | 30J | I | Definition updates and replay. T11–T13 | Pending |
 | 30K | A–J | Integration, field validation and release decision. T01–T22 | Pending |
@@ -88,7 +88,7 @@ Left for later batches:
 
 - **30H2, now done:** the driver's choice between files, the parked check for a confirmed match, and every request. Cars with an older protocol can also be matched.
 - **30H3, now done:** remove format 1 and its Vehicle knowledge page.
-- **30H4:** the vehicle list on Home, and the source and licence list in Settings.
+- **30H4, now done:** the vehicle list on Home, and the source and licence list in Settings.
 
 ### 30H1b · Finish the AdapterLink refactor
 
@@ -206,6 +206,33 @@ Follow [choosing a vehicle](VEHICLE_SELECTION.md). This brings the several-cars 
 6. Save trips as unassigned while a mismatch is open, and allow them to be assigned later.
 
 No new requests to the car. No warning over the screen while moving. Checks: T02, T07, T15, T21.
+
+**Built in this batch**
+
+| Part | Where |
+|---|---|
+| Local profiles, the chosen vehicle and the question about the connected car | [`Garages.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/Garages.kt), [`Vehicle.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/Vehicle.kt) |
+| What a profile remembers about the real car, and the mismatch table | [`CarCheck.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/CarCheck.kt) |
+| Vehicle list, warning and **Not confirmed** mark | [`VehiclePicker.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/VehiclePicker.kt), [`Launcher.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/Launcher.kt) |
+| Identity in both builds, and handling a mismatched car as unknown | [`DiscoveryController.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/DiscoveryController.kt), [`PairingStore.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/PairingStore.kt) |
+| Unassigned recordings and **Which vehicle was this?** | [`History.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/History.kt), [`SessionStore.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/SessionStore.kt) |
+| Vehicle file sources and licences in Settings | [`VehicleFilesPanel.kt`](../../../app/src/main/java/com/avirup/elmobdscanner/VehicleFilesPanel.kt) |
+
+**How the open points were settled**
+
+| Point | What was built |
+|---|---|
+| Details already on the phone | They become the first local profile, unchanged. The app asks once which vehicle they belong to. **Not in the list** makes it an Other vehicle, which can be changed later on the Vehicle screen |
+| A match the app can only partly confirm | It asks once. This is not treated as a mismatch, so trips go to the chosen vehicle. Tests from a vehicle file wait for the answer |
+| Decide later | Lasts until the app closes, for that car and that choice |
+| The question over the screen | Only with no trip running or waiting, and speed read as zero within the last 4 seconds. The same question is always on the Vehicle screen, where it cannot be answered while moving |
+| Gear ratios | They belong to the local profile. Ratios saved earlier are found by registration or by the remembered car, and the old entry stays |
+| Recordings | The list shows the chosen vehicle's recordings and every unassigned one. **All vehicles** appears once another car has some. Giving a recording to a car writes one extra column and leaves its files alone |
+| Files chosen in 30H2 | Still used when no vehicle is chosen on Home. New choices are made on Home |
+
+**One extra reading.** No new kind of request was added. While a question is open on Home, the app also reads speed (`010D`), a standard request it already uses, about once a second. Without it the app could not know that the car is parked. It stops once the driver answers or chooses **Decide later**.
+
+**The build without Diagnostics** now reads the VIN and calibration when it connects, like the normal build. It needs both to remember a car and to reconnect safely (B10).
 
 ## 30I · Investigation history
 

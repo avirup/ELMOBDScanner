@@ -28,6 +28,8 @@ internal enum class SessionState { STARTING, RUNNING, RECOVERING, STOPPING, FINA
 internal class RecordingSession(
     private val context: Context,
     val options: CaptureOptions,
+    // Empty when the car is not known to be the chosen one.
+    val profile: String,
     val recordings: RecordingRepository,
     private val onStop: () -> Unit,
     private val onRadioOff: () -> Unit,
@@ -42,7 +44,6 @@ internal class RecordingSession(
     val output = RecordingWriter(recordings.logs, recordings.reports, clock, options)
     val history = context.getSharedPreferences("discovery", Context.MODE_PRIVATE)
     val sessionStore = recordings.sessionStore
-    val profile = context.profileId()
     val stop = AtomicBoolean()
     private val finishing = AtomicBoolean()
     var state by mutableStateOf(SessionState.STARTING)

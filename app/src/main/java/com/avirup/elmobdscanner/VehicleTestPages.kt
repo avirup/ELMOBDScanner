@@ -36,6 +36,7 @@ internal fun VehicleChoice(link: AdapterLink, enabled: Boolean, go: DiagnosticAc
         link.match?.known == null -> { Text("This car's ECU could not be identified, so no file can be matched."); return }
         vehicles.loading -> { Text("Looking for a matching file…"); return }
         vehicles.failed -> { Text("Could not load vehicle files."); return }
+        link.garages.mismatch -> { Text("The connected car may not be your ${link.garages.garage.title}. Answer the question on Home first. Until then no vehicle file is used."); return }
         fits == null -> Text("No file fits this car. Standard readings work without one.")
     }
     if (fits != null) {
@@ -48,12 +49,17 @@ internal fun VehicleChoice(link: AdapterLink, enabled: Boolean, go: DiagnosticAc
                 else -> "Chosen by you · parked check needed · version ${chosen.file.version}"
             })
         }
+        // The same choice as on Home. A vehicle already chosen there can only be confirmed here.
+        val garage = link.garages.garage
+        val offered = if (garage.file == null || !garage.chosen) fits.entries
+            else fits.entries.filter { it.id == garage.file && link.garages.unconfirmed }
         if (confirm && link.match?.scopeKey == null)
             Text("The scanner did not identify itself, so a vehicle cannot be confirmed. Reconnect and try again.")
-        else if (confirm || fits.entries.size > 1) {
-            if (chosen == null) Text(if (confirm) "This software version is not listed. Choose your car only if you know it is one of these."
+        else if (chosen == null) {
+            if (offered.isEmpty()) Text("The file of the vehicle chosen on Home does not fit this car.")
+            else Text(if (confirm) "This software version is not listed. Choose your car only if you know it is one of these."
                 else "More than one file fits. Choose your car.")
-            for (entry in fits.entries) if (entry.id != chosen?.file?.id)
+            for (entry in offered)
                 OutlinedButton(enabled = enabled,onClick = { vehicles.choose(entry.id) }) { Text(entry.name) }
         }
         chosen?.pendingCheck()?.let { draft ->

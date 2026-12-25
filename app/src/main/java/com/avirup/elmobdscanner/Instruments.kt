@@ -24,11 +24,11 @@ private val track = Color(0xFF283741)
 private fun Signal.fresh(now: Long, age: Long): Boolean =
     updated > 0 && now - updated <= age && current.toDoubleOrNull()?.isFinite() == true
 
-internal fun AdapterLink.stationaryForEdit(now: Long): Boolean {
+internal fun AdapterLink.stationaryForEdit(now: Long, age: Long = 2500): Boolean {
     if (recording || reconnecting || pendingStart || scanning) return false
     if (!active) return true
     val speed = window.signals["010D"] ?: return false
-    return ecuResponding && speed.fresh(now, 2500) && speed.current.toDoubleOrNull() == 0.0
+    return ecuResponding && speed.fresh(now, age) && speed.current.toDoubleOrNull() == 0.0
 }
 
 private val Metric.transitionMs get() = when (this) {
@@ -79,7 +79,7 @@ internal fun InstrumentFace(tile: Tile, style: DashStyle, link: AdapterLink, gar
             animateFloatAsState(target,tween(m.transitionMs,easing=LinearEasing),label="Gauge position")
         } else null
     val label = when (m) {
-        Metric.Vehicle -> garage.name
+        Metric.Vehicle -> garage.title
         Metric.Clock -> android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date())
         Metric.Duration -> if (link.liveSession) {
             val t = ((now - link.startedAt) / 1000).coerceAtLeast(0)

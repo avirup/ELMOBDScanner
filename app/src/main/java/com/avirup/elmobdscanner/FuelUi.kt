@@ -1,6 +1,5 @@
 package com.avirup.elmobdscanner
 
-import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -16,17 +15,13 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
-internal fun Context.fuelConfig() = FuelConfig.parse(getSharedPreferences("garage",0)
-    .getString("fuel-v1",null)) ?: FuelConfig()
-
 private fun Double?.litresText() = this?.let { "%.3f L".format(Locale.US,it) } ?: "—"
 private fun Double?.unitText(unit: String) = this?.let { "${it.display2()} $unit" } ?: "—"
 
 @Composable
 internal fun FuelSetup(garage: Garage) {
-    val context = LocalContext.current
     var open by rememberSaveable { mutableStateOf(false) }
-    var saved by remember { mutableStateOf(context.fuelConfig()) }
+    val saved = garage.fuel
     TestRow("Fuel estimates", "VE ${saved.ve}% · " + garage.engine?.summary.orEmpty(),open) { open = !open }
     if (!open) return
     var values by rememberSaveable(saved) { mutableStateOf(ArrayList(saved.encode().split('|'))) }
@@ -46,8 +41,8 @@ internal fun FuelSetup(garage: Garage) {
         if (config == null) Text("Check ranges.",color=colors.error)
         Button(enabled = config != null, onClick = {
             if (config != null) {
-                context.getSharedPreferences("garage",0).edit().putString("fuel-v1",config.encode()).apply()
-                saved = config
+                garage.fuel = config
+                garage.save()
                 open = false
             }
         }) { Text("Save fuel settings") }
@@ -55,8 +50,7 @@ internal fun FuelSetup(garage: Garage) {
 }
 
 @Composable
-internal fun FuelReview(file: File) {
-    val context = LocalContext.current
+internal fun FuelReview(file: File, garage: Garage?) {
     var open by rememberSaveable(file.name) { mutableStateOf(false) }
     TestRow("Fuel estimate","Experimental · from air flow",open) { open = !open }
     if (!open) return
@@ -65,9 +59,10 @@ internal fun FuelReview(file: File) {
     }
     if (snapshot == null) { Text("Reading fuel settings…"); return }
     val original = snapshot?.getOrNull()
-    val now = context.engineSpec()?.let { RecordedFuel(context.fuelConfig(),it) }
+    val now = garage?.engine?.let { RecordedFuel(garage.fuel,it) }
     var current by rememberSaveable(file.name) { mutableStateOf(false) }
-    if (original == null) Text(if (now == null) "Fuel estimates were off. Add engine details under Vehicle to calculate them."
+    if (original == null) Text(if (garage == null) "Fuel estimates were off. Choose the vehicle of this trip above to calculate them."
+        else if (now == null) "Fuel estimates were off. Add engine details under Vehicle to calculate them."
         else "Fuel estimates were off for this recording. Recalculation uses the present settings.")
     else if (now != null) ToggleRow("Use present settings instead of recorded ones",current,true) { current = it }
     val used = (if (current && now != null || original == null) now else original) ?: return

@@ -49,7 +49,8 @@ internal data class Tune(val strategy: Strategy, val costs: Map<String,Int>) {
 }
 
 // Only settings tested by the parked optimizer are sent. Never replay stored AT text.
-internal class TuneSession(val pair: Pairing, initial: Tune?, private val persist: (Tune?)->Unit) {
+// "known" is false while the connected car may not be the chosen one. Its saved settings and evidence stay unused and unchanged.
+internal class TuneSession(val pair: Pairing, initial: Tune?, val known: Boolean = true, private val persist: (Tune?)->Unit) {
     val memory = PollMemory()
     @Volatile var tune = initial
         private set

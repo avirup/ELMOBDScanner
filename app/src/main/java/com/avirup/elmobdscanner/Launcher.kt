@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -138,7 +139,7 @@ private fun Tiles(order: List<Destination>, open: (Destination) -> Unit) {
 
 @Composable
 internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> Unit, settings: () -> Unit) {
-    OldFilesNotice(link)
+    OldFilesNotice(link) { OlderDetailsQuestion(link) }
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("launcher", Context.MODE_PRIVATE) }
     fun migrate(value: String) = when (value) {
@@ -151,16 +152,14 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
         val tiles = Destination.entries.filter { BuildConfig.DIAGNOSTICS || it != Destination.Diagnostics }
         mutableStateOf((stored.mapNotNull { key -> tiles.find { it.name == key } } + tiles).distinct())
     }
-    val garage = remember { Garage(context) }
-    val ratioKey = gearKey(link, garage)
-    LaunchedEffect(ratioKey, link.active, link.tuning) {
-        val text = ratioKey?.let { context.getSharedPreferences("dashboard",0).getString(it,"") }.orEmpty()
-        link.window.calibrate(parseRatios(text).orEmpty())
-    }
+    val garage = link.garages.garage
+    val gears = link.garages.usable?.gears.orEmpty()
+    LaunchedEffect(garage.id, gears, link.active, link.tuning) { link.window.calibrate(parseRatios(gears).orEmpty()) }
     val destinations = listOf("Home", "Dashboard", "Live data", "Recordings", "Vehicle") + if (BuildConfig.DIAGNOSTICS) listOf("Diagnostics") else emptyList()
     var startup by remember { mutableStateOf(prefs.getString("startup", "Home")?.let(::migrate)?.takeIf { it in destinations } ?: "Home") }
     var awake by remember { mutableStateOf(prefs.getBoolean("awake", true)) }
     var screen by rememberSaveable { mutableStateOf(if (link.recording) link.taskScreen else startup) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
     var origin by rememberSaveable { mutableStateOf("Home") }
     var selectedRecording by rememberSaveable { mutableStateOf("") }
     var exportSequence by rememberSaveable { mutableStateOf(false) }
@@ -184,7 +183,12 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
     }
     val home = { screen = "Home" }
     val type = MaterialTheme.typography
-    BackHandler(screen != "Home", onBack = home)
+    BackHandler(screen != "Home" || choosing) { if (screen == "Home") choosing = false else home() }
+    val choose = {
+        screen = "Home"
+        choosing = true
+    }
+    if (screen != "Vehicle" && !(screen == "Home" && choosing)) CarQuestion(link, choose)
     val launch: (Destination) -> Unit = {
         when {
             it == Destination.Recordings -> recordings()
@@ -203,13 +207,17 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
         } else Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
             if (screen == "Home") {
                 Row(Modifier.heightIn(min = 80.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f)) { VehicleIdentity(garage) }
+                    VehicleIdentity(garage, choosing) { choosing = !choosing }
                     IconButton(onClick = { screen = "Settings" }) {
                         ToolIcon(R.drawable.ic_sliders_horizontal, "Launcher settings")
                     }
                 }
-                ConnectionPanel(link, panel) { screen = if (link.recording || link.pendingStart) link.taskScreen else "Connection" }
-                Tiles(order, launch)
+                if (choosing) ChooseVehicle(link, Modifier.weight(1f)) { choosing = false }
+                else {
+                    CarMark(link) { screen = "Vehicle" }
+                    ConnectionPanel(link, panel) { screen = if (link.recording || link.pendingStart) link.taskScreen else "Connection" }
+                    Tiles(order, launch)
+                }
             } else if (screen == "Recordings") {
                 HistoryScreen(link, origin, garage, selectedRecording, exportSequence) { screen = origin }
             } else if (screen == "Diagnostics") {
@@ -244,7 +252,7 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
                                 Action("Pair new device", true, settings)
                             }
                         }
-                        "Vehicle" -> VehicleScreen(garage, if (link.active) link.vehicles.vehicle?.file else null)
+                        "Vehicle" -> VehicleScreen(link, choose)
                         "Settings" -> {
                             SectionLabel("Startup and display")
                             PreferenceMenu("Open on launch", startup, destinations) {
@@ -266,6 +274,10 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
                             SectionLabel("Storage")
                             InfoRow("Saved recordings", link.sessions.count(::isRecording).toString())
                             InfoRow("Free space", "%.1f GB".format(context.filesDir.usableSpace / 1e9))
+                            SectionLabel("Vehicle files")
+                            var sources by rememberSaveable { mutableStateOf(false) }
+                            TestRow("Sources and licences", "${link.vehicles.list?.vehicles.orEmpty().size} files", sources) { sources = !sources }
+                            if (sources) FileSources(link)
                             SectionLabel("Home screen")
                             var sorting by rememberSaveable { mutableStateOf(false) }
                             TestRow("Arrange shortcuts", order.take(2).joinToString(" · ") { it.title } + " …", sorting) {
@@ -338,8 +350,9 @@ internal fun Launcher(version: String, link: AdapterLink, requestAccess: () -> U
 }
 
 // Match the centres of the visible glyphs, excluding each font's ascent and leading.
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RowScope.VehicleIdentity(garage: Garage) {
+private fun RowScope.VehicleIdentity(garage: Garage, open: Boolean, toggle: () -> Unit) {
     val type = MaterialTheme.typography
     val resources = LocalContext.current.resources
     val density = LocalDensity.current
@@ -356,10 +369,20 @@ private fun RowScope.VehicleIdentity(garage: Garage) {
         }
         Text(value, modifier.alignBy { it[FirstBaseline] + centre },
             color = if (muted) colors.onSurfaceVariant else colors.onSurface,
-            style = style, maxLines = 1)
+            style = style, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
-    label(garage.name, R.font.barlow_semibold, type.headlineLarge, Modifier, false)
-    label(garage.plate, R.font.barlow_medium, type.bodyLarge, Modifier.weight(1f).padding(start = 12.dp), true)
+    Row(Modifier.weight(1f).heightIn(min = 56.dp).clickable(role = Role.Button, onClickLabel = "choose a vehicle", onClick = toggle),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (!garage.chosen) Text("Choose your vehicle", Modifier.weight(1f, fill = false), style = type.headlineSmall)
+        // The number moves below the name when both do not fit.
+        else FlowRow(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            label(garage.title, R.font.barlow_semibold, type.headlineLarge, Modifier, false)
+            if (garage.plate.isNotEmpty()) label(garage.plate, R.font.barlow_medium, type.bodyLarge, Modifier, true)
+        }
+        Box(Modifier.padding(start = 8.dp).rotate(if (open) -90f else 90f)) {
+            ToolIcon(R.drawable.ic_chevron_right, if (open) "Close the vehicle list" else "Open the vehicle list", 20, colors.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable

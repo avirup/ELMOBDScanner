@@ -79,6 +79,8 @@ Pages are listed in DiagnosticPages.kt. Back returns to the page that opened the
 
 **Changed in 30H3** — Earlier Eon tests, the Hyundai capture and comparison switches, research targets and Vehicle knowledge are gone. The remaining section is **Evidence and vehicle files**. Three parked surveys (standard readings, emissions, identification) are under **Vehicle capabilities** for any car.
 
+**Changed in 30H4** — The vehicle is chosen on Home. ECU research uses that choice and only asks to confirm it. While the connected car may be a different one, Verify, Optimize and vehicle-file tests are refused with a reason.
+
 **Before Start** — Every test shows its purpose, vehicle, preparation, stopping rule, saved data and exclusions. Start is disabled with a reason when the test cannot run. Closing the confirmation starts nothing.
 
 **While running** — Text only. Back offers Stay or Stop and save. Back while waiting for the scanner cancels the start, because nothing has been sent.

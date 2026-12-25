@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -115,6 +116,7 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
     fun title(name: String) = labels["title:$name"] as? String ?: sessionTitle(name)
     fun notes(name: String) = labels["notes:$name"] as? String ?: ""
     val sessions = link.sessions
+    val scope = rememberCoroutineScope()
     var revision by remember { mutableIntStateOf(0) }
     val records by produceState<RecordingIndex?>(null, sessions, revision) {
         value = withContext(Dispatchers.IO) {
@@ -124,7 +126,7 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
                 val main = parts.firstOrNull() ?: return@mapNotNull null
                 Recording(name, parts, link.exportParts(name, true).map { RecordingPart(it) },
                     durationLabel(main.file), name in tests)
-            })
+            },runCatching { link.sessionStore.owners() }.getOrDefault(emptyMap()))
         }
     }
     var selected by rememberSaveable { mutableStateOf(initial) }
@@ -133,6 +135,8 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
     var exporting by rememberSaveable { mutableStateOf(exportGroup) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
+    var assigning by rememberSaveable { mutableStateOf(false) }
+    var allCars by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
     val tabs = listOf("All", "Drives", "Diagnostics")
     var filter by rememberSaveable { mutableIntStateOf(when (origin) {
@@ -184,10 +188,14 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
         }
         return
     }
+    fun owner(name: String) = link.garages.owner(index.owners[name])
+    fun car(name: String) = owner(name)?.label ?: "Unassigned"
     if (selected.isEmpty()) {
+        // Unassigned recordings are always listed, so none can seem lost.
+        val several = link.garages.owner(garage.id) != null && all.any { r -> owner(r.name).let { it != null && it.id != garage.id } }
         val matches = index.rows(tabs[filter], search) {
-            "${stamp(it.name)} ${title(it.name)} ${notes(it.name)} ${it.name} ${sessionTitle(it.name)}"
-        }
+            "${stamp(it.name)} ${title(it.name)} ${notes(it.name)} ${it.name} ${sessionTitle(it.name)} ${car(it.name)}"
+        }.filter { r -> !several || allCars || owner(r.name).let { it == null || it.id == garage.id } }
         val discovery = filter in listOf(0, 2) && link.saved.isNotBlank() && "ECU discovery".contains(search.trim(), true)
         TabRow(filter, containerColor = colors.background) {
             tabs.forEachIndexed { i, label ->
@@ -198,6 +206,10 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             trailingIcon = { if (search.isNotEmpty()) TextButton(onClick = { search = "" }) { Text("Clear") } },
             label = { Text("Search date, name or notes") })
+        if (several) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(!allCars, onClick = { allCars = false }, label = { Text(garage.title) })
+            FilterChip(allCars, onClick = { allCars = true }, label = { Text("All vehicles") })
+        }
         LazyColumn(Modifier.fillMaxSize(), state = scroll) {
 
             if (matches.isEmpty() && !discovery) item {
@@ -225,7 +237,8 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
                                 "Diagnostic drive" else title(r.name)
                             Text(heading, style = MaterialTheme.typography.titleMedium)
                             val details = listOfNotNull(drive.time, drive.duration, if (group.isNotEmpty()) "3 steps" else null,
-                                if (drive.hasGps) "GPS" else null, if (drive.hasMotion) "Motion" else null)
+                                if (drive.hasGps) "GPS" else null, if (drive.hasMotion) "Motion" else null,
+                                if (owner(drive.name) == null) "Unassigned" else if (several && allCars) owner(drive.name)?.title else null)
                             Text(details.joinToString(" · "), color = colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall)
                             if (incomplete) Text("Partial recording", color = colors.error, style = MaterialTheme.typography.bodySmall)
@@ -272,6 +285,24 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
         RecordingExport(link, if (group) linked else listOf(r), if (group) "Diagnostic drive" else title(name))
         return
     }
+    if (assigning) AlertDialog(onDismissRequest = { assigning = false }, title = { Text("Which vehicle was this?") },
+        text = {
+            Column {
+                Text("The original files do not change.")
+                VehicleList(link, Modifier.heightIn(max = 380.dp), chosen = index.owners[name].orEmpty()) { own, entry ->
+                    val target = own ?: link.garages.garage.takeIf { it.chosen && it.file == entry?.id.orEmpty() && link.garages.owner(it.id) == null }
+                        ?: link.garages.fresh(entry)
+                    target.save()
+                    assigning = false
+                    val steps = linked.map { it.name }.ifEmpty { listOf(name) }
+                    scope.launch {
+                        val saved = withContext(Dispatchers.IO) { runCatching { steps.forEach { link.sessionStore.assign(it, target.id) } }.isSuccess }
+                        revision++
+                        if (!saved) android.widget.Toast.makeText(context, "Could not save the vehicle", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { assigning = false }) { Text("Cancel") } })
     if (editing) {
         var label by rememberSaveable(name) { mutableStateOf(title(name)) }
         var note by rememberSaveable(name) { mutableStateOf(notes(name)) }
@@ -336,6 +367,7 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
                 value = withContext(Dispatchers.IO) { runCatching { link.sessionStore.describe(name) }.getOrNull() }
             }
             metadata?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (name in index.owners) TestRow("Vehicle", car(name) + if (owner(name) == null) " · choose one" else "") { assigning = true }
             if (isTrip(name)) TripDetails(name)
             else r.duration?.let { InfoRow("Recorded span", it) }
             if ((isTrip(name) && !isPhoneTrip(name)) || isSurvey(name) || isVehicleTest(name) || name.endsWith("-benchmark.csv")) {
@@ -363,8 +395,8 @@ internal fun HistoryScreen(link: AdapterLink, origin: String, garage: Garage,
             TestRow("Driver notes", notes(name).ifBlank { "Add a note" }) { editing = true }
             if (isTrip(name) || "Z-test-Markers" in name) DriveEvents(r.parts.first().file)
             if (isTrip(name)) {
-                if (!isPhoneTrip(name)) FuelReview(r.parts.first().file)
-                if (!isPhoneTrip(name)) TripAnalysis(link, garage, name)
+                if (!isPhoneTrip(name)) FuelReview(r.parts.first().file, owner(name))
+                if (!isPhoneTrip(name)) TripAnalysis(link, owner(name), name)
                 var raw by rememberSaveable { mutableStateOf(false) }
                 TextButton(onClick = { raw = !raw }) { Text(if (raw) "Hide raw CSV" else "Preview raw CSV") }
                 if (raw) {

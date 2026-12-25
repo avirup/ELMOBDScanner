@@ -193,3 +193,33 @@ Normal and Diagnostics-disabled debug APKs built with JDK 21, Gradle 8.9 and And
 - **Engine details:** enter them and compare fuel estimates with full-tank fills.
 - **Polling:** run **Optimize polling** again, because old settings are not carried over.
 - **30H2 checks:** the parked Eon tests, one drive with blocks and a real reconnection are still to be done.
+
+## 30H4 verification
+
+Normal and Diagnostics-disabled debug APKs built with JDK 21, Gradle 8.9 and Android SDK 35 on the `83371cd` baseline plus 30H4. JDK 17 was not available. Temporary JVM and Robolectric fixtures ran the compiled app against simulated cars. No phone, adapter or car was used. No automated suite is retained under decision 015. Lint still fails with the same 10 false-positive errors and 23 warnings.
+
+| Check | Observed in simulation |
+|---|---|
+| T02 | The list opened during a trip, but the choice could not change and the recording kept its vehicle. A pending start and a test use the same lock, which was read in the code but not run. |
+| T07 and T21 mismatch table | Every row gave the stated result, including the same VIN with changed software, a car without a VIN, an incomplete reply, several ECUs and an older protocol. |
+| T21 two vehicles | Switching changed the number, name, engine details, odometer, fuel calibration, saved records, gear ratios, polling settings and trips. App settings and layouts stayed the same. Approvals could not be checked, because approval is not available yet. |
+| T21 requests during a mismatch | After **Decide later**, the same discovery and trip requests as for a car that was never seen. No manufacturer request was sent. Saved polling settings and evidence of the chosen car were neither used nor changed. |
+| T21 speed reading | While a question was open, Home also read `010D`, as described in the [30H4 record](IMPLEMENTATION_PLAN.md#30h4--choose-a-vehicle-on-home). |
+| T21 trip during a mismatch | Saved in full as Unassigned. Giving it to a car later left every byte of the recording unchanged. |
+| T21 while moving | Nothing covered the screen at 30 km/h or during a trip. The Vehicle screen showed the question with its buttons turned off. |
+| T21 nothing entered | A vehicle was picked and used straight away. The first trip or remembered car created its profile. |
+| Older details | The profile kept its ID, number, odometer, engine details, fuel calibration and gear ratios. At first start the notice about old recordings came first and the vehicle question after it. `recordings.db` v1 opened with its rows intact. |
+| Newer vehicle file | All local details stayed. An exported file held none of them. |
+| 200 made-up files | On the build computer, opening the list took about 0.2 s and each search 0.1 to 0.3 s. Comparing one car took a few milliseconds. |
+| T15 | The disabled build remembered a car, warned about a mismatch and, during a trip, reconnected to the same car and refused a different one. |
+| Layout | Checked at 360 and 393 dp, in landscape and with 180% text. |
+| Earlier behaviour | Decoded Eon values and the simulated connection, trip, reconnect and Stop sequences matched those from before 30H4. |
+
+**Still open**
+
+- **First start on the phone:** answer which vehicle your details belong to, then check the number, odometer, fuel log, service records and gear ratios.
+- **The real cars:** connect the Eon with Eon chosen and expect no question. Connect the Nexon with Eon chosen and expect the warning when parked.
+- **The Nexon file is a draft.** With Nexon chosen, the app asks once whether this is your car.
+- **While driving:** confirm that no question appears over the screen until the car stops.
+- **Speed of the list** with many files on the phone. Only two files come with the app so far.
+- **Reconnection** on a real drive, in both builds.

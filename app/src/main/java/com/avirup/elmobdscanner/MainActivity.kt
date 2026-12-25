@@ -65,10 +65,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// "garage" is the car of this trip, null when it is unassigned.
 @Composable
-internal fun TripAnalysis(link: AdapterLink, garage: Garage, name: String) {
-    val factor = garage.factor
-    val engine = garage.engine
+internal fun TripAnalysis(link: AdapterLink, garage: Garage?, name: String) {
+    val factor = garage?.factor
+    val engine = garage?.engine
     var open by remember { mutableStateOf(false) }
     var corrected by remember { mutableStateOf(false) }
     var ve by remember { mutableStateOf("") }
@@ -98,10 +99,9 @@ internal fun TripAnalysis(link: AdapterLink, garage: Garage, name: String) {
         OutlinedTextField(rolling, { rolling = it }, label = { Text("Rolling coefficient") }, enabled = !busy)
         if (engine != null) OutlinedTextField(efficiency, { efficiency = it }, label = { Text("Brake thermal efficiency %") },
             supportingText = { Text("Optional power and torque model. Requires VE.") }, enabled = !busy)
-        val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("dashboard", 0)
-        val saved = gearKey(link, garage)?.let { prefs.getString(it, "") }.orEmpty()
+        val saved = garage?.gears.orEmpty()
         if (parseRatios(saved)?.size == 5) TextButton(enabled = !busy, onClick = { gears = saved }) {
-            Text("Use dashboard ratios for ${garage.name}")
+            Text("Use dashboard ratios for ${garage?.title}")
         }
         OutlinedTextField(gears, { gears = it }, label = { Text("RPM per km/h · gears 1–5") },
             supportingText = { Text("Five comma-separated values, highest first") }, enabled = !busy)

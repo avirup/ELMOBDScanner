@@ -24,7 +24,8 @@ internal class CaptureController(
     private val discovery: DiscoveryController,
     private val preview: LivePreview,
     private val bluetooth: ConnectionController,
-    private val vehicles: VehicleTests
+    private val vehicles: VehicleTests,
+    private val garages: Garages
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val session get() = dispatcher.active
@@ -111,7 +112,7 @@ internal class CaptureController(
         connected = bluetooth.active && preview.ecuResponding,
         targets = discovery.targets,
         guidedReady = diagnostics.cycle?.drive == "",
-        paired = discovery.tuning != null,
+        paired = discovery.tuning?.known == true,
         vehicle = vehicles.vehicle,
         previewBusy = preview.pollBusy,
         storageAvailable = context.filesDir.usableSpace >= RecordingWriter.MIN_FREE_BYTES,
@@ -150,9 +151,9 @@ internal class CaptureController(
                 available, discovery.advertisedPids.toSet(), scanner, discovery.tuning.takeUnless { phoneOnly },
                 discovery.polling, null)
         }
-        val engine = context.engineSpec().takeIf { background && !phoneOnly && config.vehicleTest == null }
-        val fuel = engine?.let { FuelEngine(context.fuelConfig(), it) }
-        val current = RecordingSession(context, config, recordings, ::cancelCapture, bluetooth::radioOff) { bluetooth.status }
+        val car = garages.usable?.takeIf { background && !phoneOnly && config.vehicleTest == null }
+        val fuel = car?.engine?.let { FuelEngine(car.fuel, it) }
+        val current = RecordingSession(context, config, garages.recordingProfile(), recordings, ::cancelCapture, bluetooth::radioOff) { bluetooth.status }
         val lease = if (phoneOnly) null else bluetooth.connection?.acquire(
             if (op.diagnostic) ScannerOwner.DIAGNOSTICS else ScannerOwner.RECORDING
         ) ?: return Admission.Denied(Refusal.LEASE)
