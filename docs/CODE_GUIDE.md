@@ -12,7 +12,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 |---|---|---|---|
 | **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) and [Stop 3](#stop-3-scannersettingskt) done |
 | **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt), [Stop 5](#stop-5-measurementcataloguekt), [Stop 6](#stop-6-monitordatakt) and [Stop 7](#stop-7-responsedecodingkt) done |
-| **3. Connecting to a car** | Finding out what the car supports | `Discovery`, `ConnectionController`, `DiscoveryController`, `AdapterLink` | [Stop 8](#stop-8-discoverykt) done |
+| **3. Connecting to a car** | Finding out what the car supports | `Discovery`, `VehicleMatching`, `ConnectionController`, `DiscoveryController`, `AdapterLink` | Stops [8](#stop-8-discoverykt) and [9](#stop-9-vehiclematchingkt) done |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
 | **5. Recording trips** | Saving safely, even after a crash | `CaptureController`, `CapturePipeline`, `RecordingService` | |
 | **6. Screens** | What you see and tap | `MainActivity`, `Launcher`, `Dashboard`, `History` | |
@@ -1101,6 +1101,8 @@ They run for almost every reply from the car, on whichever thread sent the comma
 
 If the line promises more than it holds, it was cut short, and the answer is `null`.
 
+For example, `06 41 0C 1A F8` promises 6 bytes but only 4 follow. It is refused, even though the four look like a good engine speed.
+
 #### One message, one ECU
 
 `canMessage()` asks these questions in order. One "no" is enough to refuse the reply:
@@ -1149,6 +1151,86 @@ A refused reply costs a fraction of a second, because the app asks again. An acc
 - **`len !in 8..limit`** means "not in this range".
 - **`substring(1, 4)`** takes the characters from position 1 up to, but not including, 4.
 - **`StringBuilder`** is a text you can keep adding to. It is faster than joining texts again and again.
+
+### Stop 9: VehicleMatching.kt
+
+[Open the file](../app/src/main/java/com/avirup/elmobdscanner/VehicleMatching.kt)
+
+**Purpose:** works out **which** car is connected, so the app can recognise it next time.
+
+#### Why it matters
+
+You may plug the adapter into different cars. Settings and earlier results that belong to one car must not be used for another. So the app needs a way to recognise a car.
+
+#### When it runs, and who calls it
+
+`DiscoveryController.scan()` calls `matchVehicle()` after every connection, on the `ELM-discovery` thread. `matchVehicle()` first runs `discover()` from Stop 8 and then asks two more questions:
+
+| Request | Asks for |
+|---|---|
+| `0902` | The VIN, the 17-character number that is unique to each car |
+| `0904` | The calibration ID, the version of the software in the ECU |
+
+It asks them only if exactly one ECU answered during discovery.
+
+The result, a `VehicleMatch`, is used in many places: to choose your vehicle profile, to load saved polling settings, and to check that a vehicle file fits the car.
+
+#### Scrambling the VIN
+
+A VIN is private, and the app only needs to know "is this the same car as last time?" So it saves a **hash**: a scrambled form made by `digest()`.
+
+```
+the VIN  ->  digest()  ->  E92AB386... (64 characters)
+```
+
+- The same VIN always gives the same hash, so cars can be compared.
+- A slightly different VIN gives a completely different hash.
+- It cannot be run backwards to get the VIN.
+
+It is like recognising someone by a fingerprint without knowing their name.
+
+There are two limits. Someone who already has your VIN could scramble it and see that it matches. And the VIN is not hidden everywhere: a fault scan can ask for it openly, so **raw logs and saved reports can contain the readable VIN**. Look through a file before you share it.
+
+#### Not every VIN is believed
+
+The app checks that a VIN has 17 characters, does not use I, O or Q, and has at least three different characters. Real VINs never use those letters, because they look like 1 and 0. The last check refuses blank answers such as all zeros.
+
+#### Two kinds of identity
+
+| Kind | When | What it means |
+|---|---|---|
+| `Vin` | The car gave a believable VIN | It is certainly this car |
+| `Provisional` | No VIN | The app has only a description: ECU address, software version and supported readings |
+
+Another car of the same model can have exactly the same description. That is why a description alone never counts as proof, and the app asks you to confirm.
+
+#### Two keys
+
+The app joins several facts and scrambles them into one key. If any fact changes, the key changes and the saved information no longer matches.
+
+| Key | Needs a VIN? | Used for |
+|---|---|---|
+| `Pairing.key` | Yes | Saved polling settings and past request results |
+| `scopeKey` | No | Confirmations and results from vehicle files |
+
+Both include the adapter, because a setting that works with one adapter may fail with another.
+
+These results come from the real code with a pretend car:
+
+| Situation | Same car? | Same `Pairing.key`? |
+|---|---|---|
+| Same car, same adapter | Yes | Yes |
+| Same car, different adapter | Yes | No |
+| Car does not give its VIN | Cannot be sure | No key |
+| Two ECUs answer | Not identified, and the VIN is not asked for | No key |
+
+#### Kotlin in this file
+
+- **`companion object`** holds functions that belong to the class itself. You call `Pairing.identify(...)` without having a `Pairing` first. Here they are the functions that make one.
+- **`takeIf { test }`** keeps a value if it passes the test, and gives `null` if not.
+- **`chunked(2)`** cuts a text into pieces of 2 characters, one byte each.
+- **`sealed interface`** is a fixed list of possibilities, here `Vin` and `Provisional`. The compiler checks that a `when` covers them all.
+- **`val single = ....distinct().singleOrNull()`** removes duplicates and then gives the only item, or `null` if there are none or several.
 
 ## Glossary
 
@@ -1218,3 +1300,7 @@ A refused reply costs a fraction of a second, because the app asks again. An acc
 | **Set** | A collection in which nothing appears twice | Stop 8 |
 | **Filler, padding** | Extra bytes that only bring a message up to its full size | Stop 8 |
 | **Frame** | One line of a reply, which is one message on the car's network | Stop 8 |
+| **VIN** | Vehicle identification number, 17 characters, unique to each car | Stop 9 |
+| **Calibration ID** | The version of the software in an ECU | Stop 9 |
+| **Hash, digest** | A scrambled form of a text that can be compared but not turned back | Stop 9 |
+| **Provisional** | Recognised by its description only, not by a VIN | Stop 9 |
