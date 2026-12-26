@@ -1480,7 +1480,9 @@ class ScannerApp : Application() {
 }
 ```
 
-Android creates one `ScannerApp` for the whole app, before any screen. Screens come and go, for example when you turn the phone, but `ScannerApp` and its `link` stay. That is why turning the phone does not end your connection or your trip.
+Android creates one `ScannerApp` for the whole app, before any screen. Screens come and go, but `ScannerApp` and its `link` stay. That is why a trip continues when you leave the app or Android rebuilds the screen.
+
+Without a trip, leaving the app disconnects the scanner. `MainActivity` does that on purpose. Turning the phone is not affected, because the app tells Android that it handles this itself and the screen is not rebuilt.
 
 Almost every screen uses it: Home, Dashboard, Live data, Recordings, Vehicle and Diagnostics. The recording service uses it too, so a trip with the screen off has the same connection.
 
