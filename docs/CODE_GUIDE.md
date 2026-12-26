@@ -539,7 +539,7 @@ Measurement("engine.rpm", "010C", "RPM", "rpm", 2, 300, Scale(divisor = 4.0, wor
 | `Scale(divisor = 4.0, word = true)` | The formula: join two bytes, then divide by 4 |
 | `displayName` | A longer name for lists |
 
-There are 34 of these. They come from the public OBD-II standard, so they work in any car that supports them. Readings that belong to one model are in vehicle files instead.
+There are 34 of these. All but one come from the public OBD-II standard, so they work in any car that supports them. The exception is `ATRV`, the battery voltage, which the adapter measures itself. Readings that belong to one model are in vehicle files instead.
 
 #### The formula
 

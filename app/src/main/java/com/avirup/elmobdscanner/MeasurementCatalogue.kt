@@ -7,7 +7,8 @@ package com.avirup.elmobdscanner
  *   Scale         the formula, as numbers
  *   measurements  the list itself, looked up by request, such as "010C"
  *
- * These come from the public OBD-II standard and are the same in every car that supports them.
+ * These come from the public OBD-II standard and are the same in every car that supports them. The
+ * one exception is ATRV, the battery voltage, which the adapter measures by itself.
  * Readings that belong to one model of car are kept in vehicle files, never here. Values the app
  * works out by itself, such as distance, are in Definitions.kt.
  */
