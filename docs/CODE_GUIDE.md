@@ -240,6 +240,19 @@ How long it waits depends on the command:
 | `ATI`, and live preview | 5 seconds |
 | Changing adapter settings | 4 seconds |
 
+#### Does the connection stay open?
+
+Yes, as long as replies arrive in time. One connection normally carries every command of a whole trip.
+
+| What happened | The connection |
+|---|---|
+| Reply in time | Stays open. The timer is cancelled, the slot is emptied and the next command can go |
+| `NO DATA` or `?` in time | Stays open. The adapter did answer |
+| No reply by the deadline | Closed. A late reply could be mistaken for the next command's answer |
+| Link lost | Closed. There is nothing left to talk to |
+
+Closing the connection and returning the lease are different things. `release()` only lets another part of the app have a turn, on the same open connection.
+
 #### Giving it back
 
 Trips and tests may change the adapter's settings. `release()` puts them back first, so whoever borrows it next finds it as expected. If that fails, the connection is closed.
