@@ -94,10 +94,22 @@ internal fun readings(command: String, raw: String): List<Reading> {
     return listOf(Reading(label, if (pid == null) "Adapter" else "Unknown", "", "", error))
 }
 
-// One wire transaction owns the UTC timestamp, latency and raw reply.
-// Every row retains both monotonic times as the join key, including calculated rows.
+/**
+ * The writer for a trip or test file. It is an ordinary text writer that also remembers the last
+ * transaction, so details shared by several rows are written only once.
+ *
+ * One reply can give several rows, such as RPM and speed from a grouped request. The date, the
+ * latency and the raw reply belong to the whole reply, so only its first row has them. Every row
+ * still has both elapsed times, including calculated rows. Rows with the same pair of times came
+ * from the same reply, which is how to match them up again later.
+ */
 internal class SessionCsv(out: Writer) : java.io.FilterWriter(out) {
     private var previous: Transaction? = null
+
+    /**
+     * True if [tx] is a different reply from the one asked about last time. Asking also makes
+     * [tx] the "last one", so a second call with the same transaction gives false.
+     */
     fun first(tx: Transaction): Boolean {
         val old = previous
         previous = tx
@@ -105,16 +117,34 @@ internal class SessionCsv(out: Writer) : java.io.FilterWriter(out) {
     }
 }
 
+/**
+ * One command with everything known about it: when it was sent and answered, the raw reply, and
+ * the readings decoded from it. A ScannerExchange is only what travelled over Bluetooth. This adds
+ * the meaning and the date, and is what the rest of the app shows, checks and saves.
+ *
+ * [startMs] and [endMs] count from when the phone started, like the times in ScannerExchange.
+ * [utc] is the date and time of the reply in UTC, which is the same in every time zone.
+ */
 internal data class Transaction(
     val command: String, val startMs: Long, val endMs: Long,
     val raw: String, val samples: List<Reading>, val utc: Instant = Instant.now()
 ) {
+    /**
+     * Writes one row for each reading. [stage] says which part of the trip or test this was, such
+     * as "live". [flush] pushes the text to the file straight away. When several transactions are
+     * written together, the caller passes false and flushes once at the end.
+     */
     @JvmOverloads fun appendTo(writer: Writer, stage: String, flush: Boolean = true) {
         for ((index,sample) in samples.withIndex()) {
+            // In a trip file, "first" means the first row of the reply, even if a group was split
+            // into several transactions. Other writers get the date and latency on every row.
             val first = if (writer is SessionCsv) writer.first(this) else index == 0
             val fields = listOf(if (first || writer !is SessionCsv) utc else "", startMs, endMs,
                 if (first || writer !is SessionCsv) endMs - startMs else "", command, sample.source,
                 sample.signal, sample.value, sample.unit, sample.quality, if (first) raw else "", stage)
+            // CSV puts a comma between columns. Quotes around each value keep commas and line breaks
+            // inside it from being mistaken for a new column or row. A quote inside a value is
+            // written twice, which is how CSV marks one that belongs to the text.
             writer.write(fields.joinToString(",", postfix = "\r\n") {
                 "\"" + it.toString().replace("\"", "\"\"") + "\""
             })
@@ -123,9 +153,16 @@ internal data class Transaction(
     }
 
     companion object {
+        // The first line of the file: the column names, in the same order as "fields" above.
         const val HEADER = "response_utc,request_elapsed_ms,response_elapsed_ms,latency_ms,command,source,signal,value,unit,quality,raw_reply,stage\r\n"
     }
 }
 
-// Legacy rows always have UTC. A continuation begins with an empty quoted field.
+/**
+ * True if this line of a trip file is the start of a row. A raw reply can contain line breaks, so
+ * one row may cover several lines, and code reading the file must skip the extra ones.
+ *
+ * A row starts with a year such as "2026, or with an empty date if it continues the reply above.
+ * In files from older versions every row has a date.
+ */
 internal fun String.hasSamplePrefix() = startsWith("\"20") || startsWith("\"\",\"")

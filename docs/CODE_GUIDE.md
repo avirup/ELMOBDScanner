@@ -11,7 +11,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 | Part | What it covers | Main files | Progress |
 |---|---|---|---|
 | **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) and [Stop 3](#stop-3-scannersettingskt) done |
-| **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt) half done |
+| **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt) done |
 | **3. Connecting to a car** | Finding out what the car supports | `ConnectionController`, `DiscoveryController`, `AdapterLink` | |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
 | **5. Recording trips** | Saving safely, even after a crash | `CaptureController`, `CapturePipeline`, `RecordingService` | |
@@ -444,6 +444,61 @@ The rule is the same each time: if the app cannot be sure, it says so instead of
 - **`val quality: String = "valid"`** has a default. If you leave it out when creating a `Reading`, it is "valid".
 - **`Regex("...")`** is a pattern for matching text.
 
+#### Part 2: from a reading to a row in your trip file
+
+A trip is saved as a CSV file: plain text, one row per reading, with commas between the columns. Excel, Python and MATLAB can all open it.
+
+#### Transaction
+
+A `ScannerExchange` from Stop 1 is only what travelled over Bluetooth. A `Transaction` adds the meaning:
+
+| | `ScannerExchange` | `Transaction` |
+|---|---|---|
+| Command, times and raw reply | Yes | Yes |
+| Decoded readings | No | Yes, a list of `Reading` |
+| Date and time | No | Yes, in UTC |
+
+It is also what the rest of the app passes around, for the screen as well as the file.
+
+#### What the file looks like
+
+Suppose the app asks for engine speed and speed together (`010C0D`), then for coolant temperature, and the car does not answer the last one. These rows come from running the real code, shortened to fit:
+
+| response_utc | request | response | latency | command | signal | value | quality | raw_reply |
+|---|---|---|---|---|---|---|---|---|
+| 08:30:00.250 | 51200 | 51320 | 120 | 010C | RPM | 1726 | valid | 7E806410C1AF80D28 |
+| *empty* | 51200 | 51320 | *empty* | 010D | Speed | 40 | valid | *empty* |
+| 08:30:00.340 | 51330 | 51410 | 80 | 0105 | Coolant | *empty* | NO DATA | NO DATA |
+
+The real file also has columns for the source, unit and stage.
+
+- **One reply can fill several rows.** RPM and speed came back together, so they share the same request and response times.
+- **Shared details are written once.** The date, latency and raw reply are only on the first row of each reply. Over a long trip this keeps the file much smaller.
+- **A missing answer still gets a row.** Later you can see that the app asked and got nothing.
+
+If you open a trip in Python or a spreadsheet, an empty date means "same as the row above". Rows with the same two times came from one reply, so count them as one when working out how fast replies arrive.
+
+#### Who decides which row is the first
+
+`SessionCsv` does. It is an ordinary text writer with one extra ability: it remembers the last transaction. For each row it is asked "is this a new reply?" If the times and date match the last one, the answer is no, and the shared details are left out.
+
+#### Two details of the CSV format
+
+- **Every value is in quotes.** A raw reply can contain line breaks. Without quotes, each break would look like a new row.
+- **Reading the file back** needs care for the same reason. `hasSamplePrefix()` checks whether a line really starts a row or is the rest of a raw reply.
+
+#### Flushing
+
+Text for a file first collects in memory, because many tiny writes are slow. `flush()` pushes it out to the file. A trip flushes after each reply, so if the app is killed, very little is lost.
+
+#### Kotlin in part 2
+
+- **`is`** asks what type something is. `writer is SessionCsv` is true when the writer is a trip file.
+- **`for ((index, sample) in samples.withIndex())`** goes through a list and also counts: 0, 1, 2 and so on.
+- **`joinToString(",")`** joins a list into one text with a comma between the items.
+- **`const val`** is a fixed value that is known before the app even runs, such as the header line.
+- **`fun String.hasSamplePrefix()`** is an *extension function*. It adds a new function to a type that already exists, so you can write `line.hasSamplePrefix()` as if it came with Kotlin.
+
 ## Glossary
 
 | Word | Meaning | First seen |
@@ -486,3 +541,8 @@ The rule is the same each time: if the app cannot be sure, it says so instead of
 | **Raw reply** | The text exactly as the adapter sent it | Stop 4 |
 | **Decode** | Turn raw bytes into a value with a meaning | Stop 4 |
 | **Regex** | A pattern that describes what some text should look like | Stop 4 |
+| **CSV** | A text file of rows, with commas between the columns | Stop 4 |
+| **UTC** | The world's standard time, the same in every time zone | Stop 4 |
+| **Transaction** | One command with its times, raw reply and decoded readings | Stop 4 |
+| **Flush** | Push text that is waiting in memory out to the file | Stop 4 |
+| **Extension function** | A function added to a type that already exists | Stop 4 |
