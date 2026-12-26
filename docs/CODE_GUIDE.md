@@ -1,6 +1,6 @@
 # Code guide
 
-A manual for reading the ELMOBDScanner code, written one stop at a time. Each stop explains one file or a small group: what it is for, how it works and why it is built that way. The same files get detailed comments as we reach them. It assumes no knowledge of Kotlin or threads, and explains both as they come up.
+A manual for reading the ELMOBDScanner code, written one stop at a time. Each stop explains one file or a small group: what it is for, how it works and why it is built that way. The source files from stops 1 to 9 also have detailed comments. From stop 10 on, the explanations are only in this guide. It assumes no knowledge of Kotlin or threads, and explains both as they come up.
 
 New stops are added at the end of [The stops](#the-stops), and new words to the [glossary](#glossary). For what the app does and why, see the [project overview](PROJECT_OVERVIEW.md) and [technical decisions](TECHNICAL_DECISIONS.md).
 
@@ -12,7 +12,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 |---|---|---|---|
 | **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) and [Stop 3](#stop-3-scannersettingskt) done |
 | **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt), [Stop 5](#stop-5-measurementcataloguekt), [Stop 6](#stop-6-monitordatakt) and [Stop 7](#stop-7-responsedecodingkt) done |
-| **3. Connecting to a car** | Finding out what the car supports | `Discovery`, `VehicleMatching`, `ConnectionController`, `DiscoveryController`, `AdapterLink` | Stops [8](#stop-8-discoverykt) and [9](#stop-9-vehiclematchingkt) done |
+| **3. Connecting to a car** | Finding out what the car supports | `Discovery`, `VehicleMatching`, `ConnectionController`, `DiscoveryController`, `AdapterLink` | Stops [8](#stop-8-discoverykt), [9](#stop-9-vehiclematchingkt) and [10](#stop-10-connectioncontrollerkt) done |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
 | **5. Recording trips** | Saving safely, even after a crash | `CaptureController`, `CapturePipeline`, `RecordingService` | |
 | **6. Screens** | What you see and tap | `MainActivity`, `Launcher`, `Dashboard`, `History` | |
@@ -1204,6 +1204,8 @@ The app checks that a VIN has 17 characters, does not use I, O or Q, and has at 
 
 Another car of the same model can have exactly the same description. That is why a description alone never counts as proof, and the app asks you to confirm.
 
+So if two such cars give no VIN and match in everything else, the app cannot tell them apart. It must not guess. Only you know which one you are sitting in.
+
 #### Two keys
 
 The app joins several facts and scrambles them into one key. If any fact changes, the key changes and the saved information no longer matches.
@@ -1231,6 +1233,140 @@ These results come from the real code with a pretend car:
 - **`chunked(2)`** cuts a text into pieces of 2 characters, one byte each.
 - **`sealed interface`** is a fixed list of possibilities, here `Vin` and `Provisional`. The compiler checks that a `when` covers them all.
 - **`val single = ....distinct().singleOrNull()`** removes duplicates and then gives the only item, or `null` if there are none or several.
+
+### Stop 10: ConnectionController.kt
+
+[Open the file](../app/src/main/java/com/avirup/elmobdscanner/ConnectionController.kt)
+
+**Purpose:** looks after the connection as a whole. It knows which adapter you chose, starts and ends connections, tells the screens what is happening, and reconnects during a trip.
+
+#### How it differs from ScannerConnection
+
+| | `ScannerConnection` (Stop 2) | `ConnectionController` |
+|---|---|---|
+| Job | One phone call to the adapter | The person who decides when to call, and calls again if the line drops |
+| How many | A new one for each attempt | One, for as long as the app runs |
+| After a failure | Closed for good | Still there, ready for the next attempt |
+
+#### When it runs, and who calls it
+
+`AdapterLink` creates it when the app starts. After that:
+
+| Function | Runs when | Called by |
+|---|---|---|
+| `refresh()` | You open or return to the app, answer the permission question, or Bluetooth goes on or off | `MainActivity` |
+| `select()` | You choose an adapter from the list | `Launcher` |
+| `connect()` | You tap **Connect** or **Reconnect** | `Launcher` |
+| | You open Dashboard or Live data with automatic trip start on | `LivePreview` |
+| | A trip loses its connection | `recover()`, in this file |
+| `disconnect()` | You tap **Disconnect** or **Cancel** | `Launcher` |
+| | You leave the app and no trip is being recorded | `MainActivity` |
+| | The adapter stops answering live readings | `LivePreview` |
+| `recover()` | The connection drops during a trip | `CaptureExecution` |
+
+The screens do not call this file directly. They go through `AdapterLink`, a later stop.
+
+#### Before connecting: refresh()
+
+It checks these in order and sets the status text you see:
+
+1. Is the app allowed to use Bluetooth? "Allow Nearby devices to list paired adapters."
+2. Does the phone have Bluetooth? "Bluetooth unavailable on this phone."
+3. Is it on? "Turn on Bluetooth in Settings."
+4. Is anything paired? "Pair the scanner in Bluetooth settings first."
+5. Was an adapter chosen earlier? If not, "Choose the scanner paired with this phone."
+
+The app remembers the adapter you chose, so you normally choose only once.
+
+#### What happens when you tap Connect
+
+```
+connect()
+  is an adapter chosen, and not connected yet?       if not, stop here
+  create a ScannerConnection
+  status: "Connecting via Bluetooth Classic…"
+  link.open(...)                                     continues on its own threads
+
+    connected    "Connected · Waiting for ATI…"
+    identified   show the adapter's name, then discovery.scan()   Stops 8 and 9
+    failed       linkFailed(reason)
+```
+
+`open()` receives three functions: `connected`, `identified` and `failed`. They are callbacks, as in Stop 2: "call this when it happens". `connect()` itself finishes at once, so the screen never freezes.
+
+#### Ignoring old news
+
+```kotlin
+fun current(action: () -> Unit) {
+    main.post { if (connection === link) action() }
+}
+```
+
+This small function solves two problems.
+
+- **`main.post { ... }`** hands work to the **main thread**, the one that draws the screen. The callbacks arrive on other threads, and the values that the screen shows should be changed in one place.
+- **`connection === link`** asks "is this still the connection we are using?" Suppose you tap Connect, then Cancel, then Connect again. A late "failed" from the first attempt must not end the second one. It no longer matches, so it is ignored.
+
+You will see the same check in many files.
+
+#### When the connection drops
+
+`linkFailed()` treats two situations differently:
+
+| Situation | What happens |
+|---|---|
+| No trip | Disconnect and show the reason. You can tap Reconnect |
+| A trip is being recorded | Close only the connection. The trip stays open while the app tries to reconnect |
+
+#### Reconnecting during a trip: recover()
+
+Bluetooth can drop for a few seconds, and that should not end your trip. The app makes up to four attempts and waits a little longer before each:
+
+| Attempt | Waits first |
+|---|---|
+| 1 | 1 second |
+| 2 | 3 seconds |
+| 3 | 6 seconds |
+| 4 | 10 seconds |
+
+It gives up after 60 seconds in total. The waits get longer because a connection that did not return after 1 second probably needs more time.
+
+Each attempt is a complete new connection, with discovery and identification. **It must be the same car with the same adapter**, otherwise two cars could end up in one trip file. `CaptureExecution` compares the `Pairing.key` from Stop 9.
+
+| Result | What happens to the trip |
+|---|---|
+| Same car, same adapter | It continues in the same file, with a gap marked |
+| No connection within the limit | It is saved as a partial recording |
+| A different car or adapter | It is saved as a partial recording |
+| The car gives no VIN | No attempt is made, because the app could not prove it is the same car. A partial recording is saved |
+| Reconnecting is switched off in Settings | A partial recording is saved |
+
+The project notes say that reconnecting still has to be checked on a real drive.
+
+#### Two threads working together
+
+`recover()` runs on the recording thread, `ELM-capture`, but the connection is managed on the main thread. They work together through a `CompletableFuture`, the promise from Stop 2:
+
+```
+Recording thread                       Main thread
+  creates a promise
+  asks for a new connection   ----->   connect(), then discovery
+  waits, checking every 0.1 s
+                              <-----   discoveryFinished() fulfils the promise
+  goes on recording
+```
+
+Waiting is fine on the recording thread. If the main thread waited like that, the app would freeze.
+
+It checks every tenth of a second, instead of waiting in one go, so that it notices quickly when you tap Stop.
+
+#### Kotlin in this file
+
+- **`var status by mutableStateOf("Disconnected")`** is a value that the screen watches. When it changes, the parts of the screen that show it are drawn again. Nobody has to call "refresh the screen".
+- **`private set`** means everyone may read the value, but only this class may change it.
+- **`by lazy(...)`** creates something at the moment it is first needed.
+- **`===`** asks "is this the very same object?" while `==` asks "are these equal?"
+- **`main.postDelayed({ ... }, delay)`** runs something on the main thread later, without waiting for it.
 
 ## Glossary
 
@@ -1304,3 +1440,5 @@ These results come from the real code with a pretend car:
 | **Calibration ID** | The version of the software in an ECU | Stop 9 |
 | **Hash, digest** | A scrambled form of a text that can be compared but not turned back | Stop 9 |
 | **Provisional** | Recognised by its description only, not by a VIN | Stop 9 |
+| **Observable state** | A value that the screen watches and redraws itself for | Stop 10 |
+| **Partial recording** | A trip that was saved but ended early or has a part missing | Stop 10 |
