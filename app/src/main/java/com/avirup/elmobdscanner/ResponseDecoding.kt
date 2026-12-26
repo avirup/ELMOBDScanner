@@ -142,6 +142,14 @@ private fun describe(command: String, body: String): String? {
     return "Hex $data"
 }
 
+/**
+ * Decodes the reply to a diagnostic question: fault codes, freeze frame, VIN, or a question for the
+ * adapter itself. [protocol] is the adapter's number for how this car's computers talk. 1 to 5 are
+ * older types and 6 to 9 are CAN. The same question gets a different layout of reply on each.
+ *
+ * Like readings(), this always returns something. If nothing could be decoded, it is one reading
+ * marked "Unavailable or incomplete".
+ */
 @JvmOverloads internal fun diagnosticReadings(command: String, raw: String, protocol: String? = null): List<Reading> {
     val label = when (command) {
         "03" -> "Stored DTCs"
@@ -159,17 +167,26 @@ private fun describe(command: String, body: String): String? {
             else -> "Adapter $command"
         }
     }
+    // The adapter answers in plain text, so there is nothing to decode. Only remove empty lines and
+    // the command itself, which some adapters repeat back.
     if (command.startsWith("AT")) {
         val value = raw.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.equals(command,true) }.joinToString()
         if (value.isNotBlank() && value !in listOf("?", "ERROR", "NO DATA"))
             return listOf(Reading(label, "Adapter", value, ""))
     } else {
+        // How a successful answer begins: the command with 40 (64 as an ordinary number) added to its
+        // first byte. So 03 is answered with 43, and 0902 with 4902.
         val positive = hex(command.take(2).toInt(16) + 64) + command.drop(2)
+        // Fault codes from an older car. If the layout does not fit and the car is known to be old, stop
+        // here, because the CAN decoder below could misread the bytes. If the protocol is not known,
+        // carry on and try it.
         if (command in setOf("03","07","0A") && protocol !in setOf("6","7","8","9")) {
             legacyCodes(raw,positive,label)?.let { return it }
             if (protocol in setOf("1","2","3","4","5"))
                 return listOf(Reading(label,"Unknown","","","Unavailable or incomplete"))
         }
+        // Other questions on an older car. Long answers arrive as numbered messages, joined here. This
+        // is null for CAN, and then payloads() does the work instead.
         val older = protocol?.let { serialMessages(it,raw) }?.groupBy({ it.first },{ it.second })?.flatMap { (source,bodies) ->
             val joined = if (command.startsWith("09")) joinNumbered(bodies,positive) else null
             (joined?.let { listOf(positive + "01" + it) } ?: bodies).map { source to it }
@@ -182,27 +199,50 @@ private fun describe(command: String, body: String): String? {
     return listOf(Reading(label, "Unknown", "", "", "Unavailable or incomplete"))
 }
 
+// For tests that measure single readings: the same, but only the main reading for each PID.
 internal fun labDecode(cmd: String, raw: String, expected: String?) = decodeCan(cmd,raw,expected,false)
 
+/**
+ * Decodes a reply on a CAN car, where one request may ask for several readings at once. Live preview
+ * and trips use it once the app has identified the car's engine ECU.
+ *
+ * 010C0D asks for PIDs 0C and 0D together. The reply 41 0C 1A F8 0D 28 holds both answers with no
+ * marker between them, so the size of each value has to come from the catalogue.
+ *
+ * It is all or nothing. If any part is missing, out of order or unexpected, every reading in the
+ * group is refused and the reason is kept. After one wrong step the rest of the bytes would be read
+ * in the wrong places, giving believable but false values.
+ *
+ * - [expected]: the only ECU allowed to answer, or null for any.
+ * - [extras]: also include second values, such as readiness from 0101.
+ */
 internal fun decodeCan(cmd: String, raw: String, expected: String?, extras: Boolean): List<Reading> {
     if (cmd.startsWith("AT")) return diagnosticReadings(cmd,raw)
     fun bad(reason: String) = listOf(Reading(cmd,"Unknown","","",reason))
     val error = raw.trim().uppercase()
     if (error in listOf("NO DATA","?","STOPPED","CAN ERROR","BUS ERROR","ERROR","UNABLE TO CONNECT"))
         return bad(error)
+    // Must be one complete message from one ECU. labMessage() in Discovery.kt checks this, and joins
+    // the pieces of a long reply. It gives the ECU's address and the bytes.
     val (id,body) = labMessage(raw) ?: return bad("Malformed or multiple replies")
     if (expected != null && expected != id) return bad("Wrong ECU")
+    // 7F means the ECU understood the question but refuses to answer it.
     if (body.startsWith("7F")) return bad("Negative reply")
     if (cmd == "0904") return diagnosticReadings(cmd,raw)
+    // 0100 asks which PIDs the car supports. The answer is 32 yes/no bits, kept as they are.
     if (cmd == "0100") return if (body.startsWith("4100") && body.length == 12)
         listOf(Reading("PID support",id,body.drop(4),"")) else bad("Invalid bitmap")
     if (!cmd.startsWith("01") || !body.startsWith("41")) return bad("Unexpected service")
+    // The PIDs we asked for, in order. A single extra digit at the end, as in 010C1, only tells the
+    // adapter to expect one reply, so it is dropped.
     val pids = cmd.drop(2).take((cmd.length-2)/2*2).chunked(2)
+    // What is still to be decoded. Each turn of the loop takes one PID and its value off the front.
     var rest = body.drop(2)
     val decoded = mutableListOf<Reading>()
     for (pid in pids) {
         val width = measurements["01$pid"]?.bytes ?: return bad("Unsupported PID")
         if (!rest.startsWith(pid) || rest.length < 2+width*2) return bad("Incomplete or reordered PIDs")
+        // Cut out this one answer and let readings() decode it, as if it had been asked for alone.
         val fields = readings("01$pid","41"+rest.take(2+width*2))
         val item = fields.firstOrNull()
         if (item?.quality != "valid") return bad("Unsupported PID")
@@ -210,17 +250,29 @@ internal fun decodeCan(cmd: String, raw: String, expected: String?, extras: Bool
         if (extras) decoded.addAll(fields.drop(1).map { it.copy(source=id) })
         rest = rest.drop(2+width*2)
     }
+    // Nothing may be left over.
     return if (rest.isEmpty() && decoded.isNotEmpty()) decoded else bad("Unexpected payload")
 }
 
-// Pre-CAN OBD uses three two-byte slots, with trailing 0000 padding, no count.
-// Headers on: ISO 9141/J1850 VPW, J1850 PWM or ISO 14230 length + tester.
-// ELM may strip the checksum. Never interpret a short counted CAN body as slots.
+/**
+ * Decodes fault codes from cars older than CAN. Gives null if any line does not fit the layout.
+ *
+ * These cars do not send a count. Every line has room for exactly three codes, and unused places
+ * hold zeros. More than three codes means more lines:
+ *
+ *     43 03 01 04 20 00 00              P0301, P0420 and one empty place
+ *     48 6B 10 43 03 01 04 20 00 00 xx  the same, with a header in front and a checksum behind
+ *
+ * In the header, the third byte (10) is the ECU that answered. The adapter may leave out the
+ * checksum. It is not checked here. The strict lengths matter: a short CAN reply starts with a
+ * count, and reading that count as part of a code would invent faults.
+ */
 private fun legacyCodes(raw: String, service: String, label: String): List<Reading>? {
     val lines = raw.lines().map { it.uppercase().filterNot(Char::isWhitespace) }.filter(String::isNotEmpty)
     val codes = linkedMapOf<String,MutableList<String>>()
     for (line in lines) {
         if (!line.matches(Regex("[0-9A-F]+"))) return null
+        // Where the reply starts: at once, or after a 3 byte header of a kind we know.
         val offset = when {
             line.length == 14 -> 0
             line.length in listOf(20,22) && line.take(4) in setOf("486B","416B","87F1") -> 6
@@ -229,6 +281,7 @@ private fun legacyCodes(raw: String, service: String, label: String): List<Readi
         if (!line.startsWith(service,offset)) return null
         val source = if (offset == 0) "Unknown" else line.substring(4,6)
         val slots = line.substring(offset+2,offset+14).chunked(4).dropLastWhile { it=="0000" }
+        // Empty places only belong at the end. One in the middle means the line is damaged.
         if ("0000" in slots || "FFFF" in slots) return null
         codes.getOrPut(source) { mutableListOf() }.addAll(slots.map(::dtc))
     }

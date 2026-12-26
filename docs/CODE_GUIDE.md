@@ -11,7 +11,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 | Part | What it covers | Main files | Progress |
 |---|---|---|---|
 | **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) and [Stop 3](#stop-3-scannersettingskt) done |
-| **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt), [Stop 5](#stop-5-measurementcataloguekt) and [Stop 6](#stop-6-monitordatakt) done, [Stop 7](#stop-7-responsedecodingkt) half done |
+| **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt), [Stop 5](#stop-5-measurementcataloguekt), [Stop 6](#stop-6-monitordatakt) and [Stop 7](#stop-7-responsedecodingkt) done |
 | **3. Connecting to a car** | Finding out what the car supports | `ConnectionController`, `DiscoveryController`, `AdapterLink` | |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
 | **5. Recording trips** | Saving safely, even after a crash | `CaptureController`, `CapturePipeline`, `RecordingService` | |
@@ -852,6 +852,8 @@ So `4035` is C0035, and `C123` is U0123.
 
 There are three lists of codes: stored (`03`), pending (`07`, seen once and not confirmed yet) and permanent (`0A`, which a scanner cannot clear).
 
+Another example is `7E8 06 43 02 04 20 41 23`. `02` means two codes. `0420` is **P0420**, the catalytic converter, and `4123` is **C0123**, because a first digit of 4 becomes C0.
+
 #### Replies too long for one line
 
 One message in the car's network holds at most 8 bytes. Three fault codes need more, so the ECU sends pieces:
@@ -898,6 +900,73 @@ These results come from the real code:
 - **`%`** gives a remainder. `(sequence + 1) % 16` counts up to 15 and then starts at 0 again.
 - **`"PCBU"[n]`** picks one letter out of a text, counting from 0.
 - **`String?`** as a result type means the function may answer `null`, here for "this makes no sense".
+
+#### Part 2: grouped replies and older cars
+
+#### When it runs, and who calls it
+
+| Function | Runs when | Called by |
+|---|---|---|
+| `decodeCan()` | Live preview and trips, several times a second, and some tests | `LivePreview`, `CapturePipeline`, `VehicleTestRunner` |
+| `diagnosticReadings()` | A fault scan | `CapturePipeline` |
+| `legacyCodes()` | A fault scan on an older car | `diagnosticReadings()` |
+
+Live preview and trips use `decodeCan()` once the app has identified the car's engine ECU on a CAN network. Otherwise they ask for one reading at a time and use `readings()` from Stop 4.
+
+#### Why ask for several readings at once
+
+Each request takes time, whether it asks for one reading or three. On the Eon, asking for RPM, speed and pressure together gave 14.8 readings a second. Asking one at a time gave 5.9.
+
+#### Taking the group apart
+
+You did this by hand in Stop 4. The code works the same way. For `010C0D` and the reply `41 0C 1A F8 0D 28`:
+
+| Step | `rest`, what is left | What happens |
+|---|---|---|
+| Start | `0C 1A F8 0D 28` | `41` has been checked and removed |
+| PID `0C` | `0D 28` | It starts with `0C`, as expected. The catalogue says 2 bytes, so take `1A F8` = 1726 rpm |
+| PID `0D` | *empty* | It starts with `0D`. 1 byte, so take `28` = 40 km/h |
+| End | *empty* | Nothing left over, so the reply is accepted |
+
+Each piece goes to `readings()`, as if it had been asked for alone. The formulas exist in only one place.
+
+#### All or nothing
+
+These results come from the real code:
+
+| Reply to `010C0D` | Result |
+|---|---|
+| `7E8 06 41 0C 1A F8 0D 28` | 1726 rpm and 40 km/h |
+| `7E8 04 41 0C 1A F8` (speed missing) | Refused: "Incomplete or reordered PIDs" |
+| `7E8 06 41 0D 28 0C 1A F8` (wrong order) | Refused: "Incomplete or reordered PIDs" |
+| `7E9 06 41 0C 1A F8 0D 28` | Refused: "Wrong ECU" |
+| The same reply from two ECUs | Refused: "Malformed or multiple replies" |
+
+In the second row the RPM looks fine, so why refuse it? Something went wrong with that reply, and the app cannot tell what. One wrong step would make it read later bytes in the wrong place, and the values could look believable. The app will ask again in a fraction of a second, so a lost reading costs little. A wrong one could mislead you.
+
+#### When the car says no
+
+A reply that starts with `7F` is a refusal: the ECU understood the question but will not answer it. That is different from `NO DATA`, where nobody answered.
+
+#### Fault codes from older cars
+
+Cars from before CAN lay out fault codes differently. There is no count. Every line has exactly three places, and empty ones hold zeros:
+
+```
+43 03 01 04 20 00 00      P0301, P0420, and one empty place
+```
+
+A CAN reply starts with a count instead. If one were read with the other's rules, the count would become part of a code and the app would report faults that do not exist. So the code checks which protocol the car uses, and the exact length of each line.
+
+#### Kotlin in part 2
+
+- **`var rest`** changes each time round the loop, so it must be a `var`.
+- **`?: return bad(...)`** leaves the function straight away if a value is missing. The rest of the code can then rely on having it.
+- **A function inside a function**, like `bad()`, saves repeating the same code. Only the outer function can use it.
+- **`dropLastWhile { it == "0000" }`** removes items from the end of a list for as long as they match.
+- **`getOrPut(source) { ... }`** looks something up in a map, and adds it first if it is not there.
+
+That completes part 2 of the route. You have followed a reading from the adapter's text all the way to a value with a name and unit.
 
 ## Glossary
 
@@ -959,3 +1028,6 @@ These results come from the real code:
 | **VIN** | The car's unique 17 character identity number | Stop 7 |
 | **Freeze frame** | Readings the car saved at the moment a fault appeared | Stop 7 |
 | **Payload** | The useful part of a message, without the address and length | Stop 7 |
+| **Negative reply** | A reply starting with `7F`. The ECU understood but refuses | Stop 7 |
+| **Checksum** | An extra byte calculated from the others, used to spot damage | Stop 7 |
+| **Header** | The bytes in front of a message that say who sent it | Stop 7 |
