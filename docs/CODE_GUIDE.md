@@ -944,6 +944,33 @@ These results come from the real code:
 
 In the second row the RPM looks fine, so why refuse it? Something went wrong with that reply, and the app cannot tell what. One wrong step would make it read later bytes in the wrong place, and the values could look believable. The app will ask again in a fraction of a second, so a lost reading costs little. A wrong one could mislead you.
 
+#### What happens when several ECUs answer
+
+A standard request is sent to every ECU at once, like asking a question to a whole room. Any ECU that knows the answer may reply. Often only the engine ECU does, but an automatic gearbox may also know the car's speed.
+
+The app asks the adapter to show who sent each reply, so two answers look like this:
+
+```
+7E8 04 41 0C 1A F8      the engine ECU says 1726 rpm
+7E9 04 41 0C 1B 00      another ECU says 1728 rpm
+```
+
+What happens next depends on where the reading is used:
+
+| Where | What the app does |
+|---|---|
+| Decoding one reading | Keeps both, each with its ECU's address |
+| Trip file | Saves both, as two rows with different sources |
+| Dashboard and Live data | Shows a dash, with "Ambiguous" in Live data. The app does not guess which one you want |
+| Trip analysis | Uses only the ECU that first gave RPM or speed |
+| Fault scan | Keeps every ECU's codes separately. Several answers are normal here |
+| Grouped requests and saved polling settings | Switched off if discovery finds more than one ECU, so the app asks for one reading at a time |
+| Two answers with no address | Uses neither, because it cannot tell them apart |
+
+The dash on the dashboard is a known limit, listed as [B8](BUGS_AND_REFACTORS.md#smaller-bugs). Choosing which ECU to use is planned for Alpha 32.
+
+Fault scans are the opposite case: you want every answer. If the engine ECU reports 0 codes and another reports P0420, both facts matter, and mixing them up would hide which part has the fault.
+
 #### When the car says no
 
 A reply that starts with `7F` is a refusal: the ECU understood the question but will not answer it. That is different from `NO DATA`, where nobody answered.
