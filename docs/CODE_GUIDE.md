@@ -11,7 +11,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 | Part | What it covers | Main files | Progress |
 |---|---|---|---|
 | **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) and [Stop 3](#stop-3-scannersettingskt) done |
-| **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt), [Stop 5](#stop-5-measurementcataloguekt) and [Stop 6](#stop-6-monitordatakt) done |
+| **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt), [Stop 5](#stop-5-measurementcataloguekt) and [Stop 6](#stop-6-monitordatakt) done, [Stop 7](#stop-7-responsedecodingkt) half done |
 | **3. Connecting to a car** | Finding out what the car supports | `ConnectionController`, `DiscoveryController`, `AdapterLink` | |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
 | **5. Recording trips** | Saving safely, even after a crash | `CaptureController`, `CapturePipeline`, `RecordingService` | |
@@ -799,6 +799,106 @@ The "plus 1" is there because computers count from 0 and people count from 1.
 - **`"B${...}"`** puts a worked-out value inside a text.
 - **`/` and `%`** between whole numbers give the result without the remainder, and the remainder alone.
 
+### Stop 7: ResponseDecoding.kt
+
+[Open the file](../app/src/main/java/com/avirup/elmobdscanner/ResponseDecoding.kt)
+
+**Purpose:** decodes the replies that `readings()` cannot handle by itself: fault codes, the VIN, long replies and grouped readings. This stop has two parts.
+
+#### Part 1: fault codes and long replies
+
+#### When it runs, and who calls it
+
+You start a fault scan, or a before or after scan, on the Diagnostics screen. It runs on that test's worker thread:
+
+```
+You start a fault scan
+  snapshot()               asks for 03, 07, 0A and more    Diagnostics.kt
+  request()                sends each one                  CapturePipeline.kt
+  diagnosticReadings()     decodes the reply               ResponseDecoding.kt
+    payloads()             joins long replies
+    describe()             puts the bytes into words
+      dtc()                makes each fault code
+```
+
+Live preview and ordinary trips do not ask for fault codes.
+
+#### From bytes to P0301
+
+The app sends `03`, "which fault codes are stored?" The car answers:
+
+```
+7E8 04 43 01 03 01
+```
+
+| Bytes | Meaning |
+|---|---|
+| `7E8` | The engine ECU |
+| `04` | 4 bytes follow |
+| `43` | Answer to `03` |
+| `01` | One code |
+| `03 01` | The code |
+
+`dtc()` turns `0301` into **P0301**, a misfire in cylinder 1. The last three digits stay the same. The first digit becomes a letter and a number:
+
+| First digit | Becomes | Part of the car |
+|---|---|---|
+| 0 to 3 | P0 to P3 | Powertrain: engine and gearbox |
+| 4 to 7 | C0 to C3 | Chassis: brakes, steering |
+| 8 to B | B0 to B3 | Body: airbags, doors |
+| C to F | U0 to U3 | The network between the computers |
+
+So `4035` is C0035, and `C123` is U0123.
+
+There are three lists of codes: stored (`03`), pending (`07`, seen once and not confirmed yet) and permanent (`0A`, which a scanner cannot clear).
+
+#### Replies too long for one line
+
+One message in the car's network holds at most 8 bytes. Three fault codes need more, so the ECU sends pieces:
+
+```
+7E8 10 08 43 03 03 01 04 20
+7E8 21 01 71 00 00 00 00 00
+```
+
+The digit after the address says what kind of piece it is:
+
+| First digit | Meaning |
+|---|---|
+| 0 | The whole reply fits on this line |
+| 1 | The first piece. The next three digits (`008`) give the full length: 8 bytes |
+| 2 | A later piece. The next digit is its number |
+
+`payloads()` puts them together like pages of a letter:
+
+1. The first line gives `43 03 03 01 04 20`, which is 6 bytes of 8.
+2. The second line is piece 1, as expected. Its bytes are added.
+3. Now there are more than 8 bytes. The extra zeros are filler and are cut off.
+4. The result is `43 03 0301 0420 0171`: three codes, **P0301, P0420, P0171**.
+
+A VIN has 17 letters, so it always arrives this way.
+
+#### "No codes" and "no answer" are different
+
+These results come from the real code:
+
+| Reply to `03` | The app says |
+|---|---|
+| `7E8 02 43 00` | 0 codes |
+| `NO DATA` | Unavailable or incomplete |
+| Only the first piece of a long reply | Unavailable or incomplete |
+| Pieces in the wrong order | Unavailable or incomplete |
+
+"0 codes" is only shown when the car itself said zero. A lost reply must never look like a healthy car. This is the same idea as zero and missing in Stop 4.
+
+#### Kotlin in part 1
+
+- **`Pair`** holds two values together. `source to body` makes one, and `it.first` and `it.second` read them.
+- **`pci shr 4`** moves the bits four places to the right, which leaves only the first hexadecimal digit. **`and 15`** leaves only the second.
+- **`%`** gives a remainder. `(sequence + 1) % 16` counts up to 15 and then starts at 0 again.
+- **`"PCBU"[n]`** picks one letter out of a text, counting from 0.
+- **`String?`** as a result type means the function may answer `null`, here for "this makes no sense".
+
 ## Glossary
 
 | Word | Meaning | First seen |
@@ -854,3 +954,8 @@ The "plus 1" is there because computers count from 0 and people count from 1.
 | **Monitor** | One of the car's self-tests for its emissions equipment | Stop 6 |
 | **Readiness** | Whether each monitor has finished since the codes were last cleared | Stop 6 |
 | **Bank** | One side of an engine. Small engines usually have only bank 1 | Stop 6 |
+| **DTC** | Diagnostic trouble code, a fault code such as P0301 | Stop 7 |
+| **CAN** | The network that connects the computers in most cars since about 2008 | Stop 7 |
+| **VIN** | The car's unique 17 character identity number | Stop 7 |
+| **Freeze frame** | Readings the car saved at the moment a fault appeared | Stop 7 |
+| **Payload** | The useful part of a message, without the address and length | Stop 7 |
