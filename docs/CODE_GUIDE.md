@@ -161,6 +161,22 @@ After this, commands are sent from whichever part of the app is using the adapte
 
 So another thread closes the socket. The blocked call then fails with an `IOException`, and the stuck thread carries on into its error handling. This is why the timers close the connection instead of only setting a flag.
 
+#### Why the listener is a separate thread
+
+It is easy to think the listener is there to stop the app freezing. It isn't. The screen has its own thread, the main thread, and `open()` already moved the slow work off it. If the connecting thread did the listening, the screen would still work.
+
+The listener is separate for three other reasons:
+
+1. **It has to outlive the connecting thread.** That thread finishes once the adapter has identified itself. Someone must keep listening for the whole connection, whichever thread sends the next command.
+2. **It notices a lost link straight away.** The listener is always waiting on `read()`, even when no command is running. If the adapter is unplugged between commands, `read()` fails and the app finds out then, not at the next command.
+3. **The sender can wait with a time limit.** `read()` has no time limit of its own. By leaving that to the listener, the sender can wait at the `PromptSlot` instead, where it can give up at the deadline.
+
+| Thread | If it is blocked |
+|---|---|
+| Main thread | The app freezes. This must never happen |
+| `ELM-connect` | Fine. The screen keeps working |
+| `ELM-reader` | Fine. Waiting is its whole job |
+
 #### Why there is a lock
 
 The threads share a few variables, such as `state` and `pending`. Suppose the 15 second timer fires at the moment Bluetooth connects. One thread would be marking the connection as failed while the other marks it as connected.
