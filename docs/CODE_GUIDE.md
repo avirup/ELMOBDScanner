@@ -478,6 +478,24 @@ The real file also has columns for the source, unit and stage.
 
 If you open a trip in Python or a spreadsheet, an empty date means "same as the row above". Rows with the same two times came from one reply, so count them as one when working out how fast replies arrive.
 
+#### Taking a grouped reply apart
+
+The first reply in that table, `7E8 06 41 0C 1A F8 0D 28`, holds two readings:
+
+| Bytes | Meaning |
+|---|---|
+| `7E8` | The sender, the engine ECU |
+| `06` | 6 bytes follow |
+| `41` | Answer to an `01` request |
+| `0C` | The next value is engine speed |
+| `1A F8` | 6904, divided by 4 = 1726 rpm |
+| `0D` | The next value is the car's speed |
+| `28` | 40 km/h |
+
+Nothing in the reply says where one value ends and the next begins. The app has to know already that engine speed takes two bytes and speed takes one. That is in `MeasurementCatalogue.kt`, along with the divide by 4.
+
+Two names that are easy to mix up: `0C` and `0D` are PIDs, which say *what* the value is. `7E8` is the header, which says *who* sent it.
+
 #### Who decides which row is the first
 
 `SessionCsv` does. It is an ordinary text writer with one extra ability: it remembers the last transaction. For each row it is asked "is this a new reply?" If the times and date match the last one, the answer is no, and the shared details are left out.
