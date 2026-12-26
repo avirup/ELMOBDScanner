@@ -11,7 +11,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 | Part | What it covers | Main files | Progress |
 |---|---|---|---|
 | **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) and [Stop 3](#stop-3-scannersettingskt) done |
-| **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | |
+| **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt) half done |
 | **3. Connecting to a car** | Finding out what the car supports | `ConnectionController`, `DiscoveryController`, `AdapterLink` | |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
 | **5. Recording trips** | Saving safely, even after a crash | `CaptureController`, `CapturePipeline`, `RecordingService` | |
@@ -337,6 +337,10 @@ It is like the checklist a hotel uses for a room:
 
 Every settings command must be answered with `OK`. If one is refused, or a setting's normal value was never learned, the code reports an error instead of guessing. When that happens in `restore()`, the connection is closed, because a fresh connection is better than readings that may be wrong.
 
+#### Why refused commands are not noted
+
+If the adapter refuses a command, the old setting still applies. Noting the refused one would make the notes wrong. `restore()` might then change a setting that never moved. Worse, it might see a match and skip one that does need putting back.
+
 #### Kotlin in this file
 
 - **A map** is a list of pairs, like a phone book. `values["ATST"]` looks up a name, and gives `null` if it is not there. `"ATST" to "ATST00"` makes one pair.
@@ -347,6 +351,90 @@ Every settings command must be answered with `OK`. If one is refused, or a setti
 - **`send: (String) -> String`** is a function handed in, which takes a text and returns a text. This file uses it to send commands without knowing about Bluetooth.
 
 That completes part 1. The app can now connect, send commands one at a time, and leave the adapter as it found it.
+
+### Stop 4: Telemetry.kt
+
+[Open the file](../app/src/main/java/com/avirup/elmobdscanner/Telemetry.kt)
+
+**Purpose:** turns the adapter's text into readings, then writes readings to the trip file. This stop has two parts, one for each job.
+
+#### Part 1: from text to a reading
+
+Take the reply to `010C`, engine speed:
+
+| Bytes | Meaning |
+|---|---|
+| `41` | "Answer to an `01` request" |
+| `0C` | Which reading this is. The code is called a PID |
+| `1A F8` | The value |
+
+The value is in hexadecimal. Each pair of digits is one byte, a number from 0 to 255:
+
+1. `1A` is 26 and `F8` is 248.
+2. Together they are 26 × 256 + 248 = 6904.
+3. The car sends engine speed in quarters, so divide by 4: **1726 rpm**.
+
+The names, units and formulas are not in this file. They are in `MeasurementCatalogue.kt`, the next stop.
+
+The adapter can also show who sent the reply. This is the same answer with two extra parts in front:
+
+```
+7E8 04 41 0C 1A F8
+```
+
+`7E8` is the engine ECU and `04` means 4 bytes follow.
+
+#### What a Reading holds
+
+| Part | Example | Notes |
+|---|---|---|
+| `signal` | RPM | The name |
+| `source` | 7E8 | Who said it |
+| `value` | 1726 | Text, and empty if there is no value |
+| `unit` | rpm | |
+| `quality` | valid | Or the reason there is no value |
+
+#### Zero is not the same as missing
+
+This is one of the most important ideas in the app. These results are from running the real code:
+
+| Reply to `010C` | Value | Quality |
+|---|---|---|
+| `7E8 04 41 0C 1A F8` | 1726 | valid |
+| `7E8 04 41 0C 00 00` | 0 | valid |
+| `NO DATA` | empty | NO DATA |
+| `7E8 04 41` (cut short) | empty | Invalid response |
+
+The second row means the engine is off. The last two mean the app does not know. If a missing value were saved as 0, you would see engine stalls in your trips that never happened.
+
+#### When there are several answers
+
+| Situation | What the app does |
+|---|---|
+| Two ECUs answer, each with its address | Keeps both, each with its source |
+| Two answers with no address | Uses neither: "Ambiguous responders" |
+| One ECU gives two different answers | Uses neither: "Conflicting replies" |
+
+The rule is the same each time: if the app cannot be sure, it says so instead of picking one.
+
+#### The steps in `readings()`
+
+1. Work out the PID from the command, and look up its definition.
+2. Split the reply into lines.
+3. For battery voltage (`ATRV`), read the text directly. The adapter measures that itself and answers `13.8V`.
+4. Otherwise, keep the lines that are a complete answer to this PID. The `frame()` function in `Discovery.kt` checks each one.
+5. Refuse ambiguous or conflicting answers.
+6. Apply the formula and return the readings.
+7. If nothing was usable, return one empty reading with the reason.
+
+#### Kotlin in part 1
+
+- **`List<Reading>`** is a list that holds readings.
+- **`map { ... }`** changes every item in a list. **`mapNotNull`** does the same and drops any that turn out to be null.
+- **`firstOrNull { ... }`** finds the first item that passes a test.
+- **`toIntOrNull(16)`** reads text as a hexadecimal number, or gives null if it is not one.
+- **`val quality: String = "valid"`** has a default. If you leave it out when creating a `Reading`, it is "valid".
+- **`Regex("...")`** is a pattern for matching text.
 
 ## Glossary
 
@@ -385,3 +473,8 @@ That completes part 1. The app can now connect, send commands one at a time, and
 | **Hexadecimal** | Counting in sixteens, with A to F standing for 10 to 15. `0A` is 10 and `10` is 16 | Stop 3 |
 | **Map** | A list of pairs. Look up a name to get its value | Stop 3 |
 | **`it`** | The current item, when you did not give it a name | Stop 3 |
+| **PID** | Parameter ID. The two digit code for a standard reading, such as `0C` for engine speed | Stop 4 |
+| **Byte** | A number from 0 to 255, written as two hexadecimal digits | Stop 4 |
+| **Raw reply** | The text exactly as the adapter sent it | Stop 4 |
+| **Decode** | Turn raw bytes into a value with a meaning | Stop 4 |
+| **Regex** | A pattern that describes what some text should look like | Stop 4 |
