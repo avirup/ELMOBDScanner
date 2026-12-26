@@ -10,7 +10,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 
 | Part | What it covers | Main files | Progress |
 |---|---|---|---|
-| **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) done |
+| **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) and [Stop 3](#stop-3-scannersettingskt) done |
 | **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | |
 | **3. Connecting to a car** | Finding out what the car supports | `ConnectionController`, `DiscoveryController`, `AdapterLink` | |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
@@ -283,6 +283,71 @@ The first few lines of `terminate()` look odd until you know this. Each one asks
 - **`throw`** reports an error by stopping the function. The nearest matching `catch` handles it.
 - **`fun name() = ...`** is a short form for a function that only works out one value.
 
+### Stop 3: ScannerSettings.kt
+
+[Open the file](../app/src/main/java/com/avirup/elmobdscanner/ScannerSettings.kt)
+
+**Purpose:** remembers which settings the adapter has now, and puts them back after a trip or test.
+
+#### The problem it solves
+
+The adapter has settings of its own, such as how long to wait for the car. It keeps each one until it is changed again or reset.
+
+Suppose a test tells the adapter to listen to one ECU only, and nobody undoes it. The next trip asks for engine speed, the engine ECU answers, and the adapter ignores the answer. Readings go missing, and nothing says why.
+
+#### How it works
+
+It is like the checklist a hotel uses for a room:
+
+| Step | Hotel | Code |
+|---|---|---|
+| Decide what normal looks like | Photograph the tidy room | `discovered()` saves the `baseline` |
+| Notice changes | Note what each guest moves | `observe()` updates `values` |
+| Put it right | Move back only what differs | `restore()` compares the two and sends commands |
+
+`observe()` is called for every reply by `exchange()` from Stop 2, so no change can be missed. `restore()` is called by `release()`, before the adapter is given back.
+
+#### An example
+
+| Moment | `values["ATST"]` | `baseline["ATST"]` |
+|---|---|---|
+| After discovery | nothing | `ATST00` (the normal wait) |
+| A test sends `ATST0A` and gets `OK` | `ATST0A` (40 ms) | `ATST00` |
+| The test ends. They differ, so `restore()` sends `ATST00` | `ATST00` | `ATST00` |
+
+#### The settings it tracks
+
+| Command | What it controls |
+|---|---|
+| `ATSH` | Which ECU the request is addressed to |
+| `ATCRA`, undone by `ATAR` | Listen to one ECU only |
+| `ATST` | How long to wait for the car, in steps of 4 ms. `0A` is 10 in hexadecimal, so 40 ms |
+| `ATAT` | Let the adapter shorten that wait by itself |
+| `ATSP` | Which protocol the car uses |
+| `ATFCSM` | How to ask the car for the rest of a long reply |
+| `ATH`, `ATE`, `ATL`, `ATS` | How replies look: sender shown, command repeated, extra line breaks, spaces |
+
+`ATZ` restarts the adapter, which clears everything, so the notes are cleared as well.
+
+#### Strategies
+
+`configure()` changes several settings together, as a named *strategy*. "40 ms", for example, sends `ATAT0` and then `ATST0A`. To change strategy it undoes the old one first, then sets up the new one. Strategies are defined in `Adaptive.kt`, which comes in part 4 of the route.
+
+#### Being strict
+
+Every settings command must be answered with `OK`. If one is refused, or a setting's normal value was never learned, the code reports an error instead of guessing. When that happens in `restore()`, the connection is closed, because a fresh connection is better than readings that may be wrong.
+
+#### Kotlin in this file
+
+- **A map** is a list of pairs, like a phone book. `values["ATST"]` looks up a name, and gives `null` if it is not there. `"ATST" to "ATST00"` makes one pair.
+- **`mutableMapOf`** makes a map that can change. **`mapOf`** and **`listOf`** make ones that cannot.
+- **`for (key in keys)`** runs the block once for each item. **`continue`** skips to the next item.
+- **`it`** is the usual name for the current item when you did not choose one. `keys.firstOrNull { command.startsWith(it) }` means "the first key that the command starts with, or null".
+- **`==`** compares values, unlike `===` in Stop 2, which asks whether two things are the same object.
+- **`send: (String) -> String`** is a function handed in, which takes a text and returns a text. This file uses it to send commands without knowing about Bluetooth.
+
+That completes part 1. The app can now connect, send commands one at a time, and leave the adapter as it found it.
+
 ## Glossary
 
 | Word | Meaning | First seen |
@@ -314,3 +379,9 @@ The first few lines of `terminate()` look odd until you know this. Each one asks
 | **`?:`** | If the value on the left is null, use what is on the right | Stop 2 |
 | **`===`** | The very same object, not just an equal one | Stop 2 |
 | **`private`** | Usable only inside its own class or file | Stop 2 |
+| **ECU** | A small computer in the car. The engine has one, and others may handle the brakes or airbags | Stop 3 |
+| **Protocol** | The set of rules the car's computers use to talk to each other. The adapter supports several | Stop 3 |
+| **Baseline** | How the adapter's settings should be when nobody is using it | Stop 3 |
+| **Hexadecimal** | Counting in sixteens, with A to F standing for 10 to 15. `0A` is 10 and `10` is 16 | Stop 3 |
+| **Map** | A list of pairs. Look up a name to get its value | Stop 3 |
+| **`it`** | The current item, when you did not give it a name | Stop 3 |
