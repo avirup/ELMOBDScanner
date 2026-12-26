@@ -11,7 +11,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 | Part | What it covers | Main files | Progress |
 |---|---|---|---|
 | **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) and [Stop 3](#stop-3-scannersettingskt) done |
-| **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt) and [Stop 5](#stop-5-measurementcataloguekt) done |
+| **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt), [Stop 5](#stop-5-measurementcataloguekt) and [Stop 6](#stop-6-monitordatakt) done |
 | **3. Connecting to a car** | Finding out what the car supports | `ConnectionController`, `DiscoveryController`, `AdapterLink` | |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
 | **5. Recording trips** | Saving safely, even after a crash | `CaptureController`, `CapturePipeline`, `RecordingService` | |
@@ -557,6 +557,8 @@ The coolant formula subtracts 40 because a byte cannot be negative. The car adds
 
 The formula is stored as numbers, not as code. To add a reading you add a line, and nothing else has to change.
 
+Intake temperature uses the same formula as coolant. A reply of `41 0F 46` is `46` = 70, and 70 − 40 = **30 °C**.
+
 #### Readings that are not numbers
 
 Some replies are codes that stand for words. `decode()` handles these. For the fuel system (`0103`), 2 means "Closed loop".
@@ -594,6 +596,67 @@ Each reading has a grade from A to E, or X. Only A, B and C may appear on the da
 - **`when`** picks one of several cases, like a list of "if this, then that".
 - **`copy(...)`** makes a new object that is the same apart from the parts you name.
 - **`0x`** at the start of a number means it is written in hexadecimal. `0x0C` is 12.
+
+### Stop 6: MonitorData.kt
+
+[Open the file](../app/src/main/java/com/avirup/elmobdscanner/MonitorData.kt)
+
+**Purpose:** turns three coded replies into words. `decode()` in the catalogue calls it for readings that are not simple numbers.
+
+| Function | Question it answers | Request |
+|---|---|---|
+| `readiness()` | Which of the car's self-tests have finished? | `0101` |
+| `oxygenSensors()` | Which oxygen sensors are fitted? | `0113` |
+| `compliance()` | Which emissions rules was the car built to? | `011C` |
+
+#### Eight answers in one byte
+
+A byte is made of eight **bits**, each 0 or 1. Used as a number, they add up to a value from 0 to 255. But a car can also use them as eight separate yes/no answers, like a row of eight light switches.
+
+Bits are counted from the right, starting at 0. Each is worth twice the one before:
+
+| Bit | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
+|---|---|---|---|---|---|---|---|---|
+| Worth | 128 | 64 | 32 | 16 | 8 | 4 | 2 | 1 |
+| `65` in hexadecimal | 0 | 1 | 1 | 0 | 0 | 1 | 0 | 1 |
+
+`65` is 64 + 32 + 4 + 1 = 101, so bits 6, 5, 2 and 0 are switched on.
+
+`has(bit)` checks one switch. `101.has(2)` is true and `101.has(3)` is false.
+
+#### Readiness, the car's self-tests
+
+The car regularly tests its own emissions equipment. These tests are called **monitors**. When fault codes are cleared or the battery is disconnected, they all start again, and each one finishes after the right kind of driving.
+
+Each monitor needs two answers, and they come from two different bytes:
+
+| Does the car have it? | Still unfinished? | Shown as |
+|---|---|---|
+| No | | unsupported |
+| Yes | Yes | incomplete |
+| Yes | No | complete |
+
+Here is the reply `00 07 65 04`, decoded by the real code:
+
+- `65` says the car has the catalyst, evaporative system, oxygen sensor and oxygen heater tests (bits 0, 2, 5 and 6).
+- `04` says bit 2 is unfinished, which is the evaporative system.
+- So that one shows as **incomplete**, the other three as **complete**, and the rest as **unsupported**.
+
+**Incomplete does not mean broken.** It means not tested yet. If someone clears the codes just before selling a car, many monitors will be incomplete, which is a useful clue.
+
+#### The other two
+
+- **Oxygen sensors** use one bit for each sensor. `03` has bits 0 and 1 on, so the answer is `B1S1, B1S2`: bank 1, sensors 1 and 2.
+- **Compliance** is a plain code, not bits. 6 means EOBD, the European standard, and 31 means India's first OBD standard.
+
+#### Kotlin in this file
+
+- **`1 shl bit`** moves a 1 to the left by that many places, which gives 1, 2, 4, 8 and so on.
+- **`and`** between two numbers keeps only the bits that are 1 in both.
+- **`val (_, b, c, d) = ...`** takes a list apart and names each item in one line. `_` skips one.
+- **`chunked(2)`** cuts text into pieces of two letters.
+- **`forEachIndexed { i, name -> ... }`** goes through a list, giving the position as well as the item.
+- **`0..7`** is a range, every number from 0 to 7.
 
 ## Glossary
 
@@ -646,3 +709,7 @@ Each reading has a grade from A to E, or X. Only A, B and C may appear on the da
 | **Scale, offset** | The numbers in a formula: what to multiply or divide by, and what to add | Stop 5 |
 | **Stale** | Too old to be shown as the current value | Stop 5 |
 | **MIL** | The engine warning light on the instrument panel | Stop 5 |
+| **Bit** | The smallest piece of data, 0 or 1. Eight of them make a byte | Stop 6 |
+| **Monitor** | One of the car's self-tests for its emissions equipment | Stop 6 |
+| **Readiness** | Whether each monitor has finished since the codes were last cleared | Stop 6 |
+| **Bank** | One side of an engine. Small engines usually have only bank 1 | Stop 6 |
