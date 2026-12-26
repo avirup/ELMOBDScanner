@@ -12,7 +12,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 |---|---|---|---|
 | **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) and [Stop 3](#stop-3-scannersettingskt) done |
 | **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt), [Stop 5](#stop-5-measurementcataloguekt), [Stop 6](#stop-6-monitordatakt) and [Stop 7](#stop-7-responsedecodingkt) done |
-| **3. Connecting to a car** | Finding out what the car supports | `Discovery`, `VehicleMatching`, `ConnectionController`, `DiscoveryController`, `AdapterLink` | Stops [8](#stop-8-discoverykt), [9](#stop-9-vehiclematchingkt) and [10](#stop-10-connectioncontrollerkt) done |
+| **3. Connecting to a car** | Finding out what the car supports | `Discovery`, `VehicleMatching`, `ConnectionController`, `DiscoveryController`, `AdapterLink` | Stops [8](#stop-8-discoverykt), [9](#stop-9-vehiclematchingkt), [10](#stop-10-connectioncontrollerkt) and [11](#stop-11-discoverycontrollerkt) done |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
 | **5. Recording trips** | Saving safely, even after a crash | `CaptureController`, `CapturePipeline`, `RecordingService` | |
 | **6. Screens** | What you see and tap | `MainActivity`, `Launcher`, `Dashboard`, `History` | |
@@ -1305,7 +1305,7 @@ fun current(action: () -> Unit) {
 This small function solves two problems.
 
 - **`main.post { ... }`** hands work to the **main thread**, the one that draws the screen. The callbacks arrive on other threads, and the values that the screen shows should be changed in one place.
-- **`connection === link`** asks "is this still the connection we are using?" Suppose you tap Connect, then Cancel, then Connect again. A late "failed" from the first attempt must not end the second one. It no longer matches, so it is ignored.
+- **`connection === link`** asks "is this still the connection we are using?" Suppose you tap Connect, then Cancel, then Connect again. A late "failed" from the first attempt must not end the second one. If the app believed it, it would close a connection that is working and show you an error for one you had already cancelled. It no longer matches, so it is ignored.
 
 You will see the same check in many files.
 
@@ -1367,6 +1367,100 @@ It checks every tenth of a second, instead of waiting in one go, so that it noti
 - **`by lazy(...)`** creates something at the moment it is first needed.
 - **`===`** asks "is this the very same object?" while `==` asks "are these equal?"
 - **`main.postDelayed({ ... }, delay)`** runs something on the main thread later, without waiting for it.
+
+### Stop 11: DiscoveryController.kt
+
+[Open the file](../app/src/main/java/com/avirup/elmobdscanner/DiscoveryController.kt)
+
+**Purpose:** starts discovery and then keeps what the app learned about the connected car, so the rest of the app can look it up.
+
+#### Three files with similar names
+
+| File | Job | Like |
+|---|---|---|
+| `Discovery.kt` (Stop 8) | Knows which questions to ask a car | The questionnaire |
+| `VehicleMatching.kt` (Stop 9) | Works out which car the answers describe | The person who reads the answers |
+| `DiscoveryController.kt` | Runs it at the right time and keeps the result | The receptionist who arranges the visit and keeps the file |
+
+`Discovery.kt` knows nothing about Bluetooth or screens. This file connects it to both.
+
+#### When it runs, and who calls it
+
+`AdapterLink` creates one when the app starts.
+
+| Function | Runs when | Called by |
+|---|---|---|
+| `scan()` | A connection has just opened | `ConnectionController` |
+| | You choose **Rediscover ECU** in Diagnostics | `CaptureController` |
+| `retryDiscovery()` | You tap **Retry ECU** after the ECU stopped responding | `Launcher` |
+| `connecting()`, `clearVehicle()` | A connection starts or ends, so the old facts must go | `ConnectionController` |
+| `updateAvailability()` | Each live reading arrives | `LivePreview` |
+| `publishEvidence()` | A trip or test has finished | `CaptureController` |
+| `carChanged()` | You choose another vehicle, or answer a question about this one | `AdapterLink` |
+| `forgetTuning()` | You tap **Restore default polling** | `DiagnosticTools` |
+
+#### What it keeps
+
+| Value | Meaning | Used for |
+|---|---|---|
+| `scanning` | Is discovery running now? | "Checking ECU…" on Home |
+| `targets` | Supported PIDs that the app has a name for | What to ask for |
+| `selectable` | `targets` without the ones that keep giving no answer | What you can pick on Dashboard and Live data |
+| `match` | The `VehicleMatch` from Stop 9 | Checking the car against your profile and vehicle files |
+| `tuning` | How to ask this car quickly | Live readings and trips |
+| `evidence` | How well each request has worked before | The report in Diagnostics |
+| `report`, `transcript`, `saved` | Text for you to read: the summary, the raw conversation, and the last one saved | Diagnostics and Recordings |
+
+#### scan(), step by step
+
+1. **May it run now?** It needs an open connection. Nothing else may be using the adapter, unless this is a reconnect during a trip. If the answer is no, it returns a `Refusal` with a reason such as "Scanner unavailable. Reconnect and try again."
+2. **Borrow the adapter** with a lease (Stop 2), as `DISCOVERY`.
+3. **Forget the previous car**, so that old facts are never shown for a new one.
+4. **Start the thread** `ELM-discovery`, because the conversation takes seconds.
+5. **Talk to the car** with `matchVehicle()`. Before each command the status changes to "Reading 0100…" and so on.
+6. **Give the adapter back.**
+7. **Look up what is remembered** about this car with this adapter, using the key from Stop 9.
+8. **Publish everything on the main thread**, start the live readings, and save the report. If a trip was waiting for a reconnect, tell it to go on.
+
+If something fails on the way, it reports `linkFailed()` to `ConnectionController`, which you know from Stop 10.
+
+#### Keeping the VIN out of the transcript
+
+```kotlin
+val raw = response.raw
+if (privateId) return raw
+log.append("$command ...")
+```
+
+`matchVehicle()` marks its VIN and software questions as private. For those, the function returns before it reaches the line that writes to the log. So the saved discovery report does not contain your VIN.
+
+#### Learning that a reading does not work
+
+A car may say it supports a reading and then never give it. `updateAvailability()` counts this:
+
+| What arrives | What happens |
+|---|---|
+| `NO DATA` three times in a row | The reading is taken off the list you can choose from |
+| A good value | The count starts again, and the reading is put back on the list |
+| Another problem, such as a damaged reply | The count starts again, because this does not show that the reading is missing |
+
+One `NO DATA` could be chance. Three in a row is a pattern.
+
+#### If the car does not match your choice
+
+Suppose you chose the Eon on Home, but another car is connected. The app calls this a **mismatch**. It then treats the car as one it has never seen: saved settings and earlier results are put aside, not deleted. If you correct your choice, `carChanged()` brings them back.
+
+#### When results are remembered
+
+`publishEvidence()` runs after a trip. It accepts the results only if the trip was complete and the same car is still connected. A trip that ended with a fault could teach the app something wrong.
+
+#### Kotlin in this file
+
+- **`thread(name = "ELM-discovery") { ... }`** starts a new thread that runs the block. The name helps you find it when you look for a problem.
+- **A function inside a function**, such as `update` and `exchange` inside `scan()`, can use the values around it. It exists only there.
+- **`try { ... } catch (e: IOException) { ... }`** means "try this, and if this kind of error happens, do that instead".
+- **`internal val selectable get() = ...`** is worked out again each time someone reads it, so it is never out of date.
+- **`Admission.Started` or `Admission.Denied(reason)`** is an answer with a reason attached. It says more than true or false.
 
 ## Glossary
 
@@ -1442,3 +1536,6 @@ It checks every tenth of a second, instead of waiting in one go, so that it noti
 | **Provisional** | Recognised by its description only, not by a VIN | Stop 9 |
 | **Observable state** | A value that the screen watches and redraws itself for | Stop 10 |
 | **Partial recording** | A trip that was saved but ended early or has a part missing | Stop 10 |
+| **Transcript** | The raw conversation with the adapter, command by command | Stop 11 |
+| **Mismatch** | The connected car is not the one you chose | Stop 11 |
+| **Evidence** | The app's record of how well each request has worked | Stop 11 |
