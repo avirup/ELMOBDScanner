@@ -12,7 +12,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 |---|---|---|---|
 | **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) and [Stop 3](#stop-3-scannersettingskt) done |
 | **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt), [Stop 5](#stop-5-measurementcataloguekt), [Stop 6](#stop-6-monitordatakt) and [Stop 7](#stop-7-responsedecodingkt) done |
-| **3. Connecting to a car** | Finding out what the car supports | `ConnectionController`, `DiscoveryController`, `AdapterLink` | |
+| **3. Connecting to a car** | Finding out what the car supports | `Discovery`, `ConnectionController`, `DiscoveryController`, `AdapterLink` | [Stop 8](#stop-8-discoverykt) half done |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
 | **5. Recording trips** | Saving safely, even after a crash | `CaptureController`, `CapturePipeline`, `RecordingService` | |
 | **6. Screens** | What you see and tap | `MainActivity`, `Launcher`, `Dashboard`, `History` | |
@@ -973,7 +973,7 @@ Fault scans are the opposite case: you want every answer. If the engine ECU repo
 
 #### When the car says no
 
-A reply that starts with `7F` is a refusal: the ECU understood the question but will not answer it. That is different from `NO DATA`, where nobody answered.
+A reply that starts with `7F` is a refusal: the ECU understood the question but will not answer it. That is different from `NO DATA`, where nobody answered. After a `7F` you know an ECU is there and listening. After `NO DATA` you do not even know that.
 
 #### Fault codes from older cars
 
@@ -994,6 +994,86 @@ A CAN reply starts with a count instead. If one were read with the other's rules
 - **`getOrPut(source) { ... }`** looks something up in a map, and adds it first if it is not there.
 
 That completes part 2 of the route. You have followed a reading from the adapter's text all the way to a value with a name and unit.
+
+### Stop 8: Discovery.kt
+
+[Open the file](../app/src/main/java/com/avirup/elmobdscanner/Discovery.kt)
+
+**Purpose:** holds the first conversation with a car, and the checks that decide whether a reply can be trusted. This stop has two parts.
+
+#### Part 1: asking a car what it supports
+
+Cars differ. One has a tank level reading and another does not. The app cannot know beforehand, so it asks.
+
+#### When it runs, and who calls it
+
+It runs after every successful connection, including a reconnect during a trip. You can also start it with **Rediscover ECU** in Diagnostics.
+
+```
+You connect
+  open()               connects, sends ATI                  ScannerConnection.kt
+  scan()               borrows the adapter as DISCOVERY     DiscoveryController.kt
+    matchVehicle()     works out which car this is          VehicleMatching.kt
+      discover()       asks what the car supports           Discovery.kt
+```
+
+It has its own thread, `ELM-discovery`. Live readings start when it has finished.
+
+#### The conversation
+
+This is the real code talking to a pretend car:
+
+| App sends | Reply | Why |
+|---|---|---|
+| `ATZ`, `ATI` | `ELM327 v1.5` | Restart the adapter and ask its name |
+| `ATE0`, `ATL0`, `ATS0`, `ATH0` | `OK` | Turn off extras: repeats, line breaks, spaces and addresses |
+| `ATSP0` | `OK` | "Work out the car's protocol yourself" |
+| `0100` | `4100BE3FA813` | First question to the car |
+| `ATDPN` | `A6` | Which protocol was it? 6 is CAN, and A means found automatically |
+| `ATRV` | `12.4V` | Battery voltage |
+| `ATH1` | `OK` | Show who sends each reply |
+| `0100` | `7E8064100BE3FA813` | Ask again, now with the sender: `7E8` |
+| `0120` | `7E8064120 80018001` | The next group |
+| `0140` | `7E8064140 44000000` | The last group |
+
+The first `0100` can take many seconds, because the adapter tries one protocol after another. This is the command with the 35 second limit in Stop 2.
+
+#### Reading the answer to `0100`
+
+The value `BE 3F A8 13` is 32 bits, one for each PID from 01 to 20 (hexadecimal). These are switches again, as in Stop 6, but **counted from the left**. The first byte, `BE`:
+
+| PID | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 |
+|---|---|---|---|---|---|---|---|---|
+| `BE` in bits | 1 | 0 | 1 | 1 | 1 | 1 | 1 | 0 |
+| Supported? | yes | no | yes | yes | yes | yes | yes | no |
+
+So this car has engine load (04) and coolant (05), but not PID 02 or 08.
+
+#### How it knows when to stop
+
+The last of the 32 bits is not an ordinary reading. It means "there is another group, ask for it":
+
+- `13` ends in 1, so the app asks `0120`.
+- That answer also ends in 1, so the app asks `0140`.
+- That answer ends in 0, so it stops.
+
+Three questions were enough to learn about 96 PIDs.
+
+#### What happens with the result
+
+The pretend car supports 22 PIDs. The app can show the ones that are also in its catalogue from Stop 5. PID 15, a second oxygen sensor, is on the car's list but not in the catalogue, so it is not shown.
+
+The list decides what the Dashboard, Live data and trips may ask for. Asking for something the car does not have would only waste time.
+
+If nothing answers `0100`, the summary says "Check ignition". The most common cause is that the ignition is off.
+
+#### Kotlin in part 1
+
+- **`MutableSet`** is a collection without duplicates that can grow. The caller passes in an empty one, and `discover()` fills it.
+- **`while (true)`** repeats for ever, until **`break`** leaves the loop.
+- **`forEach { ask(it) }`** does the same thing for every item in a list.
+- **`onMap: (SupportPage) -> Unit = {}`** is a function handed in, with a default that does nothing.
+- **`next += source`** adds an item to a collection.
 
 ## Glossary
 
@@ -1058,3 +1138,6 @@ That completes part 2 of the route. You have followed a reading from the adapter
 | **Negative reply** | A reply starting with `7F`. The ECU understood but refuses | Stop 7 |
 | **Checksum** | An extra byte calculated from the others, used to spot damage | Stop 7 |
 | **Header** | The bytes in front of a message that say who sent it | Stop 7 |
+| **Discovery** | Asking a newly connected car which readings it supports | Stop 8 |
+| **Advertised** | What the car says it supports | Stop 8 |
+| **Set** | A collection in which nothing appears twice | Stop 8 |
