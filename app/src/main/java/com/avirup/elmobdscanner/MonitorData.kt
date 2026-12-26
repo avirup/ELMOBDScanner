@@ -7,6 +7,10 @@ package com.avirup.elmobdscanner
  *   oxygenSensors()  which oxygen sensors are fitted (from 0113)
  *   compliance()     which emissions rules the car was built to (from 011C)
  *
+ * They run each time one of those replies is decoded, during live preview, a trip or a test.
+ * Measurement.decode() calls all three. standardPid() in Extended.kt also uses readiness(), for a
+ * similar reply that covers the current drive only.
+ *
  * The first two pack several yes/no answers into one byte. A byte is eight bits, each 0 or 1, so it
  * can answer eight questions. Bits are counted from the right, starting at 0. For example, 65 in
  * hexadecimal is 0110 0101 in bits, so the answers to questions 0, 2, 5 and 6 are "yes".

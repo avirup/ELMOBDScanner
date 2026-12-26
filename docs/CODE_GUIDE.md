@@ -708,6 +708,36 @@ Spark ignition · Misfire: complete · Fuel system: complete · ... · Evaporati
 
 `ScanReport.kt` later splits this text up again to compare a scan before a drive with one after it.
 
+#### When this code runs, and who calls it
+
+Nothing in this file runs by itself. It runs each time the car answers one of the three requests, and it is always the last step of the same chain:
+
+```
+Something needs a reading      Dashboard or Live data, a trip, or a fault scan
+  sends 0101                   Lease.exchange()       ScannerConnection.kt
+  the reply is checked         readings()             Telemetry.kt
+  the value is decoded         Measurement.decode()   MeasurementCatalogue.kt
+    readiness()                                       MonitorData.kt
+```
+
+When adapter settings are tuned for the car, `decodeCan()` in `ResponseDecoding.kt` checks the reply first, then calls `readings()`.
+
+What starts the chain:
+
+| What you do | How often `0101` is sent |
+|---|---|
+| Open the Dashboard or Live data | About every 30 seconds, while the screen is open |
+| Record a trip | About every 30 seconds, for the whole trip |
+| Run a fault scan, or a before or after scan | Once, near the start |
+
+The 30 seconds comes from the catalogue: `Measurement("emissions.mil", "0101", ..., 30000)`. It is a target, so a busy adapter may take longer.
+
+The sensor list (`0113`) and emissions rules (`011C`) never change. Their interval is 0, so the Dashboard, Live data and trips ask once for each connection and then remember the answer.
+
+If the car does not support a request, or does not answer, this code does not run at all. `readings()` returns a reading with the reason instead.
+
+It never runs on the main thread. Live preview and trips each have their own worker thread for sending commands and decoding replies.
+
 #### How one bit is checked
 
 ```kotlin
