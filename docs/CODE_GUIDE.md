@@ -12,7 +12,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 |---|---|---|---|
 | **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) and [Stop 3](#stop-3-scannersettingskt) done |
 | **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt), [Stop 5](#stop-5-measurementcataloguekt), [Stop 6](#stop-6-monitordatakt) and [Stop 7](#stop-7-responsedecodingkt) done |
-| **3. Connecting to a car** | Finding out what the car supports | `Discovery`, `VehicleMatching`, `ConnectionController`, `DiscoveryController`, `AdapterLink` | Stops [8](#stop-8-discoverykt), [9](#stop-9-vehiclematchingkt), [10](#stop-10-connectioncontrollerkt) and [11](#stop-11-discoverycontrollerkt) done |
+| **3. Connecting to a car** | Finding out what the car supports | `Discovery`, `VehicleMatching`, `ConnectionController`, `DiscoveryController`, `AdapterLink` | Stops [8](#stop-8-discoverykt), [9](#stop-9-vehiclematchingkt), [10](#stop-10-connectioncontrollerkt), [11](#stop-11-discoverycontrollerkt) and [12](#stop-12-adapterlinkkt) done |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
 | **5. Recording trips** | Saving safely, even after a crash | `CaptureController`, `CapturePipeline`, `RecordingService` | |
 | **6. Screens** | What you see and tap | `MainActivity`, `Launcher`, `Dashboard`, `History` | |
@@ -1264,7 +1264,7 @@ These results come from the real code with a pretend car:
 | | The adapter stops answering live readings | `LivePreview` |
 | `recover()` | The connection drops during a trip | `CaptureExecution` |
 
-The screens do not call this file directly. They go through `AdapterLink`, a later stop.
+The screens do not call this file directly. They go through `AdapterLink`, which is [Stop 12](#stop-12-adapterlinkkt).
 
 #### Before connecting: refresh()
 
@@ -1444,7 +1444,7 @@ A car may say it supports a reading and then never give it. `updateAvailability(
 | A good value | The count starts again, and the reading is put back on the list |
 | Another problem, such as a damaged reply | The count starts again, because this does not show that the reading is missing |
 
-One `NO DATA` could be chance. Three in a row is a pattern.
+One `NO DATA` could be chance. Three in a row is a pattern. With `NO DATA`, `NO DATA`, a good value and `NO DATA` again, the reading stays on the list, because the good value restarted the count.
 
 #### If the car does not match your choice
 
@@ -1461,6 +1461,103 @@ Suppose you chose the Eon on Home, but another car is connected. The app calls t
 - **`try { ... } catch (e: IOException) { ... }`** means "try this, and if this kind of error happens, do that instead".
 - **`internal val selectable get() = ...`** is worked out again each time someone reads it, so it is never out of date.
 - **`Admission.Started` or `Admission.Denied(reason)`** is an answer with a reason attached. It says more than true or false.
+
+### Stop 12: AdapterLink.kt
+
+[Open the file](../app/src/main/java/com/avirup/elmobdscanner/AdapterLink.kt)
+
+**Purpose:** the front desk of the app. Screens ask here for everything about the adapter, the car and recordings, and it passes each request to the right part.
+
+It does very little itself. At a hotel's front desk you ask for a taxi, a key or breakfast. The person at the desk does not drive or cook, but knows who does.
+
+#### When it runs, and who calls it
+
+There is exactly one `AdapterLink`. The app object creates it the first time anything asks for it, which is normally when you open the app:
+
+```kotlin
+class ScannerApp : Application() {
+    val link by lazy { AdapterLink(this) }
+}
+```
+
+Android creates one `ScannerApp` for the whole app, before any screen. Screens come and go, for example when you turn the phone, but `ScannerApp` and its `link` stay. That is why turning the phone does not end your connection or your trip.
+
+Almost every screen uses it: Home, Dashboard, Live data, Recordings, Vehicle and Diagnostics. The recording service uses it too, so a trip with the screen off has the same connection.
+
+#### Who works behind the desk
+
+| Part | Looks after | Stop |
+|---|---|---|
+| `bluetooth` | The connection | 10 |
+| `discovery` | What is known about the car | 11 |
+| `preview` | Live values when no trip is running | Part 4 |
+| `capture` | Recording trips and running tests | Part 5 |
+| `recordings` | Saved files | Part 5 |
+| `diagnostics` | Tests and their results | Part 7 |
+| `vehicles` | Vehicle files and your vehicle profiles | Part 7 |
+| `dispatcher` | Deciding whether something may start now | Below |
+
+#### Mostly one-line answers
+
+Nearly the whole file looks like this:
+
+```kotlin
+val status get() = bluetooth.status
+fun connect() = bluetooth.connect()
+```
+
+"If someone asks for the status, ask `bluetooth`. If someone wants to connect, tell `bluetooth`."
+
+Why not let screens talk to `bluetooth` themselves?
+
+- A screen has to know one object instead of eight.
+- The parts behind it can be reorganised without changing any screen. This has happened: all of this code used to be in this one file, and in Alpha 30 it was split up while the screens stayed the same.
+
+A few functions do a little more, because the task concerns several parts. `deleteRecordings()` refuses while something is being recorded. Afterwards it tells `vehicles` and `diagnostics` that the files are gone.
+
+#### Following one tap: Start recording
+
+```
+Dashboard        link.startRecording()
+AdapterLink        capture.startRecording()
+CaptureController    dispatcher.request(Trip)
+OperationDispatcher    may this start now?
+                         yes: CaptureController begins the trip
+                         no:  show the reason
+```
+
+#### The gatekeeper: OperationDispatcher.kt
+
+[Open the file](../app/src/main/java/com/avirup/elmobdscanner/OperationDispatcher.kt)
+
+Only one trip or test can run at a time. The `OperationDispatcher` guards that rule. It gives one of three answers:
+
+| Answer | Meaning |
+|---|---|
+| `Started` | It is running |
+| `WaitingForPreview` | A live reading is using the adapter at this moment. It starts as soon as that reading is finished |
+| `Denied(reason)` | Not now, and this is why |
+
+The reasons are in the `Refusal` list, each with the message you see. Some of them:
+
+| Reason | Message |
+|---|---|
+| `ACTIVE` | Stop the current recording or test first. |
+| `SCANNING` | Wait for ECU discovery to finish. |
+| `CONNECTION` | Connect to the ECU from Home first. |
+| `STORAGE` | Low storage · free up space before recording |
+
+It differs from the lease in Stop 2. The lease protects the **adapter**, for one short exchange or for a whole trip. The dispatcher protects the **plan**: what the app as a whole is doing now.
+
+#### Kotlin in this file
+
+- **`val status get() = bluetooth.status`** has no value of its own. Each time someone reads it, it asks `bluetooth`. So there is one true value, never two copies that disagree.
+- **`internal var autoStart by capture::autoStart`** does the same for a value that can also be changed. Reading and changing both go to `capture`.
+- **`::livePreview`** refers to a function without calling it. `bluetooth` needs `preview`, and `preview` needs `bluetooth`, but one has to be created first. So `bluetooth` gets a function that says "ask me later", and calls it when both exist.
+- **`init { ... }`** runs once, when the object is created.
+- **`enum class Refusal(val message: String)`** is a fixed list in which every entry carries a value, here its message.
+
+That completes part 3 of the route. You have followed a tap on Connect to the moment the app knows your car and what it can tell.
 
 ## Glossary
 
@@ -1538,3 +1635,5 @@ Suppose you chose the Eon on Home, but another car is connected. The app calls t
 | **Transcript** | The raw conversation with the adapter, command by command | Stop 11 |
 | **Mismatch** | The connected car is not the one you chose | Stop 11 |
 | **Evidence** | The app's record of how well each request has worked | Stop 11 |
+| **Application object** | The one object Android keeps for as long as the app is running, whatever screen is shown | Stop 12 |
+| **Refusal** | The reason why something may not start now | Stop 12 |
