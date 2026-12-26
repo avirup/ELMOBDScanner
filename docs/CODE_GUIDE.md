@@ -1530,7 +1530,6 @@ Suppose you chose the Eon on Home, but another car is connected. The app calls t
 | **Set** | A collection in which nothing appears twice | Stop 8 |
 | **Filler, padding** | Extra bytes that only bring a message up to its full size | Stop 8 |
 | **Frame** | One line of a reply, which is one message on the car's network | Stop 8 |
-| **VIN** | Vehicle identification number, 17 characters, unique to each car | Stop 9 |
 | **Calibration ID** | The version of the software in an ECU | Stop 9 |
 | **Hash, digest** | A scrambled form of a text that can be compared but not turned back | Stop 9 |
 | **Provisional** | Recognised by its description only, not by a VIN | Stop 9 |
