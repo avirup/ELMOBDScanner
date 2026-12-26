@@ -12,7 +12,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 |---|---|---|---|
 | **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) and [Stop 3](#stop-3-scannersettingskt) done |
 | **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt), [Stop 5](#stop-5-measurementcataloguekt), [Stop 6](#stop-6-monitordatakt) and [Stop 7](#stop-7-responsedecodingkt) done |
-| **3. Connecting to a car** | Finding out what the car supports | `Discovery`, `ConnectionController`, `DiscoveryController`, `AdapterLink` | [Stop 8](#stop-8-discoverykt) half done |
+| **3. Connecting to a car** | Finding out what the car supports | `Discovery`, `ConnectionController`, `DiscoveryController`, `AdapterLink` | [Stop 8](#stop-8-discoverykt) done |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
 | **5. Recording trips** | Saving safely, even after a crash | `CaptureController`, `CapturePipeline`, `RecordingService` | |
 | **6. Screens** | What you see and tap | `MainActivity`, `Launcher`, `Dashboard`, `History` | |
@@ -1049,6 +1049,8 @@ The value `BE 3F A8 13` is 32 bits, one for each PID from 01 to 20 (hexadecimal)
 
 So this car has engine load (04) and coolant (05), but not PID 02 or 08.
 
+The second byte covers PIDs 09 to 10. If it were `18`, which is `0001 1000`, only the fourth and fifth would be on: `0C`, engine speed, and `0D`, the car's speed.
+
 #### How it knows when to stop
 
 The last of the 32 bits is not an ordinary reading. It means "there is another group, ask for it":
@@ -1074,6 +1076,79 @@ If nothing answers `0100`, the summary says "Check ignition". The most common ca
 - **`forEach { ask(it) }`** does the same thing for every item in a list.
 - **`onMap: (SupportPage) -> Unit = {}`** is a function handed in, with a default that does nothing.
 - **`next += source`** adds an item to a collection.
+
+#### Part 2: can this reply be trusted?
+
+A cheap adapter can lose bytes, cut a line short or pass on a line from the wrong ECU. Before any formula is applied, the reply has to pass a check. These three functions do that.
+
+#### When they run, and who calls them
+
+They run for almost every reply from the car, on whichever thread sent the command.
+
+| Function | Checks | Called by |
+|---|---|---|
+| `frame()` | One line, answering one request | `readings()` in Stop 4, and `discover()` |
+| `canMessage()`, also called as `labMessage()` | A whole CAN reply, of one or more lines | `decodeCan()` in Stop 7, and the code that identifies the car |
+| `singleFrameBody()` | The length of a one line message | The two above, and `payloads()` |
+
+#### Checking the length
+
+```
+04 41 0C 1A F8 AA AA AA
+```
+
+`04` promises 4 bytes. `singleFrameBody()` takes exactly those, `41 0C 1A F8`, and ignores the rest. A CAN message is often filled up to 8 bytes, and that filler must not be read as data.
+
+If the line promises more than it holds, it was cut short, and the answer is `null`.
+
+#### One message, one ECU
+
+`canMessage()` asks these questions in order. One "no" is enough to refuse the reply:
+
+1. Does every line look like CAN?
+2. Is the sender in the standard range, `7E8` to `7EF`, or the ECU that was asked?
+3. Did all lines come from the same sender?
+4. If there is one line, is it a whole message?
+5. If there are several, is the number of lines right for the length?
+6. Are the pieces in order, with none missing?
+
+These results come from the real code:
+
+| Reply | Result |
+|---|---|
+| `7E8 04 41 0C 1A F8` | Accepted |
+| The same with filler at the end | Accepted, filler removed |
+| Two pieces in order | Accepted, joined |
+| The first piece only | Refused |
+| Replies from `7E8` and `7E9` | Refused |
+| `SEARCHING...` and then a good line | Refused |
+
+`payloads()` from Stop 7 joins long replies too, but it is made for fault scans, where several ECUs may answer. `canMessage()` is for readings, where exactly one answer is expected.
+
+#### Different layouts for the same answer
+
+`frame()` handles single readings from any car. All four of these give `1AF8`, 1726 rpm:
+
+| Line | Kind |
+|---|---|
+| `41 0C 1A F8` | No sender shown |
+| `7E8 04 41 0C 1A F8` | CAN with a short address |
+| `18DAF110 04 41 0C 1A F8` | CAN with a long address |
+| `48 6B 10 41 0C 1A F8 C3` | An older car, with a header and a checksum |
+
+It tells them apart by their exact length. It would be easier to look for `410C` anywhere in the line, but those digits can also appear by chance in other data, and the app would then show a made-up value.
+
+#### Why so strict?
+
+A refused reply costs a fraction of a second, because the app asks again. An accepted bad reply shows you a false number that looks real. So whenever there is doubt, these functions say no. It is the same choice you saw in Stops 4 and 7.
+
+#### Kotlin in part 2
+
+- **`?: return null`** gives up at once if something is missing. Most checks here have this form.
+- **`lines.any { ... }`** is true if at least one item passes the test. **`all { ... }`** needs every one to pass.
+- **`len !in 8..limit`** means "not in this range".
+- **`substring(1, 4)`** takes the characters from position 1 up to, but not including, 4.
+- **`StringBuilder`** is a text you can keep adding to. It is faster than joining texts again and again.
 
 ## Glossary
 
@@ -1141,3 +1216,5 @@ If nothing answers `0100`, the summary says "Check ignition". The most common ca
 | **Discovery** | Asking a newly connected car which readings it supports | Stop 8 |
 | **Advertised** | What the car says it supports | Stop 8 |
 | **Set** | A collection in which nothing appears twice | Stop 8 |
+| **Filler, padding** | Extra bytes that only bring a message up to its full size | Stop 8 |
+| **Frame** | One line of a reply, which is one message on the car's network | Stop 8 |
