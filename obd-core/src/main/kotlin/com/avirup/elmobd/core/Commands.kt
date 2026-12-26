@@ -1,0 +1,53 @@
+package com.avirup.elmobd.core
+
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+// The only way to describe something the app sends. The constructor is internal and checks
+// every command, so no other module can create a write, a reset of fault codes or free text.
+class Command<out T> internal constructor(
+    val wire: String,
+    val timeout: Duration,
+    private val interpret: (ElmReply) -> T
+) {
+    init { require(allowed.any { it.matches(wire) }) { "Command is not on the read-only list" } }
+
+    fun value(reply: ElmReply): T = interpret(reply)
+    override fun toString() = wire
+
+    private companion object {
+        val allowed = listOf(
+            // ATSP also accepts fixed protocols. Only automatic search and hints are used.
+            Regex("ATZ|ATI|AT@1|STI|ATE0|ATL0|ATS0|ATH1|ATSP0|ATSPA[1-9]|ATDPN|ATRV|ATIGN"),
+            Regex("01[0-9A-F]{2}")
+        )
+    }
+}
+
+object AdapterCommands {
+    // A reset restarts the adapter, which takes about a second.
+    val reset = Command("ATZ", 5.seconds, ElmDecoder::firmware)
+    val identify = Command("ATI", 5.seconds, ElmDecoder::firmware)
+    val description = Command("AT@1", 5.seconds, ElmDecoder::text)
+    // Answered only by adapters with an STN chip.
+    val stnIdentity = Command("STI", 5.seconds, ElmDecoder::text)
+
+    val echoOff = setting("ATE0")
+    val lineFeedsOff = setting("ATL0")
+    val spacesOff = setting("ATS0")
+    val headersOn = setting("ATH1")
+    val automaticProtocol = setting("ATSP0")
+    // Try this protocol first, then search as usual.
+    fun protocolHint(code: Char) = setting("ATSPA$code")
+
+    val protocol = Command("ATDPN", 5.seconds, ElmDecoder::protocolCode)
+    val voltage = Command("ATRV", 5.seconds, ElmDecoder::voltage)
+    val ignition = Command("ATIGN", 5.seconds, ElmDecoder::text)
+
+    private fun setting(wire: String) = Command(wire, 5.seconds) { it.ok }
+}
+
+object ObdCommands {
+    // The first request makes the adapter search every protocol, so it needs far longer.
+    val firstSupportPage = Command("0100", 35.seconds) { it }
+}

@@ -1,0 +1,96 @@
+package com.avirup.elmobd.engine
+
+import com.avirup.elmobd.core.*
+import java.io.IOException
+import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.test.*
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CommandExecutorTest {
+    private fun TestScope.connect(adapter: SimulatedAdapter, log: MutableList<WireEvent> = mutableListOf()) =
+        CommandExecutor(adapter.transport(), backgroundScope, testTimeSource) { log += it }.also { it.start() }
+    private fun <T> ExchangeResult<T>.exchange() = assertIs<ExchangeResult.Replied<T>>(this).exchange
+
+    @Test fun pairsEachReplyWithItsCommand() = runTest {
+        val link = connect(SimulatedAdapter(backgroundScope))
+        assertEquals("1.5", link.execute(AdapterCommands.identify).exchange().value?.elmVersion)
+        assertEquals(12.4, link.execute(AdapterCommands.voltage).exchange().value)
+        assertEquals(20.milliseconds, link.execute(AdapterCommands.voltage).exchange().latency)
+    }
+
+    @Test fun sendsOneCommandAtATime() = runTest {
+        val adapter = SimulatedAdapter(backgroundScope)
+        val link = connect(adapter)
+        val results = (1..5).map { async { link.execute(AdapterCommands.identify) } }.awaitAll()
+        assertTrue(results.all { it.exchange().value?.text == "ELM327 v1.5" })
+        assertEquals(100, currentTime)
+    }
+
+    @Test fun nothingFollowsALostPrompt() = runTest {
+        val adapter = SimulatedAdapter(backgroundScope).apply { silent += "ATI" }
+        val link = connect(adapter)
+        assertIs<ExchangeResult.TimedOut>(link.execute(AdapterCommands.identify))
+        assertEquals(5000, currentTime)
+        assertIs<ExchangeResult.OutOfStep>(link.execute(AdapterCommands.voltage))
+        assertEquals(listOf("ATI"), adapter.received)
+    }
+
+    @Test fun nothingFollowsACancelledCommand() = runTest {
+        val adapter = SimulatedAdapter(backgroundScope)
+        val link = connect(adapter)
+        val job = launch { link.execute(ObdCommands.firstSupportPage) }
+        advanceTimeBy(50)
+        job.cancelAndJoin()
+        assertIs<ExchangeResult.OutOfStep>(link.execute(AdapterCommands.identify))
+    }
+
+    @Test fun interruptReturnsThePromptEarly() = runTest {
+        val link = connect(SimulatedAdapter(backgroundScope))
+        val stopped = link.executeInterrupted(ObdCommands.firstSupportPage, 150.milliseconds).exchange()
+        assertTrue(stopped.interrupted)
+        assertEquals(AdapterError.Stopped, stopped.reply.error)
+        assertEquals("ELM327 v1.5", link.execute(AdapterCommands.identify).exchange().value?.text)
+    }
+
+    @Test fun ignoresLeftoverPrompts() = runTest {
+        val log = mutableListOf<WireEvent>()
+        val adapter = SimulatedAdapter(backgroundScope).apply { echo = false; replies["ATI"] = SimulatedAdapter.Answer("\r>ELM327 v2.1") }
+        val link = connect(adapter, log)
+        assertEquals("ELM327 v2.1", link.execute(AdapterCommands.identify).exchange().value?.text)
+        assertTrue(log.any { it.kind == WireEvent.Kind.Stray })
+    }
+
+    @Test fun reportsALostLink() = runTest {
+        val incoming = Channel<ByteArray>()
+        val link = CommandExecutor(object : Transport {
+            override suspend fun open() = Unit
+            override suspend fun write(bytes: ByteArray) { backgroundScope.launch { delay(100); incoming.close() } }
+            override suspend fun read() = incoming.receiveCatching().getOrNull() ?: throw IOException("Adapter unplugged")
+            override fun close() = Unit
+        }, backgroundScope, testTimeSource).also { it.start() }
+        assertEquals("Adapter unplugged", assertIs<ExchangeResult.LinkLost>(link.execute(AdapterCommands.identify)).reason)
+    }
+
+    @Test fun aBlockedWriteAlsoTimesOut() = runTest {
+        val link = CommandExecutor(object : Transport {
+            override suspend fun open() = Unit
+            override suspend fun write(bytes: ByteArray) = awaitCancellation()
+            override suspend fun read(): ByteArray? = awaitCancellation()
+            override fun close() = Unit
+        }, backgroundScope, testTimeSource).also { it.start() }
+        assertIs<ExchangeResult.TimedOut>(link.execute(AdapterCommands.identify))
+        assertEquals(5.seconds.inWholeMilliseconds, currentTime)
+    }
+
+    @Test fun splitsBytesAtThePrompt() {
+        val reader = PromptReader()
+        assertEquals(emptyList(), reader.feed("ELM".toByteArray()))
+        assertEquals(listOf("ELM327\r", "OK"), reader.feed("327\r>OK>par".toByteArray()))
+        assertEquals(listOf("part"), reader.feed("t>".toByteArray()))
+        assertFailsWith<IOException> { PromptReader(4).feed("12345".toByteArray()) }
+    }
+}

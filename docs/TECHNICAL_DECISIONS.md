@@ -1,198 +1,170 @@
-# Technical decisions and architecture
+# Rebuild: design, decisions and progress
 
-This document covers how the app is built, which decisions shape it, which of them may not be the best choice, and what I suggest. The review covered `1755b6c` (Alpha 30C, 24 December 2026). Later batches are noted where they change it.
+This is the main document for the rebuild. It says what is being built, why, and how far it has got. Update it whenever a decision, a file or a status changes.
 
-- **Decision** means you have settled it.
-- **Suggestion** is review advice that you have not adopted. It does not change a decision.
+**Current state:** step 1 is written and passes on a simulated adapter. It is not finished until the check has run on the real one. See [progress](#progress).
 
-See also the [project overview](PROJECT_OVERVIEW.md) and [status, bugs and refactors](BUGS_AND_REFACTORS.md).
+## What this is
 
-## Decisions worth another look
+ELMOBDScanner is being rebuilt from its requirements. Connection and discovery come first. Recording, polling, diagnostics and history will be designed later on the new base.
 
-These choices work today but carry a cost. You have already ruled on the first three, so they stand. The rest are open.
+The old app is a reference for requirements, observed behaviour and known faults. The new code does not depend on its implementation, databases or file formats, and does not read its data.
 
-| # | Current choice | Why it may not be the best | Suggestion |
+| | Old app | Rebuild |
+|---|---|---|
+| Branch | `main` | `rebuild` |
+| Last version | Alpha 30H4, commit [`9eb7e0f`](https://github.com/avirup/ELMOBDScanner/tree/9eb7e0fe03b51be000e2a2a4056b1443866c016e) | See [version numbers](#version-numbers) |
+| Application ID | `com.avirup.elmobdscanner` | `com.avirup.elmobd` |
+| Name on the phone | ELMOBDScanner | ELM OBD 2 |
+
+Both can be installed on one phone. Only one can use the adapter at a time. Keep recording trips in the old app until recording is rebuilt.
+
+Useful parts of the old documentation:
+
+- [Connection and live data requirements](https://github.com/avirup/ELMOBDScanner/blob/9eb7e0fe03b51be000e2a2a4056b1443866c016e/docs/archive/CONNECTION_AND_LIVE_DATA_REQUIREMENTS.md), sections 1 and 2. The timing limits there still apply.
+- [Status and bugs](https://github.com/avirup/ELMOBDScanner/blob/9eb7e0fe03b51be000e2a2a4056b1443866c016e/docs/BUGS_AND_REFACTORS.md)
+- [Project overview](https://github.com/avirup/ELMOBDScanner/blob/9eb7e0fe03b51be000e2a2a4056b1443866c016e/docs/PROJECT_OVERVIEW.md), including what was measured on the Eon
+
+## Progress
+
+| Step | Build | Finished when | State |
 |---|---|---|---|
-| 1 | **No tests in the repository** (015) | Batches 30B and 30C each wrote a temporary test harness, used it and discarded it. The next batch cannot tell whether it broke what they checked | Next time, commit the harness instead of discarding it. That adds little work and no new policy beyond keeping the file |
-| 2 | **Research features come before everyday fixes** (016) | The slow-polling bug affects normal trips but would wait until Alpha 33 | Fix the storage half of it in 30D, which already changes that storage. See [B1](BUGS_AND_REFACTORS.md#b1-one-failed-group-slows-polling-permanently) |
-| 3 | **Clean car-specific defaults from the code only** (018) | Old commits keep earlier values | Accept it knowingly, or make the repository private. Editing history gets harder as copies spread |
-| 4 | **One failure rejects a group permanently** | Cheap adapters drop replies at random. Revision 5 asks for a fallback after *repeated* failures | Reject after three failures in a row, and retry on a later connection |
-| 5 | **Hyundai knowledge sat inside general code** | Decision 002 says the engine is generic, yet 29 of the 68 source files mentioned the Eon | Settled by decision 022 and done in 30H3. No source file names a car |
-| 6 | **One entry point for screens and the recording service** | Connection, discovery, preview and recording used to share one large file | Decision 032 implemented in 30H1b. Each now has its own controller |
-| 7 | **All 68 source files share one package** | Nothing stops a screen from calling the transport directly | Split into packages when a batch already moves the files. The one separate Gradle module, `vehicle-files`, exists so the build can check vehicle files with the app's own code |
-| 8 | **Two polling schedules, preview and recording** | Learned timing and sample age are lost at the handover | Alpha 33 already covers this |
-| 9 | **The app has no complete backup** | Android backup is off, which protects privacy. But uninstalling or losing the phone loses trips, fuel log and service records, and the last two cannot be exported at all | Add one "Back up everything" file, saved wherever you choose |
-| 10 | **Builds are signed with a debug key** | If that key is lost, an update cannot install over the old app, and uninstalling deletes the data | Create and safely store a release key before anyone else installs the app |
-| 11 | **The version stays "Alpha 29" through 30B and 30C** | Three different builds report the same version, so a bug report cannot be traced to a build | Show the Git commit in Settings. Leave the version number alone if you prefer |
-| 12 | **The Diagnostics-disabled build has no saved vehicle identity** | Automatic reconnection silently stops working in that variant | Done in 30H4. Both builds read and remember it |
+| 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | **Code written. Waiting for the real adapter** |
+| 2 | Protocols, evidence, result models and all decoders | They read the raw replies from step 1 and every known protocol layout | Not started |
+| 3 | Request queue, session and connection | Requests are ordered, cancelled and recovered within fixed limits | Not started |
+| 4 | Discovery and live readings | Live readings appear while discovery continues | Not started |
+| 5 | Vehicle identity and main ECU | Known, provisional, conflicting and multi-ECU cars are handled | Not started |
+| 6 | Storage and reconnection | Saved facts are reused and never move between cars | Not started |
+| 7 | Finished screens | Checked on the phone and in the car | Not started |
 
-## Decision register
+### Files
 
-### Decisions made on 24 December 2026
+About 31 production files are planned for connection and discovery. A file is added when something first uses it.
 
-| ID | Decision | What it changes |
+| Module | Written | Planned |
 |---|---|---|
-| 014 | Three current documents replace the overlapping set. Old files move to [`docs/archive`](archive/README.md) | Update these three files at each batch. The archive is reference material |
-| 015 | Keep no automated tests or CI in the repository | Checks stay manual and per batch. Risk: a regression in decoding or polling is found on the road, or not noticed |
-| 016 | Keep the current Alpha 30 to 34 order. Fix each bug when its area is reached | 30H4 is implemented. 30I is next. 30H was revised by decisions 022 to 032. [Each bug](BUGS_AND_REFACTORS.md#bugs) names the batch that reaches it |
-| 017 | Your approval is enough to use a vehicle-specific reading as a fallback | The evidence checks must pass first. The reading must be labelled and used only when the standard one is missing. Replaces the publication rule in Revision 5 §3.3 and backend report §10 |
-| 018 | Remove car-specific profile defaults from the source, without rewriting Git history | Done in 30H3 |
-| 019 | Build for you first and others later | The design stays generic. Distribution and pricing stay open |
-| 020 | For a car without a VIN, ask the driver to confirm it once | Settings may then be remembered for that car, adapter and matching ECU details, marked as user-confirmed. Replaces the session-only rule |
-| 021 | Support several cars, planned with Alpha 32 | Decision 031 brought this forward. Done in 30H4 |
-| 022 | The app contains nothing specific to one vehicle | The vehicle file format is redesigned to carry what the code holds today. See [vehicle files](archive/alpha-30/VEHICLE_FILES.md) |
-| 023 | The Eon becomes a separate file that you import | It is kept in the repository as data, apart from the code. Decision 030 replaces the part about not packing it in the app |
-| 024 | Breaking compatibility is acceptable, with a clean start | Done in 30H3, which cannot open older recordings, research, approvals or polling plans. It offers a ZIP of the old files before deleting them |
-| 025 | One vehicle file format for every car. Online files come later | The format covers other protocols, modules and car types. No network work in Alpha 30, so the app keeps having no internet permission. A [design note](archive/alpha-30/VEHICLE_CATALOGUE.md) is kept for later |
-| 026 | A vehicle file may make the app send read requests | Only within the [fixed request limits](archive/alpha-30/VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send). Replaces the rule that files can never add a request |
-| 027 | Every car is paired with generic questions first. A vehicle file is an optional second step for more ECU blocks | Standard features never depend on a file. See [the order](archive/alpha-30/VEHICLE_FILES.md#from-pairing-to-extra-readings) |
-| 028 | A file may be used when the exact software version is not listed | You pick the car by name and one parked check must pass. See [matching](archive/alpha-30/VEHICLE_FILES.md#matching-a-car) |
-| 029 | The first two vehicle files are the Eon and the Tata Nexon petrol | Written in 30H1. The Eon file uses existing evidence. The Nexon is a draft, because nothing has been recorded from one. See [first two files](archive/alpha-30/VEHICLE_FILES.md#first-two-files) |
-| 030 | As many vehicle files as possible come with the app | The code still names no car. A new install has no car chosen, but it can recognise the bundled ones. Each file needs a real source and a licence that allows sharing. See [bundled files](archive/alpha-30/VEHICLE_SELECTION.md#files-that-come-with-the-app) |
-| 031 | The vehicle name on Home opens one list of all supported vehicles. Your own car is one of them: a global vehicle file plus a local profile with your details, such as the vehicle number | Personal details never go into a vehicle file. The app warns if the connected vehicle looks different. Several cars move from Alpha 32 to 30H4. See [choosing a vehicle](archive/alpha-30/VEHICLE_SELECTION.md) |
-| 032 | Finish the `AdapterLink` refactor between 30H1 and 30H2 | Structure only, with no change in behaviour. Faster discovery and the shared polling schedule stay in Alpha 32 and 33. See [30H1b](archive/alpha-30/IMPLEMENTATION_PLAN.md#30h1b--finish-the-adapterlink-refactor) |
+| `obd-core` | `Commands`, `ElmDecoder`, `Adapter` (firmware only) | `Protocol`, `Evidence`, `VehicleIdentity`, `DiscoveryResult`, `MeasurementCatalogue`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `RequestLimits` |
+| `scanner-engine` | `Transport`, `CommandExecutor`, `AdapterCheck` (temporary) | `ScannerSession`, `ScannerState`, `RequestQueue`, `Timing`, `ConnectionEngine`, `AdapterConfigurator`, `DiscoveryEngine`, `LiveMonitor`, `CapabilityResolver`, `IdentityResolver`, `ScannerRepository` |
+| `app` | `BluetoothEnvironment`, `BluetoothTransport`, `CheckRunner` and `CheckScreen` (temporary) | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
+| `vehicle-files` | None | Designed after step 5. Generic connection must work without it |
 
-Decisions 029 and 030 were built in 30H1, along with the format for 025 and the matching for 028. 30H1b implemented 032. 30H2 implemented 026 and 028, and 020 for vehicle files only. 30H3 implemented 018, 022, 023 and 024. 30H4 implemented 021 and 031, and the confirmation in 020. The rest of 017 remains open. So do reconnection for a car without a VIN (020) and the online part of 025.
+### What has been checked
 
-### Decisions already in force
+| Check | Result |
+|---|---|
+| Automated tests on a computer | 26 pass: adapter text 8, command executor 9, adapter check 9 |
+| Debug APK | Builds with JDK 21 and Android SDK 35 |
+| Phone, real adapter and car | **Not done** |
 
-| ID | Decision | Assessment |
+### Questions for the real adapter
+
+Step 1 answers these. Steps 2 to 4 depend on the results. Record them here with the adapter and date.
+
+| Question | Why it matters | Result |
 |---|---|---|
-| 001 | Offline app with local history and exports | Sound. Add a full backup (row 9) |
-| 002 | Generic engine with vehicle definitions matched before use | Sound, only partly followed (row 5) |
-| 003 | One scanner owner, one request at a time | Sound and well enforced. ELM327 adapters cannot do more |
-| 004 | A diagnostic test has the scanner to itself | Sound. 30C largely delivers it. One gap remains in [B2](BUGS_AND_REFACTORS.md#b2-a-diagnostic-drive-can-slow-later-trips) |
-| 005 | Short, progressive discovery: aim for 5 s, stop at 10 s | Sound, not built. Discovery still blocks the screen |
-| 006 | Keep confidence, support, approval and freshness separate | Sound. 017 now settles what approval permits |
-| 007 | Keep original samples, timestamps and decoder versions | Sound. This is what makes later research possible |
-| 008 | Keep vehicle knowledge separate from adapter performance | Sound |
-| 009 | Reviewed offline definition files first, online later | Sound. The importer is suitably strict |
-| 010 | Demo stays open, commercial packaging undecided | Fine for now. See the licence note |
-| 011 | Simpler everyday screens. GPS is the only phone sensor on by default | Sound, planned for Alpha 34 |
-| 012 | Diagnostics journeys: quick scan stays independent, one route per task | Sound. The current screens still have duplicates |
-| 013 | Diagnostic defaults: explicit cancel, raw data kept, phone sensors opt-in, discovery limited to 60 s or 30 requests | Sound. The limit is a guess until tried on the car |
+| Can it connect again without a reset? Does it keep its settings? | Decides how fast a dropped link can recover | Open |
+| Does it accept settings before a car is found? | Lets headers be switched on once, so `0100` is sent once | Open |
+| Does it accept a protocol hint, and is that faster? | Decides whether to remember the last protocol | Open |
+| Does it stay in step after an interrupted request? | Decides whether a lost prompt always needs a new connection ([R07](#decisions)) | Open |
+| Does it give the same identity every time? | Identity is part of what saved settings are matched against | Open |
+| How long do the search and a normal reply take? | Sets real time limits | Open |
 
-### Technology choices
+**How to run it**
 
-| Choice | Reason | Assessment |
-|---|---|---|
-| Kotlin, Compose, one app module | Simple build, one developer | Right size |
-| Android 8.0 and later | Old phones make good dashboards | Good |
-| Bluetooth Classic only | Matches the adapter in hand | Fine for now. "Others later" will need BLE, because many newer adapters use it |
-| CSV files plus SQLite indexes | Readable anywhere, survives a crash | Good. Keep it |
-| Bounded JSON definitions | New readings without reinstalling. No scripts or commands can be imported | Good |
-| GPLv3 licence | Anyone who receives the app may get, change and share its source | You may still sell it, but not keep a distributed version closed. Settle this before accepting outside code. Hyundai field tables are adapted from OBDb under CC BY-SA 4.0 and need attribution. This is not legal advice |
+1. Park. Plug in the adapter and switch on the ignition. The engine can stay off.
+2. Close the old app and any other scanner app.
+3. Open **ELM OBD 2**, choose the adapter and tap **Run check**. Leave the app open for one or two minutes.
+4. Tap **Share report**. The report has no VIN and no Bluetooth address.
 
-## Architecture today
+Run it once more with the ignition off if possible. Its raw log becomes test data for step 2.
+
+## Architecture
 
 ```mermaid
 flowchart TD
-  UI["Screens<br/>Home, Dashboard, Live data, Recordings, Diagnostics"]
-  AL["AdapterLink<br/>actions and observable state"]
-  BT["ConnectionController<br/>Bluetooth and recovery"]
-  DS["DiscoveryController<br/>vehicle, support and evidence"]
-  LP["LivePreview<br/>polling and engine checks"]
-  CC["CaptureController<br/>recording options, start and finish"]
-  DC["DiagnosticsController<br/>test selection, progress, results"]
-  OD["OperationDispatcher<br/>admits one operation at a time"]
-  CE["CaptureExecution and CapturePipeline<br/>run the trip or test, decode replies"]
-  SC["ScannerConnection<br/>Bluetooth, one request at a time"]
-  RS["RecordingSession and writers<br/>files, clock, phone sensors"]
-  DB[("CSV files<br/>recordings.db, readings.db")]
-  UI --> AL
-  UI --> DC
-  AL --> BT
-  AL --> DS
-  AL --> LP
-  AL --> CC
-  BT --> SC
-  DS --> SC
-  LP --> SC
-  LP --> OD
-  CC --> OD
-  DC --> OD
-  OD --> CC
-  CC --> CE
-  CE --> SC
-  CE --> RS
-  RS --> DB
+  APP["app<br/>Bluetooth, storage, screens"] --> ENG["scanner-engine<br/>connection, queue, discovery, identity"]
+  APP --> VF["vehicle-files<br/>vehicle definitions"]
+  ENG --> CORE["obd-core<br/>protocols, commands, decoding"]
+  VF --> CORE
 ```
 
-| Part | Main files | Job |
-|---|---|---|
-| Scanner access | `ConnectionController`, `ScannerConnection`, `ScannerExchange`, `ScannerSettings` | Owns the Bluetooth link. A lease names the current owner. A missing prompt ends the connection, so a late reply can never answer the wrong request |
-| Chosen vehicle | `Garages`, `Vehicle`, `CarCheck` | Holds the local profiles and the choice on Home, and compares each connection with it. During a mismatch the car is handled as unknown |
-| Discovery and identity | `DiscoveryController`, `Discovery`, `VehicleMatching`, `PairingStore`, `CapabilityStore` | Lists supported readings. Builds a hashed key from VIN, adapter, firmware, bus, support maps and calibration |
-| Everyday polling | `LivePreview`, `TunedSchedule` in `Adaptive.kt` | Picks the next request from screen demand, age, cost and past failures |
-| Tests from vehicle files | `VehicleTests`, `VehicleTestPlan`, `VehicleTestRunner`, `EcuMessages`, `BlockReplies` | Picks the file for the connected car, fixes the plan, runs it and checks every reply. Contains no vehicle details |
-| Diagnostic polling | `DiagnosticDrive`, `StandardSurvey`, `Optimizer`, `PollingLab` | Each test has its own fixed plan, separate from the dashboard |
-| Admission | `CaptureController`, `OperationDispatcher`, `CaptureOperation` | Allows one operation, or explains the refusal |
-| Decoding | `Telemetry`, `Definitions`, `MeasurementCatalogue`, `OlderRecords`, and the `vehicle-files` module | Turns replies into readings with source, unit and quality |
-| Recording | `RecordingSession`, `RecordingWriter`, `PhoneRecorder`, `RecordingService` | Foreground service, one clock, files, crash checkpoint |
-| Storage and history | `RecordingRepository`, `RecordingIndex`, `SessionStore`, `ReviewStore` | Repair, index, review, export and delete |
+Only `app` may use Android. The build enforces this, because the other modules are plain Kotlin.
 
-### How a reading reaches the screen
+### Rules
 
-1. The schedule picks a request, for example `010C0D0B` for RPM, speed and MAP.
-2. `ScannerConnection` sends it and waits for the adapter's prompt.
-3. The reply is checked for the right ECU, length and order, then split into readings.
-4. `LiveWindow` shows a reading only if it is valid, fresh and from one ECU.
-5. The same reading is written to the trip file with its request and response times.
+1. **One owner for each fact.** Everything else is derived from it.
+2. **Parse once, judge later.** A decoder reports all that arrived. The caller decides whether it is good enough, and never parses again.
+3. **One command at a time.** Everything goes through one executor and, from step 3, one queue.
+4. **Nothing follows a lost prompt.** A late reply could answer the wrong request.
+5. **Unknown is not different.** An unanswered request never erases a known fact.
+6. **Only read commands can exist.** `Command` can be created only in `obd-core`, against a fixed list.
+7. **Wording never controls behaviour.** Screens turn state into text. No code reads that text back.
 
-### Rules that must hold
+### Where things live
 
-- One scanner owner and one outstanding request.
-- A running trip is never interrupted by a test.
-- A failed or mismatched reconnection never joins two cars in one file.
-- A lost prompt means a new connection before the next command.
-- Vehicle files may add read requests only within the [fixed request limits](archive/alpha-30/VEHICLE_FILES.md#what-a-file-may-ask-the-app-to-send). They can never add any other command. The runner refuses anything that was not in the confirmed plan.
-- Database changes only add. Existing trips must stay readable. Decision 024 made one exception, in 30H3. The rule applies again to everything recorded since.
-
-### Where data is kept
-
-| Store | Contents |
+| To change | Open |
 |---|---|
-| Private `recordings/` and `reports/` folders | One main CSV per trip, with GPS, motion and event files beside it |
-| `recordings.db` v2 | Trip index, local profile and vehicle file for each recording, the car you gave a recording to later, evidence and your review decisions |
-| `readings.db` v1 | Vehicle, ECU, adapter, past request results and saved polling plans. Identifiers are hashed |
-| `vehicle-files.db` v2 | Imported vehicle files, files chosen before 30H4, checks a car passed and earlier block replies. Private replies are never kept here |
-| App preferences | Layouts, settings, crash checkpoint. One set for each local profile with its details, fuel and service records, gear ratios and remembered car. The VIN is kept only in scrambled form |
+| Which commands may be sent, and their time limits | [`Commands.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Commands.kt) |
+| How adapter text and errors are understood | [`ElmDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/ElmDecoder.kt) |
+| How a command is sent and paired with its reply | [`CommandExecutor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CommandExecutor.kt) |
+| What the adapter check asks | [`AdapterCheck.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/AdapterCheck.kt) |
+| Bluetooth input and output | [`BluetoothTransport.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothTransport.kt) |
+| Bluetooth state and paired adapters | [`BluetoothEnvironment.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothEnvironment.kt) |
+| The simulated adapter | [`SimulatedTransport.kt`](../scanner-engine/src/test/kotlin/com/avirup/elmobd/engine/SimulatedTransport.kt) |
 
-Storage from before 30H3 (`sessions/`, `diagnostic-reports/`, `sessions.db`, `capabilities.db`) is never opened. It stays on the phone until the driver deletes it, and can be saved as one ZIP.
+## Decisions
 
-Raw logs can contain the VIN and location even though the database hashes them.
+Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 
-## Suggested architecture
-
-The Alpha 30 to 33 plan already points in a good direction. I suggest four additions.
-
-1. **Separate the core from Android.** Put decoding, discovery, schedules, definitions and evidence rules in a package with no Android or Compose imports. Much of it already runs on a plain computer, as my checks did.
-2. **Make "Vehicle" a real object.** One record would hold the identity source (VIN or user-confirmed), profile, fuel log, ECU details and approvals. Decisions 020 and 021 both need it, so design them together. 30E defines VIN-derived and provisional identity. Alpha 32 owns the confirmation screens.
-3. **Record who produced each piece of evidence.** Mark every stored request result as ordinary, diagnostic or optimizer. Ordinary polling should learn only from the first kind and from verified optimizer plans. 30D records the origin on runs and keeps mixed legacy evidence read-only.
-4. **Give approved fallbacks one route.** To honour decision 017, the ordinary schedule must request a manufacturer block only when a widget needs a reading, the standard source is missing, and an approved field matches this car. The value then passes through the same freshness and label checks as any other.
-
-```mermaid
-flowchart LR
-  S["Standard reading"] --> E{"Eligibility check<br/>Alpha 31"}
-  A["Approved vehicle-file reading"] --> E
-  E -->|"standard is fresh"| W["Dashboard, normal label"]
-  E -->|"standard missing,<br/>approval valid"| F["Dashboard, labelled fallback"]
-  E -->|"neither"| D["Dash"]
-```
-
-## Details still to be settled
-
-30F ranks parked comparisons only. The selected references express the goal. Local diagnostic evidence changes request order without changing decoder confidence, approvals or ordinary polling. See [ranking and scope](archive/alpha-30/VEHICLE_MATCHING.md#30f-implementation).
-
-30E keeps missing VINs provisional. The in-memory confirmation scope includes adapter ID, firmware, protocol, responder, calibration and support pages. Any difference invalidates that scope. Matching details alone cannot enable saved settings or reconnect.
-
-| Question | Needed by | My recommendation |
+| ID | Decision | Reason |
 |---|---|---|
-| Should each car have its own dashboard layout? | After 30H4 | Not at first. Share layouts and show a dash where a car has no reading |
-| Which details must match for a user-confirmed car? | Built in 30H4 | Protocol, ECU, calibration and support maps, as recommended. The app asks again if any changes. The adapter is not compared on Home, so a new scanner asks nothing. Saved polling settings still belong to one scanner |
-| Should automatic reconnection work for a user-confirmed car? | Alpha 32 | Yes, within the same trip and only if every known detail matches |
-| How close must a vehicle-file reading be to the standard one, and in which driving conditions, before it can be approved? | 30J | Let each vehicle file state a tolerance for each reading, and keep the present minimum of three rides. The app cannot approve anything until this is settled |
-| How is an approved fallback labelled on a small gauge? | Alpha 31 | A small marker on the widget, with the source on tap |
-| What happens to a fallback that conflicts with the standard reading? | Alpha 31 | Suspend it, as the code already does for research drives, and tell the driver |
-| Does the existing fuel log belong to the first car added? | Built in 30H4 | Yes, after asking once |
-| Closed paid version, or open source? | Before accepting outside code | Decide the licence first |
+| R01 | Rebuild from requirements. No old code, data, database or file format is carried over | Moving the old structure would keep its duplication |
+| R02 | New application ID, name and version line | Both apps can be installed, and old recordings stay safe |
+| R03 | Four modules: `obd-core`, `scanner-engine`, `vehicle-files`, `app` | `vehicle-files` and the engine must share one definition of a protocol |
+| R04 | Freeze the old app at 30H4. Fix only crashes and data loss. 30I to 30K are not built | Work there would be thrown away |
+| R05 | Keep automated tests in the repository. Replaces 015. No CI yet | The old parsers drifted apart unnoticed |
+| R06 | One request queue. Discovery and live readings alternate until discovery ends. Tests can ask for exclusive use | Readings appear early, and neither side starves |
+| R07 | A lost prompt means a new connection, until step 1 shows that the adapter recovers safely | A wrong pairing is worse than a slow recovery |
+| R08 | Each fact is not asked, not answered, known, unsupported, invalid or in conflict. A known value records its ECU, time, and whether it came from this connection or storage. "Not answered" never replaces "known" | In the old app, one lost `0140` reply erased the car's identity |
+| R09 | The main ECU is the one that also reports engine-only readings such as fuel trim, ignition timing or manifold pressure. On a tie, ask the driver once and remember it | A gearbox can also report RPM, speed, load and coolant. Never assume `7E8` or the first reply |
+| R10 | Requests state the adapter settings they need. The configurator sends only the differences | No separate restore step can be forgotten |
+| R11 | Disconnect when the app goes to the background without an active trip. Rotation, theme and language changes keep the connection | Same product behaviour as before, without losing the link when the screen is recreated |
+| R12 | Read-only limits belong in `obd-core` | Every command is created there, including later ones from vehicle files |
+| R13 | A new database with its own schema. Migrations are required from the first version that stores data worth keeping | Nothing old is imported |
+
+### Still open
+
+| Question | Needed by |
+|---|---|
+| Room or plain SQLite for the new database | Step 6 |
+| A permanent signing key | Before anything in the app is worth keeping. See below |
+
+## Version numbers
+
+The version has one source, [`gradle.properties`](../gradle.properties).
+
+| Part | Example | Rule |
+|---|---|---|
+| `appVersion` | `2.0.0-alpha01` | The alpha number rises when a step is finished |
+| `appBuild` | `1` | Rises by one for every APK handed over. Android uses it to order updates |
+| Commit | `1a2b3c4` | Added by the build and shown in the app. `-dirty` means uncommitted changes |
+
+The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
+
+**Signing:** builds use the debug key of the computer that made them. An APK from another computer, including a new cloud session, cannot update an installed one. Uninstall the old build first. This loses only the last check report.
+
+| Build | Version | Contents |
+|---|---|---|
+| 1 | `2.0.0-alpha01` | Adapter check |
+
+## Lessons from the old app
+
+Found by running its own classes on simulated replies.
+
+| Fault | Prevented by |
+|---|---|
+| Several parsers gave different answers to the same reply | Rule 2 |
+| One lost `0140` reply erased the car's identity, so a trip could not resume | R08 |
+| A second ECU answering `0100` removed identity and saved settings | R08, R09 |
+| 18 requests ran before the first live reading, with `ATI` and `0100` each sent twice | R06, step 4 |
+| Some logic depended on message text such as "timed out" | Rule 7 |
