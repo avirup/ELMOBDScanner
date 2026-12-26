@@ -384,6 +384,14 @@ The adapter can also show who sent the reply. This is the same answer with two e
 
 `7E8` is the engine ECU and `04` means 4 bytes follow.
 
+A second example, the reply `41 0D 28` to a speed request (`010D`):
+
+1. `41` is an answer to an `01` request, and `0D` is speed.
+2. `28` is 2 × 16 + 8 = 40.
+3. Speed is already in km/h, so nothing needs dividing: **40 km/h**.
+
+One byte only goes up to 255. That is enough for speed, but not for engine speed, which is why RPM uses two bytes.
+
 #### What a Reading holds
 
 | Part | Example | Notes |
