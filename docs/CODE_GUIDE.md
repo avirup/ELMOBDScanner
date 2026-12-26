@@ -649,6 +649,115 @@ Here is the reply `00 07 65 04`, decoded by the real code:
 - **Oxygen sensors** use one bit for each sensor. `03` has bits 0 and 1 on, so the answer is `B1S1, B1S2`: bank 1, sensors 1 and 2.
 - **Compliance** is a plain code, not bits. 6 means EOBD, the European standard, and 31 means India's first OBD standard.
 
+#### Walkthrough: from the reply to the words
+
+The app sends `0101` and the car answers `41 01 00 07 65 04`.
+
+**Getting there.** `readings()` from Stop 4 checks the reply and removes `41 01`. `decode()` from Stop 5 receives `00076504`, and passes it to `readiness()`.
+
+**Step 1: name the four bytes.**
+
+```kotlin
+val (_, b, c, d) = payload.chunked(2).map { it.toInt(16) }
+```
+
+`chunked(2)` cuts the text into `00`, `07`, `65` and `04`. `map` turns each into a number. The first is skipped, because it holds the warning light and code count, which `decode()` has already used.
+
+| Name | Byte | Bits | Holds |
+|---|---|---|---|
+| `b` | `07` | 0000 0111 | The three tests every engine has, and the engine type |
+| `c` | `65` | 0110 0101 | Which other tests the car **has** |
+| `d` | `04` | 0000 0100 | Which of those are **unfinished** |
+
+**Step 2: petrol or diesel?**
+
+```kotlin
+val compression = b.has(3)
+```
+
+Bit 3 of `07` is 0, so this is a petrol engine. The answer decides which list of names to use, because bit 0 of `c` means "catalyst" in a petrol car but "NMHC catalyst" in a diesel.
+
+**Step 3: the three tests every engine has.** Byte `b` holds both answers for these:
+
+| Test | Has it? | Unfinished? | Result |
+|---|---|---|---|
+| Misfire | bit 0 = 1 | bit 4 = 0 | complete |
+| Fuel system | bit 1 = 1 | bit 5 = 0 | complete |
+| Components | bit 2 = 1 | bit 6 = 0 | complete |
+
+The second answer is always four bits after the first. That is why the code says `b.has(i)` and `b.has(i + 4)`.
+
+**Step 4: the other eight tests.** Here the same bit number is used in two bytes:
+
+| Bit | Test | `c`: has it? | `d`: unfinished? | Result |
+|---|---|---|---|---|
+| 0 | Catalyst | 1 | 0 | complete |
+| 1 | Heated catalyst | 0 | | unsupported |
+| 2 | Evaporative system | 1 | **1** | **incomplete** |
+| 3 | Secondary air | 0 | | unsupported |
+| 4 | A/C refrigerant | 0 | | unsupported |
+| 5 | Oxygen sensor | 1 | 0 | complete |
+| 6 | Oxygen heater | 1 | 0 | complete |
+| 7 | EGR/VVT | 0 | | unsupported |
+
+**Step 5: join everything into one text**, with ` · ` between the parts:
+
+```
+Spark ignition · Misfire: complete · Fuel system: complete · ... · Evaporative system: incomplete · ...
+```
+
+`ScanReport.kt` later splits this text up again to compare a scan before a drive with one after it.
+
+#### How one bit is checked
+
+```kotlin
+private fun Int.has(bit: Int) = this and (1 shl bit) != 0
+```
+
+Checking bit 2 of `65`:
+
+```
+1 shl 2          0000 0100     a number with only bit 2 on
+65               0110 0101
+both on (and)    0000 0100     not 0, so the answer is yes
+```
+
+Checking bit 3 instead:
+
+```
+1 shl 3          0000 1000
+65               0110 0101
+both on (and)    0000 0000     0, so the answer is no
+```
+
+It is like holding a card with one hole over the row of switches, so you see only the one you want.
+
+#### What some of the tests check
+
+| Test | What it watches |
+|---|---|
+| Misfire | Whether every cylinder burns its fuel properly |
+| Catalyst | Whether the catalytic converter still cleans the exhaust |
+| Evaporative system | Whether petrol vapour leaks from the tank or pipes |
+| Oxygen sensor | Whether the sensor reacts quickly enough |
+| Oxygen heater | Whether the sensor's heater warms it up |
+
+#### How the oxygen sensor names are made
+
+The code goes through bits 0 to 7, keeps those that are on, and turns each number into a name:
+
+```kotlin
+"B${it / 4 + 1}S${it % 4 + 1}"
+```
+
+`/` between whole numbers drops the remainder, and `%` gives only the remainder. For bit 5:
+
+- `5 / 4` is 1, plus 1 is **bank 2**.
+- `5 % 4` is 1, plus 1 is **sensor 2**.
+- The name is **B2S2**.
+
+The "plus 1" is there because computers count from 0 and people count from 1.
+
 #### Kotlin in this file
 
 - **`1 shl bit`** moves a 1 to the left by that many places, which gives 1, 2, 4, 8 and so on.
@@ -657,6 +766,8 @@ Here is the reply `00 07 65 04`, decoded by the real code:
 - **`chunked(2)`** cuts text into pieces of two letters.
 - **`forEachIndexed { i, name -> ... }`** goes through a list, giving the position as well as the item.
 - **`0..7`** is a range, every number from 0 to 7.
+- **`"B${...}"`** puts a worked-out value inside a text.
+- **`/` and `%`** between whole numbers give the result without the remainder, and the remainder alone.
 
 ## Glossary
 
