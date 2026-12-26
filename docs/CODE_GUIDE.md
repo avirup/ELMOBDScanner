@@ -1257,7 +1257,7 @@ These results come from the real code with a pretend car:
 | `refresh()` | You open or return to the app, answer the permission question, or Bluetooth goes on or off | `MainActivity` |
 | `select()` | You choose an adapter from the list | `Launcher` |
 | `connect()` | You tap **Connect** or **Reconnect** | `Launcher` |
-| | You open Dashboard or Live data with automatic trip start on | `LivePreview` |
+| | You open Dashboard or Live data with **Start when engine runs** switched on | `LivePreview` |
 | | A trip loses its connection | `recover()`, in this file |
 | `disconnect()` | You tap **Disconnect** or **Cancel** | `Launcher` |
 | | You leave the app and no trip is being recorded | `MainActivity` |
@@ -1339,7 +1339,7 @@ Each attempt is a complete new connection, with discovery and identification. **
 | No connection within the limit | It is saved as a partial recording |
 | A different car or adapter | It is saved as a partial recording |
 | The car gives no VIN | No attempt is made, because the app could not prove it is the same car. A partial recording is saved |
-| Reconnecting is switched off in Settings | A partial recording is saved |
+| **Reconnect automatically** is switched off, in the Automation part of the recording options | A partial recording is saved |
 
 The project notes say that reconnecting still has to be checked on a real drive.
 
