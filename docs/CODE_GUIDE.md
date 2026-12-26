@@ -10,7 +10,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 
 | Part | What it covers | Main files | Progress |
 |---|---|---|---|
-| **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) half done |
+| **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) done |
 | **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | |
 | **3. Connecting to a car** | Finding out what the car supports | `ConnectionController`, `DiscoveryController`, `AdapterLink` | |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
@@ -194,6 +194,82 @@ The key is held only for quick changes, never while waiting for Bluetooth. Other
 - **`try`, `catch` and `finally`:** try something, catch the error if it fails, and finally do the tidying up either way.
 - **`companion object`** holds things shared by all objects of a class, such as the timers.
 
+#### Part 2: sending commands
+
+The listener is always running, so what stops two parts of the app from sending commands at once? Two checks:
+
+1. **Only one part can have the adapter.** That is the *lease*.
+2. **Only one command can be waiting.** That is the `pending` slot.
+
+#### Borrowing the adapter
+
+A lease is permission to use the adapter, like a borrowed library book. There is only one copy.
+
+```kotlin
+val lease = link.acquire(ScannerOwner.PREVIEW) ?: return   // borrow it, or give up
+val reply = lease.exchange("010C", 5_000)                  // ask for engine speed
+lease.release()                                            // give it back
+```
+
+- **`acquire()`** returns a lease, or `null` if someone else has the adapter. It never waits.
+- **`exchange()`** belongs to the lease. Code without a lease has no way to send a command.
+- **`release()`** gives the adapter back.
+
+| Who | How long they keep it |
+|---|---|
+| Live preview | One command at a time. This lets a trip or test get in quickly |
+| Discovery | The whole scan |
+| A trip or test | Until it ends, or the connection is lost |
+
+#### What `exchange()` does
+
+1. Checks that this lease still holds the adapter and nothing else is waiting. Then it reserves the slot.
+2. Starts a deadline timer.
+3. Writes the command, followed by `\r`, which works like the Enter key.
+4. Waits at the `PromptSlot` until the listener delivers the reply.
+5. Empties the slot, ready for the next command, and returns the reply.
+
+If any step after the first fails, the whole connection is closed. The app can no longer be sure what the adapter will say next, so starting again is the only safe choice.
+
+How long it waits depends on the command:
+
+| Command | Limit |
+|---|---|
+| The first question to the car (`0100`). The adapter may have to try several protocols | 35 seconds |
+| Other discovery commands, trips and tests | 10 seconds |
+| `ATI`, and live preview | 5 seconds |
+| Changing adapter settings | 4 seconds |
+
+#### Giving it back
+
+Trips and tests may change the adapter's settings. `release()` puts them back first, so whoever borrows it next finds it as expected. If that fails, the connection is closed.
+
+Live preview skips this step, because it borrows the adapter again a moment later and wants the same settings.
+
+#### How a connection ends
+
+Everything that can end a connection goes through one function, `terminate()`:
+
+| Cause | Called by |
+|---|---|
+| You disconnect | `close()` |
+| The adapter is unplugged | The listener |
+| Connecting takes over 15 seconds | The connection timer |
+| A reply is too late | The deadline timer, or the sender |
+
+Unplugging the adapter can trigger more than one of these at nearly the same moment. The first to take the lock does the work: it cancels every lease, wakes the waiting sender with an error and closes the socket. The others see that it is done and return.
+
+The first few lines of `terminate()` look odd until you know this. Each one asks whether the call is out of date. For example, a reply may arrive just before its timer fires. The timer must then leave the connection alone.
+
+#### Kotlin in part 2
+
+- **`?: return`** means "if it is null, do this instead". Here, stop if the adapter could not be borrowed.
+- **`===` and `!==`** ask whether two names refer to the very same object. An old lease is a different object from the current one, so it is refused.
+- **`inner class`** is a class inside another one. A lease can use the private variables of the connection it came from.
+- **`private`** means only this class can use it. **`override`** means this function was promised by another type. `Closeable` promises a `close()`.
+- **`throw`** reports an error by stopping the function. The nearest matching `catch` handles it.
+- **`fun name() = ...`** is a short form for a function that only works out one value.
+
 ## Glossary
 
 | Word | Meaning | First seen |
@@ -220,3 +296,8 @@ The key is held only for quick changes, never while waiting for Bluetooth. Other
 | **`null`, `?` and `?.`** | Nothing here, may be nothing, and only if there is something | Stop 2 |
 | **Exception** | An error that stops the current code and jumps to the nearest matching `catch` | Stop 2 |
 | **Main thread** | The thread that draws the screen. It must never be kept waiting | Stop 2 |
+| **Lease** | Permission to use the adapter. Only one exists at a time | Stop 2 |
+| **Deadline** | The latest moment a reply may arrive | Stop 2 |
+| **`?:`** | If the value on the left is null, use what is on the right | Stop 2 |
+| **`===`** | The very same object, not just an equal one | Stop 2 |
+| **`private`** | Usable only inside its own class or file | Stop 2 |

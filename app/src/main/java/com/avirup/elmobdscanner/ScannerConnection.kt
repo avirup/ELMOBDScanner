@@ -166,16 +166,45 @@ internal class ScannerConnection(device: BluetoothDevice, recovering: Boolean) :
         }
     }
 
+    /**
+     * Tries to borrow the adapter for [client]. Returns a [Lease], or null if the adapter is not
+     * ready or someone else has it. It never waits: the caller must cope with a "no".
+     *
+     * Checking that the adapter is free and marking it as taken happen under one lock. Two parts
+     * asking at the same moment therefore cannot both be told yes.
+     */
     fun acquire(client: ScannerOwner): Lease? = synchronized(lock) {
         if (state != State.READY || owner != null || client == ScannerOwner.IDENTIFICATION) null
         else Lease(client).also { owner = it }
     }
 
+    /**
+     * Permission to use the adapter, like a borrowed key. Commands can only be sent through a
+     * lease, so code that has not borrowed the adapter has no way to send one.
+     *
+     * Live preview borrows and returns the adapter for every command. A trip or test keeps the
+     * same lease until it ends, unless the connection is lost.
+     *
+     * "inner" means each lease belongs to one ScannerConnection and can use its private
+     * variables, such as pending and socket.
+     */
     inner class Lease internal constructor(private val client: ScannerOwner) {
+        // True once a command has been sent, so release() knows if there is anything to undo.
         private var used = false
 
+        /**
+         * Sends [command] and waits for the reply. The calling thread is blocked for up to
+         * [timeoutMs], so never call this from the main thread.
+         *
+         * Returns whatever the adapter said, including "NO DATA". Throws an IOException if this
+         * lease is no longer valid or another command is running. Also throws one if the command
+         * fails or times out, and in that case the whole connection has been closed too.
+         */
         fun exchange(command: String, timeoutMs: Long): ScannerExchange {
+            // A line break would end the command early and make the rest a second command.
             require(timeoutMs > 0 && command.isNotBlank() && '\r' !in command && '\n' !in command)
+            // Step 1: check it is our turn, and reserve the only slot. "!==" asks whether these
+            // are two different objects, so an old lease fails here even if it looks the same.
             val slot = synchronized(lock) {
                 if (owner !== this || pending != null) throw IOException("Scanner unavailable or busy")
                 used = true
@@ -183,18 +212,23 @@ internal class ScannerConnection(device: BluetoothDevice, recovering: Boolean) :
                     .also { pending = it }
             }
             val timeout = "$command timed out. Reconnect to retry."
-            // Covers blocked writes too. A timer for a completed request cannot close its successor.
+            // Step 2: start the deadline before writing, because writing can get stuck as well.
+            // The timer remembers this slot. A timer for a completed request cannot close its successor.
             val timer = timers.schedule({
                 terminate(timeout, slot, deadline = true)
             }, (slot.deadlineMs - SystemClock.elapsedRealtime()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
             try {
+                // Step 3: send the text. "\r" is the Enter key, and tells the adapter to act on it.
                 socket.outputStream.apply {
                     write("$command\r".toByteArray(Charsets.US_ASCII))
                     flush()
                 }
                 slot.writeFinished = true
+                // Step 4: wait at the slot. The listener thread in open() fills it when '>' arrives.
                 val remaining = slot.deadlineMs - SystemClock.elapsedRealtime()
                 val reply = slot.result.get(remaining.coerceAtLeast(0), TimeUnit.MILLISECONDS)
+                // Step 5: make sure the connection survived, note any setting this command changed,
+                // and empty the slot so the next command can go.
                 synchronized(lock) {
                     if (owner !== this) throw IOException("Scanner disconnected")
                     settings.observe(command, reply.raw)
@@ -202,6 +236,7 @@ internal class ScannerConnection(device: BluetoothDevice, recovering: Boolean) :
                 }
                 return reply
             } catch (e: Exception) {
+                // Turn every kind of failure into an IOException, so callers handle only one kind.
                 val error = when (e) {
                     is TimeoutException -> IOException(timeout, e)
                     is ExecutionException -> IOException(e.cause?.message, e.cause)
@@ -209,6 +244,7 @@ internal class ScannerConnection(device: BluetoothDevice, recovering: Boolean) :
                     is IOException -> e
                     else -> IOException("Scanner exchange interrupted", e)
                 }
+                // We no longer know what the adapter will say next, so do not reuse this link.
                 terminate(error.message ?: "Scanner disconnected", slot)
                 throw error
             } finally {
@@ -216,45 +252,79 @@ internal class ScannerConnection(device: BluetoothDevice, recovering: Boolean) :
             }
         }
 
+        /**
+         * Switches the adapter to the settings a way of asking needs, for example for grouped
+         * requests. ScannerSettings decides which commands to send, and sends them through
+         * [exchange] like any others.
+         */
         fun configure(strategy: Strategy, ecu: String) =
             settings.configure(strategy, ecu) { exchange(it, 4_000).raw }
 
-        // A trip/test must restore its settings before another client can acquire.
-        // Preview keeps the current strategy between ticks. A lease abandoned before
-        // starting the foreground service has done no I/O and needs no restoration.
+        /**
+         * Gives the adapter back. Does nothing if the lease has already ended.
+         *
+         * A trip or test first puts the adapter's settings back, so the next user never inherits
+         * them. Live preview skips this, because it returns the adapter after every command and
+         * will want the same settings again a moment later. A lease that never sent a command,
+         * for example because the recording service failed to start, has nothing to put back.
+         */
         fun release() {
             val restore = synchronized(lock) {
                 if (owner !== this || pending != null) return
                 used && (client == ScannerOwner.RECORDING || client == ScannerOwner.DIAGNOSTICS)
             }
+            // This talks to the adapter, so it must happen outside the lock. The lease is still
+            // ours meanwhile, so nobody else can borrow the adapter half way through.
             if (restore) try {
                 settings.restore { exchange(it, 4_000).raw }
             } catch (e: IOException) {
+                // Unknown settings could spoil later readings. Start again with a new connection.
                 terminate(e.message ?: "Adapter restore failed. Reconnect.")
                 throw e
             }
             synchronized(lock) {
                 if (owner !== this || pending != null) return
+                // Discovery leaves the adapter set up for this car. Remember that as "normal".
                 if (client == ScannerOwner.DISCOVERY) settings.discovered()
                 owner = null
             }
         }
     }
 
+    /** Closes the connection on purpose. No reason is given, so [open]'s "failed" is not called. */
     override fun close() = terminate(null)
 
+    /**
+     * The only way a connection ends, whatever the cause. Several threads may call this at nearly
+     * the same moment, for example the listener and a timer when the adapter is unplugged. The
+     * first one does the work and the rest return without doing anything.
+     *
+     * - [reason]: a message for the driver, or null when closing on purpose.
+     * - [expected]: "only if this command is still the one waiting". Stops an old timer or error
+     *   from closing the connection during a later command.
+     * - [connecting]: the call comes from the 15 second connection timer.
+     * - [deadline]: the call comes from a command's deadline timer.
+     */
     private fun terminate(reason: String?, expected: PromptSlot? = null, connecting: Boolean = false, deadline: Boolean = false) {
         val notify = synchronized(lock) {
+            // Bluetooth connected just before the connection timer fired.
             if (connecting && state != State.CONNECTING) return
+            // That command has already finished, so this call is out of date.
             if (expected != null && pending !== expected) return
+            // The reply arrived just before the deadline, and the sender is about to collect it.
             if (deadline && expected?.writeFinished == true && expected.result.isDone) return
+            // Someone else got here first.
             if (state == State.CLOSING || state == State.FAILED || state == State.DISCONNECTED) return
             state = State.CLOSING
+            // From here every existing lease is invalid, and a waiting sender wakes with an error.
             owner = null
             pending?.fail(reason ?: "Disconnected")
             pending = null
+            // Take the callback out, so it can be called once at most.
             failure.also { failure = null }
         }
+        // Closing can be slow, so it is outside the lock. runCatching ignores an error here, since
+        // the connection is finished either way. This also frees threads stuck in read or write.
         runCatching { socket.close() }
         synchronized(lock) { state = if (reason == null) State.DISCONNECTED else State.FAILED }
         if (reason != null) notify?.invoke(reason)
