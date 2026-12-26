@@ -11,7 +11,7 @@ The app sends short text commands to a Bluetooth adapter plugged into the car. I
 | Part | What it covers | Main files | Progress |
 |---|---|---|---|
 | **1. Talking to the adapter** | Sending a command and getting a reply | `ScannerExchange`, `ScannerConnection`, `ScannerSettings` | [Stop 1](#stop-1-scannerexchangekt) done, [Stop 2](#stop-2-scannerconnectionkt) and [Stop 3](#stop-3-scannersettingskt) done |
-| **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt) done |
+| **2. Understanding replies** | Turning `41 0C 1A F8` into 1726 rpm | `Telemetry`, `MeasurementCatalogue`, `ResponseDecoding` | [Stop 4](#stop-4-telemetrykt) and [Stop 5](#stop-5-measurementcataloguekt) done |
 | **3. Connecting to a car** | Finding out what the car supports | `ConnectionController`, `DiscoveryController`, `AdapterLink` | |
 | **4. Live values** | Choosing what to ask for next | `LivePreview`, `Adaptive`, `LiveWindow` | |
 | **5. Recording trips** | Saving safely, even after a crash | `CaptureController`, `CapturePipeline`, `RecordingService` | |
@@ -517,6 +517,84 @@ Text for a file first collects in memory, because many tiny writes are slow. `fl
 - **`const val`** is a fixed value that is known before the app even runs, such as the header line.
 - **`fun String.hasSamplePrefix()`** is an *extension function*. It adds a new function to a type that already exists, so you can write `line.hasSamplePrefix()` as if it came with Kotlin.
 
+### Stop 5: MeasurementCatalogue.kt
+
+[Open the file](../app/src/main/java/com/avirup/elmobdscanner/MeasurementCatalogue.kt)
+
+**Purpose:** the list of standard readings the app understands. Other files look here for a reading's name, unit, size, formula and how often to ask for it.
+
+#### One line, one reading
+
+```kotlin
+Measurement("engine.rpm", "010C", "RPM", "rpm", 2, 300, Scale(divisor = 4.0, word = true), displayName = "Engine speed")
+```
+
+| Part | Meaning |
+|---|---|
+| `"engine.rpm"` | A permanent name for the meaning |
+| `"010C"` | What to send |
+| `"RPM"`, `"rpm"` | The label and the unit |
+| `2` | The value takes two bytes. This is how a grouped reply is split |
+| `300` | Ask about every 300 ms |
+| `Scale(divisor = 4.0, word = true)` | The formula: join two bytes, then divide by 4 |
+| `displayName` | A longer name for lists |
+
+There are 34 of these. They come from the public OBD-II standard, so they work in any car that supports them. Readings that belong to one model are in vehicle files instead.
+
+#### The formula
+
+Every numeric reading uses the same pattern: **multiply, divide, then add an offset**. The OBD standard calls the first byte A and the second B.
+
+| Reading | Formula | Reply bytes | Result |
+|---|---|---|---|
+| Engine speed | (256A + B) ÷ 4 | `1A F8` | 1726 rpm |
+| Speed | A | `28` | 40 km/h |
+| Coolant | A − 40 | `7B` = 123 | 83 °C |
+| Engine load | A × 100 ÷ 255 | `66` = 102 | 40 % |
+| ECU voltage | (256A + B) ÷ 1000 | `35 C0` = 13760 | 13.76 V |
+
+The coolant formula subtracts 40 because a byte cannot be negative. The car adds 40 before sending, so it can report down to −40 °C.
+
+The formula is stored as numbers, not as code. To add a reading you add a line, and nothing else has to change.
+
+#### Readings that are not numbers
+
+Some replies are codes that stand for words. `decode()` handles these. For the fuel system (`0103`), 2 means "Closed loop".
+
+`0101` packs two facts into one byte: the highest part, worth 128, is the engine warning light, and the rest counts the fault codes. So `83` in hexadecimal is 131, which is 128 + 3: **light on, 3 codes**.
+
+#### How often to ask
+
+The adapter handles one command at a time, so asking for one reading delays the others. The app asks more often for readings that change quickly, or that you are looking at:
+
+| Reading | Off screen | On screen | Too old after |
+|---|---|---|---|
+| Engine speed | 300 ms | 200 ms | 2.5 s |
+| Throttle | 1 s | 0.8 s | 8 s |
+| Coolant | 4 s | 0.8 s | 13 s |
+| Barometer | 60 s | 60 s | 125 s |
+
+"Too old after" is what lets the app tell a stale value from a fresh one. Coolant from 10 seconds ago is still useful. Engine speed from 10 seconds ago is not.
+
+These are targets. A slow adapter may not reach them. `Adaptive.kt`, in part 4, decides what to ask for next.
+
+#### Confidence
+
+Each reading has a grade from A to E, or X. Only A, B and C may appear on the dashboard and Live data. Everything in this list is A, because the standard defines it. The [project overview](PROJECT_OVERVIEW.md#what-each-kind-of-reading-is-allowed-to-do) explains the other grades.
+
+#### Not used yet
+
+`origin`, `priority`, `category`, `vehicles` and `expectedRange` describe a reading, but no other code acts on them at present. You can skip them when reading.
+
+#### Kotlin in this file
+
+- **Named values:** `Scale(divisor = 4.0, word = true)` says which value is which. Anything you leave out keeps its default.
+- **`associateBy { it.request }`** turns a list into a map, so `measurements["010C"]` finds the right line.
+- **`get()`** after a `val` means the value is worked out each time it is asked for, not stored.
+- **`when`** picks one of several cases, like a list of "if this, then that".
+- **`copy(...)`** makes a new object that is the same apart from the parts you name.
+- **`0x`** at the start of a number means it is written in hexadecimal. `0x0C` is 12.
+
 ## Glossary
 
 | Word | Meaning | First seen |
@@ -564,3 +642,7 @@ Text for a file first collects in memory, because many tiny writes are slow. `fl
 | **Transaction** | One command with its times, raw reply and decoded readings | Stop 4 |
 | **Flush** | Push text that is waiting in memory out to the file | Stop 4 |
 | **Extension function** | A function added to a type that already exists | Stop 4 |
+| **OBD-II** | The standard that lets a scanner read any modern car | Stop 5 |
+| **Scale, offset** | The numbers in a formula: what to multiply or divide by, and what to add | Stop 5 |
+| **Stale** | Too old to be shown as the current value | Stop 5 |
+| **MIL** | The engine warning light on the instrument panel | Stop 5 |
