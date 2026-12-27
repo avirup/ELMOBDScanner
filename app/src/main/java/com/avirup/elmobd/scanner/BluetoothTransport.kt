@@ -32,7 +32,6 @@ class BluetoothTransport(private val adapter: PairedAdapter) : Transport {
         blocking {
             var published = false
             try {
-                if (synchronized(lock) { closed }) throw IOException("Connection closed")
                 val fresh = adapter.device.createRfcommSocketToServiceRecord(SERIAL_PORT)
                 synchronized(lock) {
                     if (!closed) {

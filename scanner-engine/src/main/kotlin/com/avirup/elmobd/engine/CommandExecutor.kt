@@ -8,7 +8,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -136,8 +135,6 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
             step = Step.Ready
             val reply = ElmDecoder.decode(command.wire, frame.text)
             ExchangeResult.Replied(Exchange(command, frame.text, reply, command.value(reply), sent, frame.at, interrupted))
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: IOException) {
             ExchangeResult.LinkLost(e.message ?: "Connection lost")
         } finally {

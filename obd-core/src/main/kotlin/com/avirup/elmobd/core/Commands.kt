@@ -25,12 +25,14 @@ class Command<out T> internal constructor(
 }
 
 object AdapterCommands {
+    private val timeout = 5.seconds
+
     // A reset restarts the adapter, which takes about a second.
-    val reset = Command("ATZ", 5.seconds, ElmDecoder::firmware)
-    val identify = Command("ATI", 5.seconds, ElmDecoder::firmware)
-    val description = Command("AT@1", 5.seconds, ElmDecoder::text)
+    val reset = Command("ATZ", timeout, ElmDecoder::firmware)
+    val identify = Command("ATI", timeout, ElmDecoder::firmware)
+    val description = Command("AT@1", timeout, ElmDecoder::text)
     // Answered only by adapters with an STN chip.
-    val stnIdentity = Command("STI", 5.seconds, ElmDecoder::text)
+    val stnIdentity = Command("STI", timeout, ElmDecoder::text)
 
     val echoOff = setting("ATE0")
     val lineFeedsOff = setting("ATL0")
@@ -40,11 +42,11 @@ object AdapterCommands {
     // Try this protocol first, then search as usual. Unlike ATSPA, choosing it saves nothing.
     fun protocolHint(code: Char) = setting("ATTPA$code")
 
-    val protocol = Command("ATDPN", 5.seconds, ElmDecoder::protocolCode)
-    val voltage = Command("ATRV", 5.seconds, ElmDecoder::voltage)
-    val ignition = Command("ATIGN", 5.seconds, ElmDecoder::text)
+    val protocol = Command("ATDPN", timeout, ElmDecoder::protocolCode)
+    val voltage = Command("ATRV", timeout, ElmDecoder::voltage)
+    val ignition = Command("ATIGN", timeout, ElmDecoder::text)
 
-    private fun setting(wire: String) = Command(wire, 5.seconds) { it.ok }
+    private fun setting(wire: String) = Command(wire, timeout) { it.ok }
 }
 
 object ObdCommands {

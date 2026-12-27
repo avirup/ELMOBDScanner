@@ -2,7 +2,7 @@
 
 This is the main document for the rebuild. It says what is being built, why, and how far it has got. Update it whenever a decision, a file or a status changes.
 
-**Current state:** step 1 is written and passes on a simulated adapter. It is not finished until the check has run on the real one. See [progress](#progress).
+Step 1 is implemented and awaits a real adapter. See [progress](#progress).
 
 ## What this is
 
@@ -29,7 +29,7 @@ Useful parts of the old documentation:
 
 | Step | Build | Finished when | State |
 |---|---|---|---|
-| 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Reply filtering and firmware validation updated. Waiting for phone and adapter checks. |
+| 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
 | 2 | Protocols, evidence, result models and all decoders | They read the raw replies from step 1 and every known protocol layout | Not started |
 | 3 | Request queue, session and connection | Requests are ordered, cancelled and recovered within fixed limits | Not started |
 | 4 | Discovery and live readings | Live readings appear while discovery continues | Not started |
@@ -45,23 +45,16 @@ About 31 production files are planned for connection and discovery. A file is ad
 |---|---|---|
 | `obd-core` | `Commands`, `ElmDecoder`, `Adapter` (firmware only) | `Protocol`, `Evidence`, `VehicleIdentity`, `DiscoveryResult`, `MeasurementCatalogue`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `RequestLimits` |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `AdapterCheck` (temporary) | `ScannerSession`, `ScannerState`, `RequestQueue`, `Timing`, `ConnectionEngine`, `AdapterConfigurator`, `DiscoveryEngine`, `LiveMonitor`, `CapabilityResolver`, `IdentityResolver`, `ScannerRepository` |
-| `app` | `ScannerApp`, `MainActivity`, `SharedReport`, `BluetoothEnvironment`, `BluetoothTransport`, `PhoneClock`, `CheckRunner` and `CheckScreen` (temporary) | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
+| `app` | `ScannerApp`, `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport`, `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
 | `vehicle-files` | None | Designed after step 5. Generic connection must work without it |
 
 ### What has been checked
 
 | Check | Result |
 |---|---|
-| Automated tests on a computer | 26 passed: adapter text 8, command executor 9, adapter check 9. Not repeated since the command executor, the protocol hint and the adapter text decoder changed |
-| Debug APK | Builds with JDK 21 and Android SDK 35 |
-| Bluetooth on/off noticed without a screen | A one-off check on a computer passed on an earlier version. Not repeated since reads moved to the background |
-| Light status bar icons, settings button after a refusal, sharing as a file, stop reasons | **Written, not compiled or tested yet** |
-| SharedReportTest (background file writing and separate copies), permission restoration and background stop | No compile checks or tests run for this update |
-| Pairing changes, adapter names and order, hidden Low Energy devices, Stop button, background Bluetooth reads, refusal despite permission, background socket closing, single open, closing a link that is out of step, real reason for a link lost between commands | No compile checks or tests run for this update |
-| Refresh after a failed Bluetooth read and reconnect during a slow close | No compile checks or tests run for this update |
-| Command queue limits, duplicate start and write confirmation | Tests and compile checks not run for this update |
-| Hidden restarts, sleep warnings and car data refused as an adapter name | Tests and compile checks not run for this update. No tests cover them yet |
-| Null-only prompts, descriptions mentioning ELM327, errors with banners and mixed firmware replies | Tests and compile checks not run for this update |
+| Earlier automated checks | 26 passed on an earlier revision (8 adapter text, 9 command executor, 9 adapter check). A separate Bluetooth on/off check predates background reads. |
+| Debug build | Build 1 produced an APK. Debug Kotlin compilation passed at `6615f8d` with Java 21 and Android SDK 35. |
+| Pending software checks | UI and sharing, Bluetooth handling, command execution and reply decoding need regression testing. No compilation or tests run for the current simplifications. |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -69,7 +62,8 @@ About 31 production files are planned for connection and discovery. A file is ad
 - Send a prompt containing only zero bytes and whitespace, then a valid reply. Only the second frame should answer the command.
 - Return `ELM327 compatible adapter` for `AT@1`. It should set neither banner nor restart. Append a separate `ELM327 v1.5` line and verify both flags. An explicit `ERR94` or `LV RESET` still signals a restart.
 - A banner alongside an error must yield no firmware identity. A clean `vLinker MC` should remain valid.
-- Add `41 00 BE 3E B8 13` or `4100BE3EB813` beside that fallback name or on a separate line. Verify no firmware identity is returned.
+- Accept `Adapter 20180815`. Reject a separate line of vehicle data such as `41 00 BE 3E B8 13` or `4100BE3EB813`. Mixed text and digits on one line are accepted to preserve dated names.
+- Check that `A6` and `12.4V` decode as protocol 6 and 12.4 volts. Both decoders must reject multiline replies.
 
 ### Command executor regression checks (pending)
 
@@ -112,7 +106,7 @@ Step 1 answers these. Steps 2 to 4 depend on the results. Record them here with 
 1. Park. Plug in the adapter and switch on the ignition. The engine can stay off.
 2. Close the old app and any other scanner app.
 3. Open **ELM OBD 2**, choose the adapter and tap **Run check**. Leave the app open for one or two minutes.
-4. Tap **Share report**. The report has no VIN and no Bluetooth address.
+4. Tap **Share report** before running the check again. The second run overwrites the first saved report.
 
 Run it once more with the ignition off if possible. Its raw log becomes test data for step 2.
 
@@ -185,6 +179,13 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | What internet access is for, and how the offline rule changes. The owner plans to add it | Before the `INTERNET` permission is added |
 | How data moves from phone to phone. The owner plans to add it | Before that transfer is built |
 
+### When the permanent connection screen replaces the adapter check
+
+- Remove `AdapterCheck`, `CheckScreen`, `CheckRunner`, their check-only tests and the references in `ScannerApp` and `MainActivity`.
+- Remove `MainActivity.share()`, `SharedReport.kt` and `SharedReportTest.kt`. Unless trip sharing needs them, remove the manifest's `FileProvider`, `shared_files.xml` and the direct `androidx.core:core` dependency after checking for other users.
+- Remove `ElmReply.hasBanner` once its check-only callers are gone. Keep restart detection in the decoder.
+- Start the reader when constructing `CommandExecutor` with an open transport. Remove explicit `start()` calls and update the single-reader check. Retain `executeInterrupted` only if the Step 1 recovery check below succeeds.
+
 ### Conditions for later steps
 
 Found while reviewing the connection code. Each must be met in its step.
@@ -193,6 +194,7 @@ Found while reviewing the connection code. Each must be met in its step.
 |---|---|
 | After 1 | Keep `executeInterrupted` only if the real adapter recovers safely. Otherwise delete it |
 | After 1 | Set one limit for the protocol search from the measured time. The code allows 35 s and the requirements 30 s |
+| 3 | The connection engine must close each transport in `finally` when a session ends, fails, is cancelled or is replaced. A leaked socket blocks later connections. |
 | 3 | Once the protocol is known, a request gets a short limit, not the one for the search |
 | 3 | Turn the adapter's memory off (`ATM0`) before a protocol hint. Otherwise it saves a hinted protocol that works |
 | 3 | Dropping a request cancels it only while it waits. A running one finishes, because cancelling it closes the link. Leaving a screen must not force a reconnect |

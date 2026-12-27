@@ -11,7 +11,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,7 +20,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 // Compared by content, so reading the same list again does not redraw the screen.
-data class PairedAdapter(val name: String?, val address: String, internal val device: BluetoothDevice) {
+data class PairedAdapter(val name: String?, internal val device: BluetoothDevice) {
+    val address: String get() = device.address
+
     // Printing one must never reveal the Bluetooth address.
     override fun toString() = "PairedAdapter"
 }
@@ -54,16 +55,7 @@ class BluetoothEnvironment(private val context: Context) {
         })
         // Android's Bluetooth calls can block. One reader also means an old result never replaces a newer one.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            for (request in requests) {
-                current.value = try {
-                    read()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: RuntimeException) {
-                    // A failed system call must not disable future refreshes.
-                    BluetoothState.Unknown
-                }
-            }
+            for (request in requests) current.value = read()
         }
     }
 
@@ -76,19 +68,19 @@ class BluetoothEnvironment(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     private fun read(): BluetoothState {
-        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return BluetoothState.Missing
-        if (!allowed()) return BluetoothState.NeedsPermission
         return try {
+            val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return BluetoothState.Missing
+            if (!allowed()) return BluetoothState.NeedsPermission
             if (!adapter.isEnabled) BluetoothState.Off
             else BluetoothState.Ready(adapter.bondedDevices.orEmpty()
                 // Low Energy devices have no serial port. An unknown type stays, because it may have one.
                 .filter { it.type != BluetoothDevice.DEVICE_TYPE_LE }
-                .map { PairedAdapter(it.name?.takeIf(String::isNotBlank), it.address, it) }
+                .map { PairedAdapter(it.name?.takeIf(String::isNotBlank), it) }
                 // Cheap adapters often share a name, so the address keeps their order steady.
                 .sortedWith(compareBy({ it.name == null }, { it.name?.lowercase() }, { it.address })))
-        } catch (_: SecurityException) {
+        } catch (failure: RuntimeException) {
             // Asking for a permission the app already has would mislead the user.
-            if (allowed()) BluetoothState.Unknown else BluetoothState.NeedsPermission
+            if (failure is SecurityException && !allowed()) BluetoothState.NeedsPermission else BluetoothState.Unknown
         }
     }
 }

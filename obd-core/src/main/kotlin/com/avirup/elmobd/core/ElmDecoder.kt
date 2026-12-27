@@ -30,8 +30,6 @@ object ElmDecoder {
     private val alert = Regex("!?(ACT|LP) ALERT", RegexOption.IGNORE_CASE)
     private val internalError = Regex("ERR\\d\\d")
     private val carData = Regex("[0-9A-F:\\s]+", RegexOption.IGNORE_CASE)
-    // Also catch a compact frame or a run of bytes beside text on the same line.
-    private val embeddedData = Regex("""\b(?:[0-9A-F]{6,}|[0-9A-F]{2,3}(?:[\s:]+[0-9A-F]{2}){2,})\b""", RegexOption.IGNORE_CASE)
     private val protocolReply = Regex("A?([1-9A-C])")
     private val voltageReply = Regex("([0-9]{1,2}(?:\\.[0-9]+)?)V?")
 
@@ -85,17 +83,17 @@ object ElmDecoder {
         val banner = reply.lines.firstNotNullOfOrNull { elm.find(it) }
         if (banner != null) return Firmware(banner.value.trim(), banner.groupValues[1].ifEmpty { null })
         // A stray reply from the car is not a name.
-        if (reply.lines.any { carData.matches(it) || embeddedData.containsMatchIn(it) }) return null
+        if (reply.lines.any(carData::matches)) return null
         return text(reply)?.let { Firmware(it, null) }
     }
 
-    // "A6" means that protocol 6 was found automatically. Null before any protocol is known.
-    fun protocolCode(reply: ElmReply): Char? =
-        protocolReply.matchEntire(reply.lines.singleOrNull()?.squeezed().orEmpty())?.groupValues?.get(1)?.single()
+    private fun ElmReply.singleValue(pattern: Regex): String? =
+        lines.singleOrNull()?.let { pattern.matchEntire(it.squeezed())?.groupValues?.get(1) }
 
-    fun voltage(reply: ElmReply): Double? =
-        voltageReply.matchEntire(reply.lines.singleOrNull()?.squeezed().orEmpty())
-            ?.groupValues?.get(1)?.toDouble()
+    // "A6" means that protocol 6 was found automatically. Null before any protocol is known.
+    fun protocolCode(reply: ElmReply): Char? = reply.singleValue(protocolReply)?.single()
+
+    fun voltage(reply: ElmReply): Double? = reply.singleValue(voltageReply)?.toDouble()
 
     private fun String.squeezed() = filterNot(Char::isWhitespace).uppercase()
 }
