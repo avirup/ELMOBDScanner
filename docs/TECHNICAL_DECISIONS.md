@@ -32,7 +32,7 @@ Useful parts of the old documentation:
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
 | 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Code complete and tested. It closes when `AdapterReportTest` reads a real report from step 1 |
 | 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Consolidated and tested on a simulated adapter. Real adapter checks follow in step 7 |
-| 4 | Vehicle files, discovery and live readings. The file format is designed before this step starts | Live readings appear while discovery continues, and a car is compared with its file | Not started |
+| 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | Planned. Awaits the owner's approval |
 | 5 | Vehicle identity and main ECU | Known, provisional and multi-ECU cars are handled | Not started |
 | 6 | Local vehicle copies, storage and reconnection | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Not started |
 | 7 | Finished screens | Checked on the phone and in the car | Not started |
@@ -43,10 +43,10 @@ About 31 production files are planned for connection and discovery. A file is ad
 
 | Module | Written | Planned |
 |---|---|---|
-| `obd-core` | `Commands`, `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementCatalogue`, `Evidence` and the data file `standard-measurements.json` | Steps 4 and 5: `DiscoveryResult`, `RequestLimits`, `VehicleIdentity` |
+| `obd-core` | `Commands`, `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementCatalogue`, `Evidence` and the data file `standard-measurements.json` | Steps 4 and 5: `DiscoveryResult`, `VehicleIdentity` |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and reply validation), `ConnectionEngine`, `Recovery`, `ScannerState`, `Timing`, `AdapterCheck` (temporary) | `DiscoveryEngine`, `LiveMonitor`, `CapabilityResolver`, `IdentityResolver`, `ScannerRepository` |
 | `app` | `ScannerApp`, `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
-| `vehicle-files` | None | Format designed after step 2, files read in step 4, local copies saved in step 6. A car without a file must still connect |
+| `vehicle-files` | None | `VehicleFile`, `VehicleFileReader` and the files themselves. Local copies are saved in step 6. A car without a file must still connect |
 
 ### Step 2 plan
 
@@ -110,6 +110,91 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 - SAE J1979 allows another five seconds after each pending response. Hold writes during that interval, including protocol identification when the framing is still unknown. A late reply is checked against the original request and completes the same exchange, so its answer is used. The wait ends early once every ECU that asked for time has answered.
 - Allow 15 s to open. Wait 1 s before retrying, or 3 s after `LP ALERT`. Ignore `ACT ALERT`. Show `Closing` for disconnect or replacement. After 5 s waiting for release, report `ReleaseTimeout` and retain socket ownership. Retry shows `Connecting` and checks release before opening. After a disconnect, `Disconnected` follows as soon as the release ends, however late.
 - The connected state carries the session, firmware and car state together, and is the only public place for the last two. The engine accepts a wire log callback on one clock across attempts. Background disconnection belongs to the app (R11).
+
+### Step 4 plan
+
+**Proposed. It needs the owner's approval, and nothing of it is built.** The result: connect to any car and see live readings within seconds, while the app finds out what else the car offers. A vehicle file makes that faster and can add readings that are not standard. Everything is plain Kotlin, tested on the simulated adapter. Storage, identity and screens stay in steps 5 to 7.
+
+| Part | Files | What it does |
+|---|---|---|
+| 4A | `VehicleFile`, `VehicleFileReader` in the new module `vehicle-files`, `Measurement` | Reads and checks the [file format](#vehicle-file-format). Values use the same description as `standard-measurements.json`, with byte order and signed numbers added |
+| 4B | `DiscoveryResult`, `DiscoveryEngine` | Asks for each support page that the car announces, and records per ECU what is supported |
+| 4C | `CapabilityResolver` | Combines file and car into one list: which reading, from which ECU, with which request, and how the app knows |
+| 4D | `LiveMonitor`, `Commands` | Reads what is wanted, the most overdue first. Keeps value, time and state apart. Groups up to three standard readings on CAN |
+| 4E | `Commands`, `AdapterConfigurator`, `ObdDecoder` | Manufacturer reads from one ECU, for files that list them |
+| 4F | `ScannerRepository` | The one object the app talks to. Starts discovery and readings on each new session, and keeps discoveries across a reconnect. Tests cover the whole path |
+| 4G | The first real vehicle file | The owner's Eon, moved to the new format |
+
+The order gives every car standard readings first (4A to 4D). Each part is one commit with its tests.
+
+#### Vehicle file format
+
+One JSON file for each model, in `vehicle-files`. It comes with the app. `format` is 3, so that a file of the old app (1 or 2) is refused with a clear reason. The car in this example is invented.
+
+```json
+{
+  "format": 3,
+  "id": "example.city-1.0-petrol",
+  "version": 1,
+  "name": "Example City 1.0 petrol",
+  "source": "Where the information came from",
+  "licence": "CC BY-SA 4.0",
+  "covers": { "make": "Example", "model": "City", "years": [2012, 2018], "engine": "1.0 petrol" },
+  "vehicle": { "energy": "petrol", "engineCc": 998, "cylinders": 3 },
+  "protocol": "6",
+  "ecus": [
+    { "address": "7E8", "name": "Engine", "calibrations": ["EXAMPLE-001"],
+      "supports": ["04", "05", "0B", "0C", "0D"],
+      "reads": [
+        { "request": "2101", "bytes": 38, "values": [
+          { "id": "engine.idleTarget", "name": "Idle speed target", "bit": 72, "width": 8,
+            "factor": 10, "unit": "rpm", "confirmed": false }
+        ] }
+      ] }
+  ]
+}
+```
+
+- **Only the first six entries are required.** A file may know just the name and engine size. The car fills in the rest, so there is no separate kind of draft.
+- **`supports`** lists standard readings. Their formulas stay in `standard-measurements.json` (R16) and are never repeated here.
+- **`reads`** holds what is special to the car. `bytes` counts the data after the service and identifier. The length must match exactly, or the reply is refused as damaged.
+- **`confirmed`** says whether a value was compared with a known one on a real car. Others are shown as unconfirmed.
+- **Same ID, same meaning.** A value with a standard ID must use the standard unit. The app then prefers the standard reading, and uses the file's only if the car lacks it.
+- **Checked when read.** Unknown entries, wrong lengths, forbidden requests and repeated IDs refuse the whole file and name the entry. A bundled file with an error fails the tests.
+- **Never in a file:** a VIN, plate, adapter command or program code.
+- **Left out until a car needs it:** layouts that depend on another value, repeated items such as battery cells, text, and test plans. Each would raise `format`.
+
+#### How file and car work together
+
+1. The file is the starting point (R15). Without a file the list starts empty, and the car fills it.
+2. The driver chooses the file. Choosing it automatically by calibration comes in step 5.
+3. If the found protocol and ECU address agree with the file, its listed readings can be asked at once, before the support pages arrive. If they do not agree, the file supplies only its name and engine details, and the car's own answers are used.
+4. Each complete reply from the car replaces what the file said, and adds what the file did not list. The file itself never changes, and no conflict is recorded (R08).
+5. Until step 6 the result lives in memory. The local copy will save the same facts with their source and time. It is not an edited vehicle file.
+
+#### Limits
+
+| Subject | Proposed |
+|---|---|
+| Discovery | Target 5 s, end at 10 s after the protocol is known. A page still missing stays "not asked" or "not answered", never "unsupported". A page without an answer is asked once more |
+| Taking turns | The queue already alternates discovery and live reads (R06). The first reading does not wait for discovery to end |
+| How often | The caller gives each wanted reading an interval. The monitor asks for the one that is most overdue for its interval, so a slow adapter slows everything evenly |
+| Stale | A value turns stale after 3 s or twice its interval, whichever is longer. It keeps its time. A lost link clears live values |
+| No answer | After three misses in a row, a reading is asked only every 10 s. A permanent refusal stops it until the next connection |
+| Groups | Up to three standard readings in one request, on CAN only. After two failed groups on a connection, each reading is asked alone. A refused group says nothing about its members |
+| Manufacturer reads | Services `21` and `22` only, on CAN only, from ECUs `7E8` to `7EF` and `18DAF1xx`. The app works out the sending address. Other modules need flow control settings, and protocols 1 to 5 have open [conditions](#conditions-for-later-steps) |
+
+`ATSH` chooses the ECU for a manufacturer read. The adapter keeps that address until it is changed or reset, so standard requests must set their own address again. Requests therefore state the address they need, and the configurator sends `ATSH` only when it differs (R10).
+
+`scanner-engine` will use `vehicle-files`, which adds one arrow to the [architecture](#architecture). Both already share `obd-core`.
+
+#### Needs the owner's approval
+
+| Question | Proposal |
+|---|---|
+| May the approved list grow by services `21` and `22` and the setting `ATSH`? | Yes. They read from one ECU. Session changes, security access and writes stay impossible |
+| When may a manufacturer read be sent? | Only if the driver chose the file **and** its protocol and ECU agree with the car. Never tried on an unknown car |
+| May the Eon data of the old app be moved to the new format? R01 says that no old data is carried over | Yes, for this one file, checked value by value. It keeps its CC BY-SA licence and credits. Values that matched a standard reading are marked confirmed. The Nexon file can follow with its name and engine size |
 
 ### What has been checked
 
@@ -283,7 +368,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 |---|---|
 | **Pending** — derive whether a trip is active from the recording session for R11. Until then, leaving the app stops the adapter check | When recording is implemented |
 | Whether older cars put a part number in their reply to `0900`. `ObdDecoder.vehicleInfoSupport` expects none, and no free source settles it. If they do, the reply counts as damaged and never gives a wrong list | Before `0900` is used on protocols 1 to 5 |
-| The vehicle file format, how a file is matched to a car, and which module holds the shared vehicle data. Format 2 of the old app is the reference. It has no place for discoveries | Before step 4 |
+| The vehicle file format and when a file may be used. Proposed in the [step 4 plan](#step-4-plan). Matching by calibration follows in step 5 | Before step 4 |
 | Room or plain SQLite for the new database | Step 6 |
 | What to tell the user when Android refuses Bluetooth although the app has permission. The state is `Unknown`, and the temporary screen shows nothing for it | Step 7 |
 | A permanent signing key | Before anything in the app is worth keeping. See below |
