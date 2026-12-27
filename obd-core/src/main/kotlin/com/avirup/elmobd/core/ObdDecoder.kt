@@ -1,10 +1,17 @@
 package com.avirup.elmobd.core
 
+data class RequestItem(val service: Int, val item: Int) {
+    init { require(service in 1..255 && item in 0..255) }
+}
+
 // What one ECU said about one request. Not data classes, because printing one must never reveal a VIN.
 sealed interface EcuAnswer<out T> {
     val ecu: String
 
-    class Data<T>(override val ecu: String, val value: T) : EcuAnswer<T>
+    val confirmsCar get() = this is Data || this is Refused || this is Waiting
+
+    // Only the decoder supplies payloads. Its collections are immutable.
+    class Data<T> internal constructor(override val ecu: String, val value: T, val request: RequestItem?) : EcuAnswer<T>
     // The ECU's own reason. Some refusals mean "never", others only "not now".
     // A null item means that the refusal covered a group.
     class Refused(override val ecu: String, val code: Int, val service: Int, val singleItem: Int?) : EcuAnswer<Nothing>
@@ -24,6 +31,9 @@ object ObdDecoder {
     private const val REFUSED = 0x7F
     private const val MORE_TIME = 0x78
     private const val PART_DATA = 4
+
+    // Cheap filter only. The full bus decoder checks framing and the service before waiting.
+    fun couldBePending(lines: List<String>) = lines.any { it.replace(" ", "").contains("7F0178", ignoreCase = true) }
 
     fun readings(reply: BusReply, widths: Map<Int, Int>): List<EcuAnswer<Map<Int, List<Int>>>> {
         require(widths.isNotEmpty())
@@ -102,7 +112,7 @@ object ObdDecoder {
             if (mismatch) return EcuAnswer.Mismatch(ecu)
             if (bodies.isNotEmpty()) {
                 val value = read(bodies) ?: return EcuAnswer.Damaged(ecu)
-                return EcuAnswer.Data(ecu, value)
+                return EcuAnswer.Data(ecu, value, items.singleOrNull()?.let { RequestItem(service, it) })
             }
             if (damaged) return EcuAnswer.Damaged(ecu)
             refusal?.let { return EcuAnswer.Refused(ecu, it, service, items.singleOrNull()) }

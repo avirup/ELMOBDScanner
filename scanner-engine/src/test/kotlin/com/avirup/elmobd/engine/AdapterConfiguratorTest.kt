@@ -51,7 +51,7 @@ class AdapterConfiguratorTest {
             val setup = connect(adapter)
             setup.setUp()
             adapter.replies["ATZ"] = SimulatedAdapter.Answer(text)
-            setup.execute(AdapterCommands.reset)
+            setup.reset()
             adapter.taken()
             assertEquals(Setup.Ready(newSearch = true), setup.setUp())
             assertEquals(basicSettings + "ATSP0", adapter.taken(), text)
@@ -80,7 +80,7 @@ class AdapterConfiguratorTest {
         first.setUp()
         adapter.replies["0100"] = SimulatedAdapter.Answer("SEARCHING...ERR94")
         first.execute(ObdCommands.firstSupportPage)
-        first.execute(AdapterCommands.reset)
+        first.reset()
         assertTrue(first.canBlocked)
         adapter.taken()
         connect(adapter, first.canBlocked).setUp()
@@ -197,14 +197,6 @@ class AdapterConfiguratorTest {
         next.setUp()
         assertFalse(next.canBlocked)
         assertEquals(basicSettings + "ATFE" + "ATSP0", adapter.taken())
-    }
-
-    @Test fun directSettingsCannotBypassPreparation() = runTest {
-        val adapter = adapter()
-        val setup = connect(adapter)
-        assertFailsWith<IllegalArgumentException> { setup.execute(AdapterCommands.protocolHint('6')) }
-        assertFailsWith<IllegalArgumentException> { setup.execute(AdapterCommands.forgetFaults) }
-        assertTrue(adapter.received.isEmpty())
     }
 
     @Test fun aSecondStoppedReplyStillGetsTimeToSettle() = runTest {

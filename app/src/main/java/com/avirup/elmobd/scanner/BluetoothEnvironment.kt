@@ -13,10 +13,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 // Compared by content, so reading the same list again does not redraw the screen.
@@ -37,9 +37,9 @@ sealed interface BluetoothState {
     data class Ready(val paired: List<PairedAdapter>) : BluetoothState
 }
 
-class BluetoothEnvironment(private val context: Context) {
+class BluetoothEnvironment(private val context: Context, scope: CoroutineScope) {
     private val current = MutableStateFlow<BluetoothState>(BluetoothState.Unknown)
-    val state: StateFlow<BluetoothState> = current
+    val state: StateFlow<BluetoothState> = current.asStateFlow()
 
     // Holds at most one waiting request, because one new read answers all of them.
     private val requests = Channel<Unit>(Channel.CONFLATED)
@@ -54,7 +54,7 @@ class BluetoothEnvironment(private val context: Context) {
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         })
         // Android's Bluetooth calls can block. One reader also means an old result never replaces a newer one.
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        scope.launch(Dispatchers.IO) {
             for (request in requests) current.value = read()
         }
     }

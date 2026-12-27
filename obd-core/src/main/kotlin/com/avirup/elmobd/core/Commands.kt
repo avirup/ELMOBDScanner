@@ -5,10 +5,9 @@ import kotlin.time.Duration.Companion.seconds
 
 // The only way to describe something the app sends. The constructor is internal and checks
 // every command, so no other module can create a write, a reset of fault codes or free text.
-class Command<out T> internal constructor(
+open class Command<out T> internal constructor(
     val wire: String,
     val timeout: Duration,
-    val isRead: Boolean = false,
     // The data bytes of each item asked from the car. Empty when only the adapter answers.
     val widths: Map<Int, Int> = emptyMap(),
     private val interpret: (ElmReply) -> T
@@ -27,11 +26,15 @@ class Command<out T> internal constructor(
     }
 }
 
+class ReadCommand<out T> internal constructor(
+    wire: String, timeout: Duration, widths: Map<Int, Int> = emptyMap(), interpret: (ElmReply) -> T
+) : Command<T>(wire, timeout, widths, interpret)
+
 // Keep one instance per read and time limit. Settings and resets always run separately.
 private fun <T> read(wire: String, timeout: Duration, interpret: (ElmReply) -> T) =
-    Command(wire, timeout, isRead = true, interpret = interpret)
+    ReadCommand(wire, timeout, interpret = interpret)
 
-private fun readPage(page: Int, timeout: Duration) = Command("01%02X".format(page), timeout, isRead = true,
+private fun readPage(page: Int, timeout: Duration) = ReadCommand("01%02X".format(page), timeout,
     widths = mapOf(page to SupportBitmap.WIDTH)) { it }
 
 object AdapterCommands {
@@ -71,5 +74,5 @@ object ObdCommands {
     // Only once the protocol is known. A car that is busy may ask for five more seconds, and older cars are slow.
     private val pages = (0..255).filter { SupportBitmap.isPage(it) }.associateWith { readPage(it, 8.seconds) }
 
-    fun supportPage(page: Int): Command<ElmReply> = requireNotNull(pages[page])
+    fun supportPage(page: Int): ReadCommand<ElmReply> = requireNotNull(pages[page])
 }

@@ -20,7 +20,8 @@ class ConnectionEngineTest {
         val transports = TransportFactory { tries += test.testScheduler.currentTime; adapter.transport() }
         val events = mutableListOf<WireEvent>()
         val job = Job(test.backgroundScope.coroutineContext[Job])
-        val engine = ConnectionEngine(CoroutineScope(test.backgroundScope.coroutineContext + job), test.testTimeSource) { events += it }
+        val engine = ConnectionEngine(CoroutineScope(test.backgroundScope.coroutineContext + job), test.testTimeSource,
+            StandardTestDispatcher(test.testScheduler)) { events += it }
         val seen = mutableListOf<ScannerState>()
         init {
             test.backgroundScope.launch { engine.state.collect { seen += it } }
@@ -40,6 +41,20 @@ class ConnectionEngineTest {
         fun count(command: String) = adapter.received.count { it == command }
     }
     private fun bench(body: suspend Bench.() -> Unit) = runTest { Bench(this).body() }
+
+    @Test fun aBrokenLoggerCannotEndAConnection() = runTest {
+        val adapter = SimulatedAdapter(backgroundScope)
+        var calls = 0
+        val engine = ConnectionEngine(backgroundScope, testTimeSource, StandardTestDispatcher(testScheduler)) {
+            calls++
+            error("Log unavailable")
+        }
+        engine.connect(TransportFactory { adapter.transport() })
+        withTimeout(5.seconds) { engine.state.first { it is ScannerState.Connected && it.car == answering } }
+        assertTrue(calls > 1)
+        engine.disconnect()
+        withTimeout(5.seconds) { engine.state.first { it == ScannerState.Disconnected } }
+    }
 
     @Test fun connectsAndDisconnects() = bench {
         engine.connect(transports)
@@ -346,6 +361,7 @@ class ConnectionEngineTest {
         val released = connectWithDelayedClose()
         adapter.unplug()
         assertEquals(LinkLoss.ReleaseTimeout, failed())
+        test.runCurrent() // Drain the asynchronous log.
         val notes = events.filter { it.kind == WireEvent.Kind.Note }.map { it.text }
         assertEquals(listOf("Connection ended: Disconnected", "Transport release timed out"), notes.takeLast(2))
         // Disconnecting after a failure also ends once the link is free.
@@ -377,6 +393,7 @@ class ConnectionEngineTest {
         assertEquals(1, count("ATTPA5"))
         assertEquals(1, count("ATTPA6"))
         assertFalse(ScannerState.Closing in seen)
+        test.runCurrent()
         assertEquals(adapter.received, events.filter { it.kind == WireEvent.Kind.Sent }.map { it.text })
         assertTrue(events.any { it.kind == WireEvent.Kind.Received })
         assertTrue(events.any { it.kind == WireEvent.Kind.Note && "Disconnected" in it.text })

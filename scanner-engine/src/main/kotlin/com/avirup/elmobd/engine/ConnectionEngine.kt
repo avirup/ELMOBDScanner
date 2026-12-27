@@ -3,6 +3,9 @@ package com.avirup.elmobd.engine
 import com.avirup.elmobd.core.Protocol
 import java.io.IOException
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -21,8 +24,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 // One engine per app. A new target (even the same adapter) is an explicit retry.
 class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
-                       private val log: (WireEvent) -> Unit = {}) {
+                       logDispatcher: CoroutineDispatcher = Dispatchers.IO, log: ((WireEvent) -> Unit)? = null) {
     private class Target(val transports: TransportFactory, val hint: Protocol?)
+    // A blocked or broken log sink must never stall a command. Drop excess events.
+    private val events = log?.let { sink ->
+        Channel<WireEvent>(128).also { channel ->
+            scope.launch(logDispatcher) {
+                for (event in channel) sink.record(event)
+            }
+        }
+    }
     private val began = time.markNow()
     private val wanted = MutableStateFlow<Target?>(null)
     private val status = MutableStateFlow<ScannerState>(ScannerState.Disconnected)
@@ -90,6 +101,7 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
         } catch (_: IOException) {
             return ended(LinkLoss.Unreachable)
         }
+        var opened = false
         try {
             try {
                 withTimeoutOrNull(Timing.CONNECT) { transport.open() } ?: return ended(LinkLoss.Unreachable)
@@ -100,8 +112,9 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
             return coroutineScope {
                 val offset = began.elapsedNow()
                 val link = CommandExecutor(transport, this, time) {
-                    log(WireEvent(offset + it.at, it.kind, it.text))
+                    events?.trySend(WireEvent(offset + it.at, it.kind, it.text))
                 }
+                opened = true
                 link.start()
                 val scanner = ScannerSession(link, recovery.hint, recovery.canBlocked, recovery.reset) {
                     if (target === wanted.value) status.value = it
@@ -111,13 +124,13 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
                     recovery.ended(scanner, link.elapsed)
                     ended(reason)
                 } finally {
-                    transport.close()
+                    link.close()
                     coroutineContext.cancelChildren()
                 }
             }
         } finally {
             releasing = transport
-            transport.close()
+            if (!opened) transport.close()
             withContext(NonCancellable) { release(target) }
         }
     }
@@ -149,5 +162,5 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
         failedTarget = null
     }
 
-    private fun note(text: String) = log(WireEvent(began.elapsedNow(), WireEvent.Kind.Note, text))
+    private fun note(text: String) { events?.trySend(WireEvent(began.elapsedNow(), WireEvent.Kind.Note, text)) }
 }

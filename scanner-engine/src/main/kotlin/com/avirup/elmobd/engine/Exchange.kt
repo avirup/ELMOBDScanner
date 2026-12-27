@@ -5,6 +5,7 @@ import com.avirup.elmobd.core.Command
 import com.avirup.elmobd.core.EcuAnswer
 import com.avirup.elmobd.core.ElmReply
 import com.avirup.elmobd.core.Protocol
+import com.avirup.elmobd.core.ObdCommands
 import java.io.IOException
 import kotlin.time.Duration
 
@@ -13,12 +14,15 @@ class CarReply(val protocol: Protocol, val answers: List<EcuAnswer<Map<Int, List
 
 // One completed request. Times count from the same start as the wire log. "car" is only there once a
 // session has decoded the reply.
-class Exchange<out T> internal constructor(val command: Command<T>, val raw: String, val reply: ElmReply,
+class Exchange<T> internal constructor(val command: Command<T>, val raw: String, val reply: ElmReply,
                       val sent: Duration, val received: Duration, val interrupted: Boolean,
                       val car: CarReply? = null) {
     val value: T by lazy { command.value(reply) }
     val latency get() = received - sent
-    internal fun with(car: CarReply) = Exchange(command, raw, reply, sent, received, interrupted, car)
+    internal fun with(car: CarReply, target: Command<T> = command): Exchange<T> {
+        check(target === command || (command === ObdCommands.firstSupportPage && target === ObdCommands.supportPage(0)))
+        return Exchange(target, raw, reply, sent, received, interrupted, car)
+    }
 }
 
 sealed interface ExchangeResult<out T> {
@@ -67,6 +71,15 @@ internal class LinkFailure(val reason: LinkLoss, override val message: String) :
 
 class WireEvent(val at: Duration, val kind: Kind, val text: String) {
     enum class Kind { Sent, Received, Interrupt, Stray, Note }
+}
+
+// A diagnostic callback cannot abandon a sent command or stop later logging.
+internal fun ((WireEvent) -> Unit).record(event: WireEvent) {
+    try {
+        invoke(event)
+    } catch (_: Exception) {
+        // Best effort.
+    }
 }
 
 internal fun <T> ExchangeResult<*>.forCommand(command: Command<T>): ExchangeResult<T> {

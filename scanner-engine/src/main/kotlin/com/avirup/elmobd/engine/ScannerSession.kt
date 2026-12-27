@@ -2,11 +2,10 @@ package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.AdapterCommands
 import com.avirup.elmobd.core.AdapterError
-import com.avirup.elmobd.core.Command
+import com.avirup.elmobd.core.ReadCommand
 import com.avirup.elmobd.core.EcuAnswer
 import com.avirup.elmobd.core.ElmReply
 import com.avirup.elmobd.core.ObdCommands
-import com.avirup.elmobd.core.ObdDecoder
 import com.avirup.elmobd.core.Protocol
 import kotlin.time.Duration
 import kotlinx.coroutines.CompletableDeferred
@@ -49,7 +48,7 @@ class ScannerSession internal constructor(
     internal val firmware get() = adapter.firmware
     internal val canBlocked get() = adapter.canBlocked
 
-    suspend fun <T> ask(command: Command<T>, lane: Lane): ExchangeResult<T> {
+    suspend fun <T> ask(command: ReadCommand<T>, lane: Lane): ExchangeResult<T> {
         if (command === ObdCommands.firstSupportPage && !startup.isCompleted)
             return startup.await().forCommand(command)
         return queue.ask(command, lane)
@@ -61,8 +60,8 @@ class ScannerSession internal constructor(
         queue.serve(link.lost, startup = {
             startup.complete(guard {
                 if (reset) {
-                    val first = adapter.execute(AdapterCommands.reset)
-                    val result = if (first.stopped) adapter.execute(AdapterCommands.reset) else first
+                    val first = adapter.reset()
+                    val result = if (first.stopped) adapter.reset() else first
                     if (result is ExchangeResult.Failure && !result.restarted) return@guard result
                 }
                 prepare() ?: search()
@@ -87,7 +86,7 @@ class ScannerSession internal constructor(
         if (readyAt != null && !link.lost.isCompleted) publish(ScannerState.Connected(firmware, car, this))
     }
 
-    private suspend fun dispatch(command: Command<*>): ExchangeResult<*> {
+    private suspend fun dispatch(command: ReadCommand<*>): ExchangeResult<*> {
         prepare()?.let { return it }
         if (command.widths.isEmpty()) return adapter.execute(command).also {
             if (it.restarted) resetSearch()
@@ -100,8 +99,7 @@ class ScannerSession internal constructor(
             val first = found?.exchange ?: return ExchangeResult.NoCar
             if (command === ObdCommands.supportPage(0) && first.car?.answers?.any { it is EcuAnswer.Data } == true) {
                 // The search just obtained this page for the queued request.
-                return ExchangeResult.Replied(Exchange(command, first.raw, first.reply, first.sent,
-                    first.received, first.interrupted, first.car))
+                return ExchangeResult.Replied(first.with(first.car, ObdCommands.supportPage(0)))
             }
         }
         return askCar(command)
@@ -141,12 +139,10 @@ class ScannerSession internal constructor(
         return result
     }
 
-    private suspend fun <T> askCar(command: Command<T>): ExchangeResult<T> {
+    private suspend fun <T> askCar(command: ReadCommand<T>): ExchangeResult<T> {
         val before = protocol
-        val result = adapter.execute(command) {
-            // Until ATDPN answers, only the text can say that more is coming.
-            if (before == null || it.searched) it.mayBePending else decode(before, command, it).waiting
-        }
+        val replies = ReadingReplies(before, command.widths)
+        val result = adapter.execute(command, replies::accept)
         if (result.restarted) return result.also { resetSearch() }
         if (result !is ExchangeResult.Replied) return result
         val exchange = result.exchange
@@ -162,7 +158,15 @@ class ScannerSession internal constructor(
             if (id !is ExchangeResult.Replied) return id as ExchangeResult.Failure
             bus = id.exchange.value?.let { Protocol.of(it) }
         }
-        return if (bus == null) result else ExchangeResult.Replied(exchange.with(heard(bus, before, command, reply)))
+        if (bus == null) return result
+        val decoded = replies.finish(bus)
+        if (decoded.answers.any { it.confirmsCar }) {
+            lastProtocol = bus
+            update(CarState.Answering(bus))
+        } else if (before != null && bus != before) {
+            resetSearch()
+        }
+        return ExchangeResult.Replied(exchange.with(decoded))
     }
 
     // Asks which protocol the adapter found. Nothing is guessed when it does not say.
@@ -180,28 +184,8 @@ class ScannerSession internal constructor(
         return id
     }
 
-    // Only a decoded ECU message proves that a car answers.
-    private fun heard(bus: Protocol, before: Protocol?, command: Command<*>, reply: ElmReply): CarReply {
-        val decoded = decode(bus, command, reply)
-        if (decoded.answers.isNotEmpty()) {
-            lastProtocol = bus
-            update(CarState.Answering(bus))
-        } else if (before != null && bus != before) {
-            resetSearch()
-        }
-        return decoded
-    }
-
-    private fun decode(known: Protocol, command: Command<*>, reply: ElmReply): CarReply {
-        val answers = ObdDecoder.readings(known.decode(reply.lines), command.widths)
-        if (answers.any { it is EcuAnswer.Mismatch })
-            throw LinkFailure(LinkLoss.Mismatch, "The reply does not match the request")
-        return CarReply(known, answers)
-    }
-
     private val ElmReply.mayBeFromCar
         get() = lines.isNotEmpty() && !ok && (error == null || error == AdapterError.DataError)
-    private val CarReply.waiting get() = answers.any { it is EcuAnswer.Waiting }
     private val ExchangeResult<*>.error get() = (this as? ExchangeResult.Replied)?.exchange?.reply?.error
 
     private companion object {

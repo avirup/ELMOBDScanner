@@ -6,14 +6,15 @@ class EvidenceTest {
     private val ecu = "7E8"
     private val adapter = Firmware("ELM327 v1.5", "1.5")
     private val car = VehicleScope()
-    private val fact = Fact.Discovery(car, ecu, "calibration")
+    private val calibration = RequestItem(9, 4)
+    private val fact = Fact.Discovery(car, ecu, "calibration", calibration)
     private val connected = Origin(fact, Source.Connection, 5, adapter)
     private val support = connected.copy(fact = Fact.Support(car, ecu, 0x0C))
     private val yes = SupportBitmap(0, listOf(0, 0x10, 0, 0))
     private val no = SupportBitmap(0, listOf(0, 0, 0, 0))
     private val fromFile: Evidence<String> = Evidence.Known("file", Origin(fact, Source.VehicleFile))
     private fun said(value: String, at: Long = 1, from: String = ecu): Evidence<String> =
-        Evidence.of(EcuAnswer.Data(from, value), connected.copy(fact = Fact.Discovery(car, from, "calibration"), at = at))
+        Evidence.of(EcuAnswer.Data(from, value, calibration), connected.copy(fact = fact.copy(ecu = from), at = at))
     private fun refused(code: Int): Evidence<String> = Evidence.of(EcuAnswer.Refused(ecu, code, 9, 4), connected)
     private fun valueOf(evidence: Evidence<String>) = assertIs<Evidence.Known<String>>(evidence).value
 
@@ -117,10 +118,26 @@ class EvidenceTest {
         assertIs<Evidence.NotAnswered>(Evidence.of(EcuAnswer.Refused(ecu, 0x12, 9, 12), support))
     }
 
+    @Test fun discoveriesRequireTheMatchingRequestAndImmutableValues() {
+        for (other in listOf(RequestItem(1, 4), RequestItem(9, 5))) {
+            val refusal = EcuAnswer.Refused(ecu, 0x31, other.service, other.item)
+            assertIs<Evidence.NotAnswered>(Evidence.of(refusal, connected))
+            assertIs<Evidence.Invalid>(Evidence.of(EcuAnswer.Data(ecu, "other", other), connected))
+        }
+        val unbound = connected.copy(fact = fact.copy(request = null))
+        assertIs<Evidence.NotAnswered>(Evidence.of(EcuAnswer.Refused(ecu, 0x31, 9, 4), unbound))
+        assertIs<Evidence.Invalid>(Evidence.of(EcuAnswer.Data(ecu, "group", null), unbound))
+        assertFailsWith<IllegalArgumentException> { Evidence.discovery(mutableListOf(1), connected) }
+        assertFailsWith<IllegalArgumentException> { Evidence.discovery(mutableMapOf(1 to 2), connected) }
+    }
+
     @Test fun zeroIsLiveOnly() {
         val live = connected.copy(fact = Fact.Live(car, ecu, "engine.rpm"))
-        val zero = Evidence.of(EcuAnswer.Data(ecu, 0), live)
-        assertEquals(0, assertIs<Evidence.Known<Int>>(zero).value)
+        val sample = MeasuredValue.Number(0.0)
+        val zero = Evidence.live(mapOf("engine.rpm" to sample), live)
+        assertSame(sample, assertIs<Evidence.Known<MeasuredValue>>(zero).value)
+        assertIs<Evidence.NotAnswered>(Evidence.live(mapOf("other" to sample), live))
+        for (raw in listOf(0, sample)) assertIs<Evidence.Invalid>(Evidence.of(EcuAnswer.Data(ecu, raw, null), live))
         assertSame(Evidence.NotAsked, zero.reopened())
         assertIs<Evidence.NotAnswered>(Evidence.of(EcuAnswer.Refused(ecu, 0x31, 1, 12), live))
         assertFailsWith<IllegalArgumentException> { Origin(live.fact, Source.VehicleFile) }
@@ -162,7 +179,7 @@ class EvidenceTest {
         assertFailsWith<IllegalArgumentException> { other.over(said("a")) }
         assertFailsWith<IllegalArgumentException> { other.over(fromFile) }
         assertFailsWith<IllegalArgumentException> { other.reopened(fromFile) }
-        assertFailsWith<IllegalArgumentException> { Evidence.of(EcuAnswer.Data("7E9", "b"), connected) }
+        assertFailsWith<IllegalArgumentException> { Evidence.of(EcuAnswer.Data("7E9", "b", calibration), connected) }
     }
 
     @Test fun refusesAnImpossibleOrigin() {
@@ -181,7 +198,7 @@ class EvidenceTest {
     @Test fun worksFromTheRawReply() {
         fun page(line: String) = Evidence.of(
             ObdDecoder.readings(Protocol.Can11Fast.decode(listOf(line)), mapOf(0 to 4)).singleOrNull(),
-            connected.copy(fact = Fact.Discovery(car, ecu, "support.00")))
+            connected.copy(fact = Fact.Discovery(car, ecu, "support.00", RequestItem(1, 0))))
         val first = page("7E8 06 41 00 BE 3F A8 13")
         val lost = page("7E8 06 41 00 BE 3F")
         assertIs<Evidence.Invalid>(lost)

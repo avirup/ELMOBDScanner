@@ -24,6 +24,12 @@ class CommandExecutorTest {
         assertEquals(20.milliseconds, link.execute(AdapterCommands.voltage).exchange().latency)
     }
 
+    @Test fun aFailedLogCallbackLeavesTheExchangeIntact() = runTest {
+        val link = executor(adapter()) { error("Log full") }
+        assertEquals(12.4, link.execute(AdapterCommands.voltage).exchange().value)
+        assertFalse(link.lost.isCompleted)
+    }
+
     @Test fun sendsOneCommandAtATime() = runTest {
         val adapter = SimulatedAdapter(backgroundScope)
         val link = connect(adapter)

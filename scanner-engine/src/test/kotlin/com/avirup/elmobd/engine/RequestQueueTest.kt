@@ -124,10 +124,10 @@ class RequestQueueTest {
         assertIs<ExchangeResult.LinkLost>(withTimeout(1.seconds) { s.queue.ask(page(3), Lane.Live) })
     }
 
-    @Test fun settingsAndResetsNeverEnterTheQueue() = runTest {
-        val queue = RequestQueue()
-        for (command in listOf(AdapterCommands.automaticProtocol, AdapterCommands.protocolHint('6'), AdapterCommands.reset))
-            assertFailsWith<IllegalArgumentException> { queue.ask(command, Lane.Discovery) }
+    @Test fun settingsAndResetsNeverEnterTheQueue() {
+        for (command in listOf(AdapterCommands.automaticProtocol, AdapterCommands.protocolHint('6'),
+            AdapterCommands.forgetFaults, AdapterCommands.reset))
+            assertFalse(command is ReadCommand<*>)
     }
 
     @Test fun cancellationTakesEffectBeforeTheCallerRunsAgain() = runTest {

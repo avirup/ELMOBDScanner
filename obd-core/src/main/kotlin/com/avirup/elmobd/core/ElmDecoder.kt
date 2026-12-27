@@ -10,8 +10,6 @@ enum class AdapterError {
 data class ElmReply(val lines: List<String>, val error: AdapterError?, val echoed: Boolean, val searched: Boolean,
                     val restarted: Boolean, val hasBanner: Boolean) {
     val ok get() = error == null && lines == listOf("OK")
-    // The framing is unknown during protocol discovery. This only delays ATDPN.
-    val mayBePending get() = lines.any { it.filterNot(Char::isWhitespace).contains("7F0178", ignoreCase = true) }
 }
 
 // The only code that interprets adapter text. It says what arrived, not what to do about it.

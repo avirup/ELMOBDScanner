@@ -15,25 +15,23 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 // Runs the adapter check outside the screen. Step 7 removes this file with the check screen.
-class CheckRunner(context: Context) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+class CheckRunner(context: Context, private val scope: CoroutineScope) {
     private val file = File(context.filesDir, "adapter-check.txt")
     private val current = MutableStateFlow<CheckReport?>(null)
     private val text = MutableStateFlow(runCatching { file.readText() }.getOrNull())
     private var job: Job? = null
     @Volatile private var ending = ""
 
-    val report: StateFlow<CheckReport?> = current
+    val report: StateFlow<CheckReport?> = current.asStateFlow()
     // The last finished report, kept until the next one.
-    val saved: StateFlow<String?> = text
+    val saved: StateFlow<String?> = text.asStateFlow()
 
     fun start(adapter: PairedAdapter) {
         if (job?.isActive == true) return

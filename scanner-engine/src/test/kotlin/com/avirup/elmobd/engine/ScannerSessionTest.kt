@@ -148,6 +148,7 @@ class ScannerSessionTest {
         advanceTimeBy(3_000)
         adapter.says("7E8064100BE3EB813\r>")
         assertEquals(mapOf("7E8" to page0), session.search().data())
+        assertTrue(currentTime < 4_000)
         assertEquals(CarState.Answering(Protocol.Can11Fast), session.car.value)
         assertEquals(1, adapter.received.count { it == "0100" })
     }
@@ -256,14 +257,6 @@ class ScannerSessionTest {
         assertEquals(1, adapter.received.count { it == "0120" })
     }
 
-    @Test fun anInvalidSettingCannotStopTheWorker() = runTest {
-        val adapter = adapter()
-        val session = run(adapter).session
-        assertFailsWith<IllegalArgumentException> { session.ask(AdapterCommands.protocolHint('6'), Lane.Live) }
-        assertEquals(mapOf("7E8" to page0), session.search().data())
-        assertFalse("ATTPA6" in adapter.received)
-    }
-
     @Test fun startupAndALiveReadShareTheSilentSearch() = runTest {
         val adapter = adapter().apply { car = false }
         val session = run(adapter).session
@@ -301,13 +294,6 @@ class ScannerSessionTest {
         assertEquals(mapOf("7E8" to page0), session.search().data())
     }
 
-    @Test fun resetsAreRestrictedToStartup() = runTest {
-        val session = run(adapter()).session
-        session.search()
-        assertFailsWith<IllegalArgumentException> { session.ask(AdapterCommands.reset, Lane.Live) }
-        assertEquals(CarState.Answering(Protocol.Can11Fast), session.car.value)
-    }
-
     @Test fun anotherPendingReplyExtendsTheWaitEvenForAdapterReads() = runTest {
         val adapter = adapter("0120" to "7E8037F0178")
         val session = run(adapter).session
@@ -337,11 +323,61 @@ class ScannerSessionTest {
     }
 
     @Test fun adapterTextDoesNotProveACarIsAnswering() = runTest {
-        for (noise in listOf("OK", "unrelated text")) {
+        for (noise in listOf("OK", "unrelated text", "7E8", "7E8064100BE")) {
             val session = run(adapter("0100" to noise, "ATDPN" to "A6")).session
             session.search()
             assertIs<CarState.Silent>(session.car.value)
+            assertNull(session.lastProtocol)
         }
+    }
+
+    @Test fun onlyValidPendingFramesHoldProtocolIdentification() {
+        for ((bus, pending) in listOf(
+            Protocol.Can11Slow to "7E8 03 7F 01 78 00 00 00 00",
+            Protocol.Can29Slow to "18 DA F1 10 03 7F 01 78",
+            Protocol.Iso9141 to "48 6B 10 7F 01 78 BB",
+            Protocol.KwpSlowStart to "83 F1 10 7F 01 78 7C",
+            Protocol.KwpFastStart to "80 F1 10 03 7F 01 78 7C"
+        )) {
+            val replies = ReadingReplies(null, ObdCommands.firstSupportPage.widths)
+            assertEquals(6.seconds, replies.accept(ElmDecoder.decode("0100", pending), 1.seconds))
+            assertIs<EcuAnswer.Waiting>(replies.finish(bus).answers.single())
+        }
+        for (line in listOf("7F0178", "7E8 02 7F 01 78", "48 6B 10 7F 01 78 BA")) {
+            val replies = ReadingReplies(null, ObdCommands.firstSupportPage.widths)
+            assertNull(replies.accept(ElmDecoder.decode("0100", line), 1.seconds))
+        }
+    }
+
+    @Test fun aDamagedReplyDoesNotReplaceAConfirmedProtocol() = runTest {
+        val adapter = adapter("0120" to "7E8")
+        val session = run(adapter).session
+        session.search()
+        assertIs<EcuAnswer.Damaged>(session.get(0x20).car().answers.single())
+        assertEquals(Protocol.Can11Fast, session.lastProtocol)
+        assertEquals(CarState.Answering(Protocol.Can11Fast), session.car.value)
+    }
+
+    @Test fun pendingBytesInAPositiveBitmapDoNotDelayIdentification() = runTest {
+        val adapter = adapter("0100" to "7E8 06 41 00 7F 01 78 00", "ATDPN" to "A6")
+        val session = run(adapter).session
+        withTimeout(2.seconds) { session.search().data() }
+    }
+
+    @Test fun aRepeatedWaitOnlyExtendsThatEcusDeadline() = runTest {
+        val adapter = adapter("0120" to "7E8037F0178\r7E9037F0178")
+        val session = run(adapter).session
+        session.search()
+        val start = currentTime
+        val slow = async { session.get(0x20) }
+        advanceTimeBy(3_000)
+        adapter.says("7E8037F0178\r>")
+        advanceTimeBy(1_000)
+        adapter.says("7E806412080000001\r>")
+        val answers = slow.await().car().answers
+        assertIs<EcuAnswer.Data<*>>(answers.first())
+        assertIs<EcuAnswer.Waiting>(answers.last())
+        assertEquals(5_020, currentTime - start)
     }
 
     @Test fun aPendingFirstReplyDelaysProtocolIdentification() = runTest {

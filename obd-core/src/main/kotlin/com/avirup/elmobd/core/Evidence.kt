@@ -10,8 +10,9 @@ sealed class Fact(address: String?) {
     init { require(address == null || address.isNotBlank()) }
 
     // A vehicle-wide discovery such as protocol has no ECU address.
-    data class Discovery(override val vehicle: VehicleScope, override val ecu: String?, val id: String) : Fact(ecu) {
-        init { require(id.isNotBlank()) }
+    data class Discovery(override val vehicle: VehicleScope, override val ecu: String?, val id: String,
+                         val request: RequestItem? = null) : Fact(ecu) {
+        init { require(id.isNotBlank() && (request == null || ecu != null)) }
     }
 
     data class Support(override val vehicle: VehicleScope, override val ecu: String, val pid: Int) : Fact(ecu) {
@@ -51,7 +52,7 @@ sealed interface Evidence<out T> {
     data object NotAsked : Evidence<Nothing>
     class NotAnswered(val refusal: Int? = null) : Evidence<Nothing>
     data object Invalid : Evidence<Nothing>
-    class Unsupported(override val origin: Origin, val refusal: Int? = null) : Evidence<Nothing>
+    class Unsupported internal constructor(override val origin: Origin, val refusal: Int? = null) : Evidence<Nothing>
     class Known<T> internal constructor(val value: T, override val origin: Origin) : Evidence<T> {
         init { require(accepts(origin.fact, value)) }
     }
@@ -61,12 +62,14 @@ sealed interface Evidence<out T> {
 
         private fun accepts(fact: Fact, value: Any?): Boolean = when (fact) {
             is Fact.Support -> value == true
-            is Fact.Live -> value is MeasuredValue || value is Number
+            is Fact.Live -> value is MeasuredValue
             is Fact.Discovery -> value != null
         }
 
         fun <T : Any> discovery(value: T, origin: Origin): Known<T> {
             require(origin.fact is Fact.Discovery)
+            require(value is String || value is Boolean || value is Int || value is Long ||
+                value is Protocol || value is SupportBitmap || (value is Double && value.isFinite()))
             return Known(value, origin)
         }
 
@@ -81,17 +84,22 @@ sealed interface Evidence<out T> {
         fun <T> of(answer: EcuAnswer<T>?, origin: Origin): Evidence<T> {
             require(origin.source == Source.Connection)
             require(answer == null || answer.ecu == origin.fact.ecu)
+            val request = when (val fact = origin.fact) {
+                is Fact.Discovery -> fact.request
+                is Fact.Support -> RequestItem(ObdDecoder.READINGS, fact.pid)
+                is Fact.Live -> null
+            }
             return when (answer) {
                 null, is EcuAnswer.Waiting -> NotAnswered()
                 is EcuAnswer.Damaged, is EcuAnswer.Mismatch -> Invalid
                 is EcuAnswer.Refused -> {
-                    val fact = origin.fact
-                    val matches = fact !is Fact.Support || (answer.service == ObdDecoder.READINGS && answer.singleItem == fact.pid)
-                    if (fact !is Fact.Live && matches && answer.singleItem != null && answer.code in permanent)
+                    if (request != null && answer.service == request.service &&
+                        answer.singleItem == request.item && answer.code in permanent)
                         Unsupported(origin, answer.code)
                     else NotAnswered(answer.code)
                 }
-                is EcuAnswer.Data -> if (accepts(origin.fact, answer.value)) Known(answer.value, origin) else Invalid
+                is EcuAnswer.Data -> if (origin.fact is Fact.Discovery && request != null && answer.request == request)
+                    Known(answer.value, origin) else Invalid
             }
         }
 

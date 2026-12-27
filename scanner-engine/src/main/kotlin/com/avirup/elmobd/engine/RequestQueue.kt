@@ -1,6 +1,6 @@
 package com.avirup.elmobd.engine
 
-import com.avirup.elmobd.core.Command
+import com.avirup.elmobd.core.ReadCommand
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineStart
@@ -17,7 +17,7 @@ enum class Lane { Discovery, Live }
 // One worker per connection. Nothing waiting here carries over to the next connection.
 internal class RequestQueue {
     private class Waiter(
-        val command: Command<*>,
+        val command: ReadCommand<*>,
         val lane: Lane,
         val answer: CancellableContinuation<ExchangeResult<*>>
     )
@@ -29,8 +29,7 @@ internal class RequestQueue {
     private var last = Lane.Discovery
     private var ended: ExchangeResult.LinkLost? = null
 
-    suspend fun <T> ask(command: Command<T>, lane: Lane): ExchangeResult<T> {
-        require(command.isRead) { "The queue accepts reads only" }
+    suspend fun <T> ask(command: ReadCommand<T>, lane: Lane): ExchangeResult<T> {
         val result = suspendCancellableCoroutine<ExchangeResult<*>> { answer ->
             val waiter = Waiter(command, lane, answer)
             val failure = synchronized(lock) {
@@ -48,7 +47,7 @@ internal class RequestQueue {
     }
 
     suspend fun serve(lost: Deferred<LinkLoss>, startup: suspend () -> Unit = {},
-                      execute: suspend (Command<*>) -> ExchangeResult<*>): LinkLoss {
+                      execute: suspend (ReadCommand<*>) -> ExchangeResult<*>): LinkLoss {
         synchronized(lock) {
             check(!started) { "This queue already has a worker" }
             started = true

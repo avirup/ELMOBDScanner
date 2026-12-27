@@ -22,6 +22,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
+// Returns the latest outstanding ECU deadline, or null if this exchange is complete.
+internal typealias ReplyDeadline = (ElmReply, Duration) -> Duration?
+
 // Collects bytes into replies. The prompt ends a reply and is not part of it.
 internal class PromptReader(private val limit: Int = 16 * 1024) {
     private val text = StringBuilder()
@@ -96,28 +99,26 @@ internal class CommandExecutor(private val transport: Transport, private val sco
             } catch (e: IOException) {
                 failure = e.asFailure()
             } finally {
-                loss.complete(failure.reason)
+                close(failure.reason)
                 frames.close(failure)
-                transport.close()
             }
         }
     }
 
     fun close(reason: LinkLoss = LinkLoss.ClosedByApp) {
-        loss.complete(reason)
-        transport.close()
+        if (loss.complete(reason)) transport.close()
     }
 
     // "waiting" says whether a reply only asks for more time. Later replies then belong to this exchange,
     // and nothing else is sent until they arrive or the time is up.
-    suspend fun <T> execute(command: Command<T>, waiting: (ElmReply) -> Boolean = { false }): ExchangeResult<T> =
+    suspend fun <T> execute(command: Command<T>, waiting: ReplyDeadline? = null): ExchangeResult<T> =
         run(command, null, waiting)
 
     // Sends one space if no reply came within "after". An ELM327 abandons its current request on
     // any character. A space is harmless if the adapter reads it as part of the next command,
     // unlike a carriage return, which repeats the last one.
     suspend fun <T> executeInterrupted(command: Command<T>, after: Duration): ExchangeResult<T> =
-        run(command, after) { false }
+        run(command, after, null)
 
     // Cached setup decisions need the same restart and loss checks as a wire command.
     internal suspend fun checkPending(): ExchangeResult.Failure? {
@@ -152,7 +153,7 @@ internal class CommandExecutor(private val transport: Transport, private val sco
     }
 
     private suspend fun <T> run(command: Command<T>, interruptAfter: Duration?,
-                                waiting: (ElmReply) -> Boolean): ExchangeResult<T> =
+                                waiting: ReplyDeadline?): ExchangeResult<T> =
         checkNotNull(withTurn {
             val sent = start.elapsedNow()
             if (!send(command.wire + "\r", WireEvent.Kind.Sent, command.wire, command.timeout))
@@ -165,19 +166,20 @@ internal class CommandExecutor(private val transport: Transport, private val sco
                 if (send(" ", WireEvent.Kind.Interrupt, "space", interruptLimit)) frame = await(asked + interruptLimit)
             }
             if (frame == null) return@withTurn timedOut(command, start.elapsedNow() - sent)
-            log(WireEvent(frame.at, WireEvent.Kind.Received, frame.text))
+            log.record(WireEvent(frame.at, WireEvent.Kind.Received, frame.text))
             var reply = ElmDecoder.decode(command.wire, frame.parsed)
             var raw = frame.text
             var received = frame.at
-            var until = received + Timing.MORE_TIME
-            while (waiting(reply)) {
+            var part = reply
+            while (!part.restarted) {
+                val until = waiting?.invoke(part, received) ?: break
                 val more = await(until) ?: break
                 countStray()
-                log(WireEvent(more.at, WireEvent.Kind.Received, more.text))
-                val late = ElmDecoder.decode("", more.parsed)
-                if (late.restarted) return@withTurn ExchangeResult.Restarted
-                if (waiting(reply.copy(lines = late.lines))) until = more.at + Timing.MORE_TIME
-                reply = reply.copy(lines = reply.lines + late.lines)
+                log.record(WireEvent(more.at, WireEvent.Kind.Received, more.text))
+                part = ElmDecoder.decode("", more.parsed)
+                if (part.restarted) return@withTurn ExchangeResult.Restarted
+                reply = reply.copy(lines = reply.lines + part.lines, error = part.error ?: reply.error,
+                    searched = reply.searched || part.searched)
                 raw += "\r" + more.text
                 received = more.at
             }
@@ -203,8 +205,8 @@ internal class CommandExecutor(private val transport: Transport, private val sco
             return written
         } finally {
             // A failed or cancelled write may have sent some bytes.
-            if (written) log(WireEvent(began, kind, label))
-            else log(WireEvent(began, WireEvent.Kind.Note, "Write unconfirmed: $label"))
+            if (written) log.record(WireEvent(began, kind, label))
+            else log.record(WireEvent(began, WireEvent.Kind.Note, "Write unconfirmed: $label"))
         }
     }
 
@@ -214,7 +216,7 @@ internal class CommandExecutor(private val transport: Transport, private val sco
 
     private fun stray(frame: Frame) {
         countStray()
-        log(WireEvent(frame.at, WireEvent.Kind.Stray, frame.text))
+        log.record(WireEvent(frame.at, WireEvent.Kind.Stray, frame.text))
     }
 
     // A blank reply is a leftover prompt and never answers a request. Nor does a lone sleep warning.
