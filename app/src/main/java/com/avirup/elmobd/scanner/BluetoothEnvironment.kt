@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,7 +54,16 @@ class BluetoothEnvironment(private val context: Context) {
         })
         // Android's Bluetooth calls can block. One reader also means an old result never replaces a newer one.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            for (request in requests) current.value = read()
+            for (request in requests) {
+                current.value = try {
+                    read()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: RuntimeException) {
+                    // A failed system call must not disable future refreshes.
+                    BluetoothState.Unknown
+                }
+            }
         }
     }
 

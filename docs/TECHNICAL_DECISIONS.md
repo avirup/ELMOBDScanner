@@ -29,7 +29,7 @@ Useful parts of the old documentation:
 
 | Step | Build | Finished when | State |
 |---|---|---|---|
-| 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Report sharing and permission restoration updated. Waiting for phone and adapter checks. |
+| 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Bluetooth refresh recovery and socket close ordering updated. Waiting for phone and adapter checks. |
 | 2 | Protocols, evidence, result models and all decoders | They read the raw replies from step 1 and every known protocol layout | Not started |
 | 3 | Request queue, session and connection | Requests are ordered, cancelled and recovered within fixed limits | Not started |
 | 4 | Discovery and live readings | Live readings appear while discovery continues | Not started |
@@ -58,7 +58,14 @@ About 31 production files are planned for connection and discovery. A file is ad
 | Light status bar icons, settings button after a refusal, sharing as a file, stop reasons | **Written, not compiled or tested yet** |
 | SharedReportTest (background file writing and separate copies), permission restoration and background stop | No compile checks or tests run for this update |
 | Pairing changes, adapter names and order, hidden Low Energy devices, Stop button, background Bluetooth reads, refusal despite permission, background socket closing, single open | No compile checks or tests run for this update |
+| Refresh after a failed Bluetooth read and reconnect during a slow close | No compile checks or tests run for this update |
 | Phone, real adapter and car | **Not done** |
+
+### Bluetooth regression checks (pending)
+
+- Fail one Bluetooth state read, then request a successful refresh. Verify the same reader publishes the new state.
+- Delay socket close and request another connection. Verify the next socket opens only after close returns. Cancel a waiting connection and verify a subsequent attempt can still open.
+- Cancel during socket creation and connection. Verify cleanup releases ownership once, even after repeated close calls.
 
 ### Phone regression checks (pending)
 
@@ -120,7 +127,7 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | How adapter text and errors are understood | [`ElmDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/ElmDecoder.kt) |
 | How a command is sent and paired with its reply | [`CommandExecutor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CommandExecutor.kt) |
 | What the adapter check asks | [`AdapterCheck.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/AdapterCheck.kt) |
-| Bluetooth input and output | [`BluetoothTransport.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothTransport.kt) |
+| Bluetooth input, output and socket ownership across reconnects | [`BluetoothTransport.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothTransport.kt) |
 | Permissions and what Android starts | [`AndroidManifest.xml`](../app/src/main/AndroidManifest.xml) |
 | Permission question, sharing and what leaving the app does | [`MainActivity.kt`](../app/src/main/java/com/avirup/elmobd/MainActivity.kt) |
 | Preparing a separate cached copy on `Dispatchers.IO` for each share | [SharedReport.kt](../app/src/main/java/com/avirup/elmobd/check/SharedReport.kt) |

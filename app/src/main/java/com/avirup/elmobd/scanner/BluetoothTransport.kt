@@ -10,6 +10,7 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
 
 // Bluetooth Classic serial port. Android's socket calls ignore cancellation and interrupts.
 // Closing the socket is the only way to end one, so that is what cancelling does.
@@ -18,21 +19,40 @@ class BluetoothTransport(private val adapter: PairedAdapter) : Transport {
     private val lock = Any()
     private var socket: BluetoothSocket? = null
     private var closed = false
+    private var started = false
 
-    override suspend fun open() = blocking {
-        val fresh = adapter.device.createRfcommSocketToServiceRecord(SERIAL_PORT)
-        val problem = synchronized(lock) {
-            when {
-                closed -> "Connection closed"
-                socket != null -> "Already opened"
-                else -> { socket = fresh; null }
+    override suspend fun open() {
+        synchronized(lock) {
+            if (closed) throw IOException("Connection closed")
+            if (started) throw IOException("Already opened")
+            started = true
+        }
+        // Waiting for the previous socket counts against the caller's connection timeout.
+        socketSlot.lock()
+        blocking {
+            var published = false
+            try {
+                if (synchronized(lock) { closed }) throw IOException("Connection closed")
+                val fresh = adapter.device.createRfcommSocketToServiceRecord(SERIAL_PORT)
+                synchronized(lock) {
+                    if (!closed) {
+                        socket = fresh
+                        published = true
+                    }
+                }
+                if (!published) {
+                    fresh.close()
+                    throw IOException("Connection closed")
+                }
+                fresh.connect()
+            } catch (failure: Exception) {
+                close()
+                throw failure
+            } finally {
+                // Once published, only the worker closing the socket releases the slot.
+                if (!published) socketSlot.unlock()
             }
         }
-        if (problem != null) {
-            fresh.close()
-            throw IOException(problem)
-        }
-        fresh.connect()
     }
 
     override suspend fun write(bytes: ByteArray) = blocking {
@@ -49,7 +69,13 @@ class BluetoothTransport(private val adapter: PairedAdapter) : Transport {
         val old = synchronized(lock) { closed = true; socket.also { socket = null } }
         // Never under the lock or on the caller's thread, which may be the screen's.
         // Closing can wait for a call that is still running.
-        if (old != null) io.execute { runCatching { old.close() } }
+        if (old != null) io.execute {
+            try {
+                runCatching { old.close() }
+            } finally {
+                socketSlot.unlock()
+            }
+        }
     }
 
     private fun current() = synchronized(lock) { socket } ?: throw IOException("Connection closed")
@@ -71,5 +97,7 @@ class BluetoothTransport(private val adapter: PairedAdapter) : Transport {
     private companion object {
         val SERIAL_PORT: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
         val io = Dispatchers.IO.asExecutor()
+        // Reconnection creates a new transport, so ownership spans instances.
+        val socketSlot = Mutex()
     }
 }
