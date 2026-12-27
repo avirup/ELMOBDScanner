@@ -1,13 +1,17 @@
 {
   "format": 1,
   "source": "SAE J1979 service 01. Checked against the public PID table on Wikipedia, December 2026",
+  "stateTables": {
+    "fuelSystem": {"1": "Open loop, engine cold", "2": "Closed loop", "4": "Open loop, load or deceleration", "8": "Open loop, system fault", "16": "Closed loop, oxygen sensor fault"}
+  },
   "measurements": [
     { "pid": "01", "bytes": 4, "values": [
       { "id": "emissions.mil", "name": "Warning light", "width": 1, "states": {"0": "Off", "1": "On"} },
       { "id": "emissions.faultCount", "name": "Stored fault codes", "bit": 1, "width": 7, "unit": "codes" }
     ] },
     { "pid": "03", "bytes": 2, "values": [
-      { "id": "fuel.status", "name": "Fuel system", "width": 8, "states": {"1": "Open loop, engine cold", "2": "Closed loop", "4": "Open loop, load or deceleration", "8": "Open loop, system fault", "16": "Closed loop, oxygen sensor fault"} }
+      { "id": "fuel.status", "name": "Fuel system 1", "width": 8, "stateTable": "fuelSystem" },
+      { "id": "fuel.status2", "name": "Fuel system 2", "bit": 8, "width": 8, "stateTable": "fuelSystem", "missing": [0] }
     ] },
     { "pid": "04", "bytes": 1, "values": [
       { "id": "engine.load", "name": "Engine load", "width": 8, "unit": "%", "factor": 100, "divisor": 255 }

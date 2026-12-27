@@ -5,7 +5,7 @@ import kotlin.test.*
 class MeasurementCatalogueTest {
     private val standard = MeasurementCatalogue.standard
     private fun value(pid: Int, id: String, vararg bytes: Int) =
-        standard.values(pid, bytes.toList()).entries.single { it.key.id == id }.value
+        standard.values(pid, bytes.toList()).getValue(id)
     private fun number(pid: Int, id: String, vararg bytes: Int) =
         assertIs<MeasuredValue.Number>(value(pid, id, *bytes)).value
 
@@ -59,9 +59,14 @@ class MeasurementCatalogueTest {
     }
 
     @Test fun namesEachOxygenSensor() {
-        assertEquals(MeasuredValue.Flags(listOf("Bank 1 sensor 2", "Bank 1 sensor 1")), value(0x13, "emissions.oxygenSensors", 0x03))
-        assertEquals(MeasuredValue.Flags(listOf("Bank 2 sensor 1")), value(0x13, "emissions.oxygenSensors", 0x10))
-        assertEquals(MeasuredValue.Flags(emptyList()), value(0x13, "emissions.oxygenSensors", 0))
+        fun sensors(mask: Int): List<String> {
+            val flags = assertIs<MeasuredValue.Flags>(value(0x13, "emissions.oxygenSensors", mask))
+            assertEquals(mask.toLong(), flags.mask)
+            return flags.set
+        }
+        assertEquals(listOf("Bank 1 sensor 2", "Bank 1 sensor 1"), sensors(0x03))
+        assertEquals(listOf("Bank 2 sensor 1"), sensors(0x10))
+        assertEquals(emptyList(), sensors(0))
     }
 
     // From the adapter's text to values, with several readings in one reply.
@@ -97,5 +102,65 @@ class MeasurementCatalogueTest {
         for (text in bad) assertFailsWith<IllegalArgumentException>(text) { MeasurementCatalogue.read(text) }
         val error = assertFailsWith<IllegalArgumentException> { MeasurementCatalogue.read(file(entry(), entry("0C"))) }
         assertTrue("a.b" in error.message.orEmpty())
+    }
+
+    @Test fun readsBothFuelSystemsFromASerialReply() {
+        val reply = Protocol.Iso9141.decode(listOf("48 6B 10 41 03 02 08 11"))
+        val answer = ObdDecoder.readings(reply, standard.widths(listOf(3))).single()
+        val data = assertIs<EcuAnswer.Data<Map<Int, List<Int>>>>(answer).value
+        val values = standard.values(3, data.getValue(3))
+        assertEquals(MeasuredValue.Code(2, "Closed loop"), values["fuel.status"])
+        assertEquals(MeasuredValue.Code(8, "Open loop, system fault"), values["fuel.status2"])
+        assertEquals(MeasuredValue.NotAvailable, value(3, "fuel.status2", 2, 0))
+        assertEquals(8, standard["fuel.status2"].bit)
+        assertEquals(standard["fuel.status"].states, standard["fuel.status2"].states)
+    }
+
+    @Test fun checksPayloadBytesBeforeConversion() {
+        for (bad in listOf(-1, 256, Int.MAX_VALUE)) {
+            assertFailsWith<IllegalArgumentException> { standard.values(1, listOf(0, 0, 0, bad)) }
+            assertFailsWith<IllegalArgumentException> { standard["engine.rpm"].value(listOf(0, bad)) }
+        }
+    }
+
+    @Test fun readsCrossByteFieldsAndFullUnsignedWords() {
+        val field = Measurement("test.field", "Field", bit = 4, width = 8, unit = "x")
+        assertEquals(MeasuredValue.Number(171.0), field.value(listOf(0x1A, 0xB2)))
+        assertFailsWith<IllegalArgumentException> { field.value(listOf(0x1A)) }
+        val word = Measurement("test.word", "Word", width = 32, unit = "x")
+        assertEquals(MeasuredValue.Number(4294967295.0), word.value(List(4) { 255 }))
+    }
+
+    @Test fun rejectsOverflowAndConflictingDefinitions() {
+        val base = """"id": "a.b", "name": "A", "width": 8,"""
+        for (extra in listOf(
+            """"unit": "x", "bit": 2147483647""",
+            """"unit": "x", "factor": 1e308""",
+            """"unit": "x", "divisor": 1e-308""",
+            """"states": {"1": "On"}, "missing": [1]""",
+            """"unit": "x", "missing": [1,1]""",
+            """"stateTable": "unknown"""",
+            """"states": {"1": "On"}, "stateTable": "another""""
+        )) assertFailsWith<IllegalArgumentException>(extra) { MeasurementCatalogue.read(file(entry(value = "$base $extra"))) }
+        assertFailsWith<IllegalArgumentException> { MeasurementCatalogue.read(file()) }
+        assertFailsWith<IllegalArgumentException> { MeasurementCatalogue.read(file(entry()).replace("test", " ")) }
+    }
+
+    @Test fun protectsDefinitionsAndResultsFromMutation() {
+        val labels = mutableListOf("Active")
+        val field = Measurement("test.flag", "Flag", width = 1, flags = labels)
+        labels.clear()
+        val flags = assertIs<MeasuredValue.Flags>(field.value(listOf(128)))
+        assertEquals(listOf("Active"), flags.set)
+        val local = MeasurementCatalogue.read(file(entry()))
+        val results = local.values(13, listOf(1))
+        val widths = local.widths(listOf(13))
+        assertFailsWith<UnsupportedOperationException> { (local.pids as MutableSet<*>).clear() }
+        assertFailsWith<UnsupportedOperationException> { (results as MutableMap<*, *>).clear() }
+        assertFailsWith<UnsupportedOperationException> { (widths as MutableMap<*, *>).clear() }
+        assertFailsWith<UnsupportedOperationException> { (field.flags as MutableList<*>).clear() }
+        assertFailsWith<UnsupportedOperationException> { (flags.set as MutableList<*>).clear() }
+        assertFailsWith<UnsupportedOperationException> { (standard["fuel.status"].states as MutableMap<*, *>).clear() }
+        assertFailsWith<UnsupportedOperationException> { (standard["fuel.status2"].missing as MutableSet<*>).clear() }
     }
 }
