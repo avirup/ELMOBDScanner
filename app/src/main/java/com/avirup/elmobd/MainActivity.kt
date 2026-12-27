@@ -1,11 +1,7 @@
 package com.avirup.elmobd
 
 import android.Manifest
-import android.bluetooth.BluetoothAdapter
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -18,9 +14,6 @@ import com.avirup.elmobd.check.CheckScreen
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as ScannerApp
-    private val radio = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = app.bluetooth.refresh()
-    }
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         app.bluetooth.refresh()
         // Android stops showing its question after two refusals.
@@ -45,12 +38,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        registerReceiver(radio, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+        // The permission or the paired adapters may have changed in Settings.
         app.bluetooth.refresh()
     }
 
     override fun onStop() {
-        unregisterReceiver(radio)
         // Rotation or a theme change recreates the screen and must not end the connection.
         if (!isChangingConfigurations) app.check.stop()
         super.onStop()

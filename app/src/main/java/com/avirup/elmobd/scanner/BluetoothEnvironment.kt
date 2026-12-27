@@ -2,9 +2,13 @@ package com.avirup.elmobd.scanner
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +28,17 @@ class BluetoothEnvironment(private val context: Context) {
     private val current = MutableStateFlow<BluetoothState>(BluetoothState.Off)
     val state: StateFlow<BluetoothState> = current
 
-    // Call when the screen returns, the radio changes or the permission is answered.
+    // Never unregistered. It lives as long as the app, so it also works without a screen.
+    private val radio = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = refresh()
+    }
+
+    init {
+        context.registerReceiver(radio, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+        refresh()
+    }
+
+    // Also call when the screen returns or the permission is answered.
     fun refresh() { current.value = read() }
 
     @SuppressLint("MissingPermission")

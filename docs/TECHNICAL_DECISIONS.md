@@ -54,6 +54,7 @@ About 31 production files are planned for connection and discovery. A file is ad
 |---|---|
 | Automated tests on a computer | 26 pass: adapter text 8, command executor 9, adapter check 9 |
 | Debug APK | Builds with JDK 21 and Android SDK 35 |
+| Bluetooth on/off noticed without a screen | One-off check on a computer passes. The test is not in the repository |
 | Phone, real adapter and car | **Not done** |
 
 ### Questions for the real adapter
