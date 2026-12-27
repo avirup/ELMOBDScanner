@@ -19,9 +19,17 @@ enum class Protocol(val code: Char, val framing: Framing) {
 // One complete message from one ECU, without its framing. The ECU is named by the address it replied from.
 // Not a data class, because printing one must never reveal a VIN.
 class EcuMessage(val ecu: String, bytes: List<Int>) {
+    // A copy, so a decoder that keeps working on its list cannot change a finished message.
     val bytes: List<Int> = java.util.Collections.unmodifiableList(ArrayList(bytes))
 }
 
 // Everything that arrived. "unreadable" holds each line that is not part of a complete message, including
 // adapter text such as NO DATA, which ElmReply.error explains.
 class BusReply(val messages: List<EcuMessage>, val unreadable: List<String>)
+
+// No protocol has a line longer than 260 bytes. The limit also stops a huge line from crashing the search.
+private val byteText = Regex("(?: *[0-9A-Fa-f]{2}){1,260}")
+
+// Null unless the text holds only whole bytes. A space inside a byte means that a digit was lost.
+internal fun String.wholeBytes(): List<Int>? =
+    if (byteText.matches(this)) replace(" ", "").chunked(2).map { it.toInt(16) } else null

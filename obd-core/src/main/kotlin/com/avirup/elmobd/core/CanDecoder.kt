@@ -6,7 +6,6 @@ object CanDecoder {
     private const val BYTE = "[0-9A-Fa-f]{2}"
     private val can11 = Regex("^[0-7]$BYTE")
     private val can29 = Regex("^[01][0-9A-Fa-f](?: *$BYTE){3}")
-    private val payload = Regex("(?: *$BYTE){1,8}")
 
     // A long message that is still arriving, with the numbers of the lines it came from.
     private class Partial(val length: Int, start: List<Int>, line: Int) {
@@ -32,9 +31,8 @@ object CanDecoder {
             val ecu = address.replace(" ", "").uppercase()
             // Only a valid continuation can keep this ECU's unfinished message alive.
             val partial = partials.remove(ecu)
-            val body = text.substring(address.length)
-            if (!payload.matches(body)) continue
-            val bytes = body.replace(" ", "").chunked(2).map { it.toInt(16) }
+            val bytes = text.substring(address.length).wholeBytes() ?: continue
+            if (bytes.size > 8) continue
             val kind = bytes[0] shr 4
             val low = bytes[0] and 15
             if (kind == 2) {
