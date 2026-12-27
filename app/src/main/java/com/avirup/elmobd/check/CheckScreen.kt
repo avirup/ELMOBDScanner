@@ -24,8 +24,8 @@ import com.avirup.elmobd.scanner.BluetoothState
 
 // A plain screen for step 1 only. The finished connection screens come in step 7.
 @Composable
-fun CheckScreen(bluetooth: BluetoothEnvironment, runner: CheckRunner, allow: () -> Unit,
-                openBluetooth: () -> Unit, share: (String) -> Unit) {
+fun CheckScreen(bluetooth: BluetoothEnvironment, runner: CheckRunner, refused: Boolean, allow: () -> Unit,
+                openAppSettings: () -> Unit, openBluetooth: () -> Unit, share: (String) -> Unit) {
     val state by bluetooth.state.collectAsStateWithLifecycle()
     val report by runner.report.collectAsStateWithLifecycle()
     val saved by runner.saved.collectAsStateWithLifecycle()
@@ -51,8 +51,13 @@ fun CheckScreen(bluetooth: BluetoothEnvironment, runner: CheckRunner, allow: () 
                         "Close other scanner apps. The check takes one or two minutes and only reads.")
                 }
                 when (val now = state) {
+                    BluetoothState.Unknown -> Unit
                     BluetoothState.Missing -> item { Text("This phone has no Bluetooth.") }
-                    BluetoothState.NeedsPermission -> item { Need("The app needs access to nearby devices.", "Allow", allow) }
+                    BluetoothState.NeedsPermission -> {
+                        item { Need("The app needs access to nearby devices.", "Allow", allow) }
+                        if (refused) item { Need("If Android no longer asks, allow Nearby devices in the app's settings.",
+                            "Open app settings", openAppSettings) }
+                    }
                     BluetoothState.Off -> item { Need("Bluetooth is off.", "Open Bluetooth settings", openBluetooth) }
                     is BluetoothState.Ready -> {
                         if (now.paired.isEmpty()) item { Need("Pair the adapter first.", "Open Bluetooth settings", openBluetooth) }

@@ -18,6 +18,8 @@ class PairedAdapter(val name: String, val address: String, internal val device: 
 
 // What the phone must provide before any connection can be tried.
 sealed interface BluetoothState {
+    // Not read yet. Never shown as off.
+    data object Unknown : BluetoothState
     data object Missing : BluetoothState
     data object NeedsPermission : BluetoothState
     data object Off : BluetoothState
@@ -25,7 +27,7 @@ sealed interface BluetoothState {
 }
 
 class BluetoothEnvironment(private val context: Context) {
-    private val current = MutableStateFlow<BluetoothState>(BluetoothState.Off)
+    private val current = MutableStateFlow<BluetoothState>(BluetoothState.Unknown)
     val state: StateFlow<BluetoothState> = current
 
     // Never unregistered. It lives as long as the app, so it also works without a screen.
@@ -33,12 +35,9 @@ class BluetoothEnvironment(private val context: Context) {
         override fun onReceive(context: Context, intent: Intent) = refresh()
     }
 
-    init {
-        context.registerReceiver(radio, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
-        refresh()
-    }
+    init { context.registerReceiver(radio, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)) }
 
-    // Also call when the screen returns or the permission is answered.
+    // Also call when a screen or service starts, and when the permission is answered.
     fun refresh() { current.value = read() }
 
     @SuppressLint("MissingPermission")

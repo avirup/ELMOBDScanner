@@ -55,6 +55,7 @@ About 31 production files are planned for connection and discovery. A file is ad
 | Automated tests on a computer | 26 pass: adapter text 8, command executor 9, adapter check 9 |
 | Debug APK | Builds with JDK 21 and Android SDK 35 |
 | Bluetooth on/off noticed without a screen | One-off check on a computer passes. The test is not in the repository |
+| Light status bar icons, settings button after a refusal, sharing as a file, stop reasons | **Written, not compiled or tested yet** |
 | Phone, real adapter and car | **Not done** |
 
 ### Questions for the real adapter
@@ -111,6 +112,7 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | What the adapter check asks | [`AdapterCheck.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/AdapterCheck.kt) |
 | Bluetooth input and output | [`BluetoothTransport.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothTransport.kt) |
 | Permissions and what Android starts | [`AndroidManifest.xml`](../app/src/main/AndroidManifest.xml) |
+| Permission question, sharing and what leaving the app does | [`MainActivity.kt`](../app/src/main/java/com/avirup/elmobd/MainActivity.kt) |
 | Bluetooth state and paired adapters | [`BluetoothEnvironment.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothEnvironment.kt) |
 | The simulated adapter | [`SimulatedTransport.kt`](../scanner-engine/src/test/kotlin/com/avirup/elmobd/engine/SimulatedTransport.kt) |
 

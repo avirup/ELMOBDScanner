@@ -9,4 +9,7 @@ import com.avirup.elmobd.scanner.BluetoothEnvironment
 class ScannerApp : Application() {
     val bluetooth by lazy { BluetoothEnvironment(this) }
     val check by lazy { CheckRunner(this) }
+
+    // Keeps the connection when the user leaves the app. Recording will set it, so it is false until then.
+    var tripRunning = false
 }

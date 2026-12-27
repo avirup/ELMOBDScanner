@@ -29,6 +29,7 @@ class CheckRunner(context: Context) {
     private val current = MutableStateFlow<CheckReport?>(null)
     private val text = MutableStateFlow(runCatching { file.readText() }.getOrNull())
     private var job: Job? = null
+    @Volatile private var ending = ""
 
     val report: StateFlow<CheckReport?> = current
     // The last finished report, kept until the next one.
@@ -41,7 +42,7 @@ class CheckRunner(context: Context) {
             val done = try {
                 AdapterCheck({ BluetoothTransport(adapter) }, PhoneClock) { current.value = it }.run()
             } catch (e: CancellationException) {
-                val partial = current.value?.copy(running = false, status = "Stopped by you")
+                val partial = current.value?.copy(running = false, status = ending)
                 current.value = partial
                 partial?.let { keep(it, adapter, began) }
                 throw e
@@ -50,7 +51,16 @@ class CheckRunner(context: Context) {
         }
     }
 
-    fun stop() { job?.cancel() }
+    fun stop() = end("Stopped by you")
+    // Also when the screen turns off or a call covers it.
+    fun leave() = end("Stopped because the app was no longer on screen")
+
+    private fun end(why: String) {
+        // Only the first reason counts.
+        if (job?.isActive != true) return
+        ending = why
+        job?.cancel()
+    }
 
     private fun keep(report: CheckReport, adapter: PairedAdapter, began: Instant) {
         val written = render(report, adapter.name, began)
