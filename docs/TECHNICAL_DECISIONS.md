@@ -109,6 +109,7 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | How a command is sent and paired with its reply | [`CommandExecutor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CommandExecutor.kt) |
 | What the adapter check asks | [`AdapterCheck.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/AdapterCheck.kt) |
 | Bluetooth input and output | [`BluetoothTransport.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothTransport.kt) |
+| Permissions and what Android starts | [`AndroidManifest.xml`](../app/src/main/AndroidManifest.xml) |
 | Bluetooth state and paired adapters | [`BluetoothEnvironment.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothEnvironment.kt) |
 | The simulated adapter | [`SimulatedTransport.kt`](../scanner-engine/src/test/kotlin/com/avirup/elmobd/engine/SimulatedTransport.kt) |
 
@@ -131,6 +132,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | R11 | Disconnect when the app goes to the background without an active trip. Rotation, theme and language changes keep the connection | Same product behaviour as before, without losing the link when the screen is recreated |
 | R12 | Read-only limits belong in `obd-core` | Every command is created there, including later ones from vehicle files |
 | R13 | A new database with its own schema. Migrations are required from the first version that stores data worth keeping | Nothing old is imported |
+| R14 | Declare the background service and notification permissions now. The service itself, and the notification question to the user, come with recording | Asked for by the owner. Background behaviour stays as in R11 until then |
 
 ### Still open
 
@@ -138,6 +140,8 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 |---|---|
 | Room or plain SQLite for the new database | Step 6 |
 | A permanent signing key | Before anything in the app is worth keeping. See below |
+| What internet access is for, and how the offline rule changes. The owner plans to add it | Before the `INTERNET` permission is added |
+| How data moves from phone to phone. The owner plans to add it | Before that transfer is built |
 
 ## Version numbers
 
