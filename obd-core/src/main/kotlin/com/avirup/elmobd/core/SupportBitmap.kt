@@ -24,6 +24,6 @@ class SupportBitmap(val page: Int, bytes: List<Int>) {
         const val WIDTH = 4
         private const val PIDS = WIDTH * 8
         internal fun isPage(page: Int) = page in 0..255 && page % PIDS == 0
-        internal fun isReading(pid: Int) = pid in 0..255 && !isPage(pid)
+        fun isReading(pid: Int) = pid in 0..255 && !isPage(pid)
     }
 }

@@ -22,15 +22,19 @@ internal const val NO_OFFSET = 0.0
 
 private val idPattern = Regex("[a-z]+\\.[a-zA-Z0-9]+")
 
-// Where one value sits in the data bytes, and how to turn it into something readable. It is plain data, so
-// vehicle files can later describe their own values the same way. Bit 0 is the highest bit of the first byte.
+// Where one value sits in the data bytes, and how to turn it into something readable. Standard readings and
+// vehicle files describe their values the same way. Bit 0 is the highest bit of the first byte.
 // It has either a unit, a list of states, or one flag name for each bit.
 class Measurement(
     val id: String, val name: String, val bit: Int = FIRST_BIT, val width: Int,
     val unit: String? = null, val factor: Double = IDENTITY_SCALE,
     val divisor: Double = IDENTITY_SCALE, val offset: Double = NO_OFFSET,
     states: Map<Long, String> = emptyMap(), flags: List<String> = emptyList(),
-    missing: Set<Long> = emptySet()
+    missing: Set<Long> = emptySet(),
+    // The lowest byte comes first. Standard readings never do this, but some manufacturers do.
+    val littleEndian: Boolean = false,
+    // Two's complement. "missing" still lists the raw codes.
+    val signed: Boolean = false
 ) {
     val states: Map<Long, String> = buildMap { putAll(states) }
     val flags: List<String> = buildList { addAll(flags) }
@@ -53,8 +57,11 @@ class Measurement(
         val highest = (1L shl width) - 1
         require((states.keys + missing).all { it in 0..highest }) { "$id lists a code that does not fit" }
         require(missing.none { it in states }) { "$id marks a known state as missing" }
+        require(!littleEndian || (bit % 8 == 0 && width % 8 == 0 && width > 8)) { "$id needs two or more whole bytes to reverse them" }
+        require(!signed || (unit != null && width > 1)) { "$id is signed but is not a number" }
         // A linear formula reaches its extremes at the endpoints.
-        require(scale(0).isFinite() && scale(highest).isFinite()) { "$id overflows its numeric range" }
+        val lowest = if (signed) -(1L shl (width - 1)) else 0
+        require(scale(lowest).isFinite() && scale(lowest + highest).isFinite()) { "$id overflows its numeric range" }
     }
 
     private fun scale(raw: Long) = raw * factor / divisor + offset
@@ -70,18 +77,19 @@ class Measurement(
     }
 
     private fun extract(bytes: List<Int>): MeasuredValue {
-        val raw = bytes.unsignedBits(bit, width)
+        val raw = if (littleEndian) bytes.subList(bit / 8, (bit + width) / 8).asReversed().unsignedBits(0, width)
+                  else bytes.unsignedBits(bit, width)
         return when {
             raw in missing -> MeasuredValue.NotAvailable
-            unit != null -> MeasuredValue.Number(scale(raw))
+            unit != null -> MeasuredValue.Number(scale(if (signed && raw shr (width - 1) == 1L) raw - (1L shl width) else raw))
             flags.isNotEmpty() -> MeasuredValue.Flags(raw, flags)
             else -> MeasuredValue.Code(raw, states[raw])
         }
     }
 
-    // Bind checked fields to their exact payload length once when loading the catalogue.
-    internal class Layout(val bytes: Int, define: MutableList<Measurement>.() -> Unit) {
-        private val fields = buildList(define)
+    // Bind checked fields to their exact payload length once when loading a file.
+    class Layout(val bytes: Int, define: MutableList<Measurement>.() -> Unit) {
+        val fields: List<Measurement> = buildList(define)
         init { fields.forEach { it.requireFits(bytes) } }
 
         fun values(data: List<Int>): Map<String, MeasuredValue> {

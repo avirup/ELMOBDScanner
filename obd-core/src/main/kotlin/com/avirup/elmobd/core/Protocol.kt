@@ -17,10 +17,23 @@ enum class Protocol(val code: Char, val framing: Framing) {
     val isCan get() = framing.canDigits != 0
     internal val maxMessageBytes get() = framing.maxMessageBytes
 
+    // The address in a reply of an ECU that a file may name. On CAN only the standard diagnostic addresses,
+    // because the app can work out where to send a request to those.
+    fun isEcu(address: String): Boolean = when (framing) {
+        Framing.Can11 -> can11Ecu
+        Framing.Can29 -> can29Ecu
+        else -> serialEcu
+    }.matches(address)
+
     fun decode(lines: List<String>): BusReply =
         if (isCan) CanDecoder.decode(this, lines) else SerialDecoder.decode(this, lines)
 
     companion object {
+        private val can11Ecu = Regex("7E[89A-F]")
+        // F1 is the scan tool itself.
+        private val can29Ecu = Regex("18DAF1(?!F1)[0-9A-F]{2}")
+        private val serialEcu = Regex("(?!F1)[0-9A-F]{2}")
+
         fun of(code: Char): Protocol? = entries.find { it.code == code }
     }
 }
@@ -37,8 +50,6 @@ class EcuMessage(override val ecu: String, bytes: List<Int>) : BusPart {
 // Serial parts stay in wire order. A joined CAN message appears at its final frame.
 class BusReply internal constructor(val protocol: Protocol, collect: MutableList<BusPart>.() -> Unit) {
     val parts: List<BusPart> = buildList(collect)
-    val messages: List<EcuMessage> get() = parts.filterIsInstance<EcuMessage>()
-    val unreadable: List<String> get() = parts.mapNotNull { (it as? UnreadableLine)?.text }
 
     internal companion object {
         fun rejected(protocol: Protocol, lines: List<String>) = BusReply(protocol) { lines.mapTo(this) { UnreadableLine(it) } }

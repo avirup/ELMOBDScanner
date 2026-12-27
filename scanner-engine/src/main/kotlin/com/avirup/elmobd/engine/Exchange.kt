@@ -14,14 +14,14 @@ class CarReply(val protocol: Protocol, val answers: List<EcuAnswer<Map<Int, List
 
 // One completed request. Times count from the same start as the wire log. "car" is only there once a
 // session has decoded the reply.
-class Exchange<T> internal constructor(val command: Command<T>, val raw: String, val reply: ElmReply,
+class Exchange<T> internal constructor(val command: Command<T>, val reply: ElmReply,
                       val sent: Duration, val received: Duration, val interrupted: Boolean,
                       val car: CarReply? = null) {
     val value: T by lazy { command.value(reply) }
     val latency get() = received - sent
     internal fun with(car: CarReply, target: Command<T> = command): Exchange<T> {
         check(target === command || (command === ObdCommands.firstSupportPage && target === ObdCommands.supportPage(0)))
-        return Exchange(target, raw, reply, sent, received, interrupted, car)
+        return Exchange(target, reply, sent, received, interrupted, car)
     }
 }
 

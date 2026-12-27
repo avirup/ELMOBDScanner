@@ -24,4 +24,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "ELMOBDScanner"
-include(":app", ":scanner-engine", ":obd-core")
+include(":app", ":scanner-engine", ":vehicle-files", ":obd-core")

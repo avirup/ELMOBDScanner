@@ -1,0 +1,21 @@
+{
+  "format": 3,
+  "id": "example.city-1.0-petrol",
+  "version": 1,
+  "name": "Example City 1.0 petrol",
+  "source": "Where the information came from",
+  "licence": "CC BY-SA 4.0",
+  "covers": { "make": "Example", "model": "City", "years": [2012, 2018], "engine": "1.0 petrol" },
+  "vehicle": { "energy": "petrol", "engineCc": 998, "cylinders": 3 },
+  "protocol": "6",
+  "ecus": [
+    { "address": "7E8", "name": "Engine", "calibrations": ["EXAMPLE-001"],
+      "supports": ["04", "05", "0B", "0C", "0D"],
+      "reads": [
+        { "request": "2101", "bytes": 38, "values": [
+          { "id": "engine.idleTarget", "name": "Idle speed target", "bit": 72, "width": 8,
+            "factor": 10, "unit": "rpm", "confirmed": false }
+        ] }
+      ] }
+  ]
+}

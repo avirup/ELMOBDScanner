@@ -3,30 +3,8 @@ package com.avirup.elmobd.core
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-// Keep file references out of the converter. Resolve shared state tables once at load time.
 @Serializable
-private class Field(
-    val id: String, val name: String, val bit: Int = FIRST_BIT, val width: Int,
-    val unit: String? = null, val factor: Double = IDENTITY_SCALE,
-    val divisor: Double = IDENTITY_SCALE, val offset: Double = NO_OFFSET,
-    val states: Map<Long, String> = emptyMap(), val stateTable: String? = null,
-    val flags: List<String> = emptyList(), val missing: List<Long> = emptyList()
-) {
-    fun resolve(tables: Map<String, Map<Long, String>>): Measurement {
-        val codes = if (stateTable == null) states else {
-            require(stateTable.isNotBlank()) { "$id has a blank state table name" }
-            require(states.isEmpty()) { "$id declares states twice" }
-            requireNotNull(tables[stateTable]?.takeIf { it.isNotEmpty() }) { "$id refers to unknown table $stateTable" }
-        }
-        val unavailable = missing.toSet()
-        require(unavailable.size == missing.size) { "$id repeats a missing code" }
-        return Measurement(id = id, name = name, bit = bit, width = width, unit = unit,
-            factor = factor, divisor = divisor, offset = offset, states = codes, flags = flags, missing = unavailable)
-    }
-}
-
-@Serializable
-private data class PidMeasurements(val pid: String, val bytes: Int, val values: List<Field>)
+private data class PidMeasurements(val pid: String, val bytes: Int, val values: List<MeasurementField>)
 
 @Serializable
 private class MeasurementFile(
@@ -55,6 +33,7 @@ class MeasurementCatalogue private constructor(file: MeasurementFile) {
                 put(number, Measurement.Layout(bytes) {
                     for (field in values) {
                         field.stateTable?.let { unused.remove(it) }
+                        require(field.confirmed == null) { "${field.id}: \"confirmed\" belongs in vehicle files" }
                         val value = field.resolve(file.stateTables)
                         require(ids.put(value.id, value) == null) { "${value.id} is listed twice" }
                         add(value)
@@ -67,6 +46,7 @@ class MeasurementCatalogue private constructor(file: MeasurementFile) {
     }
 
     operator fun get(id: String): Measurement = byId.getValue(id)
+    fun find(id: String): Measurement? = byId[id]
 
     fun widths(pids: Collection<Int>): Map<Int, Int> = buildMap {
         for (pid in pids) put(pid, byPid.getValue(pid).bytes)

@@ -1,0 +1,117 @@
+package com.avirup.elmobd.vehicles
+
+import com.avirup.elmobd.core.*
+import kotlin.test.*
+
+class VehicleFileReaderTest {
+    private val reader = VehicleFileReader()
+    // The car of the design document. It is invented.
+    private val example = checkNotNull(javaClass.getResource("/example-city.json")).readText()
+    private val smallest = """{"format": 3, "id": "a.b", "version": 1, "name": "A", "source": "S", "licence": "L"}"""
+
+    private fun changed(from: String, to: String): String {
+        assertTrue(from in example, from)
+        return example.replaceFirst(from, to)
+    }
+    private fun refusal(text: String) = assertNotNull(assertFailsWith<VehicleFileError>(text) { reader.read(text) }.message)
+
+    @Test fun readsTheExampleOfTheDesign() {
+        val file = reader.read(example)
+        assertEquals("example.city-1.0-petrol", file.id)
+        assertEquals(2012..2018, file.covers?.years)
+        assertEquals(Energy.Petrol, file.vehicle?.energy)
+        assertEquals(Protocol.Can11Fast, file.protocol)
+        val ecu = file.ecus.single()
+        assertEquals("7E8", ecu.address)
+        assertEquals(setOf("EXAMPLE-001"), ecu.calibrations)
+        assertEquals(setOf(4, 5, 0x0B, 0x0C, 0x0D), ecu.supports)
+        val read = ecu.reads.single()
+        assertEquals(RequestItem(0x21, 1), read.request)
+        assertEquals(emptySet(), read.confirmed)
+        val data = MutableList(38) { 0 }.also { it[9] = 84 }
+        assertEquals(mapOf("engine.idleTarget" to MeasuredValue.Number(840.0)), read.layout.values(data))
+        assertFailsWith<IllegalArgumentException> { read.layout.values(data.drop(1)) }
+    }
+
+    // The car fills in the rest, so a file may know no more than a name.
+    @Test fun mostEntriesAreOptional() {
+        val file = reader.read(smallest)
+        assertNull(file.protocol)
+        assertNull(file.covers)
+        assertEquals(emptyList(), file.ecus)
+        for (entry in listOf("id", "version", "name", "source", "licence"))
+            assertTrue("'$entry'" in refusal(smallest.replace(Regex("\"$entry\": [^,}]+,?"), "").replace(", }", "}")), entry)
+    }
+
+    @Test fun aFileOfTheOldAppIsRefusedForItsFormat() {
+        for (old in listOf("1", "2")) assertEquals("Format $old cannot be read, only format 3",
+            refusal("""{"format": $old, "needs": [], "id": "a.b"}"""))
+        assertEquals("Format null cannot be read, only format 3", refusal("{}"))
+        refusal("not a file")
+        refusal("[]")
+        refusal("")
+    }
+
+    @Test fun aMistakeNamesItsEntry() {
+        fun check(from: String, to: String, vararg parts: String) {
+            val message = refusal(changed(from, to))
+            for (part in parts) assertTrue(part in message, "$to: $message")
+            assertFalse('\n' in message)
+        }
+        check("\"supports\"", "\"suports\"", "suports")
+        check("\"width\": 8", "\"wdith\": 8", "wdith")
+        check("example.city", "Example City", "id")
+        check("\"version\": 1", "\"version\": 0", "version")
+        check("[2012, 2018]", "[2018, 2012]", "covers", "years")
+        check("\"petrol\", \"engineCc\"", "\"coal\", \"engineCc\"", "coal")
+        check("998", "0", "engineCc")
+        check("\"protocol\": \"6\"", "\"protocol\": \"A\"", "protocol")
+        check("\"protocol\": \"6\",", "", "protocol")
+        check("\"protocol\": \"6\"", "\"protocol\": \"7\"", "ECU 7E8", "address")
+        check("7E8", "7E0", "ECU 7E0", "address")
+        check("\"0B\"", "\"04\"", "ECU 7E8", "04", "twice")
+        check("\"0B\"", "\"20\"", "ECU 7E8", "20")
+        check("\"0B\"", "\"0b\"", "ECU 7E8", "0b")
+        check("\"bytes\": 38", "\"bytes\": 9", "request 2101", "engine.idleTarget")
+        check("\"bytes\": 38", "\"bytes\": 4094", "request 2101", "bytes")
+        check(", \"confirmed\": false", "", "engine.idleTarget", "confirmed")
+        check("engine.idleTarget", "engine.coolant", "engine.coolant", "°C")
+        check("\"unit\": \"rpm\"", "\"stateTable\": \"fuelSystem\"", "fuelSystem")
+        check("\"name\": \"Engine\"", "\"name\": \" \"", "ECU 7E8", "name")
+    }
+
+    // Everything that could change the car, reach another module or show who owns it.
+    @Test fun onlyHarmlessRequestsAreAccepted() {
+        for (bad in listOf("04", "14FFFF", "2E0100", "2701", "1003", "3101", "0902", "010C", "21", "210", "21011", "2201",
+            "2101 ", "ATZ", "22F190", "22F18C")) assertTrue("request $bad" in refusal(changed("2101", bad)), bad)
+        val two = reader.read(changed("2101", "220105")).ecus.single().reads.single().request
+        assertEquals(RequestItem(0x22, 0x0105), two)
+        assertTrue("CAN" in refusal(changed("\"protocol\": \"6\"", "\"protocol\": \"4\"").replace("7E8", "10")))
+    }
+
+    @Test fun aVinIsRefused() {
+        assertTrue("VIN" in refusal(changed("EXAMPLE-001", "1M8GDM9AXKP042788")))
+    }
+
+    @Test fun nothingIsListedTwice() {
+        val ecu = example.substring(example.indexOf("    { \"address\""), example.indexOf("\n  ]\n}"))
+        assertTrue("ECU 7E8" in refusal(example.replace(ecu, "$ecu,\n$ecu")))
+        assertEquals(2, reader.read(example.replace(ecu, "$ecu,\n${ecu.replace("7E8", "7E9")}")).ecus.size)
+        val read = ecu.substring(ecu.indexOf("{ \"request\""), ecu.lastIndexOf("] }"))
+        assertTrue("2101" in refusal(example.replace(read, "$read, $read")))
+        assertTrue("engine.idleTarget" in refusal(example.replace(read, "$read, ${read.replace("2101", "2102")}")))
+    }
+
+    // A manufacturer's copy of a standard reading keeps the standard unit.
+    @Test fun aStandardIdMayBeUsedWithItsOwnUnit() {
+        val read = reader.read(changed("engine.idleTarget", "engine.rpm").replace("false", "true")).ecus.single().reads.single()
+        assertEquals(setOf("engine.rpm"), read.confirmed)
+    }
+
+    @Test fun olderCarsCanListTheirStandardReadings() {
+        val reads = example.substring(example.indexOf(",\n      \"reads\""), example.indexOf(" }\n  ]\n}"))
+        val file = reader.read(example.replace(reads, "").replace("\"protocol\": \"6\"", "\"protocol\": \"5\"").replace("7E8", "10"))
+        assertEquals(Protocol.KwpFastStart, file.protocol)
+        assertEquals("10", file.ecus.single().address)
+    }
+}

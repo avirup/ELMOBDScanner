@@ -2,6 +2,8 @@ package com.avirup.elmobd.core
 
 import kotlin.test.*
 
+internal val BusReply.messages get() = parts.filterIsInstance<EcuMessage>()
+internal val BusReply.unreadable get() = parts.filterIsInstance<UnreadableLine>().map { it.text }
 internal fun BusReply.text() = messages.map { m -> m.ecu + " " + m.bytes.joinToString("") { "%02X".format(it) } }
 
 // Replies marked "data sheet" are printed in the ELM327 data sheet. The others follow the standard.

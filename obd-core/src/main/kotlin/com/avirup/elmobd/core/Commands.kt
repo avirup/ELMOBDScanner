@@ -76,3 +76,16 @@ object ObdCommands {
 
     fun supportPage(page: Int): ReadCommand<ElmReply> = requireNotNull(pages[page])
 }
+
+// The only requests a vehicle file may list. Both services just read, and no other service can be named.
+object ManufacturerReads {
+    private val allowed = Regex("21[0-9A-F]{2}|22[0-9A-F]{4}")
+    // Can hold the VIN, which must not reach a log. See the conditions for step 5.
+    private val identity = Regex("22F1[89][0-9A-F]")
+
+    fun parse(text: String): RequestItem {
+        require(allowed.matches(text)) { "Only services 21 and 22 can be read" }
+        require(!identity.matches(text)) { "Identification cannot be read from a vehicle file" }
+        return RequestItem(text.take(2).toInt(16), text.drop(2).toInt(16))
+    }
+}

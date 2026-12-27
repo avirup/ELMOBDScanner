@@ -14,7 +14,7 @@ An offline Android scanner for cars, using a low-cost Bluetooth ELM327 adapter. 
 You need JDK 17 or 21 and Android SDK Platform 35. Set `ANDROID_HOME`, or put `sdk.dir` in an untracked `local.properties` file.
 
 ```
-bash gradlew :obd-core:test :scanner-engine:test :app:assembleDebug
+bash gradlew :obd-core:test :scanner-engine:test :vehicle-files:test :app:assembleDebug
 ```
 
 The APK is written to `app/build/outputs/apk/debug/`. It needs Android 8.0 or later, and installs beside the earlier app.

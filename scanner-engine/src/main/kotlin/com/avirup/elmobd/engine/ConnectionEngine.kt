@@ -33,7 +33,6 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
     private var failedTarget: Target? = null
 
     val state: StateFlow<ScannerState> = status.asStateFlow()
-    val session get() = (state.value as? ScannerState.Connected)?.session
 
     init {
         scope.launch {

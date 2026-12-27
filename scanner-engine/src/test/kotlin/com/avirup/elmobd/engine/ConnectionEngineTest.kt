@@ -23,6 +23,7 @@ class ConnectionEngineTest {
         val engine = ConnectionEngine(CoroutineScope(test.backgroundScope.coroutineContext + job), test.testTimeSource,
             StandardTestDispatcher(test.testScheduler)) { events += it }
         val seen = mutableListOf<ScannerState>()
+        fun session() = (engine.state.value as? ScannerState.Connected)?.session
         init {
             test.backgroundScope.launch { engine.state.collect { seen += it } }
             test.runCurrent()
@@ -70,14 +71,14 @@ class ConnectionEngineTest {
     @Test fun connectsAndDisconnects() = bench {
         engine.connect(transports)
         connected()
-        val session = assertNotNull(engine.session)
+        val session = assertNotNull(session())
         val firmware = Firmware("ELM327 v1.5", "1.5")
         assertEquals(listOf(ScannerState.Disconnected, ScannerState.Connecting,
             ScannerState.Connected(firmware, CarState.Searching, session),
             ScannerState.Connected(firmware, answering, session)), seen)
         engine.disconnect()
         reaches { it == ScannerState.Disconnected }
-        assertNull(engine.session)
+        assertNull(session())
         assertEquals(0, adapter.occupied)
         assertEquals(LinkLoss.ClosedByApp, assertIs<ExchangeResult.LinkLost>(session.findCar()).reason)
         test.advanceTimeBy(300.seconds)
@@ -88,7 +89,7 @@ class ConnectionEngineTest {
         engine.connect(transports)
         test.advanceTimeBy(350)
         assertTrue(adapter.received.isNotEmpty())
-        assertNull(engine.session)
+        assertNull(session())
         assertEquals(ScannerState.Connecting, engine.state.value)
         withTimeout(1.seconds) { engine.state.first { it is ScannerState.Connected } }
         assertTrue("ATSP0" in adapter.received)
@@ -160,7 +161,7 @@ class ConnectionEngineTest {
         assertEquals(ScannerState.Failed(LinkLoss.Disconnected), engine.state.value)
         assertEquals(4, tries.size)
         assertEquals(0, adapter.occupied)
-        assertNull(engine.session)
+        assertNull(session())
         assertEquals(0, count("ATZ"))
     }
 
@@ -218,7 +219,7 @@ class ConnectionEngineTest {
         engine.connect(transports)
         connected()
         adapter.silent += "0120"
-        val result = assertNotNull(engine.session).ask(ObdCommands.supportPage(0x20), Lane.Live)
+        val result = assertNotNull(session()).ask(ObdCommands.supportPage(0x20), Lane.Live)
         assertIs<ExchangeResult.TimedOut>(result)
         connected()
         assertEquals(1, count("0120"))
@@ -307,7 +308,7 @@ class ConnectionEngineTest {
         engine.disconnect()
         test.runCurrent()
         val closing = engine.state.value
-        val old = engine.session
+        val old = session()
         released.complete(Unit)
         reaches { it == ScannerState.Disconnected }
         assertNull(old)
@@ -417,7 +418,7 @@ class ConnectionEngineTest {
         job.cancel()
         test.runCurrent()
         assertEquals(0, adapter.occupied)
-        assertNull(engine.session)
+        assertNull(session())
         assertEquals(ScannerState.Disconnected, engine.state.value)
     }
 }

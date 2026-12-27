@@ -131,6 +131,22 @@ class MeasurementCatalogueTest {
         assertEquals(MeasuredValue.Number(4294967295.0), word.value(List(4) { 255 }))
     }
 
+    @Test fun readsReversedBytesAndSignedNumbers() {
+        val word = Measurement("test.word", "Word", bit = 8, width = 16, unit = "x", divisor = 4.0, littleEndian = true)
+        assertEquals(MeasuredValue.Number(1726.0), word.value(listOf(0, 0xF8, 0x1A)))
+        val signed = Measurement("test.signed", "Signed", width = 16, unit = "x", missing = setOf(0x8000),
+            littleEndian = true, signed = true)
+        for ((bytes, number) in listOf(listOf(0xFF, 0xFF) to -1.0, listOf(0xFF, 0x7F) to 32767.0, listOf(0, 0) to 0.0))
+            assertEquals(MeasuredValue.Number(number), signed.value(bytes))
+        assertEquals(MeasuredValue.NotAvailable, signed.value(listOf(0, 0x80)))
+        val byte = Measurement("test.byte", "Byte", width = 8, unit = "x", signed = true)
+        assertEquals(MeasuredValue.Number(-128.0), byte.value(listOf(0x80)))
+        for (bit in listOf(4, 0)) assertFailsWith<IllegalArgumentException> {
+            Measurement("test.bad", "Bad", bit = bit, width = if (bit == 0) 8 else 16, unit = "x", littleEndian = true)
+        }
+        assertFailsWith<IllegalArgumentException> { Measurement("test.bad", "Bad", width = 8, states = mapOf(1L to "On"), signed = true) }
+    }
+
     @Test fun rejectsOverflowAndConflictingDefinitions() {
         val base = """"id": "a.b", "name": "A", "width": 8,"""
         for (extra in listOf(
@@ -139,6 +155,7 @@ class MeasurementCatalogueTest {
             """"unit": "x", "divisor": 1e-308""",
             """"states": {"1": "On"}, "missing": [1]""",
             """"unit": "x", "missing": [1,1]""",
+            """"unit": "x", "confirmed": true""",
             """"stateTable": "unknown"""",
             """"states": {"1": "On"}, "stateTable": "another""""
         )) assertFailsWith<IllegalArgumentException>(extra) { MeasurementCatalogue.read(file(entry(value = "$base $extra"))) }

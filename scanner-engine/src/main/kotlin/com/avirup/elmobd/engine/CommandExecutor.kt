@@ -168,7 +168,6 @@ internal class CommandExecutor(private val transport: Transport, private val sco
             if (frame == null) return@withTurn timedOut(command, start.elapsedNow() - sent)
             log(WireEvent(frame.at, WireEvent.Kind.Received, frame.text))
             var reply = ElmDecoder.decode(command.wire, frame.parsed)
-            var raw = frame.text
             var received = frame.at
             var part = reply
             while (!part.restarted) {
@@ -180,10 +179,9 @@ internal class CommandExecutor(private val transport: Transport, private val sco
                 if (part.restarted) return@withTurn ExchangeResult.Restarted
                 reply = reply.copy(lines = reply.lines + part.lines, error = part.error ?: reply.error,
                     searched = reply.searched || part.searched)
-                raw += "\r" + more.text
                 received = more.at
             }
-            ExchangeResult.Replied(Exchange(command, raw, reply, sent, received, interrupted))
+            ExchangeResult.Replied(Exchange(command, reply, sent, received, interrupted))
         })
 
     private fun timedOut(command: Command<*>, after: Duration): ExchangeResult.TimedOut {
