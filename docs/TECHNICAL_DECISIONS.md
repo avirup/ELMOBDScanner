@@ -31,7 +31,7 @@ Useful parts of the old documentation:
 |---|---|---|---|
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
 | 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Code complete and tested. It closes when `AdapterReportTest` reads a real report from step 1 |
-| 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Code complete and tested on a simulated adapter. Real adapters are checked once step 7 shows it on the phone |
+| 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Implemented. The 3E review fixes await automated checks. Real adapter checks follow in step 7 |
 | 4 | Vehicle files, discovery and live readings. The file format is designed before this step starts | Live readings appear while discovery continues, and a car is compared with its file | Not started |
 | 5 | Vehicle identity and main ECU | Known, provisional and multi-ECU cars are handled | Not started |
 | 6 | Local vehicle copies, storage and reconnection | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Not started |
@@ -44,8 +44,8 @@ About 31 production files are planned for connection and discovery. A file is ad
 | Module | Written | Planned |
 |---|---|---|
 | `obd-core` | `Commands`, `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementCatalogue`, `Evidence` and the data file `standard-measurements.json` | Steps 4 and 5: `DiscoveryResult`, `RequestLimits`, `VehicleIdentity` |
-| `scanner-engine` | `Transport`, `CommandExecutor`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and reply validation), `ConnectionEngine` (one for the app), `ScannerState`, `Timing`, `AdapterCheck` (temporary) | `DiscoveryEngine`, `LiveMonitor`, `CapabilityResolver`, `IdentityResolver`, `ScannerRepository` |
-| `app` | `ScannerApp`, `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport`, `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
+| `scanner-engine` | `Transport`, `CommandExecutor`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and reply validation), `ConnectionEngine` (connection ownership and recovery), `ScannerState`, `Timing`, `AdapterCheck` (temporary) | `DiscoveryEngine`, `LiveMonitor`, `CapabilityResolver`, `IdentityResolver`, `ScannerRepository` |
+| `app` | `ScannerApp`, `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
 | `vehicle-files` | None | Format designed after step 2, files read in step 4, local copies saved in step 6. A car without a file must still connect |
 
 ### Step 2 plan
@@ -103,7 +103,7 @@ Plain Kotlin in `scanner-engine`, with small additions in `obd-core`. Nothing ch
 | 3B | `RequestQueue` | Discovery and live reads take turns. Equal waiting reads share one exchange. Settings and resets keep their place | Done, tests pass |
 | 3C | `AdapterConfigurator` | Identifies the adapter and sends only the settings that are missing. Rechecks the link before reusing settings and sends them all after a restart or a new connection | Done, tests pass |
 | 3D | `ScannerSession`, `Timing` | Runs one open connection. Finds the protocol, then decodes the first reply. Closes the link if a reply does not match its request | Done, tests pass |
-| 3E | `ConnectionEngine`, `ScannerState` | Connects, recovers, retries and disconnects, and always frees the Bluetooth link | Done, tests pass |
+| 3E | `ConnectionEngine`, `ScannerState` | Connects, recovers, retries and waits for transport release on disconnect | Review fixes await checks |
 
 Approved by the owner:
 
@@ -154,18 +154,20 @@ Decided while building 3D:
 Decided while building 3E:
 
 - `connect` and `disconnect` only state what is wanted. The previous connection has completely ended before the next one starts, and `Disconnected` appears only when the Bluetooth link is free. `connect` is also the Retry.
-- "First connection" lasts until an adapter has accepted its settings. It is tried twice. A third try with `ATZ` follows only if the adapter could be reached, because a reset needs an open link.
-- After that, a lost link is replaced up to three times. The count starts again only when a connection has worked for a full minute. This also stops an adapter that is out of range, where each try takes so long that three rarely fit into one minute.
+- "First connection" lasts until an adapter has accepted its settings. It is tried twice. A third try with `ATZ` follows if either attempt opened the link. I/O failures while creating or opening a transport count as unreachable attempts.
+- After that, a lost link is replaced up to three times. The count starts again only after a full minute from the first successful setup to link loss. Opening, setup and cleanup time are excluded. This also stops an adapter that is out of range, where each try takes so long that three rarely fit into one minute.
 - A connection attempt may take 15 s. The pause before the next is 1 s, or 3 s when the adapter said it is going to sleep.
 - `ConnectionEngine.session` is empty until the adapter is ready. Each connection has a new session, so requests never move to the next one and a failed request is not repeated.
 - A known CAN fault is handed to the next connection, but not across `connect`. A new connection sends `ATFE` by itself if it finds no car.
+- The session publisher stops before the engine clears the session. A connected adapter enters `Closing` while the transport releases its socket. Replacement and `Disconnected` wait for that release, including when the app scope is cancelled.
 - The engine does not know about screens. Disconnecting in the background (R11) is up to the app in step 7.
 
 ### What has been checked
 
 | Check | Result |
 |---|---|
-| Automated tests after 3E, 27 December 2026 | 200 passed, 1 skipped, none failed: 97 in `obd-core` and 103 in `scanner-engine`. They include the session fixes of `dbc1b23`. The skipped test waits for a real adapter report. No hardware was used |
+| Step 3E review fixes | Tests and compilation were not run. No hardware checks were performed. |
+| Automated tests at `4519844`, 27 December 2026 | 200 passed, 1 skipped, none failed: 97 in `obd-core` and 103 in `scanner-engine`. They include the session fixes of `dbc1b23`. The skipped test waits for a real adapter report. No hardware was used |
 | Earlier automated checks | 26 passed on an earlier revision (8 adapter text, 9 command executor, 9 adapter check). A separate Bluetooth on/off check predates background reads. |
 | Debug build | Build 1 produced an APK. Debug Kotlin compilation passed at `6615f8d` with Java 21 and Android SDK 35. |
 | Pending software checks | UI and sharing, Bluetooth handling, command execution and reply decoding need regression testing. The decoder and executor tests pass, but the manual checks below and the current `app` code have not been run or compiled. |
@@ -179,7 +181,7 @@ Decided while building 3E:
 | Request queue (3B) | The original ten tests include 2,000 requests from several threads. Five new tests in `RequestQueueTest` cover ordering, cancellation, single worker ownership, link loss and failure paths. The shared read test now checks result reuse. Pass |
 | Adapter setup (3C) | Twenty tests in `AdapterConfiguratorTest`. Seven of them cover cached state, CAN fault handoff, settings access and repeated interruptions. Pass |
 | One open connection (3D) | Twenty-four tests in `ScannerSessionTest`. Eight of them cover startup, settings, resets, search limits, fault clearing and late replies. Pass |
-| Connecting and recovering (3E) | Seventeen tests in `ConnectionEngineTest`. Twenty rules were broken on purpose in a scratch copy, and the tests caught each one |
+| Connecting and recovering (3E) | The original seventeen tests passed at `4519844`. Five additional cases in `ConnectionEngineTest` cover factory failure, mixed initial failures, setup time and delayed transport release. The scope cancellation test also checks the final state |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)

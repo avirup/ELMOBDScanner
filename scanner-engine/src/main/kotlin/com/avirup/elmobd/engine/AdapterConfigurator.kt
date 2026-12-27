@@ -1,7 +1,6 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.AdapterCommands
-import com.avirup.elmobd.core.AdapterError
 import com.avirup.elmobd.core.Command
 import com.avirup.elmobd.core.Firmware
 import com.avirup.elmobd.core.Protocol
@@ -62,7 +61,7 @@ class AdapterConfigurator(private val link: CommandExecutor, canBlocked: Boolean
         if (result.restarted) invalidate()
         if (result is ExchangeResult.Replied) {
             if (result.exchange.value) clearedFaults = faultsBefore
-            if (result.exchange.reply.error == AdapterError.Stopped) delay(Timing.SETTLE)
+            if (result.stopped) delay(Timing.SETTLE)
         }
         return result
     }
@@ -87,7 +86,7 @@ class AdapterConfigurator(private val link: CommandExecutor, canBlocked: Boolean
                 val exchange = result.exchange
                 if (settle(exchange, faultsBefore)) newSearch = true
                 // STOPPED can be followed by a second prompt even on the last attempt.
-                if (exchange.reply.error != AdapterError.Stopped) continue
+                if (!result.stopped) continue
             }
             delay(Timing.SETTLE)
         }

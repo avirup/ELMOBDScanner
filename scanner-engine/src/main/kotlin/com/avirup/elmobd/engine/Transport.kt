@@ -12,6 +12,8 @@ interface Transport {
     // Safe from any thread, at any time, more than once. It can return before the adapter is free.
     // A later open waits for that, within the caller's time limit.
     fun close()
+    // Called after close and after open has returned or been cancelled.
+    suspend fun awaitClosed() {}
 }
 
 fun interface TransportFactory { fun create(): Transport }

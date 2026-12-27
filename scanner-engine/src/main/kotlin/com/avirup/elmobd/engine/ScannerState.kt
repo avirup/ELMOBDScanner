@@ -6,6 +6,8 @@ import com.avirup.elmobd.core.Firmware
 sealed interface ScannerState {
     // Also means that the Bluetooth link is free.
     data object Disconnected : ScannerState
+    // The session has ended but the transport is still releasing its resources.
+    data object Closing : ScannerState
     // Until the adapter has accepted its settings.
     data object Connecting : ScannerState
     data class Connected(val firmware: Firmware?, val car: CarState) : ScannerState

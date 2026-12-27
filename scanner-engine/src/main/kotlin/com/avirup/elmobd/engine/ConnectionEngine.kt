@@ -2,8 +2,11 @@ package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.Protocol
 import java.io.IOException
+import kotlin.time.Duration
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -13,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 // Keeps one adapter connected and recovers it within fixed limits. One engine for the whole app.
@@ -33,8 +37,14 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource) {
     init {
         // The previous connection has completely ended before the next wish is handled.
         scope.launch {
-            wanted.collectLatest { target ->
-                if (target == null) status.value = ScannerState.Disconnected else keep(target)
+            try {
+                wanted.collectLatest { target ->
+                    // Another request may have superseded this one while the old socket was closing.
+                    if (target !== wanted.value) return@collectLatest
+                    if (target == null) status.value = ScannerState.Disconnected else keep(target)
+                }
+            } finally {
+                status.value = ScannerState.Disconnected
             }
         }
     }
@@ -48,6 +58,7 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource) {
         var worked = false
         var canBlocked = false
         var reset = false
+        var reached = false
         // Since the adapter first worked, or last worked for a full minute.
         var losses = 0
         status.value = ScannerState.Connecting
@@ -55,11 +66,13 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource) {
             val ended = connectOnce(target, canBlocked, reset)
             canBlocked = ended.canBlocked
             if (ended.held || (ended.worked && !worked)) losses = 0
-            if (ended.worked) worked = true
+            reached = reached || ended.opened
+            worked = worked || ended.worked
             losses++
             // A first connection is tried twice, then once more with a reset if the adapter can be reached.
-            reset = !worked && losses == FIRST_TRIES && ended.opened
-            if (if (worked) losses > RECONNECTS else losses >= FIRST_TRIES && !reset) {
+            reset = !worked && losses == FIRST_TRIES && reached
+            val exhausted = if (worked) losses > RECONNECTS else losses >= FIRST_TRIES && !reset
+            if (exhausted) {
                 status.value = ScannerState.Failed(ended.reason)
                 return
             }
@@ -69,33 +82,53 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource) {
     }
 
     // Returns or throws only after its transport is closed and its reader has stopped.
-    private suspend fun connectOnce(target: Target, canBlocked: Boolean, reset: Boolean): Ended = coroutineScope {
-        val transport = target.transports.create()
+    private suspend fun connectOnce(target: Target, canBlocked: Boolean, reset: Boolean): Ended {
+        val unreachable = Ended(LinkLoss.Unreachable, canBlocked = canBlocked)
+        val transport = try {
+            target.transports.create()
+        } catch (_: IOException) {
+            return unreachable
+        }
         try {
-            val opened = try {
-                withTimeoutOrNull(Timing.CONNECT) { transport.open(); true } ?: false
+            try {
+                withTimeoutOrNull(Timing.CONNECT) { transport.open() } ?: return unreachable
             } catch (_: IOException) {
-                false
+                return unreachable
             }
-            if (!opened) return@coroutineScope Ended(LinkLoss.Unreachable, canBlocked = canBlocked)
-            val began = time.markNow()
-            val link = CommandExecutor(transport, this, time).also { it.start() }
-            val session = ScannerSession(link, target.hint, canBlocked, reset)
+            return runSession(transport, target.hint, canBlocked, reset)
+        } finally {
+            // The session publisher has stopped, so it cannot put an old session back.
+            current.value = null
+            if (status.value is ScannerState.Connected) status.value = ScannerState.Closing
+            transport.close()
+            withContext(NonCancellable) { transport.awaitClosed() }
+        }
+    }
+
+    private suspend fun runSession(transport: Transport, hint: Protocol?, canBlocked: Boolean, reset: Boolean): Ended =
+        coroutineScope {
+            val link = CommandExecutor(transport, this, time)
+            // Neither setup nor time spent shutting down counts towards a stable minute.
+            val lostAt = CompletableDeferred<Duration>()
+            link.lost.invokeOnCompletion { lostAt.complete(link.elapsed) }
+            link.start()
+            val session = ScannerSession(link, hint, canBlocked, reset)
             launch {
                 session.ready.first { it }
+                if (link.lost.isCompleted) return@launch
                 current.value = session
                 session.car.collect { status.value = ScannerState.Connected(session.firmware, it) }
             }
-            val reason = session.run()
-            val worked = session.ready.value
-            Ended(reason, opened = true, worked = worked, held = worked && began.elapsedNow() >= Timing.HELD,
-                canBlocked = session.canBlocked)
-        } finally {
-            current.value = null
-            transport.close()
-            coroutineContext.cancelChildren()
+            try {
+                val reason = session.run()
+                val readyAt = session.readyAt
+                val held = readyAt != null && lostAt.await() - readyAt >= Timing.HELD
+                Ended(reason, opened = true, worked = readyAt != null, held = held, canBlocked = session.canBlocked)
+            } finally {
+                transport.close()
+                coroutineContext.cancelChildren()
+            }
         }
-    }
 
     private companion object {
         const val FIRST_TRIES = 2

@@ -8,6 +8,7 @@ import com.avirup.elmobd.core.ElmReply
 import com.avirup.elmobd.core.ObdCommands
 import com.avirup.elmobd.core.ObdDecoder
 import com.avirup.elmobd.core.Protocol
+import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +43,8 @@ class ScannerSession(private val link: CommandExecutor, private val hint: Protoc
     val car: StateFlow<CarState> = state.asStateFlow()
     // True once the adapter has accepted its settings. A later restart does not change it.
     val ready: StateFlow<Boolean> = prepared.asStateFlow()
+    internal var readyAt: Duration? = null
+        private set
     val firmware get() = adapter.firmware
     val canBlocked get() = adapter.canBlocked
 
@@ -102,7 +105,10 @@ class ScannerSession(private val link: CommandExecutor, private val hint: Protoc
                 if (!exhausted) resetSearch()
                 exhausted = false
             }
-            prepared.value = true
+            if (readyAt == null) {
+                readyAt = link.elapsed
+                prepared.value = true
+            }
             null
         }
         Setup.HeadersRefused -> close(LinkLoss.NoHeaders, "The adapter does not show headers")

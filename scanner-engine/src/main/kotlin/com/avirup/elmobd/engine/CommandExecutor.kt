@@ -123,6 +123,7 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
     private enum class Step { Ready, Lost }
 
     private val start = time.markNow()
+    internal val elapsed get() = start.elapsedNow()
     private val started = AtomicBoolean()
     private val frames = Channel<Frame>(FRAME_LIMIT)
     @Volatile private var overflow = false

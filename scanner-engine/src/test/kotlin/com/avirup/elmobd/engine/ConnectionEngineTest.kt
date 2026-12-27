@@ -1,6 +1,7 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.*
+import java.io.IOException
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -224,6 +225,77 @@ class ConnectionEngineTest {
         }
     }
 
+    @Test fun aFactoryFailureDoesNotStopFutureConnections() = bench {
+        var attempts = 0
+        engine.connect(TransportFactory {
+            attempts++
+            throw IOException("Adapter unavailable")
+        })
+        assertEquals(LinkLoss.Unreachable, failed())
+        assertEquals(2, attempts)
+        engine.connect(transports)
+        connected()
+    }
+
+    @Test fun reachingTheAdapterOnTheFirstTryStillAllowsAReset() = bench {
+        adapter.silent += "ATI"
+        engine.connect(transports)
+        until { count("ATI") == 1 }
+        adapter.silent.clear()
+        adapter.refusesConnections = 1
+        connected()
+        assertEquals(3, tries.size)
+        assertEquals(1, count("ATZ"))
+    }
+
+    @Test fun setupTimeDoesNotRestoreTheRecoveryBudget() = bench {
+        engine.connect(transports)
+        connected()
+        repeat(2) { lose(); connected() }
+        adapter.replies["ATI"] = SimulatedAdapter.Answer("ELM327 v1.5", 4.seconds)
+        lose()
+        connected()
+        // More than a minute since open, less than a minute since setup finished.
+        delay(56_500.milliseconds)
+        lose()
+        assertEquals(LinkLoss.Disconnected, failed())
+        assertEquals(4, tries.size)
+    }
+
+    private suspend fun Bench.connectWithDelayedClose(): CompletableDeferred<Unit> {
+        val released = CompletableDeferred<Unit>()
+        engine.connect(TransportFactory {
+            object : Transport by adapter.transport() {
+                override suspend fun awaitClosed() { released.await() }
+            }
+        })
+        connected()
+        return released
+    }
+
+    @Test fun disconnectWaitsForAsynchronousRelease() = bench {
+        val released = connectWithDelayedClose()
+        engine.disconnect()
+        test.runCurrent()
+        val closing = engine.state.value
+        val old = engine.session.value
+        released.complete(Unit)
+        reaches { it == ScannerState.Disconnected }
+        assertNull(old)
+        assertEquals(ScannerState.Closing, closing)
+    }
+
+    @Test fun replacementWaitsForAsynchronousRelease() = bench {
+        val released = connectWithDelayedClose()
+        engine.connect(transports)
+        test.runCurrent()
+        val openedEarly = tries.isNotEmpty()
+        released.complete(Unit)
+        connected()
+        assertFalse(openedEarly)
+        assertEquals(1, tries.size)
+    }
+
     @Test fun endingTheAppFreesTheAdapter() = bench {
         engine.connect(transports)
         connected()
@@ -231,5 +303,6 @@ class ConnectionEngineTest {
         test.runCurrent()
         assertEquals(0, adapter.occupied)
         assertNull(engine.session.value)
+        assertEquals(ScannerState.Disconnected, engine.state.value)
     }
 }

@@ -7,6 +7,7 @@ import java.io.IOException
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -20,6 +21,7 @@ class BluetoothTransport(private val adapter: PairedAdapter) : Transport {
     private var socket: BluetoothSocket? = null
     private var closed = false
     private var started = false
+    @Volatile private var released: CompletableDeferred<Unit>? = null
 
     override suspend fun open() {
         synchronized(lock) {
@@ -29,6 +31,7 @@ class BluetoothTransport(private val adapter: PairedAdapter) : Transport {
         }
         // Waiting for the previous socket counts against the caller's connection timeout.
         socketSlot.lock()
+        released = CompletableDeferred()
         blocking {
             var published = false
             try {
@@ -49,7 +52,7 @@ class BluetoothTransport(private val adapter: PairedAdapter) : Transport {
                 throw failure
             } finally {
                 // Once published, only the worker closing the socket releases the slot.
-                if (!published) socketSlot.unlock()
+                if (!published) releaseSlot()
             }
         }
     }
@@ -72,9 +75,18 @@ class BluetoothTransport(private val adapter: PairedAdapter) : Transport {
             try {
                 runCatching { old.close() }
             } finally {
-                socketSlot.unlock()
+                releaseSlot()
             }
         }
+    }
+
+    private fun releaseSlot() {
+        socketSlot.unlock()
+        released?.complete(Unit)
+    }
+
+    override suspend fun awaitClosed() {
+        released?.await()
     }
 
     private fun current() = synchronized(lock) { socket } ?: throw IOException("Connection closed")
