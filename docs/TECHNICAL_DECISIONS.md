@@ -52,7 +52,7 @@ About 31 production files are planned for connection and discovery. A file is ad
 
 | Check | Result |
 |---|---|
-| Automated tests on a computer | 26 passed: adapter text 8, command executor 9, adapter check 9. Not repeated since the command executor and the protocol hint changed |
+| Automated tests on a computer | 26 passed: adapter text 8, command executor 9, adapter check 9. Not repeated since the command executor, the protocol hint and the adapter text decoder changed |
 | Debug APK | Builds with JDK 21 and Android SDK 35 |
 | Bluetooth on/off noticed without a screen | A one-off check on a computer passed on an earlier version. Not repeated since reads moved to the background |
 | Light status bar icons, settings button after a refusal, sharing as a file, stop reasons | **Written, not compiled or tested yet** |
@@ -60,6 +60,7 @@ About 31 production files are planned for connection and discovery. A file is ad
 | Pairing changes, adapter names and order, hidden Low Energy devices, Stop button, background Bluetooth reads, refusal despite permission, background socket closing, single open, closing a link that is out of step, real reason for a link lost between commands | No compile checks or tests run for this update |
 | Refresh after a failed Bluetooth read and reconnect during a slow close | No compile checks or tests run for this update |
 | Command queue limits, duplicate start and write confirmation | Tests and compile checks not run for this update |
+| Hidden restarts, sleep warnings and car data refused as an adapter name | Tests and compile checks not run for this update. No tests cover them yet |
 | Phone, real adapter and car | **Not done** |
 
 ### Command executor regression checks (pending)
@@ -189,8 +190,10 @@ Found while reviewing the connection code. Each must be met in its step.
 | 3 | Dropping a request cancels it only while it waits. A running one finishes, because cancelling it closes the link. Leaving a screen must not force a reconnect |
 | 3 | A lost link is announced at once, with a reason type instead of text |
 | 3 | A reply that does not match its request closes the link. This needs the decoders from step 2 |
+| 3 | After `ElmReply.restarted`, all settings are sent again. Decide whether to approve `ATFE`, because a restart can stop the adapter from searching CAN protocols |
+| 3 | `ElmReply.sleepWarning` is acted on, also when the warning arrives between commands |
 | 4 | Grouped requests are added to the approved list with an exact limit on their size |
-| 5 | The VIN is hidden before anything is logged. No VIN command may be added without this |
+| 5 | The VIN is hidden before anything is logged, and printing an `ElmReply` does not show its lines. No VIN command may be added without this |
 
 ## Version numbers
 

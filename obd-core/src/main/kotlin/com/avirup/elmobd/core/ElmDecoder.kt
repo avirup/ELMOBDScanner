@@ -6,7 +6,10 @@ enum class AdapterError {
 }
 
 // One reply without echo and progress text. A damaged reply keeps its lines beside the error.
-data class ElmReply(val lines: List<String>, val error: AdapterError?, val echoed: Boolean, val searched: Boolean) {
+// "restarted" means that the adapter lost its settings. It is also true after a requested reset.
+// "sleepWarning" means that the adapter is about to switch itself off. The reply itself can be good.
+data class ElmReply(val lines: List<String>, val error: AdapterError?, val echoed: Boolean, val searched: Boolean,
+                    val restarted: Boolean, val sleepWarning: Boolean) {
     val ok get() = error == null && lines == listOf("OK")
     // The adapter's start-up text. Unexpected anywhere except after a reset or an identity request.
     val hasBanner get() = lines.any { ElmDecoder.elm.containsMatchIn(it) }
@@ -22,12 +25,22 @@ object ElmDecoder {
         "UNABLE TO CONNECT" to AdapterError.UnableToConnect, "BUS BUSY" to AdapterError.BusBusy,
         "BUS ERROR" to AdapterError.BusError, "FB ERROR" to AdapterError.BusError, "CAN ERROR" to AdapterError.CanError,
         "BUFFER FULL" to AdapterError.BufferFull, "LV RESET" to AdapterError.LowVoltageReset,
-        "ERROR" to AdapterError.Other, "ACT ALERT" to AdapterError.Other
+        "ERROR" to AdapterError.Other
     )
+    // Both follow a full restart, but neither prints the start-up text.
+    private val restarts = setOf("LV RESET", "ERR94")
+    private val alert = Regex("!?(ACT|LP) ALERT", RegexOption.IGNORE_CASE)
+    private val internalError = Regex("ERR\\d\\d")
+    private val carData = Regex("[0-9A-F:\\s]+", RegexOption.IGNORE_CASE)
+    private val protocolReply = Regex("A?([1-9A-C])")
+    private val voltageReply = Regex("([0-9]{1,2}(?:\\.[0-9]+)?)V?")
 
     fun decode(wire: String, raw: String): ElmReply {
         // The ELM327 data sheet asks receivers to ignore zero bytes.
-        var lines = raw.replace("\u0000", "").split('\r', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        val all = raw.replace("\u0000", "").split('\r', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        // Removed first, because a warning can come before the echo.
+        var lines = all.filterNot { alert.matches(it) }
+        val sleepWarning = lines.size < all.size
         val echoed = lines.firstOrNull()?.squeezed() == wire
         if (echoed) lines = lines.drop(1)
 
@@ -48,14 +61,16 @@ object ElmDecoder {
             rest.takeIf { it.isNotEmpty() }
         }
         if (error == null) error = lines.firstNotNullOfOrNull(::errorIn)
-        return ElmReply(lines, error, echoed, searched)
+        // An identity request returns the same text as a restart, so there it proves nothing.
+        val restarted = lines.any { it.uppercase() in restarts || (wire != "ATI" && elm.containsMatchIn(it)) }
+        return ElmReply(lines, error, echoed, searched, restarted, sleepWarning)
     }
 
     private fun errorIn(line: String): AdapterError? {
         val text = line.uppercase()
         return exact[text] ?: when {
             text.endsWith("DATA ERROR") || text.endsWith("RX ERROR") -> AdapterError.DataError
-            Regex("ERR\\d\\d").matches(text) -> AdapterError.Other
+            internalError.matches(text) -> AdapterError.Other
             else -> null
         }
     }
@@ -66,15 +81,16 @@ object ElmDecoder {
     fun firmware(reply: ElmReply): Firmware? {
         val banner = reply.lines.firstNotNullOfOrNull { elm.find(it) }
         if (banner != null) return Firmware(banner.value.trim(), banner.groupValues[1].ifEmpty { null })
-        return text(reply)?.let { Firmware(it, null) }
+        // A stray reply from the car is not a name.
+        return text(reply)?.takeUnless { carData.matches(it) }?.let { Firmware(it, null) }
     }
 
     // "A6" means that protocol 6 was found automatically. Null before any protocol is known.
     fun protocolCode(reply: ElmReply): Char? =
-        Regex("A?([1-9A-C])").matchEntire(reply.lines.singleOrNull()?.squeezed().orEmpty())?.groupValues?.get(1)?.single()
+        protocolReply.matchEntire(reply.lines.singleOrNull()?.squeezed().orEmpty())?.groupValues?.get(1)?.single()
 
     fun voltage(reply: ElmReply): Double? =
-        Regex("([0-9]{1,2}(?:\\.[0-9]+)?)V?").matchEntire(reply.lines.singleOrNull()?.squeezed().orEmpty())
+        voltageReply.matchEntire(reply.lines.singleOrNull()?.squeezed().orEmpty())
             ?.groupValues?.get(1)?.toDouble()
 
     private fun String.squeezed() = filterNot(Char::isWhitespace).uppercase()
