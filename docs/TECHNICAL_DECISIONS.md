@@ -30,11 +30,11 @@ Useful parts of the old documentation:
 | Step | Build | Finished when | State |
 |---|---|---|---|
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
-| 2 | Protocols, evidence, result models and all decoders | They read the raw replies from step 1 and every known protocol layout | Not started |
+| 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Planned, no code yet |
 | 3 | Request queue, session and connection | Requests are ordered, cancelled and recovered within fixed limits | Not started |
-| 4 | Discovery and live readings | Live readings appear while discovery continues | Not started |
+| 4 | Vehicle files, discovery and live readings. The file format is designed before this step starts | Live readings appear while discovery continues, and a car is compared with its file | Not started |
 | 5 | Vehicle identity and main ECU | Known, provisional, conflicting and multi-ECU cars are handled | Not started |
-| 6 | Storage and reconnection | Saved facts are reused and never move between cars | Not started |
+| 6 | Local vehicle copies, storage and reconnection | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Not started |
 | 7 | Finished screens | Checked on the phone and in the car | Not started |
 
 ### Files
@@ -43,10 +43,35 @@ About 31 production files are planned for connection and discovery. A file is ad
 
 | Module | Written | Planned |
 |---|---|---|
-| `obd-core` | `Commands`, `ElmDecoder`, `Adapter` (firmware only) | `Protocol`, `Evidence`, `VehicleIdentity`, `DiscoveryResult`, `MeasurementCatalogue`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `RequestLimits` |
+| `obd-core` | `Commands`, `ElmDecoder`, `Adapter` (firmware only) | Step 2: `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `MeasurementCatalogue`, `Evidence` and the data file `standard-measurements.json`. Steps 4 and 5: `DiscoveryResult`, `RequestLimits`, `VehicleIdentity` |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `AdapterCheck` (temporary) | `ScannerSession`, `ScannerState`, `RequestQueue`, `Timing`, `ConnectionEngine`, `AdapterConfigurator`, `DiscoveryEngine`, `LiveMonitor`, `CapabilityResolver`, `IdentityResolver`, `ScannerRepository` |
 | `app` | `ScannerApp`, `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport`, `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
-| `vehicle-files` | None | Designed after step 5. Generic connection must work without it |
+| `vehicle-files` | None | Format designed after step 2, files read in step 4, local copies saved in step 6. A car without a file must still connect |
+
+### Step 2 plan
+
+Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need the adapter. Each part is one commit.
+
+| Part | Files | What it does | State |
+|---|---|---|---|
+| 2A | `Protocol`, `CanDecoder` | Lists protocols 1 to 9. Reads 6 to 9, joins long replies and keeps each ECU apart | Not started |
+| 2B | `SerialDecoder` | Reads 1 to 5 and verifies the checksum of each line. One damaged line does not discard the others | Not started |
+| 2C | `ObdDecoder`, `SupportBitmap` | Matches a reply to its request: data, refusal, "please wait" or a wrong answer. Lists supported readings | Not started |
+| 2D | `standard-measurements.json`, `MeasurementCatalogue` | Reads and checks the [formula file](#decisions) (R16). One converter turns bytes into values, later also for vehicle files. Starts with the 33 standard readings of the old app, each formula checked again | Not started |
+| 2E | `Evidence` | The states and sources of a fact, and the rules for replacing one (R08, R15) | Not started |
+| 2F | Tests | Decodes the real replies from step 1 | Needs step 1 |
+
+- Damaged, missing and refused replies stay apart, and none of them becomes zero. An unknown protocol or line is reported as unreadable, never guessed.
+- Cut, mixed or damaged replies never produce a value. Every ECU is reported. Choosing the main one is step 5.
+- Tests hold no VIN. Long replies are tested with the calibration ID in the ELM327 data sheet.
+- The owner agreed to run the tests once after 2E and again after 2F.
+
+| Protocols | Test data | Proven on a real car |
+|---|---|---|
+| 1 and 2 | One layout from the ELM327 data sheet, whose checksums were verified. The other is made up from the standard | No |
+| 3 to 5 | Made-up replies that follow the standard | No |
+| 6 | Data sheet, then the real adapter | After 2F |
+| 7 to 9 | Made-up replies that follow the standard | No |
 
 ### What has been checked
 
@@ -160,19 +185,40 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | R05 | Keep automated tests in the repository. Replaces 015. No CI yet | The old parsers drifted apart unnoticed |
 | R06 | One request queue. Discovery and live readings alternate until discovery ends. Tests can ask for exclusive use | Readings appear early, and neither side starves |
 | R07 | A lost prompt means a new connection, until step 1 shows that the adapter recovers safely | A wrong pairing is worse than a slow recovery |
-| R08 | Each fact is not asked, not answered, known, unsupported, invalid or in conflict. A known value records its ECU, time, and whether it came from this connection or storage. "Not answered" never replaces "known" | In the old app, one lost `0140` reply erased the car's identity |
+| R08 | Each fact is not asked, not answered, known, unsupported, invalid or in conflict. A known value records its ECU, time, and whether it came from the vehicle file, the local copy or this connection. "Not answered" never replaces "known". "In conflict" means that the car's own replies disagree. A car that disagrees with its file follows R15 | In the old app, one lost `0140` reply erased the car's identity |
 | R09 | The main ECU is the one that also reports engine-only readings such as fuel trim, ignition timing or manifold pressure. On a tie, ask the driver once and remember it | A gearbox can also report RPM, speed, load and coolant. Never assume `7E8` or the first reply |
 | R10 | Requests state the adapter settings they need. The configurator sends only the differences | No separate restore step can be forgotten |
 | R11 | Disconnect when the app goes to the background without an active trip. Rotation, theme and language changes keep the connection | Same product behaviour as before, without losing the link when the screen is recreated |
 | R12 | Read-only limits belong in `obd-core` | Every command is created there, including later ones from vehicle files |
 | R13 | A new database with its own schema. Migrations are required from the first version that stores data worth keeping | Nothing old is imported |
 | R14 | Declare the background service and notification permissions now. The service itself, and the notification question to the user, come with recording | Asked for by the owner. Background behaviour stays as in R11 until then |
+| R15 | Each car's data starts as a local copy of its vehicle file, and discoveries are added to it. If the car disagrees with the file, the car's version overwrites that value in the local copy. The vehicle file itself never changes. See [vehicle data](#vehicle-data) | Asked for by the owner. The car is the best source about itself |
+| R16 | Standard formulas live in their own data file, `standard-measurements.json`, apart from the code and from vehicle files. It can be edited without changing either | Asked for by the owner. A formula is the same for every car, so one correction fixes all of them |
+
+### Vehicle data
+
+| Data | Holds | Changed by |
+|---|---|---|
+| Standard measurements, one file | Position, size, scaling and unit of each standard reading | Editing that file |
+| Vehicle file, one for each model | Protocol, ECUs, which standard readings the car has, and what is special to it | A new version of the file |
+| Local copy, one for each car | The vehicle file's data, replaced and extended by what the car reports | The app |
+
+- **What may overwrite.** Only a complete, valid reply from the car, such as its protocol, its ECUs or its list of supported readings. A missing, damaged or timed out reply changes nothing (R08).
+- **Only the right car.** Nothing is overwritten until the car is known to be the one the copy belongs to. A different car gets its own copy.
+- **Source.** Each value records whether it came from the file or the car, with the ECU, time and adapter. A new version of the vehicle file therefore replaces only values that the car has not reported.
+- **No file.** The local copy starts empty and is filled from the car.
+- **Live values** come only from the car, never from a file or a copy.
+- **Private details** such as the VIN stay in the local copy, never in a vehicle file.
+- **Commands.** No data file can add a kind of request. The approved list in `Commands.kt` still decides (R12).
+- **Checked when read.** A file with an error is refused, and the error names the entry. If an edited formula file is refused, the one that came with the app is used and the user is told.
 
 ### Still open
 
 | Question | Needed by |
 |---|---|
 | **Pending** — derive whether a trip is active from the recording session for R11. Until then, leaving the app stops the adapter check | When recording is implemented |
+| Whether formulas can also be edited on the phone, or only in the project. The reader accepts any copy of the file, so both stay possible | Step 6 |
+| The vehicle file format, how a file is matched to a car, and which module holds the shared vehicle data. Format 2 of the old app is the reference. It has no place for discoveries | Before step 4 |
 | Room or plain SQLite for the new database | Step 6 |
 | What to tell the user when Android refuses Bluetooth although the app has permission. The state is `Unknown`, and the temporary screen shows nothing for it | Step 7 |
 | A permanent signing key | Before anything in the app is worth keeping. See below |
@@ -194,6 +240,7 @@ Found while reviewing the connection code. Each must be met in its step.
 |---|---|
 | After 1 | Keep `executeInterrupted` only if the real adapter recovers safely. Otherwise delete it |
 | After 1 | Set one limit for the protocol search from the measured time. The code allows 35 s and the requirements 30 s |
+| 3 | The first car reply arrives before the protocol is known. Keep the raw reply, ask for the protocol, then decode it. Do the same after a protocol hint, because the adapter may have found another one |
 | 3 | The connection engine must close each transport in `finally` when a session ends, fails, is cancelled or is replaced. A leaked socket blocks later connections. |
 | 3 | Once the protocol is known, a request gets a short limit, not the one for the search |
 | 3 | Turn the adapter's memory off (`ATM0`) before a protocol hint. Otherwise it saves a hinted protocol that works |
