@@ -8,6 +8,7 @@ import kotlin.time.Duration.Companion.seconds
 class Command<out T> internal constructor(
     val wire: String,
     val timeout: Duration,
+    val shareable: Boolean = false,
     private val interpret: (ElmReply) -> T
 ) {
     init { require(allowed.any { it.matches(wire) }) { "Command is not on the read-only list: $wire" } }
@@ -24,15 +25,19 @@ class Command<out T> internal constructor(
     }
 }
 
+// Keep one instance per read and time limit. Settings and resets always run separately.
+private fun <T> read(wire: String, timeout: Duration, interpret: (ElmReply) -> T) =
+    Command(wire, timeout, shareable = true, interpret = interpret)
+
 object AdapterCommands {
     private val timeout = 5.seconds
 
     // A reset restarts the adapter, which takes about a second.
-    val reset = Command("ATZ", timeout, ElmDecoder::firmware)
-    val identify = Command("ATI", timeout, ElmDecoder::firmware)
-    val description = Command("AT@1", timeout, ElmDecoder::text)
+    val reset = Command("ATZ", timeout, interpret = ElmDecoder::firmware)
+    val identify = read("ATI", timeout, ElmDecoder::firmware)
+    val description = read("AT@1", timeout, ElmDecoder::text)
     // Answered only by adapters with an STN chip.
-    val stnIdentity = Command("STI", timeout, ElmDecoder::text)
+    val stnIdentity = read("STI", timeout, ElmDecoder::text)
 
     val echoOff = setting("ATE0")
     val lineFeedsOff = setting("ATL0")
@@ -46,21 +51,21 @@ object AdapterCommands {
     // Try this protocol first, then search as usual. Unlike ATSPA, choosing it saves nothing.
     fun protocolHint(code: Char) = setting("ATTPA$code")
 
-    val protocol = Command("ATDPN", timeout, ElmDecoder::protocolCode)
-    val voltage = Command("ATRV", timeout, ElmDecoder::voltage)
-    val ignition = Command("ATIGN", timeout, ElmDecoder::text)
+    val protocol = read("ATDPN", timeout, ElmDecoder::protocolCode)
+    val voltage = read("ATRV", timeout, ElmDecoder::voltage)
+    val ignition = read("ATIGN", timeout, ElmDecoder::text)
 
     private fun setting(wire: String) = Command(wire, timeout) { it.ok }
 }
 
 object ObdCommands {
     // The first request makes the adapter search every protocol, so it needs far longer.
-    val firstSupportPage = Command("0100", 35.seconds) { it }
+    val firstSupportPage = read("0100", 35.seconds) { it }
 
     // Only once the protocol is known. A car that is busy may ask for five more seconds, and older cars are slow.
-    private val known = 8.seconds
-    fun supportPage(page: Int): Command<ElmReply> {
-        require(SupportBitmap.isPage(page))
-        return Command("01%02X".format(page), known) { it }
+    private val pages = (0..255).filter { SupportBitmap.isPage(it) }.associateWith { page ->
+        read("01%02X".format(page), 8.seconds) { it }
     }
+
+    fun supportPage(page: Int): Command<ElmReply> = requireNotNull(pages[page])
 }

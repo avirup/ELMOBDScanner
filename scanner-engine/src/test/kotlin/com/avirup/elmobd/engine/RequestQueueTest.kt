@@ -46,7 +46,9 @@ class RequestQueueTest {
         runCurrent()
         val answers = listOf(async { s.queue.ask(AdapterCommands.voltage, Lane.Live) },
             async { s.queue.ask(AdapterCommands.voltage, Lane.Discovery) }, async { s.queue.ask(AdapterCommands.voltage, Lane.Live) })
-        assertEquals(listOf(12.4, 12.4, 12.4), answers.awaitAll().map { it.value() })
+        val results = answers.awaitAll()
+        assertEquals(listOf(12.4, 12.4, 12.4), results.map { it.value() })
+        results.forEach { assertSame(results.first(), it) }
         assertEquals(listOf("0120", "ATRV"), s.adapter.received)
         // Each caller gets its own command back.
         val pair = listOf(page(2), page(2))
@@ -121,6 +123,84 @@ class RequestQueueTest {
         s.serving.cancel()
         for (answer in withTimeout(1.seconds) { asked.awaitAll() }) assertNotEquals(LinkLoss.NoPrompt, reason(answer))
         assertIs<ExchangeResult.LinkLost>(withTimeout(1.seconds) { s.queue.ask(page(3), Lane.Live) })
+    }
+
+    @Test fun settingsAndResetsKeepTheirPlaceBetweenReads() = runTest {
+        val queue = RequestQueue()
+        val lost = CompletableDeferred<LinkLoss>()
+        val requests = listOf(
+            AdapterCommands.voltage, AdapterCommands.automaticProtocol, AdapterCommands.protocolHint('6'),
+            AdapterCommands.automaticProtocol, AdapterCommands.voltage, AdapterCommands.reset, AdapterCommands.reset
+        )
+        val asked = requests.mapIndexed { i, command ->
+            async(start = CoroutineStart.UNDISPATCHED) {
+                queue.ask(command, if (i == 0) Lane.Discovery else Lane.Live)
+            }
+        }
+        val sent = mutableListOf<String>()
+        val worker = backgroundScope.async {
+            queue.serve(lost) { sent += it.wire; ExchangeResult.Restarted }
+        }
+        asked.awaitAll()
+        assertEquals(requests.map { it.wire }, sent)
+        lost.complete(LinkLoss.Disconnected)
+        worker.await()
+    }
+
+    @Test fun cancellationTakesEffectBeforeTheCallerRunsAgain() = runTest {
+        val queue = RequestQueue()
+        val lost = CompletableDeferred<LinkLoss>()
+        val dropped = launch(start = CoroutineStart.UNDISPATCHED) { queue.ask(page(1), Lane.Live) }
+        dropped.cancel()
+        val worker = backgroundScope.async(start = CoroutineStart.UNDISPATCHED) {
+            queue.serve(lost) { fail("Cancelled command sent") }
+        }
+        lost.complete(LinkLoss.Disconnected)
+        worker.await()
+    }
+
+    @Test fun lossReleasesWaitersWhileTheOnlyWorkerFinishes() = runTest {
+        val queue = RequestQueue()
+        val lost = CompletableDeferred<LinkLoss>()
+        val release = CompletableDeferred<Unit>()
+        val worker = backgroundScope.async {
+            queue.serve(lost) { release.await(); ExchangeResult.Restarted }
+        }
+        val running = async { queue.ask(page(1), Lane.Live) }
+        runCurrent()
+        val waiting = async { queue.ask(page(2), Lane.Discovery) }
+        runCurrent()
+        assertFailsWith<IllegalStateException> { queue.serve(lost) { fail("Second worker") } }
+        lost.complete(LinkLoss.Disconnected)
+        runCurrent()
+        assertTrue(waiting.isCompleted)
+        assertEquals(LinkLoss.Disconnected, reason(waiting.await()))
+        assertEquals(LinkLoss.Disconnected, reason(queue.ask(page(3), Lane.Live)))
+        assertFalse(running.isCompleted)
+        release.complete(Unit)
+        assertSame(ExchangeResult.Restarted, running.await())
+        assertEquals(LinkLoss.Disconnected, worker.await())
+    }
+
+    @Test fun failedOrCancelledLossSignalsStillCloseTheQueue() = runTest {
+        for (cancel in listOf(true, false)) {
+            val queue = RequestQueue()
+            val lost = CompletableDeferred<LinkLoss>()
+            val pending = async(start = CoroutineStart.UNDISPATCHED) { queue.ask(page(1), Lane.Live) }
+            if (cancel) lost.cancel() else lost.completeExceptionally(IllegalStateException())
+            assertEquals(LinkLoss.ClosedByApp, queue.serve(lost) { fail("Sent after closure") })
+            assertEquals(LinkLoss.ClosedByApp, reason(pending.await()))
+            assertEquals(LinkLoss.ClosedByApp, reason(queue.ask(page(2), Lane.Live)))
+        }
+    }
+
+    @Test fun workerFailureClosesRunningAndPendingRequests() = runTest {
+        val queue = RequestQueue()
+        val asked = (1..2).map { async(start = CoroutineStart.UNDISPATCHED) { queue.ask(page(it), Lane.Live) } }
+        assertFailsWith<IllegalStateException> {
+            queue.serve(CompletableDeferred()) { error("Executor failed") }
+        }
+        asked.awaitAll().forEach { assertEquals(LinkLoss.ClosedByApp, reason(it)) }
     }
 
     @Test fun everyoneGetsAnAnswerFromManyThreads() = runTest {

@@ -23,8 +23,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 // One completed request. Times count from the same start as the wire log.
-class Exchange<out T>(val command: Command<T>, val raw: String, val reply: ElmReply, val value: T,
+class Exchange<out T>(val command: Command<T>, val raw: String, val reply: ElmReply,
                       val sent: Duration, val received: Duration, val interrupted: Boolean) {
+    val value: T = command.value(reply)
     val latency get() = received - sent
 }
 
@@ -177,7 +178,7 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
             log(WireEvent(frame.at, WireEvent.Kind.Received, frame.text))
             step = Step.Ready
             val reply = ElmDecoder.decode(command.wire, frame.text)
-            ExchangeResult.Replied(Exchange(command, frame.text, reply, command.value(reply), sent, frame.at, interrupted))
+            ExchangeResult.Replied(Exchange(command, frame.text, reply, sent, frame.at, interrupted))
         } catch (e: IOException) {
             val failure = e.asFailure()
             loss.complete(failure.reason)

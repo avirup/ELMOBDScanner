@@ -1,97 +1,126 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.Command
-import kotlinx.coroutines.CompletableDeferred
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 // Who is asking. While both have something waiting, they take turns.
 enum class Lane { Discovery, Live }
 
-// Decides which request goes next on one connection. A new connection gets a new queue, so nothing that
-// waited for the old one is sent by surprise. Each caller decides whether to ask again.
-@OptIn(ExperimentalCoroutinesApi::class)
+// One worker per connection. Nothing waiting here carries over to the next connection.
 class RequestQueue {
-    private class Waiter<T>(val command: Command<T>, val lane: Lane) {
-        val answer = CompletableDeferred<ExchangeResult<T>>()
+    private class Waiter(
+        val command: Command<*>,
+        val lane: Lane,
+        val answer: CancellableContinuation<ExchangeResult<*>>
+    )
 
-        // Equal requests share one reply, and each reads it in its own way.
-        fun finish(result: ExchangeResult<*>) {
-            val own: ExchangeResult<T> = when (result) {
-                is ExchangeResult.Replied -> {
-                    val got = result.exchange
-                    ExchangeResult.Replied(Exchange(command, got.raw, got.reply, command.value(got.reply), got.sent, got.received, got.interrupted))
-                }
-                is ExchangeResult.TimedOut -> result
-                is ExchangeResult.LinkLost -> result
-                ExchangeResult.OutOfStep -> ExchangeResult.OutOfStep
-                ExchangeResult.Restarted -> ExchangeResult.Restarted
-            }
-            answer.complete(own)
-        }
-    }
-
+    private val arrived = Channel<Unit>(Channel.CONFLATED)
     private val lock = Any()
-    // These three are used only under the lock.
-    private val waiting = mutableListOf<Waiter<*>>()
+    private val waiting = linkedSetOf<Waiter>()
+    private var started = false
     private var last = Lane.Discovery
     private var ended: ExchangeResult.LinkLost? = null
-    private val arrived = Channel<Unit>(Channel.CONFLATED)
 
-    // Cancelling the caller removes a request that still waits. One that was sent finishes, because giving it up
-    // would cost the connection.
     suspend fun <T> ask(command: Command<T>, lane: Lane): ExchangeResult<T> {
-        val own = Waiter(command, lane)
+        val result = suspendCancellableCoroutine<ExchangeResult<*>> { answer ->
+            val waiter = Waiter(command, lane, answer)
+            val failure = synchronized(lock) {
+                if (ended == null) waiting.add(waiter)
+                ended
+            }
+            if (failure != null) {
+                answer.resume(failure)
+            } else {
+                answer.invokeOnCancellation { synchronized(lock) { waiting.remove(waiter) } }
+                arrived.trySend(Unit)
+            }
+        }
+        // Exchange derives its value from this exact command. All other outcomes carry no value.
+        if (result is ExchangeResult.Replied) check(result.exchange.command === command)
+        @Suppress("UNCHECKED_CAST")
+        return result as ExchangeResult<T>
+    }
+
+    suspend fun serve(lost: Deferred<LinkLoss>, execute: suspend (Command<*>) -> ExchangeResult<*>): LinkLoss {
         synchronized(lock) {
+            check(!started) { "This queue already has a worker" }
+            started = true
+        }
+        var running = emptyList<Waiter>()
+        try {
+            return coroutineScope {
+                // Release pending callers even if the current exchange is still finishing.
+                val closing = async(start = CoroutineStart.UNDISPATCHED) {
+                    val reason = try {
+                        lost.await()
+                    } catch (_: Exception) {
+                        LinkLoss.ClosedByApp
+                    }
+                    stop(reason).reason
+                }
+                try {
+                    while (!lost.isCompleted) {
+                        ensureActive()
+                        running = next(lost)
+                        if (running.isEmpty()) {
+                            arrived.receive()
+                            continue
+                        }
+                        val result = execute(running.first().command)
+                        val done = running
+                        running = emptyList()
+                        done.forEach { it.answer.resume(result) }
+                    }
+                    closing.await()
+                } finally {
+                    closing.cancel()
+                }
+            }
+        } finally {
+            val failure = stop(LinkLoss.ClosedByApp)
+            running.forEach { it.answer.resume(failure) }
+        }
+    }
+
+    private fun stop(reason: LinkLoss): ExchangeResult.LinkLost {
+        val failure = ExchangeResult.LinkLost(reason, "The connection ended first")
+        val pending = synchronized(lock) {
             ended?.let { return it }
-            waiting += own
+            ended = failure
+            waiting.toList().also { waiting.clear() }
         }
         arrived.trySend(Unit)
-        try {
-            return own.answer.await()
-        } finally {
-            synchronized(lock) { waiting.remove(own) }
-        }
+        pending.forEach { it.answer.resume(failure) }
+        return failure
     }
 
-    // Sends requests until the link is lost, and returns why. Call once. Everyone still waiting is told.
-    suspend fun serve(lost: Deferred<LinkLoss>, execute: suspend (Command<*>) -> ExchangeResult<*>): LinkLoss {
-        var running = emptyList<Waiter<*>>()
-        try {
+    // Selection commits a request to the wire. Later cancellation only drops the caller's answer.
+    private fun next(lost: Deferred<LinkLoss>): List<Waiter> {
+        synchronized(lock) {
+            val active = waiting.asSequence().filter { it.answer.isActive }
+            // Neither lane can jump over a reset or settings change.
+            val reads = active.takeWhile { it.command.shareable }
             while (!lost.isCompleted) {
-                running = next()
-                if (running.isEmpty()) {
-                    select {
-                        lost.onAwait { }
-                        arrived.onReceive { }
-                    }
-                    continue
-                }
-                val result = execute(running.first().command)
-                running.forEach { it.finish(result) }
+                val first = reads.firstOrNull { it.lane != last } ?: active.firstOrNull() ?: break
+                val batch = if (first.command.shareable) {
+                    reads.filter { it.command === first.command }.toList()
+                } else listOf(first)
+                // Cancellation can mark a continuation inactive while its removal waits for the lock.
+                if (!first.answer.isActive) continue
+                if (lost.isCompleted) break
+                if (first.command.shareable) last = first.lane
+                batch.forEach { waiting.remove(it) }
+                return batch
             }
-            return lost.await()
-        } finally {
-            val reason = if (lost.isCompleted) lost.getCompleted() else LinkLoss.ClosedByApp
-            val end = ExchangeResult.LinkLost(reason, "The connection ended first")
-            val left = synchronized(lock) {
-                ended = end
-                waiting.toList().also { waiting.clear() }
-            }
-            // A request that already has its answer keeps it.
-            (running + left).forEach { it.finish(end) }
+            return emptyList()
         }
-    }
-
-    // Everyone who asked for the same thing. The time limit counts too, because the first request to a car
-    // may search for its protocol.
-    private fun next(): List<Waiter<*>> = synchronized(lock) {
-        val first = waiting.firstOrNull { it.lane != last } ?: waiting.firstOrNull() ?: return emptyList()
-        last = first.lane
-        val same = waiting.filter { it.command.wire == first.command.wire && it.command.timeout == first.command.timeout }
-        waiting.removeAll(same)
-        same
     }
 }
