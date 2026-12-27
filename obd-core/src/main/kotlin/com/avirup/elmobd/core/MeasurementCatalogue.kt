@@ -6,8 +6,9 @@ import kotlinx.serialization.json.Json
 // Keep file references out of the converter. Resolve shared state tables once at load time.
 @Serializable
 private class Field(
-    val id: String, val name: String, val bit: Int = 0, val width: Int,
-    val unit: String? = null, val factor: Double = 1.0, val divisor: Double = 1.0, val offset: Double = 0.0,
+    val id: String, val name: String, val bit: Int = FIRST_BIT, val width: Int,
+    val unit: String? = null, val factor: Double = IDENTITY_SCALE,
+    val divisor: Double = IDENTITY_SCALE, val offset: Double = NO_OFFSET,
     val states: Map<Long, String> = emptyMap(), val stateTable: String? = null,
     val flags: List<String> = emptyList(), val missing: List<Long> = emptyList()
 ) {
@@ -19,7 +20,8 @@ private class Field(
         }
         val unavailable = missing.toSet()
         require(unavailable.size == missing.size) { "$id repeats a missing code" }
-        return Measurement(id, name, bit, width, unit, factor, divisor, offset, codes, flags, unavailable)
+        return Measurement(id = id, name = name, bit = bit, width = width, unit = unit,
+            factor = factor, divisor = divisor, offset = offset, states = codes, flags = flags, missing = unavailable)
     }
 }
 
@@ -33,9 +35,7 @@ private class MeasurementFile(
 )
 
 class MeasurementCatalogue private constructor(file: MeasurementFile) {
-    private class Entry(val bytes: Int, val fields: List<Measurement>)
-
-    private val byPid: Map<Int, Entry>
+    private val byPid: Map<Int, Measurement.Layout>
     private val byId: Map<String, Measurement>
     val pids: Set<Int> get() = byPid.keys
 
@@ -50,22 +50,20 @@ class MeasurementCatalogue private constructor(file: MeasurementFile) {
                 require(pidPattern.matches(pid)) { "$pid is not a PID" }
                 val number = pid.toInt(16)
                 require(number !in this) { "PID $pid is listed twice" }
-                require(!SupportBitmap.isPage(number)) { "PID $pid is a support page" }
-                require(bytes in 1..255 && values.isNotEmpty()) { "PID $pid has invalid length or no values" }
-                val fields = buildList<Measurement> {
+                require(SupportBitmap.isReading(number)) { "PID $pid is a support page" }
+                require(bytes in 1..MAX_PID_BYTES && values.isNotEmpty()) { "PID $pid has invalid length or no values" }
+                put(number, Measurement.Layout(bytes) {
                     for (field in values) {
                         field.stateTable?.let { unused.remove(it) }
                         val value = field.resolve(file.stateTables)
-                        value.requireFits(bytes)
                         require(ids.put(value.id, value) == null) { "${value.id} is listed twice" }
                         add(value)
                     }
-                }
-                put(number, Entry(bytes, fields))
+                })
             }
         }
         require(unused.isEmpty()) { "Unused state tables: $unused" }
-        byId = buildMap { putAll(ids) }
+        byId = ids
     }
 
     operator fun get(id: String): Measurement = byId.getValue(id)
@@ -74,13 +72,11 @@ class MeasurementCatalogue private constructor(file: MeasurementFile) {
         for (pid in pids) put(pid, byPid.getValue(pid).bytes)
     }
 
-    fun values(pid: Int, data: List<Int>): Map<String, MeasuredValue> {
-        val entry = byPid.getValue(pid)
-        require(data.size == entry.bytes) { "PID %02X needs %d bytes".format(pid, entry.bytes) }
-        return Measurement.convert(entry.fields, data)
-    }
+    fun values(pid: Int, data: List<Int>): Map<String, MeasuredValue> = byPid.getValue(pid).values(data)
 
     companion object {
+        // Format 1 bounds the data for one PID. Each protocol also limits the entire reply.
+        private const val MAX_PID_BYTES = 255
         private const val FORMAT = 1
         private val pidPattern = Regex("[0-9A-F]{2}")
 

@@ -1,7 +1,10 @@
 package com.avirup.elmobd.core
 
 // How a reply is laid out. Speed and start-up differ between protocols, but never change the layout.
-enum class Framing { J1850, Iso9141, Kwp, Can11, Can29 }
+enum class Framing(val maxMessageBytes: Int, val serialOverhead: Int = 0, val canDigits: Int = 0) {
+    J1850(7, serialOverhead = 4), Iso9141(7, serialOverhead = 4), Kwp(255, serialOverhead = 5),
+    Can11(4095, canDigits = 3), Can29(4095, canDigits = 8)
+}
 
 // The standard OBD protocols, with the numbers an ELM327 uses. It also has A, B and C. They are not
 // standard OBD, so they are left out and their replies are never guessed at.
@@ -11,14 +14,8 @@ enum class Protocol(val code: Char, val framing: Framing) {
     Can11Fast('6', Framing.Can11), Can29Fast('7', Framing.Can29),
     Can11Slow('8', Framing.Can11), Can29Slow('9', Framing.Can29);
 
-    val isCan get() = framing == Framing.Can11 || framing == Framing.Can29
-
-    // Maximum payload after removing transport headers and checksum.
-    internal val maxMessageBytes get() = when (framing) {
-        Framing.J1850, Framing.Iso9141 -> 7
-        Framing.Kwp -> 255
-        Framing.Can11, Framing.Can29 -> 4095
-    }
+    val isCan get() = framing.canDigits != 0
+    internal val maxMessageBytes get() = framing.maxMessageBytes
 
     fun decode(lines: List<String>): BusReply =
         if (isCan) CanDecoder.decode(this, lines) else SerialDecoder.decode(this, lines)
@@ -41,7 +38,7 @@ class EcuMessage(override val ecu: String, bytes: List<Int>) : BusPart {
 class BusReply internal constructor(val protocol: Protocol, collect: MutableList<BusPart>.() -> Unit) {
     val parts: List<BusPart> = buildList(collect)
     val messages: List<EcuMessage> get() = parts.filterIsInstance<EcuMessage>()
-    val unreadable: List<String> get() = parts.filterIsInstance<UnreadableLine>().map { it.text }
+    val unreadable: List<String> get() = parts.mapNotNull { (it as? UnreadableLine)?.text }
 
     internal companion object {
         fun rejected(protocol: Protocol, lines: List<String>) = BusReply(protocol) { lines.mapTo(this) { UnreadableLine(it) } }
@@ -70,4 +67,16 @@ private fun Char.hexDigit(): Int? = when (this) {
     in 'A'..'F' -> this - 'A' + 10
     in 'a'..'f' -> this - 'a' + 10
     else -> null
+}
+
+internal fun List<Int>.requireBytes() {
+    require(all { it in 0..255 }) { "Data must contain only bytes" }
+}
+
+// Caller checks bounds. A 32-bit field may span five bytes when unaligned.
+internal fun List<Int>.unsignedBits(bit: Int, width: Int): Long {
+    val last = bit + width - 1
+    var word = 0L
+    for (index in bit / 8..last / 8) word = (word shl 8) or this[index].toLong()
+    return (word ushr (7 - last % 8)) and ((1L shl width) - 1)
 }

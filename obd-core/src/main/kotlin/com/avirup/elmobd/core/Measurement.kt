@@ -16,14 +16,19 @@ sealed interface MeasuredValue {
     data object NotAvailable : MeasuredValue
 }
 
+internal const val FIRST_BIT = 0
+internal const val IDENTITY_SCALE = 1.0
+internal const val NO_OFFSET = 0.0
+
 private val idPattern = Regex("[a-z]+\\.[a-zA-Z0-9]+")
 
 // Where one value sits in the data bytes, and how to turn it into something readable. It is plain data, so
 // vehicle files can later describe their own values the same way. Bit 0 is the highest bit of the first byte.
 // It has either a unit, a list of states, or one flag name for each bit.
 class Measurement(
-    val id: String, val name: String, val bit: Int = 0, val width: Int,
-    val unit: String? = null, val factor: Double = 1.0, val divisor: Double = 1.0, val offset: Double = 0.0,
+    val id: String, val name: String, val bit: Int = FIRST_BIT, val width: Int,
+    val unit: String? = null, val factor: Double = IDENTITY_SCALE,
+    val divisor: Double = IDENTITY_SCALE, val offset: Double = NO_OFFSET,
     states: Map<Long, String> = emptyMap(), flags: List<String> = emptyList(),
     missing: Set<Long> = emptySet()
 ) {
@@ -39,7 +44,7 @@ class Measurement(
             "$id needs exactly one of unit, states and flags"
         }
         require(unit == null || unit.isNotBlank()) { "$id has a blank unit" }
-        require(unit != null || (factor == 1.0 && divisor == 1.0 && offset == 0.0)) { "$id has scaling but no unit" }
+        require(unit != null || (factor == IDENTITY_SCALE && divisor == IDENTITY_SCALE && offset == NO_OFFSET)) { "$id has scaling but no unit" }
         require(factor != 0.0 && divisor != 0.0 && listOf(factor, divisor, offset).all { it.isFinite() }) {
             "$id has impossible scaling"
         }
@@ -54,19 +59,18 @@ class Measurement(
 
     private fun scale(raw: Long) = raw * factor / divisor + offset
 
-    internal fun requireFits(size: Int) {
+    private fun requireFits(size: Int) {
         require(bit + width <= size * 8L) { "$id does not fit in $size bytes" }
     }
 
     fun value(bytes: List<Int>): MeasuredValue {
-        validateBytes(bytes)
+        requireFits(bytes.size)
+        bytes.requireBytes()
         return extract(bytes)
     }
 
     private fun extract(bytes: List<Int>): MeasuredValue {
-        requireFits(bytes.size)
-        var raw = 0L
-        for (i in bit until bit + width) raw = (raw shl 1) or ((bytes[i / 8] shr (7 - i % 8)) and 1).toLong()
+        val raw = bytes.unsignedBits(bit, width)
         return when {
             raw in missing -> MeasuredValue.NotAvailable
             unit != null -> MeasuredValue.Number(scale(raw))
@@ -75,14 +79,14 @@ class Measurement(
         }
     }
 
-    // Check a shared payload once, even when a PID supplies several fields.
-    internal companion object {
-        private fun validateBytes(data: List<Int>) {
-            require(data.all { it in 0..255 }) { "Measurement data must contain only bytes" }
-        }
+    // Bind checked fields to their exact payload length once when loading the catalogue.
+    internal class Layout(val bytes: Int, define: MutableList<Measurement>.() -> Unit) {
+        private val fields = buildList(define)
+        init { fields.forEach { it.requireFits(bytes) } }
 
-        fun convert(fields: List<Measurement>, data: List<Int>): Map<String, MeasuredValue> {
-            validateBytes(data)
+        fun values(data: List<Int>): Map<String, MeasuredValue> {
+            require(data.size == bytes) { "Expected $bytes data bytes" }
+            data.requireBytes()
             return buildMap {
                 for (field in fields) put(field.id, field.extract(data))
             }

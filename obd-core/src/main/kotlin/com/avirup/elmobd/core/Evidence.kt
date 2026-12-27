@@ -15,7 +15,7 @@ sealed class Fact(address: String?) {
     }
 
     data class Support(override val vehicle: VehicleScope, override val ecu: String, val pid: Int) : Fact(ecu) {
-        init { require(pid in 1..255 && !SupportBitmap.isPage(pid)) }
+        init { require(SupportBitmap.isReading(pid)) }
     }
 
     data class Live(override val vehicle: VehicleScope, override val ecu: String, val measurementId: String) : Fact(ecu) {
@@ -25,19 +25,23 @@ sealed class Fact(address: String?) {
     final override fun toString() = "Fact"
 }
 
-enum class Source(internal val priority: Int) { VehicleFile(0), LocalCopy(1), Connection(2) }
+enum class Source(private val priority: Int) {
+    VehicleFile(0), LocalCopy(1), Connection(2);
+
+    val fromCar get() = this != VehicleFile
+    internal fun supersedes(previous: Source) = priority >= previous.priority
+}
 
 // Time is for display. Firmware describes an adapter but does not identify it.
 data class Origin(val fact: Fact, val source: Source, val at: Long? = null, val adapter: Firmware? = null,
                   val adapterScope: AdapterScope? = null) {
     init {
-        require(if (fromCar) at != null else at == null && adapter == null && adapterScope == null)
+        require(if (source.fromCar) at != null else at == null && adapter == null && adapterScope == null)
         require(fact !is Fact.Live || source == Source.Connection)
     }
 
     internal fun requireSameFact(other: Origin) = require(fact == other.fact) { "Cannot combine different facts" }
 
-    val fromCar: Boolean get() = source != Source.VehicleFile
     override fun toString() = "Origin($source)"
 }
 
@@ -48,12 +52,31 @@ sealed interface Evidence<out T> {
     class NotAnswered(val refusal: Int? = null) : Evidence<Nothing>
     data object Invalid : Evidence<Nothing>
     class Unsupported(override val origin: Origin, val refusal: Int? = null) : Evidence<Nothing>
-    class Known<T>(val value: T, override val origin: Origin) : Evidence<T> {
-        init { require(origin.fact !is Fact.Support || value == true) }
+    class Known<T> internal constructor(val value: T, override val origin: Origin) : Evidence<T> {
+        init { require(accepts(origin.fact, value)) }
     }
 
     companion object {
         private val permanent = setOf(0x11, 0x12, 0x31)
+
+        private fun accepts(fact: Fact, value: Any?): Boolean = when (fact) {
+            is Fact.Support -> value == true
+            is Fact.Live -> value is MeasuredValue || value is Number
+            is Fact.Discovery -> value != null
+        }
+
+        fun <T : Any> discovery(value: T, origin: Origin): Known<T> {
+            require(origin.fact is Fact.Discovery)
+            return Known(value, origin)
+        }
+
+        // Select the requested measurement before creating evidence for a live sample.
+        fun live(values: Map<String, MeasuredValue>, origin: Origin): Evidence<MeasuredValue> {
+            val fact = origin.fact
+            require(fact is Fact.Live)
+            val value = values[fact.measurementId] ?: return NotAnswered()
+            return Known(value, origin)
+        }
 
         fun <T> of(answer: EcuAnswer<T>?, origin: Origin): Evidence<T> {
             require(origin.source == Source.Connection)
@@ -68,7 +91,7 @@ sealed interface Evidence<out T> {
                         Unsupported(origin, answer.code)
                     else NotAnswered(answer.code)
                 }
-                is EcuAnswer.Data -> Known(answer.value, origin)
+                is EcuAnswer.Data -> if (accepts(origin.fact, answer.value)) Known(answer.value, origin) else Invalid
             }
         }
 
@@ -90,8 +113,8 @@ fun <T> Evidence<T>.over(older: Evidence<T>): Evidence<T> {
     val before = older.origin ?: return if (this is Evidence.NotAsked) older else this
     val now = origin ?: return older
     now.requireSameFact(before)
-    if (now.source.priority < before.source.priority) return older
-    if (this is Evidence.Unsupported && refusal != null && before.fromCar && older is Evidence.Known) return older
+    if (!now.source.supersedes(before.source)) return older
+    if (this is Evidence.Unsupported && refusal != null && before.source.fromCar && older is Evidence.Known) return older
     return this
 }
 
@@ -99,15 +122,13 @@ fun <T> Evidence<T>.over(older: Evidence<T>): Evidence<T> {
 fun <T> Evidence<T>.reopened(file: Evidence<T> = Evidence.NotAsked): Evidence<T> {
     require(file is Evidence.NotAsked || file.origin?.source == Source.VehicleFile)
     val before = origin ?: return file
-    if (!before.fromCar || before.fact is Fact.Live) {
-        file.origin?.let { before.requireSameFact(it) }
-        return file
-    }
+    file.origin?.let { before.requireSameFact(it) }
+    if (before.fact is Fact.Live || !before.source.fromCar) return file
+    if (before.source == Source.LocalCopy) return this
     val saved = before.copy(source = Source.LocalCopy)
-    val previous: Evidence<T> = when (this) {
+    return when (this) {
         is Evidence.Known -> Evidence.Known(value, saved)
         is Evidence.Unsupported -> Evidence.Unsupported(saved, refusal)
-        else -> return file
+        else -> file
     }
-    return file.over(previous)
 }

@@ -30,7 +30,7 @@ Useful parts of the old documentation:
 | Step | Build | Finished when | State |
 |---|---|---|---|
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
-| 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Code complete and tested. It closes when `AdapterReportTest` reads a real report from step 1 |
+| 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Production cleanup awaits verification. It closes when `AdapterReportTest` reads a real report from step 1 |
 | 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Part 3A done, tests pass. Does not wait for step 1 |
 | 4 | Vehicle files, discovery and live readings. The file format is designed before this step starts | Live readings appear while discovery continues, and a car is compared with its file | Not started |
 | 5 | Vehicle identity and main ECU | Known, provisional and multi-ECU cars are handled | Not started |
@@ -54,13 +54,16 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 
 | Part | Files | What it does | State |
 |---|---|---|---|
-| 2A | `Protocol`, `CanDecoder` | Lists protocols 1 to 9. Reads 6 to 9, joins long replies and checks byte boundaries for each ECU | Done, tests pass |
-| 2B | `SerialDecoder` | Checks headers, lengths and checksums on protocols 1 to 5. Keeps damaged lines in order | Done, tests pass |
-| 2C | `ObdDecoder`, `SupportBitmap` | Matches a reply to its request: data, refusal, "please wait" or a wrong answer. Checks the length, because protocol 3 cannot notice a lost zero byte. Joins the numbered parts of long answers on protocols 1 to 5. Lists supported readings | Done, tests pass |
-| 2D | `standard-measurements.json`, `Measurement`, `MeasurementCatalogue` | Reads and checks the [formula file](#decisions) (R16). One converter turns bytes into values, later also for vehicle files. The 33 standard PIDs produce 36 values | Done, tests pass |
-| 2E | `Evidence` | Track each fact and its source. The latest complete, valid reply wins. Do not record conflicts (R08, R15) | Done, tests pass |
+| 2A | `Protocol`, `CanDecoder` | Lists protocols 1 to 9. Reads 6 to 9, joins long replies and checks byte boundaries for each ECU | Revised after 3A, checks pending |
+| 2B | `SerialDecoder` | Checks headers, lengths and checksums on protocols 1 to 5. Keeps damaged lines in order | Revised after 3A, checks pending |
+| 2C | `ObdDecoder`, `SupportBitmap` | Matches a reply to its request: data, refusal, "please wait" or a wrong answer. Checks the length, because protocol 3 cannot notice a lost zero byte. Joins the numbered parts of long answers on protocols 1 to 5. Lists supported readings | Revised after 3A, checks pending |
+| 2D | `standard-measurements.json`, `Measurement`, `MeasurementCatalogue` | Reads and checks the [formula file](#decisions) (R16). One converter turns bytes into values, later also for vehicle files. The 33 standard PIDs produce 36 values | Revised after 3A, checks pending |
+| 2E | `Evidence` | Track each fact and its source. The latest complete, valid reply wins. Do not record conflicts (R08, R15) | Revised after 3A, checks pending |
 | 2F | `ReplayTest`, `AdapterReportTest` | Goes from adapter text to evidence on every protocol, with answers of the owner's car from the old notes. Reads the raw log of a step 1 report as it is | Tests written and pass. The real report is still missing |
 
+- `Framing` owns transport limits. Both support bitmaps and measurements use the same byte checks and unsigned bit extraction. The catalogue checks field positions when loading each PID layout.
+- Each ECU tracks its own reply state. Waiting requires an explicit `7F` response with reason `78`. A single PID uses the latest complete payload. A grouped message contributes values only after every field fits.
+- Use `Evidence.discovery` for durable values, `Evidence.support` for bitmap facts and `Evidence.live` to select a converted sample by ID. The generic answer path marks incompatible data invalid. A reopened local copy retains its original provenance.
 - Damaged, missing and refused replies stay apart, and none of them becomes zero. An unknown protocol or line is reported as unreadable, never guessed.
 - Cut, mixed or damaged replies never produce a value. Every ECU is reported. Choosing the main one is step 5.
 - CAN replies may be compact or spaced between whole bytes. A damaged frame with a readable address ends only that ECU’s unfinished reply. Completed messages keep their own bytes.
@@ -121,7 +124,8 @@ Found while building 3A, in the ELM327 data sheet:
 
 | Check | Result |
 |---|---|
-| Automated tests after 3A, 27 December 2026 | 124 passed, 1 skipped, none failed: 97 in `obd-core` and 27 in `scanner-engine`. The skipped test waits for a real adapter report. No hardware was used |
+| Phase 2 production cleanup | Static review and diff check only. Tests and compilation were not run. The results below predate this revision. |
+| Automated tests after 3A at `667d253`, 27 December 2026 | 124 passed, 1 skipped, none failed: 97 in `obd-core` and 27 in `scanner-engine`. The skipped test waits for a real adapter report. No hardware was used |
 | Earlier automated checks | 26 passed on an earlier revision (8 adapter text, 9 command executor, 9 adapter check). A separate Bluetooth on/off check predates background reads. |
 | Debug build | Build 1 produced an APK. Debug Kotlin compilation passed at `6615f8d` with Java 21 and Android SDK 35. |
 | Pending software checks | UI and sharing, Bluetooth handling, command execution and reply decoding need regression testing. The decoder and executor tests pass, but the manual checks below and the current `app` code have not been run or compiled. |
@@ -217,13 +221,13 @@ Only `app` may use Android. The build enforces this, because the other modules a
 |---|---|
 | Which commands may be sent, and their time limits | [`Commands.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Commands.kt) |
 | Adapter text, restart detection and firmware validation | [`ElmDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/ElmDecoder.kt) |
-| Protocols, message limits, bounded byte reading and ordered reply parts | [`Protocol.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Protocol.kt) |
+| Framing limits, byte and bit readers, protocols and ordered reply parts | [`Protocol.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Protocol.kt) |
 | Reading and joining replies from CAN cars (protocols 6 to 9) | [`CanDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/CanDecoder.kt) |
 | Reading replies from older cars (protocols 1 to 5) and their checksums | [`SerialDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/SerialDecoder.kt) |
 | Whether a reply answers its request, and what each ECU said | [`ObdDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/ObdDecoder.kt) |
 | Which readings an ECU supports | [`SupportBitmap.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/SupportBitmap.kt) |
 | The formula, unit and wording of a standard reading | [`standard-measurements.json`](../obd-core/src/main/resources/standard-measurements.json) |
-| How a described value is read from bytes | [`Measurement.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Measurement.kt) |
+| Validated PID layouts and conversion of fields to values | [`Measurement.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Measurement.kt) |
 | Reading and checking the formula file and looking up a measurement by ID | [`MeasurementCatalogue.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/MeasurementCatalogue.kt) |
 | Vehicle and adapter scopes, fact ownership and evidence replacement | [`Evidence.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Evidence.kt) |
 | Command writes, reply buffering, stray prompt limits and why a link was lost | [`CommandExecutor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CommandExecutor.kt) |

@@ -28,24 +28,35 @@ object ObdDecoder {
     fun readings(reply: BusReply, widths: Map<Int, Int>): List<EcuAnswer<Map<Int, List<Int>>>> {
         require(widths.isNotEmpty())
         for ((pid, width) in widths) {
-            require(pid in 0..255 && width in 1..(reply.protocol.maxMessageBytes - 2))
-            if (SupportBitmap.isPage(pid)) require(width == SupportBitmap.WIDTH)
+            require(width in 1..(reply.protocol.maxMessageBytes - 2))
+            require(SupportBitmap.isReading(pid) || (SupportBitmap.isPage(pid) && width == SupportBitmap.WIDTH))
         }
         return answers(reply, READINGS, widths.keys) { bodies ->
-            val merged = buildMap<Int, List<Int>> {
-                for (body in bodies) split(body, widths)?.let { putAll(it) }
+            if (widths.size == 1) {
+                val (pid, width) = widths.entries.first()
+                singlePayload(bodies, width)?.let { data -> buildMap<Int, List<Int>> { put(pid, data) } }
+            } else {
+                buildMap<Int, List<Int>> {
+                    // Commit a group only after every field fits.
+                    val group = mutableMapOf<Int, List<Int>>()
+                    for (body in bodies) {
+                        group.clear()
+                        if (split(body, widths, group)) putAll(group)
+                    }
+                }.takeIf { it.isNotEmpty() }
             }
-            merged.takeIf { it.isNotEmpty() }
         }
     }
 
     // Service 09 item 00 has a bitmap instead of a count or a part number.
     fun vehicleInfoSupport(reply: BusReply): List<EcuAnswer<SupportBitmap>> =
         answers(reply, VEHICLE_INFO, setOf(0)) { bodies ->
-            bodies.lastOrNull { it.size == 2 + SupportBitmap.WIDTH }?.let {
-                SupportBitmap(0, it.subList(2, it.size))
-            }
+            singlePayload(bodies, SupportBitmap.WIDTH)?.let { SupportBitmap(0, it) }
         }
+
+    // The service and first item have already been matched by Responses.
+    private fun singlePayload(bodies: List<List<Int>>, width: Int): List<Int>? =
+        bodies.lastOrNull { it.size == width + 2 }?.subList(2, width + 2)
 
     fun vehicleInfo(reply: BusReply, item: Int, width: Int): List<EcuAnswer<List<List<Int>>>> {
         val can = reply.protocol.isCan
@@ -57,16 +68,45 @@ object ObdDecoder {
         }
     }
 
-    private class Responses {
-        val bodies = mutableListOf<List<Int>>()
-        var mismatch = false
-        var damaged = false
-        var refusal: Int? = null
+    private class Responses(private val ecu: String, private val service: Int,
+                            private val items: Set<Int>, private val numbered: Boolean) {
+        private val bodies = mutableListOf<List<Int>>()
+        private var mismatch = false
+        private var damaged = false
+        private var waiting = false
+        private var refusal: Int? = null
 
-        fun damage(numbered: Boolean) {
+        fun damage() {
             damaged = true
-            // Independent messages survive damage. Numbered parts must start again at one.
             if (numbered) bodies.clear()
+        }
+
+        fun accept(part: BusPart) {
+            if (part !is EcuMessage) return damage()
+            val body = part.bytes
+            when {
+                body.firstOrNull() == REFUSED -> when {
+                    body.size != 3 -> damage()
+                    body[1] != service -> mismatch = true
+                    body[2] == MORE_TIME -> waiting = true
+                    else -> refusal = body[2]
+                }
+                body.size < 2 -> damage()
+                body[0] != service + 0x40 || body[1] !in items -> mismatch = true
+                numbered && (body.size != 3 + PART_DATA || body[2] != bodies.size + 1) -> damage()
+                else -> bodies.add(body)
+            }
+        }
+
+        fun <T : Any> answer(read: (List<List<Int>>) -> T?): EcuAnswer<T> {
+            if (mismatch) return EcuAnswer.Mismatch(ecu)
+            if (bodies.isNotEmpty()) {
+                val value = read(bodies) ?: return EcuAnswer.Damaged(ecu)
+                return EcuAnswer.Data(ecu, value)
+            }
+            if (damaged) return EcuAnswer.Damaged(ecu)
+            refusal?.let { return EcuAnswer.Refused(ecu, it, service, items.singleOrNull()) }
+            return if (waiting) EcuAnswer.Waiting(ecu) else EcuAnswer.Damaged(ecu)
         }
     }
 
@@ -76,54 +116,25 @@ object ObdDecoder {
         for (part in reply.parts) {
             val ecu = part.ecu
             if (ecu == null) {
-                if (numbered) sources.values.forEach { it.damage(true) }
-                continue
-            }
-            val own = sources.getOrPut(ecu) { Responses() }
-            if (part !is EcuMessage) {
-                own.damage(numbered)
-                continue
-            }
-            val body = part.bytes
-            when {
-                body.firstOrNull() == REFUSED -> when {
-                    body.size != 3 -> own.damage(numbered)
-                    body[1] != service -> own.mismatch = true
-                    body[2] != MORE_TIME -> own.refusal = body[2]
-                }
-                body.size < 2 -> own.damage(numbered)
-                body[0] != service + 0x40 || body[1] !in items -> own.mismatch = true
-                numbered && (body.size != 3 + PART_DATA || body[2] != own.bodies.size + 1) -> own.damage(true)
-                else -> own.bodies.add(body)
+                if (numbered) sources.values.forEach { it.damage() }
+            } else {
+                sources.getOrPut(ecu) { Responses(ecu, service, items, numbered) }.accept(part)
             }
         }
-        return buildList {
-            for ((ecu, own) in sources) {
-                val data = if (own.mismatch) null else read(own.bodies)
-                val code = own.refusal
-                add(when {
-                    own.mismatch -> EcuAnswer.Mismatch(ecu)
-                    data != null -> EcuAnswer.Data(ecu, data)
-                    own.damaged || own.bodies.isNotEmpty() -> EcuAnswer.Damaged(ecu)
-                    code != null -> EcuAnswer.Refused(ecu, code, service, items.singleOrNull())
-                    else -> EcuAnswer.Waiting(ecu)
-                })
-            }
-        }
+        return buildList { for (source in sources.values) add(source.answer(read)) }
     }
 
     // A later unexpected PID may mean that a missing byte shifted the fields. Reject the entire message.
-    private fun split(body: List<Int>, widths: Map<Int, Int>): Map<Int, List<Int>>? {
-        val found = mutableMapOf<Int, List<Int>>()
+    private fun split(body: List<Int>, widths: Map<Int, Int>, found: MutableMap<Int, List<Int>>): Boolean {
         var at = 1
         while (at < body.size) {
             val pid = body[at++]
-            val width = widths[pid] ?: return null
-            if (width > body.size - at || pid in found) return null
+            val width = widths[pid] ?: return false
+            if (width > body.size - at || pid in found) return false
             found[pid] = body.subList(at, at + width)
             at += width
         }
-        return found
+        return true
     }
 
     private fun counted(body: List<Int>, width: Int): List<List<Int>>? {
@@ -136,16 +147,17 @@ object ObdDecoder {
 
     private fun numberedItems(bodies: List<List<Int>>, width: Int): List<List<Int>>? {
         val perItem = (width + PART_DATA - 1) / PART_DATA
-        if (bodies.isEmpty() || bodies.size % perItem != 0) return null
+        if (bodies.size % perItem != 0) return null
         val padding = perItem * PART_DATA - width
         return buildList {
             for (start in bodies.indices step perItem) {
-                add(buildList {
-                    for (index in start until start + perItem) {
-                        val part = bodies[index]
-                        val from = if (index == start) 3 + padding else 3
-                        for (i in 3 until from) if (part[i] != 0) return null
-                        addAll(part.subList(from, part.size))
+                val first = bodies[start]
+                for (i in 3 until 3 + padding) if (first[i] != 0) return null
+                add(buildList<Int>(width) {
+                    addAll(first.subList(3 + padding, first.size))
+                    for (i in start + 1 until start + perItem) {
+                        val part = bodies[i]
+                        addAll(part.subList(3, part.size))
                     }
                 })
             }

@@ -22,6 +22,8 @@ object CanDecoder {
             else -> return BusReply.rejected(protocol, lines)
         }
         val parts = arrayOfNulls<BusPart>(lines.size)
+        // Only materialise damaged frames once we know which fragments were consumed.
+        val pending = arrayOfNulls<String>(lines.size)
         // Kept for each ECU, because their long replies can arrive mixed together.
         val partials = mutableMapOf<String, Partial>()
 
@@ -32,10 +34,11 @@ object CanDecoder {
                 parts[number] = UnreadableLine(line)
                 continue
             }
-            val ecu = address.replace(" ", "").uppercase()
+            val compact = if (address.length == protocol.framing.canDigits) address else address.replace(" ", "")
+            val ecu = compact.uppercase()
             // Only a valid continuation can keep this ECU's unfinished message alive.
             val partial = partials.remove(ecu)
-            parts[number] = UnreadableLine(line, ecu)
+            pending[number] = ecu
             val bytes = ArrayList<Int>(FRAME_BYTES)
             if (!text.readWholeBytes(FRAME_BYTES, bytes, address.length)) continue
             val kind = bytes[0] shr 4
@@ -49,7 +52,7 @@ object CanDecoder {
                 partial.lines += number
                 partial.next = (low + 1) % 16
                 if (partial.bytes.size == partial.length) {
-                    partial.lines.forEach { parts[it] = null }
+                    partial.lines.forEach { pending[it] = null }
                     parts[number] = EcuMessage(ecu, partial.bytes)
                 } else {
                     partials[ecu] = partial
@@ -64,6 +67,12 @@ object CanDecoder {
                 if (length >= FRAME_BYTES) partials[ecu] = Partial(length, bytes.subList(2, bytes.size), number)
             }
         }
-        return BusReply(protocol) { parts.filterNotNullTo(this) }
+        return BusReply(protocol) {
+            for (i in parts.indices) {
+                val part = parts[i]
+                if (part != null) add(part)
+                else pending[i]?.let { add(UnreadableLine(lines[i], it)) }
+            }
+        }
     }
 }
