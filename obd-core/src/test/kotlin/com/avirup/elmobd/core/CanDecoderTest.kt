@@ -2,11 +2,12 @@ package com.avirup.elmobd.core
 
 import kotlin.test.*
 
+internal fun BusReply.text() = messages.map { m -> m.ecu + " " + m.bytes.joinToString("") { "%02X".format(it) } }
+
 // Replies marked "data sheet" are printed in the ELM327 data sheet. The others follow the standard.
 class CanDecoderTest {
     private fun decode(vararg lines: String, protocol: Protocol = Protocol.Can11Fast) =
         CanDecoder.decode(protocol, lines.toList())
-    private fun BusReply.text() = messages.map { m -> m.ecu + " " + m.bytes.joinToString("") { "%02X".format(it) } }
 
     @Test fun knowsOnlyTheStandardProtocols() {
         assertEquals("123456789", Protocol.entries.joinToString("") { it.code.toString() })
@@ -87,6 +88,8 @@ class CanDecoderTest {
             val reply = decode(first, "7E9 10 08 49 04 01 AA BB CC", bad, last, "7E9 21 DD EE")
             assertEquals(listOf("7E9 490401AABBCCDDEE"), reply.text())
             assertEquals(listOf(first, bad, last), reply.unreadable)
+            assertSame(reply.messages.single(), reply.parts.last())
+            assertEquals(listOf("7E8", "7E8", "7E8", "7E9"), reply.parts.map { it.ecu })
         }
     }
 

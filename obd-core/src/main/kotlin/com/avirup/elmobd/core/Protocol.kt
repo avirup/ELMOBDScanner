@@ -16,20 +16,48 @@ enum class Protocol(val code: Char, val framing: Framing) {
     }
 }
 
-// One complete message from one ECU, without its framing. The ECU is named by the address it replied from.
-// Not a data class, because printing one must never reveal a VIN.
-class EcuMessage(val ecu: String, bytes: List<Int>) {
-    // A copy, so a decoder that keeps working on its list cannot change a finished message.
+// A damaged line may still have a readable source. It is a hint, never evidence.
+sealed interface BusPart { val ecu: String? }
+class UnreadableLine(val text: String, override val ecu: String? = null) : BusPart
+
+// Keep raw data out of toString and copy only the finished payload.
+class EcuMessage(override val ecu: String, bytes: List<Int>) : BusPart {
     val bytes: List<Int> = java.util.Collections.unmodifiableList(ArrayList(bytes))
 }
 
-// Everything that arrived. "unreadable" holds each line that is not part of a complete message, including
-// adapter text such as NO DATA, which ElmReply.error explains.
-class BusReply(val messages: List<EcuMessage>, val unreadable: List<String>)
+// Serial parts stay in wire order. A joined CAN message appears at its final frame.
+class BusReply internal constructor(collect: MutableList<BusPart>.() -> Unit) {
+    val parts: List<BusPart> = buildList(collect)
+    val messages: List<EcuMessage> get() = buildList { for (part in parts) if (part is EcuMessage) add(part) }
+    val unreadable: List<String> get() = buildList {
+        for (part in parts) if (part is UnreadableLine) add(part.text)
+    }
 
-// No protocol has a line longer than 260 bytes. The limit also stops a huge line from crashing the search.
-private val byteText = Regex("(?: *[0-9A-Fa-f]{2}){1,260}")
+    internal companion object {
+        fun rejected(lines: List<String>) = BusReply { lines.mapTo(this) { UnreadableLine(it) } }
+    }
+}
 
-// Null unless the text holds only whole bytes. A space inside a byte means that a digit was lost.
-internal fun String.wholeBytes(): List<Int>? =
-    if (byteText.matches(this)) replace(" ", "").chunked(2).map { it.toInt(16) } else null
+// On failure the prefix is available only for identifying a damaged line's source.
+internal fun String.readWholeBytes(limit: Int, into: MutableList<Int>, start: Int = 0): Boolean {
+    var i = start
+    while (i < length) {
+        if (this[i] == ' ') {
+            i++
+            continue
+        }
+        if (into.size >= limit || i + 1 >= length) return false
+        val high = this[i].hexDigit() ?: return false
+        val low = this[i + 1].hexDigit() ?: return false
+        into.add(high * 16 + low)
+        i += 2
+    }
+    return into.isNotEmpty()
+}
+
+private fun Char.hexDigit(): Int? = when (this) {
+    in '0'..'9' -> this - '0'
+    in 'A'..'F' -> this - 'A' + 10
+    in 'a'..'f' -> this - 'a' + 10
+    else -> null
+}

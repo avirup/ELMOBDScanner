@@ -8,43 +8,39 @@ object SerialDecoder {
     private const val THIS_TOOL = 0xF1
 
     fun decode(protocol: Protocol, lines: List<String>): BusReply {
-        val messages = mutableListOf<EcuMessage>()
-        val unreadable = mutableListOf<String>()
-        for (line in lines) {
-            val message = read(protocol.framing, line)
-            if (message == null) unreadable.add(line) else messages.add(message)
+        val limit = when (protocol.framing) {
+            Framing.J1850, Framing.Iso9141 -> 11 // 3 header + 7 data + checksum
+            Framing.Kwp -> 260 // 4 header + 255 data + checksum
+            else -> return BusReply.rejected(lines)
         }
-        return BusReply(messages, unreadable)
+        return BusReply { lines.mapTo(this) { read(protocol, it, limit) } }
     }
 
-    private fun read(framing: Framing, line: String): EcuMessage? {
-        val all = line.trim(' ').wholeBytes() ?: return null
-        // Three header bytes, at least one data byte and the checksum.
-        if (all.size < 5) return null
-        val body = all.dropLast(1)
-        val checksum = when (framing) {
-            Framing.J1850 -> crc(body)
-            Framing.Iso9141, Framing.Kwp -> body.sum() and 0xFF
-            Framing.Can11, Framing.Can29 -> return null
+    private fun read(protocol: Protocol, line: String, limit: Int): BusPart {
+        val all = ArrayList<Int>(minOf(limit, line.length / 2))
+        val complete = line.readWholeBytes(limit, all)
+        if (all.size < 3 || !validHeader(protocol, all)) return UnreadableLine(line)
+        val ecu = "%02X".format(all[2])
+        if (!complete || all.size < 5) return UnreadableLine(line, ecu)
+        val body = all.subList(0, all.lastIndex)
+        val checksum = if (protocol.framing == Framing.J1850) crc(body) else body.sum() and 0xFF
+        if (checksum != all.last()) return UnreadableLine(line, ecu)
+
+        var start = 3
+        if (protocol.framing == Framing.Kwp) {
+            val short = body[0] and 0x3F
+            val length = if (short == 0) body[start++] else short
+            if (length == 0 || body.size - start != length) return UnreadableLine(line, ecu)
         }
-        if (checksum != all.last()) return null
-        val data = (if (framing == Framing.Kwp) kwpData(body) else plainData(body)) ?: return null
-        return EcuMessage("%02X".format(body[2]), data)
+        return EcuMessage(ecu, body.subList(start, body.size))
     }
 
-    // Priority, target and source. The length is not sent, so a lost zero byte can still pass the ISO 9141
-    // checksum. Whoever knows the request must check the length.
-    private fun plainData(body: List<Int>): List<Int>? =
-        body.drop(3).takeIf { (body[1] == ALL_TOOLS || body[1] == THIS_TOOL) && it.size <= 7 }
-
-    // The first byte holds the length. If that is zero, a fourth header byte holds it.
-    private fun kwpData(body: List<Int>): List<Int>? {
-        val short = body[0] and 0x3F
-        val start = if (short == 0) 4 else 3
-        val length = if (short == 0) body[3] else short
-        // Without the top bit, the message has no addresses.
-        val addressed = body[0] >= 0x80 && body[1] == THIS_TOOL
-        return body.drop(start).takeIf { addressed && length > 0 && it.size == length }
+    // Standard OBD replies. KWP uses physical addressing (10xxxxxx) back to the tester.
+    private fun validHeader(protocol: Protocol, bytes: List<Int>): Boolean = when (protocol) {
+        Protocol.J1850Pwm -> bytes[0] == 0x41 && bytes[1] == ALL_TOOLS
+        Protocol.J1850Vpw, Protocol.Iso9141 -> bytes[0] == 0x48 && bytes[1] == ALL_TOOLS
+        Protocol.KwpSlowStart, Protocol.KwpFastStart -> bytes[0] in 0x80..0xBF && bytes[1] == THIS_TOOL
+        else -> false
     }
 
     // The SAE J1850 check byte, confirmed on the two replies printed in the ELM327 data sheet.

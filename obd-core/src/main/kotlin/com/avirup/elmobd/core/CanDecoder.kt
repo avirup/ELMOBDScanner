@@ -3,6 +3,7 @@ package com.avirup.elmobd.core
 // Joins the replies of protocols 6 to 9 (ISO 15765) into messages. The adapter's headers must be on (ATH1).
 // It says what arrived and from which ECU. Whether that answers the request is decided later.
 object CanDecoder {
+    private const val FRAME_BYTES = 8
     private const val BYTE = "[0-9A-Fa-f]{2}"
     private val can11 = Regex("^[0-7]$BYTE")
     private val can29 = Regex("^[01][0-9A-Fa-f](?: *$BYTE){3}")
@@ -18,48 +19,51 @@ object CanDecoder {
         val header = when (protocol.framing) {
             Framing.Can11 -> can11
             Framing.Can29 -> can29
-            else -> return BusReply(emptyList(), lines)
+            else -> return BusReply.rejected(lines)
         }
-        val messages = mutableListOf<EcuMessage>()
-        val used = BooleanArray(lines.size)
+        val parts = arrayOfNulls<BusPart>(lines.size)
         // Kept for each ECU, because their long replies can arrive mixed together.
         val partials = mutableMapOf<String, Partial>()
 
         for ((number, line) in lines.withIndex()) {
             val text = line.trim(' ')
-            val address = header.find(text)?.value ?: continue
+            val address = header.find(text)?.value
+            if (address == null) {
+                parts[number] = UnreadableLine(line)
+                continue
+            }
             val ecu = address.replace(" ", "").uppercase()
             // Only a valid continuation can keep this ECU's unfinished message alive.
             val partial = partials.remove(ecu)
-            val bytes = text.substring(address.length).wholeBytes() ?: continue
-            if (bytes.size > 8) continue
+            parts[number] = UnreadableLine(line, ecu)
+            val bytes = ArrayList<Int>(FRAME_BYTES)
+            if (!text.readWholeBytes(FRAME_BYTES, bytes, address.length)) continue
             val kind = bytes[0] shr 4
             val low = bytes[0] and 15
             if (kind == 2) {
                 if (partial == null) continue
-                val needed = minOf(7, partial.length - partial.bytes.size)
+                val needed = minOf(FRAME_BYTES - 1, partial.length - partial.bytes.size)
                 // A gap or a cut line would shift every later byte, so the whole message is given up.
                 if (low != partial.next || bytes.size <= needed) continue
                 partial.bytes += bytes.subList(1, needed + 1)
                 partial.lines += number
                 partial.next = (low + 1) % 16
                 if (partial.bytes.size == partial.length) {
-                    messages += EcuMessage(ecu, partial.bytes)
-                    partial.lines.forEach { used[it] = true }
+                    partial.lines.forEach { parts[it] = null }
+                    parts[number] = EcuMessage(ecu, partial.bytes)
                 } else {
                     partials[ecu] = partial
                 }
                 continue
             }
-            if (kind == 0 && low in 1..7 && bytes.size > low) {
-                messages += EcuMessage(ecu, bytes.subList(1, low + 1))
-                used[number] = true
-            } else if (kind == 1 && bytes.size == 8) {
+            if (kind == 0 && low in 1 until FRAME_BYTES && bytes.size > low) {
+                parts[number] = EcuMessage(ecu, bytes.subList(1, low + 1))
+            } else if (kind == 1 && bytes.size == FRAME_BYTES) {
                 val length = low * 256 + bytes[1]
                 // Seven bytes or fewer fit in a single line, so a long message is never that short.
-                if (length > 7) partials[ecu] = Partial(length, bytes.subList(2, bytes.size), number)
+                if (length >= FRAME_BYTES) partials[ecu] = Partial(length, bytes.subList(2, bytes.size), number)
             }
         }
-        return BusReply(messages, lines.filterIndexed { number, _ -> !used[number] })
+        return BusReply { parts.filterNotNullTo(this) }
     }
 }
