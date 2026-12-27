@@ -40,12 +40,13 @@ class ScannerSession internal constructor(
     private val protocol get() = (state.value as? CarState.Answering)?.protocol
     private var found: ExchangeResult.Replied<ElmReply>? = null
 
-    val car: StateFlow<CarState> = state.asStateFlow()
+    // Screens read both of these from ScannerState.Connected.
+    internal val car: StateFlow<CarState> = state.asStateFlow()
     internal var readyAt: Duration? = null
         private set
     internal var lastProtocol: Protocol? = null
         private set
-    val firmware get() = adapter.firmware
+    internal val firmware get() = adapter.firmware
     internal val canBlocked get() = adapter.canBlocked
 
     suspend fun <T> ask(command: Command<T>, lane: Lane): ExchangeResult<T> {
@@ -141,56 +142,54 @@ class ScannerSession internal constructor(
     }
 
     private suspend fun <T> askCar(command: Command<T>): ExchangeResult<T> {
-        val result = adapter.execute(command)
+        val before = protocol
+        val result = adapter.execute(command) {
+            // Until ATDPN answers, only the text can say that more is coming.
+            if (before == null || it.searched) it.mayBePending else decode(before, command, it).waiting
+        }
         if (result.restarted) return result.also { resetSearch() }
         if (result !is ExchangeResult.Replied) return result
         val exchange = result.exchange
         val reply = exchange.reply
         if (reply.error in gone) {
             found = null
-            if (protocol != null) update(CarState.Silent(reply.error))
+            if (before != null) update(CarState.Silent(reply.error))
             return result
         }
-        val previous = protocol
-        var known = previous
-        var late: MutableList<ElmReply>? = null
-        if ((previous == null || reply.searched) && reply.lines.isNotEmpty() && !reply.ok &&
-            (reply.error == null || reply.error == AdapterError.DataError)) {
-            // Until ATDPN answers, use a possible pending marker only to defer writes, never to infer framing.
-            if (reply.mayBePending) {
-                val buffered = mutableListOf<ElmReply>()
-                late = buffered
-                link.expectLateReply(exchange.received) {
-                    buffered += it
-                    it.mayBePending
-                }
-            }
-            val id = adapter.execute(AdapterCommands.protocol)
-            if (id.restarted) {
-                resetSearch()
-                return ExchangeResult.Restarted
-            }
-            if (id is ExchangeResult.Failure) return id
-            val code = (id as ExchangeResult.Replied).exchange.value
-            known = code?.let { Protocol.of(it) }
-            if (known != previous) found = null
-            if (known == null) {
-                update(CarState.Unreadable(code))
-                return result
-            }
+        var bus = before
+        if ((before == null || reply.searched) && reply.mayBeFromCar) {
+            val id = identify(before)
+            if (id !is ExchangeResult.Replied) return id as ExchangeResult.Failure
+            bus = id.exchange.value?.let { Protocol.of(it) }
         }
-        val bus = known ?: return result
+        return if (bus == null) result else ExchangeResult.Replied(exchange.with(heard(bus, before, command, reply)))
+    }
+
+    // Asks which protocol the adapter found. Nothing is guessed when it does not say.
+    private suspend fun identify(before: Protocol?): ExchangeResult<Char?> {
+        val id = adapter.execute(AdapterCommands.protocol)
+        if (id.restarted) {
+            resetSearch()
+            return ExchangeResult.Restarted
+        }
+        if (id is ExchangeResult.Replied) {
+            val now = id.exchange.value?.let { Protocol.of(it) }
+            if (now != before) found = null
+            if (now == null) update(CarState.Unreadable(id.exchange.value))
+        }
+        return id
+    }
+
+    // Only a decoded ECU message proves that a car answers.
+    private fun heard(bus: Protocol, before: Protocol?, command: Command<*>, reply: ElmReply): CarReply {
         val decoded = decode(bus, command, reply)
-        late?.forEach { decode(bus, command, it) }
-        if (decoded.waiting && late == null)
-            link.expectLateReply(exchange.received) { decode(bus, command, it).waiting }
         if (decoded.answers.isNotEmpty()) {
             lastProtocol = bus
             update(CarState.Answering(bus))
-        } else if (previous != null && bus != previous) {
+        } else if (before != null && bus != before) {
             resetSearch()
         }
-        return ExchangeResult.Replied(exchange.with(decoded))
+        return decoded
     }
 
     private fun decode(known: Protocol, command: Command<*>, reply: ElmReply): CarReply {
@@ -200,6 +199,8 @@ class ScannerSession internal constructor(
         return CarReply(known, answers)
     }
 
+    private val ElmReply.mayBeFromCar
+        get() = lines.isNotEmpty() && !ok && (error == null || error == AdapterError.DataError)
     private val CarReply.waiting get() = answers.any { it is EcuAnswer.Waiting }
     private val ExchangeResult<*>.error get() = (this as? ExchangeResult.Replied)?.exchange?.reply?.error
 

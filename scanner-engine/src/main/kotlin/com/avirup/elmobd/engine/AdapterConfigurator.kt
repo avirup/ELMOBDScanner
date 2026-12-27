@@ -2,6 +2,7 @@ package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.AdapterCommands
 import com.avirup.elmobd.core.Command
+import com.avirup.elmobd.core.ElmReply
 import com.avirup.elmobd.core.Firmware
 import com.avirup.elmobd.core.Protocol
 import kotlinx.coroutines.delay
@@ -27,15 +28,15 @@ internal class AdapterConfigurator(private val link: CommandExecutor, canBlocked
     private var search: String? = null
     private var forgot = false
 
-    suspend fun <T> execute(command: Command<T>): ExchangeResult<T> {
+    suspend fun <T> execute(command: Command<T>, waiting: (ElmReply) -> Boolean = { false }): ExchangeResult<T> {
         require(command.isRead || command === AdapterCommands.reset) { "Use prepare for adapter settings" }
-        return send(command)
+        return send(command, waiting)
     }
 
     // Only an acknowledged clear covers faults observed before this command.
-    private suspend fun <T> send(command: Command<T>): ExchangeResult<T> {
+    private suspend fun <T> send(command: Command<T>, waiting: (ElmReply) -> Boolean = { false }): ExchangeResult<T> {
         val before = link.canFaults
-        val result = link.execute(command)
+        val result = link.execute(command, waiting)
         if (result.restarted || command === AdapterCommands.reset) invalidate()
         if (command === AdapterCommands.forgetFaults) {
             forgot = true

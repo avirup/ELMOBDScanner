@@ -29,7 +29,7 @@ sealed interface ExchangeResult<out T> {
     data class TimedOut(val command: String, val after: Duration) : Failure
     // "detail" is only for the log.
     data class LinkLost(val reason: LinkLoss, val detail: String) : Failure
-    // Nothing was sent, because the adapter restarted by itself and lost its settings. The link still works.
+    // There is no answer, because the adapter restarted by itself and lost its settings. The link still works.
     data object Restarted : Failure
     // Nothing was sent, because the last search found no readable car. It waits until someone searches again.
     data object NoCar : Failure

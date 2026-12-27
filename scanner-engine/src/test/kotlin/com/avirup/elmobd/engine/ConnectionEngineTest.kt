@@ -304,11 +304,54 @@ class ConnectionEngineTest {
         engine.disconnect()
         assertEquals(LinkLoss.ReleaseTimeout, failed())
         engine.connect(transports)
+        test.runCurrent()
+        assertEquals(ScannerState.Connecting, engine.state.value)
         test.advanceTimeBy(1.seconds)
         assertTrue(tries.isEmpty())
         released.complete(Unit)
         connected()
         assertEquals(1, tries.size)
+    }
+
+    @Test fun aStuckReleaseStillEndsInDisconnected() = bench {
+        val released = connectWithDelayedClose()
+        engine.disconnect()
+        assertEquals(LinkLoss.ReleaseTimeout, failed())
+        test.advanceTimeBy(60.seconds)
+        assertIs<ScannerState.Failed>(engine.state.value)
+        released.complete(Unit)
+        reaches { it == ScannerState.Disconnected }
+        engine.connect(transports)
+        connected()
+    }
+
+    @Test fun aRetryDuringAStuckReleaseCanBeCancelled() = bench {
+        val released = connectWithDelayedClose()
+        engine.disconnect()
+        failed()
+        engine.connect(transports)
+        test.advanceTimeBy(1.seconds)
+        engine.disconnect()
+        test.runCurrent()
+        assertEquals(ScannerState.Closing, engine.state.value)
+        // Closing never lasts longer than the limit.
+        test.advanceTimeBy(5_001.milliseconds)
+        assertEquals(ScannerState.Failed(LinkLoss.ReleaseTimeout), engine.state.value)
+        released.complete(Unit)
+        reaches { it == ScannerState.Disconnected }
+        assertTrue(tries.isEmpty())
+    }
+
+    @Test fun aStuckReleaseKeepsTheFirstReasonInTheLog() = bench {
+        val released = connectWithDelayedClose()
+        adapter.unplug()
+        assertEquals(LinkLoss.ReleaseTimeout, failed())
+        val notes = events.filter { it.kind == WireEvent.Kind.Note }.map { it.text }
+        assertEquals(listOf("Connection ended: Disconnected", "Transport release timed out"), notes.takeLast(2))
+        // Disconnecting after a failure also ends once the link is free.
+        engine.disconnect()
+        released.complete(Unit)
+        reaches { it == ScannerState.Disconnected }
     }
 
     @Test fun closingIsVisibleDuringACancelledOpen() = bench {

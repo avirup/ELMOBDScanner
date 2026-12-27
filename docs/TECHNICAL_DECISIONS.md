@@ -107,16 +107,17 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 - Search with `0100` for up to 35 s. Once the protocol is known, use the 8 s limit. Confirm the protocol with `ATDPN` after a search. Only hint after `ATM0` succeeds. Automatic reconnects try the last confirmed protocol first and allow fallback.
 - `ERR94` and `LV RESET` block CAN until `ATFE` succeeds. Carry unconfirmed faults across automatic retries, even after `ATZ`. For a possible earlier fault, allow one speculative `ATFE` per connection after an unsuccessful search, only if a second attempt remains. Skip it after a known fault clear.
 - A restart invalidates settings and identity. Allow 500 ms for a second prompt after `STOPPED`. `UNABLE TO CONNECT` and failed bus initialisation lose the car. `NO DATA` alone does not.
-- SAE J1979 allows another five seconds after each pending response. Hold writes during that interval, including protocol identification when the framing is still unknown. Check late replies against the original request.
-- Allow 15 s to open. Wait 1 s before retrying, or 3 s after `LP ALERT`. Ignore `ACT ALERT`. Show `Closing` for disconnect or replacement. After 5 s waiting for release, report `ReleaseTimeout` and retain socket ownership. Retry checks release before opening.
-- The connected state carries the session, firmware and car state together. The engine accepts a wire log callback on one clock across attempts. Background disconnection belongs to the app (R11).
+- SAE J1979 allows another five seconds after each pending response. Hold writes during that interval, including protocol identification when the framing is still unknown. A late reply is checked against the original request and completes the same exchange, so its answer is used. The wait ends early once every ECU that asked for time has answered.
+- Allow 15 s to open. Wait 1 s before retrying, or 3 s after `LP ALERT`. Ignore `ACT ALERT`. Show `Closing` for disconnect or replacement. After 5 s waiting for release, report `ReleaseTimeout` and retain socket ownership. Retry shows `Connecting` and checks release before opening. After a disconnect, `Disconnected` follows as soon as the release ends, however late.
+- The connected state carries the session, firmware and car state together, and is the only public place for the last two. The engine accepts a wire log callback on one clock across attempts. Background disconnection belongs to the app (R11).
 
 ### What has been checked
 
 | Check | Result |
 |---|---|
-| Phase 3 consolidation | 212 passed, 1 skipped, 0 failed. The 97 passing core tests and 115 passing engine tests include the recovery and queue changes. The skipped replay needs a real adapter report. |
-| Android | Debug Kotlin compilation passed with JDK 17 and SDK 35. No APK built for this review. |
+| Automated tests, 27 December 2026 | 219 passed, 1 skipped, 0 failed: 97 in `obd-core` and 122 in `scanner-engine`. The skipped replay needs a real adapter report. |
+| Late answers and slow Bluetooth release | Seven new tests. Fifteen rules were broken on purpose in a scratch copy, and the tests caught each one. |
+| Android | Debug Kotlin compilation passed at `f46763c` with JDK 17 and SDK 35. Not compiled since. No APK built. |
 | Pending checks | UI, sharing, Bluetooth socket behaviour and actual adapter timing still need phone checks. |
 | Protocol list and CAN replies (2A) | Fifteen tests written in `CanDecoderTest`, including damaged interleaved replies, address limits, padding and byte ownership. Pass |
 | Replies of protocols 1 to 5 (2B) | Twelve tests written in `SerialDecoderTest`, including header mismatches, length limits, split bytes, zero and ordered replies. Pass |

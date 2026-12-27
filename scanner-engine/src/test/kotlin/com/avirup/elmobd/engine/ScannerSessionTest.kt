@@ -109,20 +109,70 @@ class ScannerSessionTest {
         val adapter = adapter("0120" to "7E8037F0178")
         val running = run(adapter)
         running.session.search()
-        assertIs<EcuAnswer.Waiting>(running.session.get(0x20).car().answers.single())
         val asked = currentTime
+        val slow = async { running.session.get(0x20) }
         val next = async { running.session.get(0x40) }
         advanceTimeBy(4_900)
         assertEquals("0120", adapter.received.last())
+        assertIs<EcuAnswer.Waiting>(slow.await().car().answers.single())
         next.await()
-        assertEquals(5_020, currentTime - asked)
+        assertEquals(5_040, currentTime - asked)
         // A lost link does not wait for it.
-        running.session.get(0x20)
-        val last = async { running.session.get(0x40) }
-        runCurrent()
+        val last = async { running.session.get(0x20) }
+        advanceTimeBy(100)
         adapter.unplug()
         assertEquals(LinkLoss.Disconnected, running.end())
         assertEquals(LinkLoss.Disconnected, reason(last.await()))
+    }
+
+    @Test fun aLateAnswerIsUsed() = runTest {
+        val adapter = adapter("0120" to "7E8037F0178\r7E9037F0178")
+        val session = run(adapter).session
+        session.search()
+        val start = currentTime
+        val slow = async { session.get(0x20) }
+        advanceTimeBy(1_000)
+        adapter.says("7E806412080000001\r>")
+        advanceTimeBy(1_000)
+        assertFalse(slow.isCompleted)
+        adapter.says("7E906412000000001\r>")
+        assertEquals(mapOf("7E8" to mapOf(0x20 to listOf(0x80, 0, 0, 1)),
+            "7E9" to mapOf(0x20 to listOf(0, 0, 0, 1))), slow.await().data())
+        // Everyone has answered, so the rest of the five seconds is not needed.
+        assertEquals(2_000, currentTime - start)
+    }
+
+    @Test fun aLateFirstAnswerFindsTheCar() = runTest {
+        val adapter = adapter("0100" to "SEARCHING...\r7E8037F0178", "ATDPN" to "A6")
+        val session = run(adapter).session
+        advanceTimeBy(3_000)
+        adapter.says("7E8064100BE3EB813\r>")
+        assertEquals(mapOf("7E8" to page0), session.search().data())
+        assertEquals(CarState.Answering(Protocol.Can11Fast), session.car.value)
+        assertEquals(1, adapter.received.count { it == "0100" })
+    }
+
+    @Test fun aRestartEndsTheWaitForMoreTime() = runTest {
+        val adapter = adapter("0120" to "7E8037F0178")
+        val session = run(adapter).session
+        session.search()
+        adapter.taken()
+        val slow = async { session.get(0x20) }
+        advanceTimeBy(1_000)
+        adapter.says("ELM327 v1.5\r>")
+        assertSame(ExchangeResult.Restarted, slow.await())
+        assertEquals(CarState.Searching, session.car.value)
+        session.get(0x40)
+        assertEquals(listOf("0120") + basicSettings, adapter.taken().take(1 + basicSettings.size))
+    }
+
+    @Test fun aCarCannotAskForMoreTimeForever() = runTest {
+        val adapter = adapter("0120" to "7E8037F0178")
+        val running = run(adapter)
+        running.session.search()
+        backgroundScope.launch { while (true) { delay(1_000); adapter.says("7E8037F0178\r>") } }
+        assertEquals(LinkLoss.Flooded, reason(running.session.get(0x20)))
+        assertEquals(LinkLoss.Flooded, running.end())
     }
 
     @Test fun aRestartFindsTheCarAgainBeforeTheNextRequest() = runTest {
@@ -262,24 +312,26 @@ class ScannerSessionTest {
         val adapter = adapter("0120" to "7E8037F0178")
         val session = run(adapter).session
         session.search()
-        session.get(0x20)
         val start = currentTime
+        val slow = async { session.get(0x20) }
         val next = async { session.ask(AdapterCommands.voltage, Lane.Live) }
         advanceTimeBy(4_000)
         adapter.says("7E8037F0178\r>")
         advanceTimeBy(4_900)
         assertEquals("0120", adapter.received.last())
+        assertIs<EcuAnswer.Waiting>(slow.await().car().answers.single())
         assertIs<ExchangeResult.Replied<*>>(next.await())
         assertEquals(9_020, currentTime - start)
     }
 
-    @Test fun aLateMismatchStopsTheNextRequest() = runTest {
+    @Test fun aLateMismatchEndsTheLink() = runTest {
         val adapter = adapter("0120" to "7E8037F0178")
         val running = run(adapter)
         running.session.search()
-        running.session.get(0x20)
+        val slow = async { running.session.get(0x20) }
+        advanceTimeBy(1_000)
         adapter.says("7E806414080000001\r>")
-        assertEquals(LinkLoss.Mismatch, reason(running.session.get(0x40)))
+        assertEquals(LinkLoss.Mismatch, reason(slow.await()))
         assertEquals(LinkLoss.Mismatch, running.end())
         assertEquals("0120", adapter.received.last())
     }

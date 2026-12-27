@@ -37,9 +37,7 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
             try {
                 wanted.collectLatest { target ->
                     if (target !== wanted.value) return@collectLatest
-                    if (releasing != null && (target == null || target === failedTarget || !release(target)))
-                        return@collectLatest
-                    if (target == null) status.value = ScannerState.Disconnected else keep(target)
+                    if (target == null) leave() else if (available(target)) keep(target)
                 }
             } finally {
                 if (releasing == null) status.value = ScannerState.Disconnected
@@ -50,6 +48,25 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
     fun connect(transports: TransportFactory, hint: Protocol? = null) { wanted.value = Target(transports, hint) }
     fun disconnect() { wanted.value = null }
 
+    // A slow release has been reported by now, but the link still counts as in use until it ends.
+    private suspend fun leave() {
+        if (releasing != null && status.value !is ScannerState.Failed) {
+            status.value = ScannerState.Closing
+            release(null)
+        }
+        releasing?.awaitClosed()
+        freed()
+        status.value = ScannerState.Disconnected
+    }
+
+    private suspend fun available(target: Target): Boolean {
+        if (releasing == null) return true
+        // This target has already waited for the old link.
+        if (target === failedTarget) return false
+        status.value = ScannerState.Connecting
+        return release(target)
+    }
+
     private suspend fun keep(target: Target) {
         val recovery = Recovery(target.hint)
         status.value = ScannerState.Connecting
@@ -57,7 +74,6 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
             note(if (recovery.reset) "Connecting with reset" else "Connecting")
             val reason = connectOnce(target, recovery)
             if (releasing != null) return
-            note("Connection ended: $reason")
             if (status.value is ScannerState.Failed) return
             delay(if (reason == LinkLoss.Asleep) Timing.ASLEEP else Timing.RECONNECT)
         }
@@ -65,6 +81,7 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
 
     private suspend fun connectOnce(target: Target, recovery: Recovery): LinkLoss {
         fun ended(reason: LinkLoss): LinkLoss {
+            note("Connection ended: $reason")
             status.value = recovery.after(reason)
             return reason
         }
@@ -106,7 +123,7 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
     }
 
     // A timeout leaves ownership with the old transport. Retry checks release before creating another.
-    private suspend fun release(target: Target): Boolean = coroutineScope {
+    private suspend fun release(target: Target?): Boolean = coroutineScope {
         val old = checkNotNull(releasing)
         val switching = launch(start = CoroutineStart.UNDISPATCHED) {
             wanted.first { it !== target }
@@ -118,14 +135,18 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
             switching.cancelAndJoin()
         }
         if (done) {
-            releasing = null
-            failedTarget = null
+            freed()
         } else {
             failedTarget = wanted.value
             status.value = ScannerState.Failed(LinkLoss.ReleaseTimeout)
             note("Transport release timed out")
         }
         done
+    }
+
+    private fun freed() {
+        releasing = null
+        failedTarget = null
     }
 
     private fun note(text: String) = log(WireEvent(began.elapsedNow(), WireEvent.Kind.Note, text))

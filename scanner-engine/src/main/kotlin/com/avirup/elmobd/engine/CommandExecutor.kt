@@ -108,24 +108,20 @@ internal class CommandExecutor(private val transport: Transport, private val sco
         transport.close()
     }
 
-    suspend fun <T> execute(command: Command<T>): ExchangeResult<T> = run(command, null)
+    // "waiting" says whether a reply only asks for more time. Later replies then belong to this exchange,
+    // and nothing else is sent until they arrive or the time is up.
+    suspend fun <T> execute(command: Command<T>, waiting: (ElmReply) -> Boolean = { false }): ExchangeResult<T> =
+        run(command, null, waiting)
 
     // Sends one space if no reply came within "after". An ELM327 abandons its current request on
     // any character. A space is harmless if the adapter reads it as part of the next command,
     // unlike a carriage return, which repeats the last one.
-    suspend fun <T> executeInterrupted(command: Command<T>, after: Duration): ExchangeResult<T> = run(command, after)
-
-    // Installed by the session before it releases a pending ECU reply to the caller.
-    private class Pending(var until: Duration, val waiting: (ElmReply) -> Boolean)
-    private var pending: Pending? = null
-
-    internal fun expectLateReply(received: Duration, waiting: (ElmReply) -> Boolean) {
-        pending = Pending(received + Timing.MORE_TIME, waiting)
-    }
+    suspend fun <T> executeInterrupted(command: Command<T>, after: Duration): ExchangeResult<T> =
+        run(command, after) { false }
 
     // Cached setup decisions need the same restart and loss checks as a wire command.
     internal suspend fun checkPending(): ExchangeResult.Failure? {
-        if (!loss.isCompleted && pending == null && frames.isEmpty) return null
+        if (!loss.isCompleted && frames.isEmpty) return null
         return withTurn<Nothing> { null } as? ExchangeResult.Failure
     }
 
@@ -134,19 +130,13 @@ internal class CommandExecutor(private val transport: Transport, private val sco
         strays = 0
         var restarted = false
         try {
-            val late = pending
-            pending = null
             while (true) {
                 val waiting = frames.tryReceive()
                 if (overflow) throw LinkFailure(LinkLoss.Flooded, OVERFLOW)
                 if (waiting.isClosed) throw (waiting.exceptionOrNull() ?: IOException("Connection lost"))
-                val frame = waiting.getOrNull()
-                    ?: (if (late != null && !restarted) await(late.until) else null)
-                    ?: break
+                val frame = waiting.getOrNull() ?: break
                 stray(frame)
-                val reply = ElmDecoder.decode("", frame.parsed)
-                if (reply.restarted) restarted = true
-                if (!restarted && late != null && late.waiting(reply)) late.until = frame.at + Timing.MORE_TIME
+                if (ElmDecoder.decode("", frame.parsed).restarted) restarted = true
             }
             if (loss.isCompleted) return@withLock ExchangeResult.LinkLost(loss.await(), "Connection ended")
             if (restarted) return@withLock ExchangeResult.Restarted
@@ -161,7 +151,8 @@ internal class CommandExecutor(private val transport: Transport, private val sco
         }
     }
 
-    private suspend fun <T> run(command: Command<T>, interruptAfter: Duration?): ExchangeResult<T> =
+    private suspend fun <T> run(command: Command<T>, interruptAfter: Duration?,
+                                waiting: (ElmReply) -> Boolean): ExchangeResult<T> =
         checkNotNull(withTurn {
             val sent = start.elapsedNow()
             if (!send(command.wire + "\r", WireEvent.Kind.Sent, command.wire, command.timeout))
@@ -175,8 +166,22 @@ internal class CommandExecutor(private val transport: Transport, private val sco
             }
             if (frame == null) return@withTurn timedOut(command, start.elapsedNow() - sent)
             log(WireEvent(frame.at, WireEvent.Kind.Received, frame.text))
-            val reply = ElmDecoder.decode(command.wire, frame.parsed)
-            ExchangeResult.Replied(Exchange(command, frame.text, reply, sent, frame.at, interrupted))
+            var reply = ElmDecoder.decode(command.wire, frame.parsed)
+            var raw = frame.text
+            var received = frame.at
+            var until = received + Timing.MORE_TIME
+            while (waiting(reply)) {
+                val more = await(until) ?: break
+                countStray()
+                log(WireEvent(more.at, WireEvent.Kind.Received, more.text))
+                val late = ElmDecoder.decode("", more.parsed)
+                if (late.restarted) return@withTurn ExchangeResult.Restarted
+                if (waiting(reply.copy(lines = late.lines))) until = more.at + Timing.MORE_TIME
+                reply = reply.copy(lines = reply.lines + late.lines)
+                raw += "\r" + more.text
+                received = more.at
+            }
+            ExchangeResult.Replied(Exchange(command, raw, reply, sent, received, interrupted))
         })
 
     private fun timedOut(command: Command<*>, after: Duration): ExchangeResult.TimedOut {
@@ -203,8 +208,12 @@ internal class CommandExecutor(private val transport: Transport, private val sco
         }
     }
 
+    private fun countStray() {
+        if (++strays > STRAY_LIMIT) throw LinkFailure(LinkLoss.Flooded, "Too many extra prompts")
+    }
+
     private fun stray(frame: Frame) {
-        if (++strays > STRAY_LIMIT) throw LinkFailure(LinkLoss.Flooded, "Too many unsolicited prompts")
+        countStray()
         log(WireEvent(frame.at, WireEvent.Kind.Stray, frame.text))
     }
 
