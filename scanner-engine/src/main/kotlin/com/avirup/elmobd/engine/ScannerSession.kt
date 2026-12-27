@@ -23,6 +23,9 @@ sealed interface CarState {
     // It answers on a protocol that the app cannot read. Null when the adapter does not say which.
     data class Unreadable(val code: Char?) : CarState
     data class Answering(val protocol: Protocol) : CarState
+    // It answered before and then stopped, usually because the ignition was switched off. Readings are still
+    // tried on this protocol, so the car comes back by itself.
+    data class Quiet(val protocol: Protocol) : CarState
 }
 
 // Runs one open connection. The link must have been started. The hint is the protocol to try first.
@@ -36,7 +39,13 @@ class ScannerSession internal constructor(
     private val queue = RequestQueue()
     private val startup = CompletableDeferred<ExchangeResult<ElmReply>>()
     private val state = MutableStateFlow<CarState>(CarState.Searching)
-    private val protocol get() = (state.value as? CarState.Answering)?.protocol
+    private val protocol get() = when (val now = state.value) {
+        is CarState.Answering -> now.protocol
+        is CarState.Quiet -> now.protocol
+        else -> null
+    }
+    // Car requests in a row without any ECU.
+    private var unheard = 0
     private var found: ExchangeResult.Replied<ElmReply>? = null
 
     // Screens read both of these from ScannerState.Connected.
@@ -91,7 +100,10 @@ class ScannerSession internal constructor(
         if (command.widths.isEmpty()) return adapter.execute(command).also {
             if (it.restarted) resetSearch()
         }
-        if (command === ObdCommands.firstSupportPage) return found ?: search()
+        if (command === ObdCommands.firstSupportPage) {
+            if (state.value is CarState.Quiet) return askCar(ObdCommands.firstSupportPage)
+            return found ?: search()
+        }
         if (protocol == null) {
             if (state.value != CarState.Searching) return ExchangeResult.NoCar
             val result = search()
@@ -102,7 +114,15 @@ class ScannerSession internal constructor(
                 return ExchangeResult.Replied(first.with(first.car, ObdCommands.supportPage(0)))
             }
         }
-        return askCar(command)
+        return askCar(command).also { noticeSilence() }
+    }
+
+    // A single reading can be missing on a car that answers, so page 0 decides.
+    private suspend fun noticeSilence() {
+        if (unheard < UNHEARD || state.value !is CarState.Answering) return
+        askCar(ObdCommands.supportPage(0))
+        val known = protocol ?: return
+        if (unheard > 0 && !link.lost.isCompleted) update(CarState.Quiet(known))
     }
 
     private fun resetSearch() {
@@ -154,12 +174,11 @@ class ScannerSession internal constructor(
         }
         var bus = before
         if ((before == null || reply.searched) && reply.mayBeFromCar) {
-            val id = identify(before)
-            if (id !is ExchangeResult.Replied) return id as ExchangeResult.Failure
-            bus = id.exchange.value?.let { Protocol.of(it) }
+            bus = identify(before) { return it }
         }
         if (bus == null) return result
         val decoded = replies.finish(bus)
+        if (decoded.answers.isEmpty()) unheard++ else unheard = 0
         if (decoded.answers.any { it.confirmsCar }) {
             lastProtocol = bus
             update(CarState.Answering(bus))
@@ -170,18 +189,18 @@ class ScannerSession internal constructor(
     }
 
     // Asks which protocol the adapter found. Nothing is guessed when it does not say.
-    private suspend fun identify(before: Protocol?): ExchangeResult<Char?> {
+    private suspend inline fun identify(before: Protocol?, failed: (ExchangeResult.Failure) -> Nothing): Protocol? {
         val id = adapter.execute(AdapterCommands.protocol)
         if (id.restarted) {
             resetSearch()
-            return ExchangeResult.Restarted
+            failed(ExchangeResult.Restarted)
         }
-        if (id is ExchangeResult.Replied) {
-            val now = id.exchange.value?.let { Protocol.of(it) }
-            if (now != before) found = null
-            if (now == null) update(CarState.Unreadable(id.exchange.value))
-        }
-        return id
+        if (id !is ExchangeResult.Replied) failed(id as ExchangeResult.Failure)
+        val code = id.exchange.value
+        val now = code?.let { Protocol.of(it) }
+        if (now != before) found = null
+        if (now == null) update(CarState.Unreadable(code))
+        return now
     }
 
     private val ElmReply.mayBeFromCar
@@ -189,6 +208,7 @@ class ScannerSession internal constructor(
     private val ExchangeResult<*>.error get() = (this as? ExchangeResult.Replied)?.exchange?.reply?.error
 
     private companion object {
+        const val UNHEARD = 3
         // The adapter gave up the protocol, so the car must be searched again.
         val gone = setOf(AdapterError.UnableToConnect, AdapterError.BusInit)
     }

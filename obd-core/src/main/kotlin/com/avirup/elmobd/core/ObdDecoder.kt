@@ -32,9 +32,6 @@ object ObdDecoder {
     private const val MORE_TIME = 0x78
     private const val PART_DATA = 4
 
-    // Cheap filter only. The full bus decoder checks framing and the service before waiting.
-    fun couldBePending(lines: List<String>) = lines.any { it.replace(" ", "").contains("7F0178", ignoreCase = true) }
-
     fun readings(reply: BusReply, widths: Map<Int, Int>): List<EcuAnswer<Map<Int, List<Int>>>> {
         require(widths.isNotEmpty())
         for ((pid, width) in widths) {

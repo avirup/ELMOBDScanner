@@ -166,7 +166,7 @@ internal class CommandExecutor(private val transport: Transport, private val sco
                 if (send(" ", WireEvent.Kind.Interrupt, "space", interruptLimit)) frame = await(asked + interruptLimit)
             }
             if (frame == null) return@withTurn timedOut(command, start.elapsedNow() - sent)
-            log.record(WireEvent(frame.at, WireEvent.Kind.Received, frame.text))
+            log(WireEvent(frame.at, WireEvent.Kind.Received, frame.text))
             var reply = ElmDecoder.decode(command.wire, frame.parsed)
             var raw = frame.text
             var received = frame.at
@@ -175,7 +175,7 @@ internal class CommandExecutor(private val transport: Transport, private val sco
                 val until = waiting?.invoke(part, received) ?: break
                 val more = await(until) ?: break
                 countStray()
-                log.record(WireEvent(more.at, WireEvent.Kind.Received, more.text))
+                log(WireEvent(more.at, WireEvent.Kind.Received, more.text))
                 part = ElmDecoder.decode("", more.parsed)
                 if (part.restarted) return@withTurn ExchangeResult.Restarted
                 reply = reply.copy(lines = reply.lines + part.lines, error = part.error ?: reply.error,
@@ -205,8 +205,8 @@ internal class CommandExecutor(private val transport: Transport, private val sco
             return written
         } finally {
             // A failed or cancelled write may have sent some bytes.
-            if (written) log.record(WireEvent(began, kind, label))
-            else log.record(WireEvent(began, WireEvent.Kind.Note, "Write unconfirmed: $label"))
+            if (written) log(WireEvent(began, kind, label))
+            else log(WireEvent(began, WireEvent.Kind.Note, "Write unconfirmed: $label"))
         }
     }
 
@@ -216,7 +216,7 @@ internal class CommandExecutor(private val transport: Transport, private val sco
 
     private fun stray(frame: Frame) {
         countStray()
-        log.record(WireEvent(frame.at, WireEvent.Kind.Stray, frame.text))
+        log(WireEvent(frame.at, WireEvent.Kind.Stray, frame.text))
     }
 
     // A blank reply is a leftover prompt and never answers a request. Nor does a lone sleep warning.

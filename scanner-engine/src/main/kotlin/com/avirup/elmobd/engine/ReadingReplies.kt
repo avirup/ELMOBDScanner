@@ -20,10 +20,8 @@ internal class ReadingReplies(private var known: Protocol?, private val widths: 
         val bus = known
         if (bus != null) return responses(bus).apply { checkMatch() }.deadline
 
-        // Until ATDPN, only a framed pending response can hold the next write.
-        // Matching bytes inside a measurement are insufficient.
-        if (prompts.size == 1 && !ObdDecoder.couldBePending(reply.lines)) return null
-        return layouts.mapNotNull { responses(it).deadline }.maxOrNull()
+        // Until ATDPN, a pending response that is valid on any protocol holds the next write.
+        return Protocol.entries.mapNotNull { responses(it).deadline }.maxOrNull()
     }
 
     fun finish(bus: Protocol): CarReply {
@@ -33,11 +31,10 @@ internal class ReadingReplies(private var known: Protocol?, private val widths: 
     }
 
     private fun responses(bus: Protocol): Responses {
-        val decoder = bus.layout
-        val result = candidates.getOrPut(decoder) { Responses() }
+        val result = candidates.getOrPut(bus) { Responses() }
         while (result.processed < prompts.size) {
             val prompt = prompts[result.processed++]
-            result.add(ObdDecoder.readings(decoder.decode(prompt.lines), widths), prompt.at)
+            result.add(ObdDecoder.readings(bus.decode(prompt.lines), widths), prompt.at)
         }
         return result
     }
@@ -68,9 +65,5 @@ internal class ReadingReplies(private var known: Protocol?, private val widths: 
             if (answers.values.any { it is EcuAnswer.Mismatch })
                 throw LinkFailure(LinkLoss.Mismatch, "The reply does not match the request")
         }
-    }
-
-    private companion object {
-        val layouts = Protocol.entries.map { it.layout }.distinct()
     }
 }

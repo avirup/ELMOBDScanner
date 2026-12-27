@@ -176,6 +176,40 @@ class ScannerSessionTest {
         assertEquals(LinkLoss.Flooded, running.end())
     }
 
+    @Test fun aCarThatStopsAnsweringIsNoticedAndComesBack() = runTest {
+        for (silence in listOf("NO DATA", "CAN ERROR")) {
+            val adapter = adapter("0120" to "7E806412080000001")
+            val session = run(adapter).session
+            session.search()
+            val answers = adapter.replies.toMap()
+            for (page in listOf("0100", "0120")) adapter.replies[page] = SimulatedAdapter.Answer(silence)
+            repeat(2) { session.get(0x20) }
+            assertEquals(CarState.Answering(Protocol.Can11Fast), session.car.value)
+            session.get(0x20)
+            assertEquals(CarState.Quiet(Protocol.Can11Fast), session.car.value, silence)
+            // Asking for the car really asks it, instead of returning the first reply again.
+            adapter.taken()
+            assertEquals(emptyList(), session.search().car().answers)
+            assertEquals(listOf("0100"), adapter.taken())
+            session.get(0x20)
+            assertEquals(listOf("0120"), adapter.taken())
+            adapter.replies.clear()
+            adapter.replies += answers
+            assertEquals(1, session.get(0x20).car().answers.size)
+            assertEquals(CarState.Answering(Protocol.Can11Fast), session.car.value)
+        }
+    }
+
+    @Test fun aMissingReadingDoesNotMakeTheCarSilent() = runTest {
+        val adapter = adapter()
+        val session = run(adapter).session
+        session.search()
+        adapter.taken()
+        repeat(6) { session.get(0x40) }
+        assertEquals(CarState.Answering(Protocol.Can11Fast), session.car.value)
+        assertEquals(2, adapter.taken().count { it == "0100" })
+    }
+
     @Test fun aRestartFindsTheCarAgainBeforeTheNextRequest() = runTest {
         val adapter = adapter("0120" to "7E806412080000001")
         val session = run(adapter).session

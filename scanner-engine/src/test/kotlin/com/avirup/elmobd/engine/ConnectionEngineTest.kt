@@ -56,6 +56,17 @@ class ConnectionEngineTest {
         withTimeout(5.seconds) { engine.state.first { it == ScannerState.Disconnected } }
     }
 
+    @Test fun aFullLogSaysHowMuchIsMissing() = runTest {
+        val seen = mutableListOf<String>()
+        val log = EventLog(backgroundScope, StandardTestDispatcher(testScheduler)) { seen += it.text }
+        repeat(EventLog.LIMIT + 5) { log.add(WireEvent(1.seconds, WireEvent.Kind.Note, "$it")) }
+        runCurrent()
+        assertEquals(EventLog.LIMIT, seen.size)
+        log.add(WireEvent(2.seconds, WireEvent.Kind.Note, "next"))
+        runCurrent()
+        assertEquals(listOf("5 events lost", "next"), seen.takeLast(2))
+    }
+
     @Test fun connectsAndDisconnects() = bench {
         engine.connect(transports)
         connected()

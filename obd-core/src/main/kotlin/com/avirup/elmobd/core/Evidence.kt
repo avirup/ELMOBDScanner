@@ -10,9 +10,8 @@ sealed class Fact(address: String?) {
     init { require(address == null || address.isNotBlank()) }
 
     // A vehicle-wide discovery such as protocol has no ECU address.
-    data class Discovery(override val vehicle: VehicleScope, override val ecu: String?, val id: String,
-                         val request: RequestItem? = null) : Fact(ecu) {
-        init { require(id.isNotBlank() && (request == null || ecu != null)) }
+    data class Discovery(override val vehicle: VehicleScope, override val ecu: String?, val id: String) : Fact(ecu) {
+        init { require(id.isNotBlank()) }
     }
 
     data class Support(override val vehicle: VehicleScope, override val ecu: String, val pid: Int) : Fact(ecu) {
@@ -81,11 +80,14 @@ sealed interface Evidence<out T> {
             return Known(value, origin)
         }
 
-        fun <T> of(answer: EcuAnswer<T>?, origin: Origin): Evidence<T> {
+        // "asked" is the single item requested for a discovery. Support already names its own. The request is not
+        // part of the fact, so a vehicle file can state the same fact.
+        fun <T> of(answer: EcuAnswer<T>?, origin: Origin, asked: RequestItem? = null): Evidence<T> {
+            require(asked == null || origin.fact is Fact.Discovery)
             require(origin.source == Source.Connection)
             require(answer == null || answer.ecu == origin.fact.ecu)
             val request = when (val fact = origin.fact) {
-                is Fact.Discovery -> fact.request
+                is Fact.Discovery -> asked
                 is Fact.Support -> RequestItem(ObdDecoder.READINGS, fact.pid)
                 is Fact.Live -> null
             }

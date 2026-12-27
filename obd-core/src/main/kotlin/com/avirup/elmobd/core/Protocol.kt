@@ -14,14 +14,6 @@ enum class Protocol(val code: Char, val framing: Framing) {
     Can11Fast('6', Framing.Can11), Can29Fast('7', Framing.Can29),
     Can11Slow('8', Framing.Can11), Can29Slow('9', Framing.Can29);
 
-    // Speed and start-up do not change a reply. J1850 PWM and VPW have different headers.
-    val layout: Protocol get() = when (this) {
-        Can11Slow -> Can11Fast
-        Can29Slow -> Can29Fast
-        KwpFastStart -> KwpSlowStart
-        else -> this
-    }
-
     val isCan get() = framing.canDigits != 0
     internal val maxMessageBytes get() = framing.maxMessageBytes
 

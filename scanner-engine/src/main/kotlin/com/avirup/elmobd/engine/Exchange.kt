@@ -73,15 +73,6 @@ class WireEvent(val at: Duration, val kind: Kind, val text: String) {
     enum class Kind { Sent, Received, Interrupt, Stray, Note }
 }
 
-// A diagnostic callback cannot abandon a sent command or stop later logging.
-internal fun ((WireEvent) -> Unit).record(event: WireEvent) {
-    try {
-        invoke(event)
-    } catch (_: Exception) {
-        // Best effort.
-    }
-}
-
 internal fun <T> ExchangeResult<*>.forCommand(command: Command<T>): ExchangeResult<T> {
     // Exchange derives its value from this exact command. All other outcomes carry no value.
     if (this is ExchangeResult.Replied) check(exchange.command === command)
