@@ -30,6 +30,11 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
 
     val received = mutableListOf<String>()
     var connections = 0
+    // Transports that were created and not closed yet.
+    var occupied = 0
+        private set
+    // Never finishes connecting.
+    var unreachable = false
     var echo = true
     private var hint: Char? = null
     private var searched = false
@@ -44,8 +49,11 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
         private val line = StringBuilder()
         private var working: Job? = null
 
+        private var closed = false
+        init { occupied++ }
+
         override suspend fun open() {
-            delay(300.milliseconds)
+            delay(if (unreachable) 1000.seconds else 300.milliseconds)
             if (refusesConnections > 0) { refusesConnections--; throw IOException("Refused") }
             connections++
             if (losesSettings) echo = true
@@ -76,7 +84,10 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
 
         private fun send(text: String) { incoming.trySend(text.toByteArray(Charsets.ISO_8859_1)) }
         override suspend fun read() = incoming.receiveCatching().getOrNull()
-        override fun close() { incoming.close(); working?.cancel() }
+        override fun close() {
+            if (!closed) { closed = true; occupied-- }
+            incoming.close(); working?.cancel()
+        }
     }
 
     private fun standard(command: String): Answer = when {

@@ -1,5 +1,6 @@
 package com.avirup.elmobd.engine
 
+import com.avirup.elmobd.core.AdapterError
 import com.avirup.elmobd.core.Command
 import com.avirup.elmobd.core.EcuAnswer
 import com.avirup.elmobd.core.ElmDecoder
@@ -65,8 +66,13 @@ internal val ExchangeResult<*>.failure: ExchangeResult<Nothing>? get() = when (t
 internal val ExchangeResult<*>.restarted
     get() = this is ExchangeResult.Restarted || (this is ExchangeResult.Replied && exchange.reply.restarted)
 
+internal val ExchangeResult<*>.stopped
+    get() = this is ExchangeResult.Replied && exchange.reply.error == AdapterError.Stopped
+
 enum class LinkLoss {
     ClosedByApp,
+    // It could not be opened. The adapter is off, out of range or used by another app.
+    Unreachable,
     // Bluetooth failed, or the adapter lost power or went out of range.
     Disconnected,
     NoPrompt,

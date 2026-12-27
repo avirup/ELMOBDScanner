@@ -1,0 +1,235 @@
+package com.avirup.elmobd.engine
+
+import com.avirup.elmobd.core.*
+import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.*
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConnectionEngineTest {
+    private val answering = ScannerState.Connected(Firmware("ELM327 v1.5", "1.5"), CarState.Answering(Protocol.Can11Fast))
+
+    private inner class Bench(val test: TestScope) {
+        val adapter = SimulatedAdapter(test.backgroundScope)
+        // When each transport was created.
+        val tries = mutableListOf<Long>()
+        val transports = TransportFactory { tries += test.testScheduler.currentTime; adapter.transport() }
+        val job = Job(test.backgroundScope.coroutineContext[Job])
+        val engine = ConnectionEngine(CoroutineScope(test.backgroundScope.coroutineContext + job), test.testTimeSource)
+        val seen = mutableListOf<ScannerState>()
+        init {
+            test.backgroundScope.launch { engine.state.collect { seen += it } }
+            test.runCurrent()
+        }
+
+        // Limited, so a missing state fails at once instead of hanging.
+        suspend fun reaches(what: (ScannerState) -> Boolean) = withTimeout(300.seconds) { engine.state.first(what) }
+        suspend fun connected() = reaches { it == answering }
+        suspend fun failed() = assertIs<ScannerState.Failed>(reaches { it is ScannerState.Failed }).reason
+        // Loses the link and waits until it is back or given up.
+        suspend fun lose() {
+            adapter.unplug()
+            reaches { it is ScannerState.Reconnecting || it is ScannerState.Failed }
+        }
+        suspend fun until(done: () -> Boolean) = withTimeout(60.seconds) { while (!done()) delay(10) }
+        fun count(command: String) = adapter.received.count { it == command }
+    }
+    private fun bench(body: suspend Bench.() -> Unit) = runTest { Bench(this).body() }
+
+    @Test fun connectsAndDisconnects() = bench {
+        engine.connect(transports)
+        connected()
+        assertEquals(listOf(ScannerState.Disconnected, ScannerState.Connecting,
+            ScannerState.Connected(answering.firmware, CarState.Searching), answering), seen)
+        val session = assertNotNull(engine.session.value)
+        engine.disconnect()
+        reaches { it == ScannerState.Disconnected }
+        assertNull(engine.session.value)
+        assertEquals(0, adapter.occupied)
+        assertEquals(LinkLoss.ClosedByApp, assertIs<ExchangeResult.LinkLost>(session.findCar()).reason)
+        test.advanceTimeBy(300.seconds)
+        assertEquals(1, tries.size)
+    }
+
+    @Test fun theSessionIsHiddenUntilTheAdapterIsReady() = bench {
+        engine.connect(transports)
+        test.advanceTimeBy(350)
+        assertTrue(adapter.received.isNotEmpty())
+        assertNull(engine.session.value)
+        assertEquals(ScannerState.Connecting, engine.state.value)
+        withTimeout(1.seconds) { engine.session.first { it != null } }
+        assertTrue("ATSP0" in adapter.received)
+    }
+
+    @Test fun aRefusedConnectionIsTriedTwice() = bench {
+        adapter.refusesConnections = 5
+        engine.connect(transports)
+        assertEquals(LinkLoss.Unreachable, failed())
+        assertEquals(listOf(0L, 1_300), tries)
+        // Connecting again is the retry, also for the same adapter.
+        adapter.refusesConnections = 1
+        engine.connect(transports)
+        connected()
+        assertEquals(4, tries.size)
+        assertEquals(1, adapter.occupied)
+    }
+
+    @Test fun connectingHasATimeLimit() = bench {
+        adapter.unreachable = true
+        engine.connect(transports)
+        assertEquals(LinkLoss.Unreachable, failed())
+        assertEquals(31_000, test.currentTime)
+        assertEquals(0, adapter.occupied)
+    }
+
+    @Test fun aFirstConnectionEndsWithOneReset() = bench {
+        adapter.silent += "ATI"
+        engine.connect(transports)
+        assertEquals(LinkLoss.NoPrompt, failed())
+        assertEquals(listOf("ATE0", "ATI", "ATE0", "ATI", "ATZ", "ATE0", "ATI"), adapter.received)
+        assertEquals(0, adapter.occupied)
+        assertFalse(seen.any { it is ScannerState.Reconnecting })
+    }
+
+    @Test fun aResetCanRescueAnAdapterThatRefusesHeaders() = bench {
+        adapter.replies["ATH1"] = SimulatedAdapter.Answer("?")
+        engine.connect(transports)
+        until { "ATZ" in adapter.received }
+        adapter.replies.clear()
+        connected()
+        assertEquals(3, tries.size)
+    }
+
+    @Test fun aBusyAdapterIsStillReset() = bench {
+        adapter.silent += "ATI"
+        // The last connection left the adapter working, so the first reset only stops that.
+        engine.connect(transports)
+        until { tries.size == 3 }
+        adapter.silent.clear()
+        adapter.replies["ATZ"] = SimulatedAdapter.Answer("STOPPED")
+        until { count("ATZ") == 1 }
+        delay(100)
+        // The second prompt of the interrupted command.
+        adapter.says("?\r\r>")
+        adapter.replies.clear()
+        connected()
+        // Nothing was cut off or repeated, so every reply was paired with its own command.
+        assertEquals(listOf("ATZ", "ATZ", "ATE0", "ATI", "ATL0", "ATS0", "ATH1", "ATM0", "ATSP0", "0100", "ATDPN"),
+            adapter.received.drop(4))
+    }
+
+    @Test fun aLostLinkIsReplacedAtMostThreeTimes() = bench {
+        engine.connect(transports)
+        connected()
+        repeat(3) { lose(); connected() }
+        assertTrue(test.currentTime < 60_000)
+        lose()
+        assertEquals(ScannerState.Failed(LinkLoss.Disconnected), engine.state.value)
+        assertEquals(4, tries.size)
+        assertEquals(0, adapter.occupied)
+        assertNull(engine.session.value)
+        assertEquals(0, count("ATZ"))
+    }
+
+    @Test fun anAdapterThatIsGoneIsGivenUp() = bench {
+        engine.connect(transports)
+        connected()
+        // Each try takes so long that no more than three would ever fit into one minute.
+        adapter.unreachable = true
+        lose()
+        assertEquals(LinkLoss.Unreachable, failed())
+        assertEquals(4, tries.size)
+    }
+
+    @Test fun aConnectionThatHeldStartsWithACleanSlate() = bench {
+        engine.connect(transports)
+        connected()
+        repeat(5) {
+            delay(61_000)
+            lose()
+            assertEquals(ScannerState.Reconnecting(LinkLoss.Disconnected), engine.state.value)
+            connected()
+        }
+        assertEquals(6, tries.size)
+    }
+
+    @Test fun troubleWithTheFirstConnectionDoesNotCountLater() = bench {
+        adapter.refusesConnections = 1
+        engine.connect(transports)
+        connected()
+        repeat(3) { lose(); connected() }
+        assertEquals(5, tries.size)
+    }
+
+    @Test fun aSleepingAdapterIsGivenTimeToFallAsleep() = bench {
+        engine.connect(transports)
+        connected()
+        val asleep = test.currentTime
+        adapter.says("LP ALERT\r")
+        reaches { it == ScannerState.Reconnecting(LinkLoss.Asleep) }
+        connected()
+        assertEquals(asleep + 3_000, tries.last())
+    }
+
+    @Test fun aFaultIsRememberedForTheNextConnection() = bench {
+        engine.connect(transports)
+        connected()
+        adapter.received.clear()
+        adapter.says("ERR94\r\r>")
+        lose()
+        connected()
+        assertTrue(adapter.received.indexOf("ATFE") in 0 until adapter.received.indexOf("0100"))
+    }
+
+    @Test fun theFailedRequestIsNotRepeated() = bench {
+        engine.connect(transports)
+        connected()
+        adapter.silent += "0120"
+        val result = assertNotNull(engine.session.value).ask(ObdCommands.supportPage(0x20), Lane.Live)
+        assertIs<ExchangeResult.TimedOut>(result)
+        connected()
+        assertEquals(1, count("0120"))
+    }
+
+    @Test fun anotherAdapterReplacesTheFirst() = bench {
+        engine.connect(transports)
+        connected()
+        val other = SimulatedAdapter(test.backgroundScope).apply { banner = "ELM327 v2.1" }
+        var occupiedThen = -1
+        engine.connect({ occupiedThen = adapter.occupied; other.transport() }, Protocol.Can11Fast)
+        reaches { it is ScannerState.Connected && it.firmware?.elmVersion == "2.1" && it.car is CarState.Answering }
+        assertEquals(0, occupiedThen)
+        assertTrue("ATTPA6" in other.received)
+        assertEquals(1, tries.size)
+    }
+
+    @Test fun disconnectingWorksAtAnyMoment() = runTest {
+        // While opening, during setup, during the search, while connected, and between two tries.
+        for (moment in listOf(100, 400, 1_000, 5_000, null)) {
+            val bench = Bench(this)
+            bench.engine.connect(bench.transports)
+            advanceTimeBy((moment ?: 5_000).milliseconds)
+            if (moment == null) { bench.adapter.unplug(); advanceTimeBy(500) }
+            bench.engine.disconnect()
+            runCurrent()
+            assertEquals(ScannerState.Disconnected, bench.engine.state.value, "$moment")
+            assertEquals(0, bench.adapter.occupied, "$moment")
+            val sent = bench.adapter.received.size
+            advanceTimeBy(100.seconds)
+            assertEquals(1, bench.tries.size, "$moment")
+            assertEquals(sent, bench.adapter.received.size, "$moment")
+        }
+    }
+
+    @Test fun endingTheAppFreesTheAdapter() = bench {
+        engine.connect(transports)
+        connected()
+        job.cancel()
+        test.runCurrent()
+        assertEquals(0, adapter.occupied)
+        assertNull(engine.session.value)
+    }
+}

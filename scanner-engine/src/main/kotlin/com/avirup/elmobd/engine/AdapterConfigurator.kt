@@ -41,6 +41,8 @@ class AdapterConfigurator(private val link: CommandExecutor, canBlocked: Boolean
         validate(command)
         return link.execute(command).also {
             if (it.restarted || command === AdapterCommands.reset) invalidate()
+            // A busy adapter answers the rest of the reset too. That prompt must not answer the next command.
+            if (command === AdapterCommands.reset && it.stopped) delay(Timing.SETTLE)
         }
     }
 

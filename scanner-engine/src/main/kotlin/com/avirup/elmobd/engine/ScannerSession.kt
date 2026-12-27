@@ -26,11 +26,13 @@ sealed interface CarState {
 }
 
 // Runs one open connection. The link must have been started. The hint is the protocol to try first.
-class ScannerSession(private val link: CommandExecutor,
-                     private val hint: Protocol? = null, canBlocked: Boolean = false) {
+// "reset" restarts the adapter before anything else.
+class ScannerSession(private val link: CommandExecutor, private val hint: Protocol? = null,
+                     canBlocked: Boolean = false, private val reset: Boolean = false) {
     private val adapter = AdapterConfigurator(link, canBlocked)
     private val queue = RequestQueue(firstRead = ObdCommands.firstSupportPage)
     private val state = MutableStateFlow<CarState>(CarState.Searching)
+    private val prepared = MutableStateFlow(false)
 
     // Only the queue's worker uses these.
     private var protocol: Protocol? = null
@@ -38,6 +40,8 @@ class ScannerSession(private val link: CommandExecutor,
     private var exhausted = false
 
     val car: StateFlow<CarState> = state.asStateFlow()
+    // True once the adapter has accepted its settings. A later restart does not change it.
+    val ready: StateFlow<Boolean> = prepared.asStateFlow()
     val firmware get() = adapter.firmware
     val canBlocked get() = adapter.canBlocked
 
@@ -52,7 +56,11 @@ class ScannerSession(private val link: CommandExecutor,
 
     // Looks for the car, then serves requests until the link is lost.
     suspend fun run(): LinkLoss = coroutineScope {
-        launch(start = CoroutineStart.UNDISPATCHED) { findCar() }
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            // A busy adapter only stops its work at the first try.
+            if (reset && ask(AdapterCommands.reset, Lane.Discovery).stopped) ask(AdapterCommands.reset, Lane.Discovery)
+            findCar()
+        }
         queue.serve(link.lost, ::handle)
     }
 
@@ -63,7 +71,8 @@ class ScannerSession(private val link: CommandExecutor,
     }
 
     private suspend fun dispatch(command: Command<*>): ExchangeResult<*> {
-        prepare()?.let { return it }
+        // A reset must also reach an adapter that cannot be prepared.
+        if (command !== AdapterCommands.reset) prepare()?.let { return it }
         if (command.widths.isEmpty()) return adapter.execute(command).also {
             if (it.restarted || command === AdapterCommands.reset) resetSearch()
         }
@@ -93,6 +102,7 @@ class ScannerSession(private val link: CommandExecutor,
                 if (!exhausted) resetSearch()
                 exhausted = false
             }
+            prepared.value = true
             null
         }
         Setup.HeadersRefused -> close(LinkLoss.NoHeaders, "The adapter does not show headers")
