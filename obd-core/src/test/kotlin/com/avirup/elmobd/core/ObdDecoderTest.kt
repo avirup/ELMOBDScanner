@@ -21,7 +21,7 @@ class ObdDecoderTest {
         ObdDecoder.readings(protocol.decode(lines.toList()), widths)
             .text { found -> found.entries.joinToString(" ") { "%02X=".format(it.key) + hex(it.value) } }
     private fun calibration(protocol: Protocol, vararg lines: String, width: Int = 16) =
-        ObdDecoder.vehicleInfo(protocol, protocol.decode(lines.toList()), 4, width).text { it.joinToString(" ", transform = ::hex) }
+        ObdDecoder.vehicleInfo(protocol.decode(lines.toList()), 4, width).text { it.joinToString(" ", transform = ::hex) }
     private fun kwpLine(data: String, ecu: Int = 0x10): String {
         val bytes = data.split(" ").map { it.toInt(16) }
         val body = listOf(0x80 + bytes.size, 0xF1, ecu) + bytes
@@ -104,5 +104,71 @@ class ObdDecoderTest {
         val answer = ObdDecoder.readings(can.decode(listOf("7E8 06 41 00 BE 3F B8 13 00")), firstPage).single()
         // A printed map would show "PID=[bytes]".
         assertFalse("=" in "$answer", "$answer")
+    }
+
+    @Test fun mergesOnlyCompleteMessagesAndReplacesEachPidSeparately() {
+        val widths = mapOf(0x0C to 2, 0x0D to 1)
+        assertEquals(listOf("7E8 0C=0000 0D=2A", "7E9 0D=01"), readings(can, widths,
+            "7E8 04 41 0C 12 34", "7E9 03 41 0D 01", "7E8 03 41 0D 2A", "7E8 04 41 0C 00 00",
+            "7E8 05 41 0D 33 0C 12", "7E8 04 41 0C 12"))
+    }
+
+    @Test fun distinguishesDamageFromAnUnexpectedFirstPid() {
+        val widths = mapOf(0x0D to 1)
+        for (line in listOf("7E8 01 7F", "7E8 02 7F 01", "7E8 05 41 0D 01 05 42"))
+            assertEquals(listOf("7E8 damaged"), readings(can, widths, line))
+        assertEquals(listOf("7E8 mismatch"), readings(can, widths, "7E8 03 41 05 42"))
+    }
+
+    @Test fun rejectsInvalidRequestsEvenWhenSilent() {
+        val reply = can.decode(emptyList())
+        assertFailsWith<IllegalArgumentException> { ObdDecoder.readings(reply, emptyMap()) }
+        for (bad in listOf(-1, 0, 4094, Int.MAX_VALUE)) {
+            assertFailsWith<IllegalArgumentException> { ObdDecoder.readings(reply, mapOf(12 to bad)) }
+            assertFailsWith<IllegalArgumentException> { ObdDecoder.vehicleInfo(reply, 4, bad) }
+        }
+        for (bad in listOf(-1, 256)) {
+            assertFailsWith<IllegalArgumentException> { ObdDecoder.readings(reply, mapOf(bad to 1)) }
+            assertFailsWith<IllegalArgumentException> { ObdDecoder.vehicleInfo(reply, bad, 1) }
+        }
+        assertFailsWith<IllegalArgumentException> { ObdDecoder.readings(reply, mapOf(0 to 3)) }
+        assertFailsWith<IllegalArgumentException> { ObdDecoder.vehicleInfo(reply, 0, 4) }
+        assertFailsWith<IllegalArgumentException> { ObdDecoder.vehicleInfo(kwp.decode(emptyList()), 4, 1021) }
+    }
+
+    @Test fun restartsAfterDamageOnlyAtANewFirstPart() {
+        val a = kwpLine("49 04 01 41 42 43 44")
+        val b = kwpLine("49 04 02 45 46 47 48")
+        val complete = listOf("10 4142434445464748")
+        for (bad in listOf("?", a.dropLast(1))) {
+            assertEquals(complete, calibration(kwp, bad, a, b, width = 8))
+            assertEquals(complete, calibration(kwp, a, bad, a, b, width = 8))
+            assertEquals(listOf("10 damaged"), calibration(kwp, a, bad, b, width = 8))
+            assertEquals(listOf("10 damaged"), calibration(kwp, a, b, bad, width = 8))
+        }
+        val other = kwpLine("49 04 01 11 22 33 44", 0x18).dropLast(1)
+        assertEquals(complete + "18 damaged", calibration(kwp, a, other, b, width = 8))
+    }
+
+    @Test fun matchesVehicleInformationSupportWithoutACount() {
+        for (reply in listOf(can.decode(listOf("7E8 06 49 00 80 00 00 01")),
+            kwp.decode(listOf(kwpLine("49 00 80 00 00 01"))))) {
+            val answer = ObdDecoder.vehicleInfoSupport(reply).single()
+            val bitmap = assertIs<EcuAnswer.Data<SupportBitmap>>(answer).value
+            assertEquals(setOf(1), bitmap.pids)
+            assertEquals(0x20, bitmap.nextPage)
+        }
+        assertIs<EcuAnswer.Damaged>(ObdDecoder.vehicleInfoSupport(can.decode(listOf("7E8 05 49 00 80 00 00"))).single())
+        assertIs<EcuAnswer.Mismatch>(ObdDecoder.vehicleInfoSupport(can.decode(listOf("7E8 06 41 00 80 00 00 01"))).single())
+    }
+
+    @Test fun completedAnswersCannotBeEdited() {
+        val reply = can.decode(listOf("7E8 03 41 0D 00"))
+        assertEquals(can, reply.protocol)
+        val answers = ObdDecoder.readings(reply, mapOf(13 to 1))
+        val data = assertIs<EcuAnswer.Data<Map<Int, List<Int>>>>(answers.single()).value
+        assertFailsWith<UnsupportedOperationException> { (answers as MutableList<*>).clear() }
+        assertFailsWith<UnsupportedOperationException> { (data as MutableMap<*, *>).clear() }
+        assertFailsWith<UnsupportedOperationException> { (data.getValue(13) as MutableList<*>).clear() }
     }
 }

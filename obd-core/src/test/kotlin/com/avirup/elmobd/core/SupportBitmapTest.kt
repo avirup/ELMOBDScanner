@@ -30,4 +30,18 @@ class SupportBitmapTest {
             SupportBitmap(page, List(size) { 0 })
         }
     }
+
+    @Test fun checksEveryByteAndProtectsTheSet() {
+        for (bad in listOf(-1, 256)) assertFailsWith<IllegalArgumentException> {
+            SupportBitmap(0, listOf(0, bad, 0, 0))
+        }
+        val empty = SupportBitmap(0, List(4) { 0 })
+        assertTrue(empty.pids.isEmpty())
+        assertNull(empty.nextPage)
+        val last = SupportBitmap(0xE0, List(4) { 255 })
+        assertEquals((0xE1..0xFF).toSet(), last.pids)
+        assertEquals(true, last.supports(0xFF))
+        assertNull(last.nextPage)
+        assertFailsWith<UnsupportedOperationException> { (last.pids as MutableSet<*>).clear() }
+    }
 }

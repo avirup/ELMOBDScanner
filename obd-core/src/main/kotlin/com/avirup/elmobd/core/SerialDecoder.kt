@@ -8,12 +8,12 @@ object SerialDecoder {
     private const val THIS_TOOL = 0xF1
 
     fun decode(protocol: Protocol, lines: List<String>): BusReply {
-        val limit = when (protocol.framing) {
-            Framing.J1850, Framing.Iso9141 -> 11 // 3 header + 7 data + checksum
-            Framing.Kwp -> 260 // 4 header + 255 data + checksum
-            else -> return BusReply.rejected(lines)
+        val limit = protocol.maxMessageBytes + when (protocol.framing) {
+            Framing.J1850, Framing.Iso9141 -> 4 // header and checksum
+            Framing.Kwp -> 5 // extended header and checksum
+            else -> return BusReply.rejected(protocol, lines)
         }
-        return BusReply { lines.mapTo(this) { read(protocol, it, limit) } }
+        return BusReply(protocol) { lines.mapTo(this) { read(protocol, it, limit) } }
     }
 
     private fun read(protocol: Protocol, line: String, limit: Int): BusPart {

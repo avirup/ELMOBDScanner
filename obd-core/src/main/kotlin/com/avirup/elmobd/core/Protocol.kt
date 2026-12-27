@@ -13,6 +13,13 @@ enum class Protocol(val code: Char, val framing: Framing) {
 
     val isCan get() = framing == Framing.Can11 || framing == Framing.Can29
 
+    // Maximum payload after removing transport headers and checksum.
+    internal val maxMessageBytes get() = when (framing) {
+        Framing.J1850, Framing.Iso9141 -> 7
+        Framing.Kwp -> 255
+        Framing.Can11, Framing.Can29 -> 4095
+    }
+
     fun decode(lines: List<String>): BusReply =
         if (isCan) CanDecoder.decode(this, lines) else SerialDecoder.decode(this, lines)
 
@@ -31,13 +38,13 @@ class EcuMessage(override val ecu: String, bytes: List<Int>) : BusPart {
 }
 
 // Serial parts stay in wire order. A joined CAN message appears at its final frame.
-class BusReply internal constructor(collect: MutableList<BusPart>.() -> Unit) {
+class BusReply internal constructor(val protocol: Protocol, collect: MutableList<BusPart>.() -> Unit) {
     val parts: List<BusPart> = buildList(collect)
     val messages: List<EcuMessage> get() = parts.filterIsInstance<EcuMessage>()
     val unreadable: List<String> get() = parts.filterIsInstance<UnreadableLine>().map { it.text }
 
     internal companion object {
-        fun rejected(lines: List<String>) = BusReply { lines.mapTo(this) { UnreadableLine(it) } }
+        fun rejected(protocol: Protocol, lines: List<String>) = BusReply(protocol) { lines.mapTo(this) { UnreadableLine(it) } }
     }
 }
 

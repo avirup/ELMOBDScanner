@@ -22,72 +22,132 @@ object ObdDecoder {
     private const val VEHICLE_INFO = 0x09
     private const val REFUSED = 0x7F
     private const val MORE_TIME = 0x78
-    // Service, item, part number and four data bytes.
-    private const val PART_BYTES = 7
+    private const val PART_DATA = 4
 
-    // "widths" holds each requested PID and its number of data bytes. An ECU leaves out what it does not
-    // support, so a requested PID can be missing from the result.
-    fun readings(reply: BusReply, widths: Map<Int, Int>): List<EcuAnswer<Map<Int, List<Int>>>> =
-        answers(reply, READINGS, widths.keys) { _, bodies -> bodies.mapNotNull { split(it, widths) }.lastOrNull() }
-
-    // Items such as calibration IDs, each "width" bytes long. Item 00 lists the supported items and has another layout.
-    fun vehicleInfo(protocol: Protocol, reply: BusReply, item: Int, width: Int): List<EcuAnswer<List<List<Int>>>> {
-        require(item != 0 && width > 0)
-        return answers(reply, VEHICLE_INFO, setOf(item)) { ecu, bodies ->
-            if (protocol.isCan) bodies.mapNotNull { counted(it, width) }.lastOrNull()
-            // A damaged line may be one more part, even if the others look complete.
-            else if (reply.parts.any { it is UnreadableLine && (it.ecu == null || it.ecu == ecu) }) null
-            else numbered(bodies, width)
+    fun readings(reply: BusReply, widths: Map<Int, Int>): List<EcuAnswer<Map<Int, List<Int>>>> {
+        require(widths.isNotEmpty())
+        for ((pid, width) in widths) {
+            require(pid in 0..255 && width in 1..(reply.protocol.maxMessageBytes - 2))
+            if (SupportBitmap.isPage(pid)) require(width == SupportBitmap.WIDTH)
+        }
+        return answers(reply, READINGS, widths.keys) { bodies ->
+            val merged = buildMap<Int, List<Int>> {
+                for (body in bodies) split(body, widths)?.let { putAll(it) }
+            }
+            merged.takeIf { it.isNotEmpty() }
         }
     }
 
-    private fun <T : Any> answers(reply: BusReply, service: Int, items: Set<Int>,
-                                  read: (String, List<List<Int>>) -> T?): List<EcuAnswer<T>> =
-        reply.parts.mapNotNull { it.ecu }.distinct().map { ecu ->
-            val own = reply.parts.filter { it.ecu == ecu }
-            val (refusals, bodies) = own.filterIsInstance<EcuMessage>().map { it.bytes }
-                .partition { it.firstOrNull() == REFUSED && it.getOrNull(1) == service }
-            // A message cut after the service byte is damaged. It does not belong to another request.
-            if (bodies.any { it.firstOrNull() != service + 0x40 || (it.size > 1 && it[1] !in items) })
-                return@map EcuAnswer.Mismatch(ecu)
-            read(ecu, bodies)?.let { return@map EcuAnswer.Data(ecu, it) }
-            if (bodies.isNotEmpty() || own.any { it is UnreadableLine } || refusals.any { it.size != 3 })
-                return@map EcuAnswer.Damaged(ecu)
-            val code = refusals.map { it[2] }.lastOrNull { it != MORE_TIME }
-            if (code == null) EcuAnswer.Waiting(ecu) else EcuAnswer.Refused(ecu, code)
+    // Service 09 item 00 has a bitmap instead of a count or a part number.
+    fun vehicleInfoSupport(reply: BusReply): List<EcuAnswer<SupportBitmap>> =
+        answers(reply, VEHICLE_INFO, setOf(0)) { bodies ->
+            bodies.lastOrNull { it.size == 2 + SupportBitmap.WIDTH }?.let {
+                SupportBitmap(0, it.subList(2, it.size))
+            }
         }
 
-    // Several readings follow each other as PID and data. One wrong length would shift all that follow,
-    // so nothing is kept unless everything fits.
+    fun vehicleInfo(reply: BusReply, item: Int, width: Int): List<EcuAnswer<List<List<Int>>>> {
+        val can = reply.protocol.isCan
+        val limit = if (can) reply.protocol.maxMessageBytes - 3 else 255 * PART_DATA
+        require(item in 1..255 && width in 1..limit)
+        return answers(reply, VEHICLE_INFO, setOf(item), numbered = !can) { bodies ->
+            if (can) bodies.asReversed().firstNotNullOfOrNull { counted(it, width) }
+            else numberedItems(bodies, width)
+        }
+    }
+
+    private class Responses {
+        val bodies = mutableListOf<List<Int>>()
+        var mismatch = false
+        var damaged = false
+        var refusal: Int? = null
+
+        fun damage(numbered: Boolean) {
+            damaged = true
+            // Independent messages survive damage. Numbered parts must start again at one.
+            if (numbered) bodies.clear()
+        }
+    }
+
+    private fun <T : Any> answers(reply: BusReply, service: Int, items: Set<Int>, numbered: Boolean = false,
+                                  read: (List<List<Int>>) -> T?): List<EcuAnswer<T>> {
+        val sources = linkedMapOf<String, Responses>()
+        for (part in reply.parts) {
+            val ecu = part.ecu
+            if (ecu == null) {
+                if (numbered) sources.values.forEach { it.damage(true) }
+                continue
+            }
+            val own = sources.getOrPut(ecu) { Responses() }
+            if (part !is EcuMessage) {
+                own.damage(numbered)
+                continue
+            }
+            val body = part.bytes
+            when {
+                body.firstOrNull() == REFUSED -> when {
+                    body.size != 3 -> own.damage(numbered)
+                    body[1] != service -> own.mismatch = true
+                    body[2] != MORE_TIME -> own.refusal = body[2]
+                }
+                body.size < 2 -> own.damage(numbered)
+                body[0] != service + 0x40 || body[1] !in items -> own.mismatch = true
+                numbered && (body.size != 3 + PART_DATA || body[2] != own.bodies.size + 1) -> own.damage(true)
+                else -> own.bodies.add(body)
+            }
+        }
+        return buildList {
+            for ((ecu, own) in sources) {
+                val data = if (own.mismatch) null else read(own.bodies)
+                val code = own.refusal
+                add(when {
+                    own.mismatch -> EcuAnswer.Mismatch(ecu)
+                    data != null -> EcuAnswer.Data(ecu, data)
+                    own.damaged || own.bodies.isNotEmpty() -> EcuAnswer.Damaged(ecu)
+                    code != null -> EcuAnswer.Refused(ecu, code)
+                    else -> EcuAnswer.Waiting(ecu)
+                })
+            }
+        }
+    }
+
+    // A later unexpected PID may mean that a missing byte shifted the fields. Reject the entire message.
     private fun split(body: List<Int>, widths: Map<Int, Int>): Map<Int, List<Int>>? {
         val found = mutableMapOf<Int, List<Int>>()
         var at = 1
         while (at < body.size) {
-            val pid = body[at]
-            val end = at + 1 + (widths[pid] ?: return null)
-            if (end > body.size || pid in found) return null
-            found[pid] = body.subList(at + 1, end)
-            at = end
+            val pid = body[at++]
+            val width = widths[pid] ?: return null
+            if (width > body.size - at || pid in found) return null
+            found[pid] = body.subList(at, at + width)
+            at += width
         }
-        return found.takeIf { it.isNotEmpty() }
+        return found
     }
 
-    // CAN: one message that says how many items it holds.
     private fun counted(body: List<Int>, width: Int): List<List<Int>>? {
         val count = body.getOrNull(2) ?: return null
-        val data = body.drop(3)
-        return if (count > 0 && data.size == count * width) data.chunked(width) else null
+        if (count == 0 || body.size - 3 != count * width) return null
+        return buildList {
+            for (at in 3 until body.size step width) add(body.subList(at, at + width))
+        }
     }
 
-    // Older protocols: parts of four bytes, numbered from 1. Zeros in front fill up an item, as in a VIN.
-    private fun numbered(bodies: List<List<Int>>, width: Int): List<List<Int>>? {
-        if (bodies.withIndex().any { (i, part) -> part.size != PART_BYTES || part[2] != i + 1 }) return null
-        val data = bodies.flatMap { it.drop(3) }
-        val filled = (width + 3) / 4 * 4
-        val zeros = filled - width
-        if (data.isEmpty() || data.size % filled != 0) return null
-        val items = data.chunked(filled)
-        if (items.any { item -> item.take(zeros).any { it != 0 } }) return null
-        return items.map { it.drop(zeros) }
+    private fun numberedItems(bodies: List<List<Int>>, width: Int): List<List<Int>>? {
+        val perItem = (width + PART_DATA - 1) / PART_DATA
+        if (bodies.isEmpty() || bodies.size % perItem != 0) return null
+        val padding = perItem * PART_DATA - width
+        return buildList {
+            for (start in bodies.indices step perItem) {
+                add(buildList {
+                    for (index in start until start + perItem) {
+                        val part = bodies[index]
+                        val from = if (index == start) 3 + padding else 3
+                        for (i in 3 until from) if (part[i] != 0) return null
+                        addAll(part.subList(from, part.size))
+                    }
+                })
+            }
+        }
     }
 }

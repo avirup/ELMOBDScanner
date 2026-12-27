@@ -19,7 +19,7 @@ object CanDecoder {
         val header = when (protocol.framing) {
             Framing.Can11 -> can11
             Framing.Can29 -> can29
-            else -> return BusReply.rejected(lines)
+            else -> return BusReply.rejected(protocol, lines)
         }
         val parts = arrayOfNulls<BusPart>(lines.size)
         // Kept for each ECU, because their long replies can arrive mixed together.
@@ -64,6 +64,6 @@ object CanDecoder {
                 if (length >= FRAME_BYTES) partials[ecu] = Partial(length, bytes.subList(2, bytes.size), number)
             }
         }
-        return BusReply { parts.filterNotNullTo(this) }
+        return BusReply(protocol) { parts.filterNotNullTo(this) }
     }
 }

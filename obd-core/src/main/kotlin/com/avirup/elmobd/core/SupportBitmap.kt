@@ -1,21 +1,24 @@
 package com.avirup.elmobd.core
 
-// One page of the readings an ECU says it supports. In hex, page 00 covers PIDs 01 to 1F, page 20 covers 21 to 3F,
-// and so on. It says nothing about other pages, which stay unknown.
+// Each page covers 31 items. The final bit announces the next page.
 class SupportBitmap(val page: Int, bytes: List<Int>) {
-    init { require(page in 0..0xE0 && page % PIDS == 0 && bytes.size == WIDTH) }
+    init {
+        require(isPage(page) && bytes.size == WIDTH && bytes.all { it in 0..255 })
+    }
 
-    private val marked = (1..PIDS).filter { bytes[(it - 1) / 8] shr (7 - (it - 1) % 8) and 1 == 1 }.map { page + it }
+    val nextPage: Int? = (page + PIDS).takeIf { isPage(it) && bytes.last() and 1 != 0 }
+    val pids: Set<Int> = buildSet {
+        for (bit in 0 until PIDS - 1) {
+            if (bytes[bit / 8] and (0x80 shr (bit % 8)) != 0) add(page + bit + 1)
+        }
+    }
 
-    // The last bit is not a reading. It says that the next page can be asked for.
-    val nextPage: Int? = (page + PIDS).takeIf { it in marked && it <= 0xE0 }
-    val pids: Set<Int> = marked.filter { it % PIDS != 0 }.toSet()
-
-    // Null when the PID is on another page.
+    // A different page has no bearing on this PID.
     fun supports(pid: Int): Boolean? = if (pid in page + 1 until page + PIDS) pid in pids else null
 
     companion object {
         const val WIDTH = 4
-        private const val PIDS = 32
+        private const val PIDS = WIDTH * 8
+        internal fun isPage(page: Int) = page in 0..0xE0 && page % PIDS == 0
     }
 }
