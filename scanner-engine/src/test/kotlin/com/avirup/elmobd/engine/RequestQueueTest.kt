@@ -139,7 +139,7 @@ class RequestQueueTest {
         }
         val sent = mutableListOf<String>()
         val worker = backgroundScope.async {
-            queue.serve(lost) { sent += it.wire; ExchangeResult.Restarted }
+            queue.serve(lost) { sent += it.wire; ExchangeResult.Restarted(false) }
         }
         asked.awaitAll()
         assertEquals(requests.map { it.wire }, sent)
@@ -163,8 +163,9 @@ class RequestQueueTest {
         val queue = RequestQueue()
         val lost = CompletableDeferred<LinkLoss>()
         val release = CompletableDeferred<Unit>()
+        val restarted = ExchangeResult.Restarted(false)
         val worker = backgroundScope.async {
-            queue.serve(lost) { release.await(); ExchangeResult.Restarted }
+            queue.serve(lost) { release.await(); restarted }
         }
         val running = async { queue.ask(page(1), Lane.Live) }
         runCurrent()
@@ -178,7 +179,7 @@ class RequestQueueTest {
         assertEquals(LinkLoss.Disconnected, reason(queue.ask(page(3), Lane.Live)))
         assertFalse(running.isCompleted)
         release.complete(Unit)
-        assertSame(ExchangeResult.Restarted, running.await())
+        assertSame(restarted, running.await())
         assertEquals(LinkLoss.Disconnected, worker.await())
     }
 
@@ -208,7 +209,7 @@ class RequestQueueTest {
         val answers = withContext(Dispatchers.Default) {
             val queue = RequestQueue()
             val lost = CompletableDeferred<LinkLoss>()
-            val serving = launch { queue.serve(lost) { ExchangeResult.Restarted } }
+            val serving = launch { queue.serve(lost) { ExchangeResult.Restarted(false) } }
             val asked = (1..2000).map { i -> async { queue.ask(page(i % 8), Lane.entries[i % 2]) } }
             asked.take(1500).awaitAll()
             lost.complete(LinkLoss.Disconnected)

@@ -39,7 +39,7 @@ sealed interface ExchangeResult<out T> {
     // Nothing was sent, because an earlier request never finished.
     data object OutOfStep : ExchangeResult<Nothing>
     // Nothing was sent, because the adapter restarted by itself and lost its settings. The link still works.
-    data object Restarted : ExchangeResult<Nothing>
+    data class Restarted(val canBlocked: Boolean) : ExchangeResult<Nothing>
 }
 
 enum class LinkLoss {
@@ -151,6 +151,7 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
         step = Step.Lost
         strays = 0
         var restarted = false
+        var canBlocked = false
         try {
             while (true) {
                 val waiting = frames.tryReceive()
@@ -158,11 +159,13 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
                 if (waiting.isClosed) throw (waiting.exceptionOrNull() ?: IOException("Connection lost"))
                 val frame = waiting.getOrNull() ?: break
                 stray(frame)
-                if (ElmDecoder.decode("", frame.text).restarted) restarted = true
+                val reply = ElmDecoder.decode("", frame.text)
+                if (reply.restarted) restarted = true
+                if (reply.canBlocked) canBlocked = true
             }
             if (restarted) {
                 step = Step.Ready
-                return@withLock ExchangeResult.Restarted
+                return@withLock ExchangeResult.Restarted(canBlocked)
             }
             val sent = start.elapsedNow()
             if (!send(command.wire + "\r", WireEvent.Kind.Sent, command.wire, command.timeout))

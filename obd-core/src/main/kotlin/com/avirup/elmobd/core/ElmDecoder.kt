@@ -10,6 +10,8 @@ enum class AdapterError {
 data class ElmReply(val lines: List<String>, val error: AdapterError?, val echoed: Boolean, val searched: Boolean,
                     val restarted: Boolean, val hasBanner: Boolean) {
     val ok get() = error == null && lines == listOf("OK")
+    // After either of these, the adapter leaves CAN out of its search until it gets ATFE.
+    val canBlocked get() = lines.any { it.uppercase() in ElmDecoder.faults }
 }
 
 // The only code that interprets adapter text. It says what arrived, not what to do about it.
@@ -25,7 +27,7 @@ object ElmDecoder {
         "ERROR" to AdapterError.Other
     )
     // Both follow a full restart, but neither prints the start-up text.
-    private val restarts = setOf("LV RESET", "ERR94")
+    internal val faults = setOf("LV RESET", "ERR94")
     // ACT comes a minute before sleep and any command stops it. LP comes two seconds before and nothing stops it.
     private val alert = Regex("!?(ACT|LP) ALERT", RegexOption.IGNORE_CASE)
     private val sleep = Regex("!?LP ALERT", RegexOption.IGNORE_CASE)
@@ -68,7 +70,7 @@ object ElmDecoder {
         // AT@1 can name the chip. A separate start-up line still counts.
         val hasBanner = if (wire == "AT@1") lines.drop(1).any(elm::matches)
                         else lines.any(elm::containsMatchIn)
-        val restarted = (hasBanner && wire != "ATI") || lines.any { it.uppercase() in restarts }
+        val restarted = (hasBanner && wire != "ATI") || lines.any { it.uppercase() in faults }
         return ElmReply(lines, error, echoed, searched, restarted, hasBanner)
     }
 
