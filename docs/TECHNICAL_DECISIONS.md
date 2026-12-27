@@ -30,7 +30,7 @@ Useful parts of the old documentation:
 | Step | Build | Finished when | State |
 |---|---|---|---|
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
-| 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Parts 2A to 2C revised, not compiled or tested |
+| 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Parts 2A to 2D written, not compiled or tested |
 | 3 | Request queue, session and connection | Requests are ordered, cancelled and recovered within fixed limits | Not started |
 | 4 | Vehicle files, discovery and live readings. The file format is designed before this step starts | Live readings appear while discovery continues, and a car is compared with its file | Not started |
 | 5 | Vehicle identity and main ECU | Known, provisional and multi-ECU cars are handled | Not started |
@@ -43,7 +43,7 @@ About 31 production files are planned for connection and discovery. A file is ad
 
 | Module | Written | Planned |
 |---|---|---|
-| `obd-core` | `Commands`, `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap` | Step 2: `MeasurementCatalogue`, `Evidence` and the data file `standard-measurements.json`. Steps 4 and 5: `DiscoveryResult`, `RequestLimits`, `VehicleIdentity` |
+| `obd-core` | `Commands`, `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementCatalogue` and the data file `standard-measurements.json` | Step 2: `Evidence`. Steps 4 and 5: `DiscoveryResult`, `RequestLimits`, `VehicleIdentity` |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `AdapterCheck` (temporary) | `ScannerSession`, `ScannerState`, `RequestQueue`, `Timing`, `ConnectionEngine`, `AdapterConfigurator`, `DiscoveryEngine`, `LiveMonitor`, `CapabilityResolver`, `IdentityResolver`, `ScannerRepository` |
 | `app` | `ScannerApp`, `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport`, `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
 | `vehicle-files` | None | Format designed after step 2, files read in step 4, local copies saved in step 6. A car without a file must still connect |
@@ -57,7 +57,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 | 2A | `Protocol`, `CanDecoder` | Lists protocols 1 to 9. Reads 6 to 9, joins long replies and checks byte boundaries for each ECU | Revised, not compiled or tested |
 | 2B | `SerialDecoder` | Checks headers, lengths and checksums on protocols 1 to 5. Keeps damaged lines in order | Revised, not compiled or tested |
 | 2C | `ObdDecoder`, `SupportBitmap` | Matches a reply to its request: data, refusal, "please wait" or a wrong answer. Checks the length, because protocol 3 cannot notice a lost zero byte. Joins the numbered parts of long answers on protocols 1 to 5. Lists supported readings | Revised, not compiled or tested |
-| 2D | `standard-measurements.json`, `MeasurementCatalogue` | Reads and checks the [formula file](#decisions) (R16). One converter turns bytes into values, later also for vehicle files. Starts with the 33 standard readings of the old app, each formula checked again | Not started |
+| 2D | `standard-measurements.json`, `Measurement`, `MeasurementCatalogue` | Reads and checks the [formula file](#decisions) (R16). One converter turns bytes into values, later also for vehicle files. Starts with the 33 standard readings of the old app, each formula checked again | Written, not compiled or tested |
 | 2E | `Evidence` | Track each fact and its source. The latest complete, valid reply wins. Do not record conflicts (R08, R15) | Not started |
 | 2F | Tests | Decodes the real replies from step 1 | Needs step 1 |
 
@@ -70,6 +70,8 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 - Each bus reply carries its protocol. Step 2C checks the requested IDs and widths before decoding. Service 01 support pages and service 09 item 00 use the same four-byte bitmap. Fault codes come with diagnostics.
 - For service 01, merge complete messages by ECU and PID. Only a later valid value for that PID replaces it. A wrong first PID indicates a mismatch. An unexpected later PID can mean a shifted field, so discard that message as damaged. A truncated refusal is also damaged.
 - For numbered serial answers, damage discards the affected sequence, including a possible missing final part. Assembly can restart at part one. Unknown-source damage interrupts all sequences already in progress.
+- The formulas were compared with the public PID table on Wikipedia, because the standard itself is not free. Codes that only one of the old app and that table explains are left out, and are shown as a number. The readiness tests in PID `01` come with diagnostics.
+- "Not available" is kept apart from zero, for example when an oxygen sensor takes no part in the fuel trim.
 - Tests hold no VIN. Long replies are tested with the calibration ID in the ELM327 data sheet.
 - The owner agreed to run the tests once after 2E and again after 2F.
 
@@ -90,6 +92,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 | Protocol list and CAN replies (2A) | Fifteen tests written in `CanDecoderTest`, including damaged interleaved replies, address limits, padding and byte ownership. Tests and compile checks not run. They run after 2E |
 | Replies of protocols 1 to 5 (2B) | Twelve tests written in `SerialDecoderTest`, including header mismatches, length limits, split bytes, zero and ordered replies. Tests and compile checks not run. Scheduled after 2E |
 | Matching replies to requests, and supported readings (2C) | Fifteen tests in `ObdDecoderTest` and five in `SupportBitmapTest`, including per-PID replacement, gaps, invalid widths, service 09 support and immutable results. Tests and compile checks not run. Scheduled after 2E |
+| Standard measurements (2D) | Ten tests in `MeasurementCatalogueTest`, with the published range of each number. Tests and compile checks not run. The file and the expected values agreed in a separate script |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -178,6 +181,9 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | Reading replies from older cars (protocols 1 to 5) and their checksums | [`SerialDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/SerialDecoder.kt) |
 | Whether a reply answers its request, and what each ECU said | [`ObdDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/ObdDecoder.kt) |
 | Which readings an ECU supports | [`SupportBitmap.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/SupportBitmap.kt) |
+| The formula, unit and wording of a standard reading | [`standard-measurements.json`](../obd-core/src/main/resources/standard-measurements.json) |
+| How a described value is read from bytes | [`Measurement.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Measurement.kt) |
+| Reading and checking the formula file | [`MeasurementCatalogue.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/MeasurementCatalogue.kt) |
 | Command writes, reply buffering and stray prompt limits | [`CommandExecutor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CommandExecutor.kt) |
 | What the adapter check asks | [`AdapterCheck.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/AdapterCheck.kt) |
 | Bluetooth input, output and socket ownership across reconnects | [`BluetoothTransport.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothTransport.kt) |
@@ -208,13 +214,13 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | R13 | A new database with its own schema. Migrations are required from the first version that stores data worth keeping | Nothing old is imported |
 | R14 | Declare the background service and notification permissions now. The service itself, and the notification question to the user, come with recording | Asked for by the owner. Background behaviour stays as in R11 until then |
 | R15 | Each car's data starts as a local copy of its vehicle file, and discoveries are added to it. If the car disagrees with the file, the car's version overwrites that value in the local copy. The vehicle file itself never changes. See [vehicle data](#vehicle-data) | Asked for by the owner. The car is the best source about itself |
-| R16 | Standard formulas live in their own data file, `standard-measurements.json`, apart from the code and from vehicle files. It can be edited without changing either | Asked for by the owner. A formula is the same for every car, so one correction fixes all of them |
+| R16 | Standard formulas live in their own data file, `standard-measurements.json`, apart from the code and from vehicle files. The app supplies it, and only an app update changes it | Asked for by the owner. A formula is the same for every car, so one correction fixes all of them |
 
 ### Vehicle data
 
 | Data | Holds | Changed by |
 |---|---|---|
-| Standard measurements, one file | Position, size, scaling and unit of each standard reading | Editing that file |
+| Standard measurements, one file | Position, size, scaling and unit of each standard reading | An app update |
 | Vehicle file, one for each model | Protocol, ECUs, which standard readings the car has, and what is special to it | A new version of the file |
 | Local copy, one for each car | The vehicle file's data, replaced and extended by what the car reports | The app |
 
@@ -225,14 +231,14 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 - **Live values** come only from the car, never from a file or a copy.
 - **Private details** such as the VIN stay in the local copy, never in a vehicle file.
 - **Commands.** No data file can add a kind of request. The approved list in `Commands.kt` still decides (R12).
-- **Checked when read.** A file with an error is refused, and the error names the entry. If an edited formula file is refused, the one that came with the app is used and the user is told.
+- **Checked when read.** A file with an error is refused, and the error names the entry. The formula file is part of the app, so the tests catch its errors before a release.
 
 ### Still open
 
 | Question | Needed by |
 |---|---|
 | **Pending** — derive whether a trip is active from the recording session for R11. Until then, leaving the app stops the adapter check | When recording is implemented |
-| Whether formulas can also be edited on the phone, or only in the project. The reader accepts any copy of the file, so both stay possible | Step 6 |
+| Whether older cars put a part number in their reply to `0900`. `ObdDecoder.vehicleInfoSupport` expects none, and no free source settles it. If they do, the reply counts as damaged and never gives a wrong list | Before `0900` is used on protocols 1 to 5 |
 | The vehicle file format, how a file is matched to a car, and which module holds the shared vehicle data. Format 2 of the old app is the reference. It has no place for discoveries | Before step 4 |
 | Room or plain SQLite for the new database | Step 6 |
 | What to tell the user when Android refuses Bluetooth although the app has permission. The state is `Unknown`, and the temporary screen shows nothing for it | Step 7 |
