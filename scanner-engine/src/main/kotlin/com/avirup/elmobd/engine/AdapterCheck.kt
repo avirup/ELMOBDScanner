@@ -196,7 +196,10 @@ class AdapterCheck(private val transports: TransportFactory, private val time: T
     private suspend fun <T> ask(scope: CoroutineScope, command: Command<T>,
                                 how: suspend CommandExecutor.(Command<T>) -> ExchangeResult<T> = { execute(it) }): Exchange<T>? {
         progress(report(true))
-        val result = (executor ?: throw Halt("Connection lost")).how(command)
+        val link = executor ?: throw Halt("Connection lost")
+        var result = link.how(command)
+        // Some adapters print their start-up text twice after a reset.
+        if (result is ExchangeResult.Restarted) result = link.how(command)
         if (result is ExchangeResult.Replied) {
             val exchange = result.exchange
             val expected = command === AdapterCommands.reset || command === AdapterCommands.identify
@@ -205,7 +208,7 @@ class AdapterCheck(private val transports: TransportFactory, private val time: T
         }
         note(when (result) {
             is ExchangeResult.TimedOut -> "${result.command} had no prompt after ${result.after.text()}"
-            is ExchangeResult.LinkLost -> result.reason
+            is ExchangeResult.LinkLost -> result.detail
             else -> "Out of step"
         })
         executor?.close()

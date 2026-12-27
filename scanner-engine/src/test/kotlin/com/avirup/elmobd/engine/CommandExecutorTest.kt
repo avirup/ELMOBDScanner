@@ -13,6 +13,8 @@ import kotlinx.coroutines.test.*
 class CommandExecutorTest {
     private fun TestScope.connect(adapter: SimulatedAdapter, log: MutableList<WireEvent> = mutableListOf()) =
         CommandExecutor(adapter.transport(), backgroundScope, testTimeSource) { log += it }.also { it.start() }
+    // Limited, so a missing announcement fails at once instead of hanging.
+    private suspend fun CommandExecutor.loss() = withTimeout(1.seconds) { lost.await() }
     private fun <T> ExchangeResult<T>.exchange() = assertIs<ExchangeResult.Replied<T>>(this).exchange
 
     @Test fun pairsEachReplyWithItsCommand() = runTest {
@@ -72,7 +74,8 @@ class CommandExecutorTest {
             override suspend fun read() = incoming.receiveCatching().getOrNull() ?: throw IOException("Adapter unplugged")
             override fun close() = Unit
         }, backgroundScope, testTimeSource).also { it.start() }
-        assertEquals("Adapter unplugged", assertIs<ExchangeResult.LinkLost>(link.execute(AdapterCommands.identify)).reason)
+        assertEquals(ExchangeResult.LinkLost(LinkLoss.Disconnected, "Adapter unplugged"), link.execute(AdapterCommands.identify))
+        assertEquals(LinkLoss.Disconnected, link.loss())
     }
 
     @Test fun aBlockedWriteAlsoTimesOut() = runTest {
@@ -84,6 +87,99 @@ class CommandExecutorTest {
         }, backgroundScope, testTimeSource).also { it.start() }
         assertIs<ExchangeResult.TimedOut>(link.execute(AdapterCommands.identify))
         assertEquals(5.seconds.inWholeMilliseconds, currentTime)
+    }
+
+    @Test fun announcesALostLinkWhileNothingIsAsked() = runTest {
+        val adapter = SimulatedAdapter(backgroundScope)
+        val link = connect(adapter)
+        link.execute(AdapterCommands.identify)
+        runCurrent()
+        assertFalse(link.lost.isCompleted)
+        val before = currentTime
+        adapter.unplug()
+        assertEquals(LinkLoss.Disconnected, link.loss())
+        assertEquals(before, currentTime)
+    }
+
+    @Test fun saysWhyTheLinkWasLost() = runTest {
+        val silent = connect(SimulatedAdapter(backgroundScope).apply { this.silent += "ATI" })
+        silent.execute(AdapterCommands.identify)
+        assertEquals(LinkLoss.NoPrompt, silent.loss())
+
+        val cancelled = connect(SimulatedAdapter(backgroundScope))
+        val job = launch { cancelled.execute(ObdCommands.firstSupportPage) }
+        advanceTimeBy(50)
+        job.cancelAndJoin()
+        assertEquals(LinkLoss.Abandoned, cancelled.loss())
+
+        val noisy = SimulatedAdapter(backgroundScope)
+        val flooded = connect(noisy)
+        noisy.says("x\r>".repeat(40))
+        assertEquals(LinkLoss.Flooded, flooded.loss())
+        assertEquals(LinkLoss.Flooded, assertIs<ExchangeResult.LinkLost>(flooded.execute(AdapterCommands.identify)).reason)
+        assertTrue(noisy.received.isEmpty())
+    }
+
+    @Test fun closingDuringARequestIsNotAFault() = runTest {
+        val link = connect(SimulatedAdapter(backgroundScope))
+        val asked = async { link.execute(ObdCommands.firstSupportPage) }
+        advanceTimeBy(50)
+        link.close()
+        assertEquals(LinkLoss.ClosedByApp, assertIs<ExchangeResult.LinkLost>(asked.await()).reason)
+        assertEquals(LinkLoss.ClosedByApp, link.loss())
+    }
+
+    @Test fun anAdapterThatFallsAsleepEndsTheLink() = runTest {
+        val adapter = SimulatedAdapter(backgroundScope)
+        val link = connect(adapter)
+        // No prompt follows, and the text can arrive in pieces.
+        adapter.says("\r!LP AL")
+        runCurrent()
+        assertFalse(link.lost.isCompleted)
+        adapter.says("ERT\r")
+        assertEquals(LinkLoss.Asleep, link.loss())
+        assertEquals(LinkLoss.Asleep, assertIs<ExchangeResult.LinkLost>(link.execute(AdapterCommands.identify)).reason)
+        assertTrue(adapter.received.isEmpty())
+    }
+
+    @Test fun aGoodReplyBeforeTheSleepWarningCounts() = runTest {
+        val adapter = SimulatedAdapter(backgroundScope).apply { replies["ATRV"] = SimulatedAdapter.Answer("12.4V\r\r>LP ALERT\r") }
+        val link = connect(adapter)
+        assertEquals(12.4, link.execute(AdapterCommands.voltage).exchange().value)
+        assertEquals(LinkLoss.Asleep, link.loss())
+    }
+
+    @Test fun anEarlySleepWarningChangesNothing() = runTest {
+        val adapter = SimulatedAdapter(backgroundScope)
+        val link = connect(adapter)
+        adapter.says("ACT ALERT\r")
+        runCurrent()
+        assertEquals(12.4, link.execute(AdapterCommands.voltage).exchange().value)
+        // With a prompt, it must not count as the answer.
+        adapter.echo = false
+        val asked = async { link.execute(AdapterCommands.voltage) }
+        runCurrent()
+        adapter.says("ACT ALERT\r\r>")
+        assertEquals(12.4, asked.await().exchange().value)
+        assertFalse(link.lost.isCompleted)
+    }
+
+    @Test fun aRestartBetweenCommandsIsReportedBeforeAnythingIsSent() = runTest {
+        for (text in listOf("LV RESET", "ELM327 v1.5", "ERR94")) {
+            val adapter = SimulatedAdapter(backgroundScope)
+            val link = connect(adapter)
+            adapter.says("\r$text\r\r>")
+            runCurrent()
+            assertIs<ExchangeResult.Restarted>(link.execute(ObdCommands.supportPage(0)), text)
+            assertTrue(adapter.received.isEmpty())
+            assertEquals("ELM327 v1.5", link.execute(AdapterCommands.identify).exchange().value?.text)
+        }
+    }
+
+    @Test fun aRequestWaitsLessOnceTheProtocolIsKnown() = runTest {
+        val link = connect(SimulatedAdapter(backgroundScope).apply { silent += "0100" })
+        assertIs<ExchangeResult.TimedOut>(link.execute(ObdCommands.supportPage(0)))
+        assertEquals(8000, currentTime)
     }
 
     @Test fun splitsBytesAtThePrompt() {

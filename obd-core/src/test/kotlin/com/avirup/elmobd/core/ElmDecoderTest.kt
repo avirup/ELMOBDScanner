@@ -52,8 +52,18 @@ class ElmDecoderTest {
 
     @Test fun onlyReadCommandsCanExist() {
         // Clear codes, write, actuator, security, saved adapter settings, second command in one line.
-        for (wire in listOf("04", "2E1234", "3101", "2701", "ATPP0CSV23", "ATSP6", "AT@3X", "0100\r04", "", "atz"))
+        for (wire in listOf("04", "2E1234", "3101", "2701", "ATPP0CSV23", "ATSP6", "ATM1", "AT@3X", "0100\r04", "", "atz"))
             assertFailsWith<IllegalArgumentException>(wire) { Command(wire, AdapterCommands.identify.timeout) { it } }
         assertFailsWith<IllegalArgumentException> { AdapterCommands.protocolHint('0') }
+        assertEquals(listOf("0100", "0120", "01E0"), listOf(0, 0x20, 0xE0).map { ObdCommands.supportPage(it).wire })
+        for (page in listOf(-32, 0x0C, 0x100)) assertFailsWith<IllegalArgumentException> { ObdCommands.supportPage(page) }
+    }
+
+    @Test fun tellsBothSleepWarningsApart() {
+        for (text in listOf("LP ALERT", "\r!lp alert\r", "0100\r7E8064100BE3EB813\rLP ALERT")) assertTrue(ElmDecoder.fallsAsleep(text), text)
+        for (text in listOf("", "ACT ALERT\r", "HELP ALERT", "LP ALER")) assertFalse(ElmDecoder.fallsAsleep(text), text)
+        for (text in listOf("", "\u0000\r", "ACT ALERT\r\r", "!LP ALERT")) assertTrue(ElmDecoder.saysNothing(text), text)
+        assertFalse(ElmDecoder.saysNothing("ACT ALERT\rOK"))
+        assertEquals(listOf("7E8064100BE3EB813"), decode("ACT ALERT\r0100\r7E8064100BE3EB813\r").lines)
     }
 }

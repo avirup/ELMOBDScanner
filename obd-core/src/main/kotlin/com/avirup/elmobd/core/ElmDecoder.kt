@@ -7,9 +7,8 @@ enum class AdapterError {
 
 // One reply without echo and progress text. A damaged reply keeps its lines beside the error.
 // "restarted" means that the adapter lost its settings. It is also true after a requested reset.
-// "sleepWarning" means that the adapter is about to switch itself off. The reply itself can be good.
 data class ElmReply(val lines: List<String>, val error: AdapterError?, val echoed: Boolean, val searched: Boolean,
-                    val restarted: Boolean, val sleepWarning: Boolean, val hasBanner: Boolean) {
+                    val restarted: Boolean, val hasBanner: Boolean) {
     val ok get() = error == null && lines == listOf("OK")
 }
 
@@ -27,18 +26,25 @@ object ElmDecoder {
     )
     // Both follow a full restart, but neither prints the start-up text.
     private val restarts = setOf("LV RESET", "ERR94")
+    // ACT comes a minute before sleep and any command stops it. LP comes two seconds before and nothing stops it.
     private val alert = Regex("!?(ACT|LP) ALERT", RegexOption.IGNORE_CASE)
+    private val sleep = Regex("!?LP ALERT", RegexOption.IGNORE_CASE)
     private val internalError = Regex("ERR\\d\\d")
     private val carData = Regex("[0-9A-F:\\s]+", RegexOption.IGNORE_CASE)
     private val protocolReply = Regex("A?([1-9A-C])")
     private val voltageReply = Regex("([0-9]{1,2}(?:\\.[0-9]+)?)V?")
 
+    // The ELM327 data sheet asks receivers to ignore zero bytes.
+    private fun split(raw: String) =
+        raw.replace("\u0000", "").split('\r', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+
+    // Warnings arrive at any time, also without a prompt, so both of these accept unfinished text.
+    fun fallsAsleep(raw: String) = split(raw).any(sleep::matches)
+    fun saysNothing(raw: String) = split(raw).all(alert::matches)
+
     fun decode(wire: String, raw: String): ElmReply {
-        // The ELM327 data sheet asks receivers to ignore zero bytes.
-        val all = raw.replace("\u0000", "").split('\r', '\n').map { it.trim() }.filter { it.isNotEmpty() }
         // Removed first, because a warning can come before the echo.
-        var lines = all.filterNot { alert.matches(it) }
-        val sleepWarning = lines.size < all.size
+        var lines = split(raw).filterNot(alert::matches)
         val echoed = lines.firstOrNull()?.squeezed() == wire
         if (echoed) lines = lines.drop(1)
 
@@ -63,7 +69,7 @@ object ElmDecoder {
         val hasBanner = if (wire == "AT@1") lines.drop(1).any(elm::matches)
                         else lines.any(elm::containsMatchIn)
         val restarted = (hasBanner && wire != "ATI") || lines.any { it.uppercase() in restarts }
-        return ElmReply(lines, error, echoed, searched, restarted, sleepWarning, hasBanner)
+        return ElmReply(lines, error, echoed, searched, restarted, hasBanner)
     }
 
     private fun errorIn(line: String): AdapterError? {

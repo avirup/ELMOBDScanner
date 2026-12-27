@@ -31,9 +31,14 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
     var echo = true
     private var hint: Char? = null
     private var searched = false
+    private var wire: Channel<ByteArray>? = null
+
+    // Text that nobody asked for.
+    fun says(text: String) { wire?.trySend(text.toByteArray(Charsets.ISO_8859_1)) }
+    fun unplug() { wire?.close() }
 
     fun transport(): Transport = object : Transport {
-        private val incoming = Channel<ByteArray>(Channel.UNLIMITED)
+        private val incoming = Channel<ByteArray>(Channel.UNLIMITED).also { wire = it }
         private val line = StringBuilder()
         private var working: Job? = null
 

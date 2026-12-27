@@ -18,7 +18,7 @@ class Command<out T> internal constructor(
     private companion object {
         val allowed = listOf(
             // ATSP is allowed only for automatic search. With a protocol it is saved in the adapter for good.
-            Regex("ATZ|ATI|AT@1|STI|ATE0|ATL0|ATS0|ATH1|ATSP0|ATTPA[1-9]|ATDPN|ATRV|ATIGN"),
+            Regex("ATZ|ATI|AT@1|STI|ATE0|ATL0|ATS0|ATH1|ATSP0|ATTPA[1-9]|ATM0|ATFE|ATDPN|ATRV|ATIGN"),
             Regex("01[0-9A-F]{2}")
         )
     }
@@ -39,6 +39,10 @@ object AdapterCommands {
     val spacesOff = setting("ATS0")
     val headersOn = setting("ATH1")
     val automaticProtocol = setting("ATSP0")
+    // Without this, some adapters save every protocol they find.
+    val memoryOff = setting("ATM0")
+    // After ERR94 or LV RESET an adapter leaves CAN out of its search. This ends that. It changes nothing in the car.
+    val forgetFaults = setting("ATFE")
     // Try this protocol first, then search as usual. Unlike ATSPA, choosing it saves nothing.
     fun protocolHint(code: Char) = setting("ATTPA$code")
 
@@ -52,4 +56,11 @@ object AdapterCommands {
 object ObdCommands {
     // The first request makes the adapter search every protocol, so it needs far longer.
     val firstSupportPage = Command("0100", 35.seconds) { it }
+
+    // Only once the protocol is known. A car that is busy may ask for five more seconds, and older cars are slow.
+    private val known = 8.seconds
+    fun supportPage(page: Int): Command<ElmReply> {
+        require(SupportBitmap.isPage(page))
+        return Command("01%02X".format(page), known) { it }
+    }
 }

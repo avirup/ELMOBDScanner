@@ -47,6 +47,12 @@ class AdapterCheckTest {
         assertEquals(Verdict.No, report.verdict("Keeps its settings"))
     }
 
+    @Test fun secondStartUpTextDoesNotCostAConnection() =
+        check({ replies["ATZ"] = SimulatedAdapter.Answer("ELM327 v1.5\r\r>\rELM327 v1.5") }) { report, adapter ->
+            assertEquals("Finished", report.status)
+            assertEquals(2, adapter.connections)
+        }
+
     @Test fun noConnection() = check({ refusesConnections = 1 }) { report, _ ->
         assertTrue(report.status.startsWith("Stopped early"))
         assertTrue(report.findings.isEmpty())
