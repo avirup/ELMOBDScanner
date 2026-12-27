@@ -30,7 +30,7 @@ Useful parts of the old documentation:
 | Step | Build | Finished when | State |
 |---|---|---|---|
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
-| 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Parts 2A to 2E passed simulated tests at `a546738`. Revised evidence rules await testing. 2F needs the real replies from step 1 |
+| 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Code complete and tested. It closes when `AdapterReportTest` reads a real report from step 1 |
 | 3 | Request queue, session and connection | Requests are ordered, cancelled and recovered within fixed limits | Not started |
 | 4 | Vehicle files, discovery and live readings. The file format is designed before this step starts | Live readings appear while discovery continues, and a car is compared with its file | Not started |
 | 5 | Vehicle identity and main ECU | Known, provisional and multi-ECU cars are handled | Not started |
@@ -58,8 +58,8 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 | 2B | `SerialDecoder` | Checks headers, lengths and checksums on protocols 1 to 5. Keeps damaged lines in order | Done, tests pass |
 | 2C | `ObdDecoder`, `SupportBitmap` | Matches a reply to its request: data, refusal, "please wait" or a wrong answer. Checks the length, because protocol 3 cannot notice a lost zero byte. Joins the numbered parts of long answers on protocols 1 to 5. Lists supported readings | Done, tests pass |
 | 2D | `standard-measurements.json`, `Measurement`, `MeasurementCatalogue` | Reads and checks the [formula file](#decisions) (R16). One converter turns bytes into values, later also for vehicle files. The 33 standard PIDs produce 36 values | Done, tests pass |
-| 2E | `Evidence` | Track each fact and its source. The latest complete, valid reply wins. Do not record conflicts (R08, R15) | Revised, not compiled or tested |
-| 2F | Tests | Decodes the real replies from step 1 | Needs step 1 |
+| 2E | `Evidence` | Track each fact and its source. The latest complete, valid reply wins. Do not record conflicts (R08, R15) | Done, tests pass |
+| 2F | `ReplayTest`, `AdapterReportTest` | Goes from adapter text to evidence on every protocol, with answers of the owner's car from the old notes. Reads the raw log of a step 1 report as it is | Tests written and pass. The real report is still missing |
 
 - Damaged, missing and refused replies stay apart, and none of them becomes zero. An unknown protocol or line is reported as unreadable, never guessed.
 - Cut, mixed or damaged replies never produce a value. Every ECU is reported. Choosing the main one is step 5.
@@ -79,20 +79,22 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 - PID support is independent of its live value. A complete bitmap can confirm or withdraw support on its own page. A positive bit survives reconnects without a reading. A new connection discards live values and refreshes file-only facts from the current file.
 - Refusal codes `11`, `12`, `31` can establish unsupported status for a single discovery request, or for the matching service 01 PID when checking support. They can replace a file assumption but never an earlier known car value. Grouped, unrelated and temporary refusals remain inconclusive. Keep their reason code and retry individual items.
 - Tests hold no VIN. Long replies are tested with the calibration ID in the ELM327 data sheet.
-- The tests ran after 2E. They run again after 2F.
+- The old notes hold real answers of the owner's car, but not the addresses, lengths or checksums around them. Those parts are rebuilt, so `ReplayTest` proves the meaning of the answers and not the exact text of the adapter.
+- To finish 2F, put the raw log of a report in `obd-core/src/test/resources/adapter-reports` as a `.txt` file, without the lines above the log. Until then that one test is skipped, not passed. A recording of the old app has a `raw_reply` column and could serve too, after its VIN and location are removed. It needs a small reader first.
+- The tests ran after 2E and again after 2F.
 
 | Protocols | Test data | Proven on a real car |
 |---|---|---|
 | 1 and 2 | One layout from the ELM327 data sheet, whose checksums were verified. The other is made up from the standard | No |
 | 3 to 5 | Made-up replies that follow the standard | No |
-| 6 | Data sheet, then the real adapter | After 2F |
+| 6 | Data sheet, and answers of the owner's car with rebuilt framing | Partly. Untouched replies are still missing |
 | 7 to 9 | Made-up replies that follow the standard | No |
 
 ### What has been checked
 
 | Check | Result |
 |---|---|
-| Automated tests at `a546738`, 27 December 2026 | 101 passed, none failed or skipped: 83 in `obd-core` and 18 in `scanner-engine`. Simulated replies only, no hardware |
+| Automated tests after 2F, 27 December 2026 | 114 passed, 1 skipped, none failed: 96 in `obd-core` and 18 in `scanner-engine`. The skipped test waits for a real adapter report. No hardware was used |
 | Earlier automated checks | 26 passed on an earlier revision (8 adapter text, 9 command executor, 9 adapter check). A separate Bluetooth on/off check predates background reads. |
 | Debug build | Build 1 produced an APK. Debug Kotlin compilation passed at `6615f8d` with Java 21 and Android SDK 35. |
 | Pending software checks | UI and sharing, Bluetooth handling, command execution and reply decoding need regression testing. The decoder and executor tests pass, but the manual checks below and the current `app` code have not been run or compiled. |
@@ -100,7 +102,8 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 | Replies of protocols 1 to 5 (2B) | Twelve tests written in `SerialDecoderTest`, including header mismatches, length limits, split bytes, zero and ordered replies. Pass |
 | Matching replies to requests, and supported readings (2C) | Fifteen tests in `ObdDecoderTest` and five in `SupportBitmapTest`, including per-PID replacement, gaps, invalid widths, service 09 support and immutable results. Pass |
 | Standard measurements (2D) | Fifteen tests in `MeasurementCatalogueTest` cover ranges, overflow, invalid input, immutable results, bit extraction and both fuel systems. JSON syntax checked. Pass |
-| Facts and their sources (2E) | Nineteen tests in `EvidenceTest`, including source precedence, separate support and live values, isolation and grouped refusals. Tests and compile checks not run for this revision |
+| Facts and their sources (2E) | Nineteen tests in `EvidenceTest`, including source precedence, separate support and live values, isolation and grouped refusals. Pass |
+| Whole path, adapter text to evidence (2F) | Five tests in `ReplayTest` and three in `AdapterReportTest`. The 23 readings in the real car's lists match the 23 that it answered. Pass, except the skipped one |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
