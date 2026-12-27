@@ -32,7 +32,7 @@ class CarReply(val protocol: Protocol, val answers: List<EcuAnswer<Map<Int, List
 class Exchange<out T>(val command: Command<T>, val raw: String, val reply: ElmReply,
                       val sent: Duration, val received: Duration, val interrupted: Boolean,
                       val car: CarReply? = null) {
-    val value: T = command.value(reply)
+    val value: T by lazy { command.value(reply) }
     val latency get() = received - sent
     internal fun with(car: CarReply) = Exchange(command, raw, reply, sent, received, interrupted, car)
 }
@@ -179,6 +179,14 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
     // unlike a carriage return, which repeats the last one.
     suspend fun <T> executeInterrupted(command: Command<T>, after: Duration): ExchangeResult<T> = run(command, after)
 
+    // Installed by the session before it releases a pending ECU reply to the caller.
+    private class Pending(var until: Duration, val waiting: (ElmReply) -> Boolean)
+    private var pending: Pending? = null
+
+    internal fun expectLateReply(received: Duration, waiting: (ElmReply) -> Boolean) {
+        pending = Pending(received + Timing.MORE_TIME, waiting)
+    }
+
     // Cached setup decisions need the same restart and loss checks as a wire command.
     internal suspend fun checkPending(): ExchangeResult<Nothing>? = withTurn { null }
 
@@ -189,15 +197,20 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
         var restarted = false
         var canBlocked = false
         try {
+            val late = pending
+            pending = null
             while (true) {
                 val waiting = frames.tryReceive()
                 if (overflow) throw LinkFailure(LinkLoss.Flooded, OVERFLOW)
                 if (waiting.isClosed) throw (waiting.exceptionOrNull() ?: IOException("Connection lost"))
-                val frame = waiting.getOrNull() ?: break
+                val frame = waiting.getOrNull()
+                    ?: (if (late != null && !restarted) await(late.until) else null)
+                    ?: break
                 stray(frame)
                 val reply = ElmDecoder.decode("", frame.text)
                 if (reply.restarted) restarted = true
                 if (reply.canBlocked) canBlocked = true
+                if (!restarted && late != null && late.waiting(reply)) late.until = frame.at + Timing.MORE_TIME
             }
             if (loss.isCompleted) return@withLock ExchangeResult.LinkLost(loss.getCompleted(), "Connection ended")
             if (restarted) {

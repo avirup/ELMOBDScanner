@@ -15,7 +15,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 enum class Lane { Discovery, Live }
 
 // One worker per connection. Nothing waiting here carries over to the next connection.
-class RequestQueue {
+class RequestQueue(private var firstRead: Command<*>? = null) {
     private class Waiter(
         val command: Command<*>,
         val lane: Lane,
@@ -109,13 +109,16 @@ class RequestQueue {
             // Neither lane can jump over a reset or settings change.
             val reads = active.takeWhile { it.command.shareable }
             while (!lost.isCompleted) {
-                val first = reads.firstOrNull { it.lane != last } ?: active.firstOrNull() ?: break
+                // The initial search also serves any readings waiting at startup.
+                val initial = firstRead?.let { command -> reads.firstOrNull { it.command === command } }
+                val first = initial ?: reads.firstOrNull { it.lane != last } ?: active.firstOrNull() ?: break
                 val batch = if (first.command.shareable) {
                     reads.filter { it.command === first.command }.toList()
                 } else listOf(first)
                 // Cancellation can mark a continuation inactive while its removal waits for the lock.
                 if (!first.answer.isActive) continue
                 if (lost.isCompleted) break
+                firstRead = null
                 if (first.command.shareable) last = first.lane
                 batch.forEach { waiting.remove(it) }
                 return batch

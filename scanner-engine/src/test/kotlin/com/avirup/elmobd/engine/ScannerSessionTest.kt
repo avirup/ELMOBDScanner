@@ -15,7 +15,7 @@ class ScannerSessionTest {
 
     private fun TestScope.run(adapter: SimulatedAdapter, hint: Protocol? = null, canBlocked: Boolean = false): Running {
         val link = CommandExecutor(adapter.transport(), backgroundScope, testTimeSource).also { it.start() }
-        val session = ScannerSession(link, testTimeSource, hint, canBlocked)
+        val session = ScannerSession(link, hint, canBlocked)
         val ended = CompletableDeferred<LinkLoss>()
         return Running(session, ended, backgroundScope.launch { ended.complete(session.run()) })
     }
@@ -210,6 +210,85 @@ class ScannerSessionTest {
         val both = (1..2).map { async { session.get(0x20) } }.awaitAll()
         assertSame(both[0], both[1])
         assertEquals(1, adapter.received.count { it == "0120" })
+    }
+
+    @Test fun anInvalidSettingCannotStopTheWorker() = runTest {
+        val adapter = adapter()
+        val session = run(adapter).session
+        assertFailsWith<IllegalArgumentException> { session.ask(AdapterCommands.protocolHint('6'), Lane.Live) }
+        assertEquals(mapOf("7E8" to page0), session.search().data())
+        assertFalse("ATTPA6" in adapter.received)
+    }
+
+    @Test fun startupAndALiveReadShareTheSilentSearch() = runTest {
+        val adapter = adapter().apply { car = false }
+        val session = run(adapter).session
+        val live = async(start = CoroutineStart.UNDISPATCHED) { session.get(0x20) }
+        assertSame(ExchangeResult.NoCar, live.await())
+        advanceTimeBy(40_000)
+        assertEquals(2, adapter.received.count { it == "0100" })
+    }
+
+    @Test fun aTimeoutClearingFaultsIsReturnedToTheSearchCaller() = runTest {
+        val adapter = adapter().apply { car = false; silent += "ATFE" }
+        val running = run(adapter)
+        assertEquals("ATFE", assertIs<ExchangeResult.TimedOut>(running.session.search()).command)
+        assertEquals(LinkLoss.NoPrompt, running.end())
+    }
+
+    @Test fun noSpeculativeClearAfterTheFinalSearch() = runTest {
+        val adapter = adapter("0100" to "ELM327 v1.5")
+        val session = run(adapter).session
+        val search = async(start = CoroutineStart.UNDISPATCHED) { session.search() }
+        advanceTimeBy(200)
+        adapter.replies["0100"] = SimulatedAdapter.Answer("UNABLE TO CONNECT")
+        search.await()
+        assertEquals(2, adapter.received.count { it == "0100" })
+        assertFalse("ATFE" in adapter.received)
+    }
+
+    @Test fun twoRestartsDoNotLetReadingsLoopThroughSetup() = runTest {
+        val adapter = adapter("0100" to "ERR94")
+        val session = run(adapter).session
+        session.search()
+        repeat(2) { assertSame(ExchangeResult.NoCar, session.get(0x20)) }
+        assertEquals(2, adapter.received.count { it == "0100" })
+        adapter.replies.clear()
+        assertEquals(mapOf("7E8" to page0), session.search().data())
+    }
+
+    @Test fun aResetInvalidatesTheFirstReplyImmediately() = runTest {
+        val session = run(adapter()).session
+        session.search()
+        session.ask(AdapterCommands.reset, Lane.Live)
+        assertEquals(CarState.Searching, session.car.value)
+        assertNull(session.firmware)
+    }
+
+    @Test fun anotherPendingReplyExtendsTheWaitEvenForAdapterReads() = runTest {
+        val adapter = adapter("0120" to "7E8037F0178")
+        val session = run(adapter).session
+        session.search()
+        session.get(0x20)
+        val start = currentTime
+        val next = async { session.ask(AdapterCommands.voltage, Lane.Live) }
+        advanceTimeBy(4_000)
+        adapter.says("7E8037F0178\r>")
+        advanceTimeBy(4_900)
+        assertEquals("0120", adapter.received.last())
+        assertIs<ExchangeResult.Replied<*>>(next.await())
+        assertEquals(9_020, currentTime - start)
+    }
+
+    @Test fun aLateMismatchStopsTheNextRequest() = runTest {
+        val adapter = adapter("0120" to "7E8037F0178")
+        val running = run(adapter)
+        running.session.search()
+        running.session.get(0x20)
+        adapter.says("7E806414080000001\r>")
+        assertEquals(LinkLoss.Mismatch, reason(running.session.get(0x40)))
+        assertEquals(LinkLoss.Mismatch, running.end())
+        assertEquals("0120", adapter.received.last())
     }
 
     @Test fun stoppingTheSessionAnswersEveryone() = runTest {

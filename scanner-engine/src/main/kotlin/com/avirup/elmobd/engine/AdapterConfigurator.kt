@@ -21,9 +21,9 @@ sealed interface Setup {
 // connection sends everything again. Only the queue's worker may call it.
 class AdapterConfigurator(private val link: CommandExecutor, canBlocked: Boolean = false) {
     // This fault outlives the connection, so the next configurator must be told about it.
-    private var clearedFaults = if (canBlocked) -1L else 0L
+    @Volatile private var clearedFaults = if (canBlocked) -1L else 0L
     val canBlocked get() = link.canFaults > clearedFaults
-    var firmware: Firmware? = null
+    @Volatile var firmware: Firmware? = null
         private set
 
     // Whether each command was accepted. A refused one is asked for once more, then never again.
@@ -32,9 +32,13 @@ class AdapterConfigurator(private val link: CommandExecutor, canBlocked: Boolean
     private var search: String? = null
     private var forgot = false
 
+    internal fun validate(command: Command<*>) {
+        require(command.shareable || command === AdapterCommands.reset) { "Use prepare for adapter settings" }
+    }
+
     // Settings go through prepare so a caller cannot bypass ATM0 or invalidate the cached search.
     suspend fun <T> execute(command: Command<T>): ExchangeResult<T> {
-        require(command.shareable || command === AdapterCommands.reset) { "Use prepare for adapter settings" }
+        validate(command)
         return link.execute(command).also {
             if (it.restarted || command === AdapterCommands.reset) invalidate()
         }
@@ -48,16 +52,17 @@ class AdapterConfigurator(private val link: CommandExecutor, canBlocked: Boolean
     }
 
     // A fault from before this connection is unknown, and it hides CAN cars from the search. Tried once.
-    // True means that another search may find more.
-    suspend fun forgetUnseenFaults(): Boolean {
-        if (forgot) return false
+    internal suspend fun forgetUnseenFaults(): ExchangeResult<Boolean>? {
+        if (forgot) return null
         forgot = true
         val faultsBefore = link.canFaults
         val result = link.execute(AdapterCommands.forgetFaults)
         if (result.restarted) invalidate()
-        if ((result as? ExchangeResult.Replied)?.exchange?.value != true) return false
-        clearedFaults = faultsBefore
-        return true
+        if (result is ExchangeResult.Replied) {
+            if (result.exchange.value) clearedFaults = faultsBefore
+            if (result.exchange.reply.error == AdapterError.Stopped) delay(Timing.SETTLE)
+        }
+        return result
     }
 
     // Sends only what is missing. The hint is the protocol to try first.
