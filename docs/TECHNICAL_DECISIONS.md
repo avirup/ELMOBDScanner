@@ -194,6 +194,8 @@ Found while reviewing the connection code. Each must be met in its step.
 | 3 | `ElmReply.sleepWarning` is acted on, also when the warning arrives between commands |
 | 4 | Grouped requests are added to the approved list with an exact limit on their size |
 | 5 | The VIN is hidden before anything is logged, and printing an `ElmReply` does not show its lines. No VIN command may be added without this |
+| 6 | Saved adapter settings are matched on the Bluetooth address as well as the firmware, because many cheap adapters report the same text. The address stays in private storage |
+| 6 | Decide from the real adapter's reply whether to keep text after the ELM version. `ElmDecoder.firmware` drops it, and it may be all that tells two adapters apart |
 
 ## Version numbers
 
