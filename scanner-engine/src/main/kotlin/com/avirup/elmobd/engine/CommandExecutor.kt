@@ -180,7 +180,7 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
                 onTimeout(left) { null }
             } ?: return null
             if (overflow) throw IOException(OVERFLOW)
-            if (frame.text.isNotBlank()) return frame
+            if (frame.text.any { it != '\u0000' && !it.isWhitespace() }) return frame
             stray(frame)
         }
     }

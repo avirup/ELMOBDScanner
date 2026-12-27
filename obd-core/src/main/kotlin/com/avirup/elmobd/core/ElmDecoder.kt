@@ -9,15 +9,13 @@ enum class AdapterError {
 // "restarted" means that the adapter lost its settings. It is also true after a requested reset.
 // "sleepWarning" means that the adapter is about to switch itself off. The reply itself can be good.
 data class ElmReply(val lines: List<String>, val error: AdapterError?, val echoed: Boolean, val searched: Boolean,
-                    val restarted: Boolean, val sleepWarning: Boolean) {
+                    val restarted: Boolean, val sleepWarning: Boolean, val hasBanner: Boolean) {
     val ok get() = error == null && lines == listOf("OK")
-    // The adapter's start-up text. Unexpected anywhere except after a reset or an identity request.
-    val hasBanner get() = lines.any { ElmDecoder.elm.containsMatchIn(it) }
 }
 
 // The only code that interprets adapter text. It says what arrived, not what to do about it.
 object ElmDecoder {
-    internal val elm = Regex("ELM3\\d\\d(?:\\s*v?\\s*([0-9]+\\.[0-9]+[a-z]?))?", RegexOption.IGNORE_CASE)
+    private val elm = Regex("ELM3\\d\\d(?:\\s*v?\\s*([0-9]+\\.[0-9]+[a-z]?))?", RegexOption.IGNORE_CASE)
     private val searching = Regex("^SEARCHING\\.*\\s*", RegexOption.IGNORE_CASE)
     private val busInit = Regex("^BUS INIT:?\\s*\\.*\\s*", RegexOption.IGNORE_CASE)
     private val exact = mapOf(
@@ -32,6 +30,8 @@ object ElmDecoder {
     private val alert = Regex("!?(ACT|LP) ALERT", RegexOption.IGNORE_CASE)
     private val internalError = Regex("ERR\\d\\d")
     private val carData = Regex("[0-9A-F:\\s]+", RegexOption.IGNORE_CASE)
+    // Also catch a compact frame or a run of bytes beside text on the same line.
+    private val embeddedData = Regex("""\b(?:[0-9A-F]{6,}|[0-9A-F]{2,3}(?:[\s:]+[0-9A-F]{2}){2,})\b""", RegexOption.IGNORE_CASE)
     private val protocolReply = Regex("A?([1-9A-C])")
     private val voltageReply = Regex("([0-9]{1,2}(?:\\.[0-9]+)?)V?")
 
@@ -61,9 +61,11 @@ object ElmDecoder {
             rest.takeIf { it.isNotEmpty() }
         }
         if (error == null) error = lines.firstNotNullOfOrNull(::errorIn)
-        // An identity request returns the same text as a restart, so there it proves nothing.
-        val restarted = lines.any { it.uppercase() in restarts || (wire != "ATI" && elm.containsMatchIn(it)) }
-        return ElmReply(lines, error, echoed, searched, restarted, sleepWarning)
+        // AT@1 can name the chip. A separate start-up line still counts.
+        val hasBanner = if (wire == "AT@1") lines.drop(1).any(elm::matches)
+                        else lines.any(elm::containsMatchIn)
+        val restarted = (hasBanner && wire != "ATI") || lines.any { it.uppercase() in restarts }
+        return ElmReply(lines, error, echoed, searched, restarted, sleepWarning, hasBanner)
     }
 
     private fun errorIn(line: String): AdapterError? {
@@ -79,10 +81,12 @@ object ElmDecoder {
         if (reply.error != null || reply.ok) null else reply.lines.joinToString(" ").ifEmpty { null }
 
     fun firmware(reply: ElmReply): Firmware? {
+        if (reply.error != null) return null
         val banner = reply.lines.firstNotNullOfOrNull { elm.find(it) }
         if (banner != null) return Firmware(banner.value.trim(), banner.groupValues[1].ifEmpty { null })
         // A stray reply from the car is not a name.
-        return text(reply)?.takeUnless { carData.matches(it) }?.let { Firmware(it, null) }
+        if (reply.lines.any { carData.matches(it) || embeddedData.containsMatchIn(it) }) return null
+        return text(reply)?.let { Firmware(it, null) }
     }
 
     // "A6" means that protocol 6 was found automatically. Null before any protocol is known.

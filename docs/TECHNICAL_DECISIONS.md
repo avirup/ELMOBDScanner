@@ -29,7 +29,7 @@ Useful parts of the old documentation:
 
 | Step | Build | Finished when | State |
 |---|---|---|---|
-| 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Command buffering, reader startup and write logging updated. Waiting for phone and adapter checks. |
+| 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Reply filtering and firmware validation updated. Waiting for phone and adapter checks. |
 | 2 | Protocols, evidence, result models and all decoders | They read the raw replies from step 1 and every known protocol layout | Not started |
 | 3 | Request queue, session and connection | Requests are ordered, cancelled and recovered within fixed limits | Not started |
 | 4 | Discovery and live readings | Live readings appear while discovery continues | Not started |
@@ -61,7 +61,15 @@ About 31 production files are planned for connection and discovery. A file is ad
 | Refresh after a failed Bluetooth read and reconnect during a slow close | No compile checks or tests run for this update |
 | Command queue limits, duplicate start and write confirmation | Tests and compile checks not run for this update |
 | Hidden restarts, sleep warnings and car data refused as an adapter name | Tests and compile checks not run for this update. No tests cover them yet |
+| Null-only prompts, descriptions mentioning ELM327, errors with banners and mixed firmware replies | Tests and compile checks not run for this update |
 | Phone, real adapter and car | **Not done** |
+
+### Reply regression checks (pending)
+
+- Send a prompt containing only zero bytes and whitespace, then a valid reply. Only the second frame should answer the command.
+- Return `ELM327 compatible adapter` for `AT@1`. It should set neither banner nor restart. Append a separate `ELM327 v1.5` line and verify both flags. An explicit `ERR94` or `LV RESET` still signals a restart.
+- A banner alongside an error must yield no firmware identity. A clean `vLinker MC` should remain valid.
+- Add `41 00 BE 3E B8 13` or `4100BE3EB813` beside that fallback name or on a separate line. Verify no firmware identity is returned.
 
 ### Command executor regression checks (pending)
 
@@ -135,7 +143,7 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | To change | Open |
 |---|---|
 | Which commands may be sent, and their time limits | [`Commands.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Commands.kt) |
-| How adapter text and errors are understood | [`ElmDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/ElmDecoder.kt) |
+| Adapter text, restart detection and firmware validation | [`ElmDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/ElmDecoder.kt) |
 | Command writes, reply buffering and stray prompt limits | [`CommandExecutor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CommandExecutor.kt) |
 | What the adapter check asks | [`AdapterCheck.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/AdapterCheck.kt) |
 | Bluetooth input, output and socket ownership across reconnects | [`BluetoothTransport.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothTransport.kt) |
