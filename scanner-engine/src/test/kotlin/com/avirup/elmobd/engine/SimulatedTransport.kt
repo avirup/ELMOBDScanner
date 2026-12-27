@@ -81,7 +81,7 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
         command == "ATIGN" -> Answer("ON")
         command == "STI" -> Answer("?")
         command == "ATDPN" -> Answer(if (searched) "A6" else "A${hint ?: 0}")
-        command.startsWith("ATSP") -> { hint = command.last().takeIf { it != '0' }; searched = false; Answer("OK") }
+        command.startsWith("ATSP") || command.startsWith("ATTPA") -> { hint = command.last().takeIf { it != '0' }; searched = false; Answer("OK") }
         command.startsWith("AT") -> Answer("OK")
         command == "0100" && !car -> Answer("SEARCHING...\rUNABLE TO CONNECT", 12.seconds)
         command == "0100" -> {

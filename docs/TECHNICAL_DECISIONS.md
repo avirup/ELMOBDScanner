@@ -52,7 +52,7 @@ About 31 production files are planned for connection and discovery. A file is ad
 
 | Check | Result |
 |---|---|
-| Automated tests on a computer | 26 passed: adapter text 8, command executor 9, adapter check 9. Not repeated since the command executor changed |
+| Automated tests on a computer | 26 passed: adapter text 8, command executor 9, adapter check 9. Not repeated since the command executor and the protocol hint changed |
 | Debug APK | Builds with JDK 21 and Android SDK 35 |
 | Bluetooth on/off noticed without a screen | A one-off check on a computer passed on an earlier version. Not repeated since reads moved to the background |
 | Light status bar icons, settings button after a refusal, sharing as a file, stop reasons | **Written, not compiled or tested yet** |
@@ -173,9 +173,13 @@ Found while reviewing the connection code. Each must be met in its step.
 | Step | Condition |
 |---|---|
 | After 1 | Keep `executeInterrupted` only if the real adapter recovers safely. Otherwise delete it |
+| After 1 | Set one limit for the protocol search from the measured time. The code allows 35 s and the requirements 30 s |
+| 3 | Once the protocol is known, a request gets a short limit, not the one for the search |
+| 3 | Turn the adapter's memory off (`ATM0`) before a protocol hint. Otherwise it saves a hinted protocol that works |
 | 3 | Dropping a request cancels it only while it waits. A running one finishes, because cancelling it closes the link. Leaving a screen must not force a reconnect |
 | 3 | A lost link is announced at once, with a reason type instead of text |
 | 3 | A reply that does not match its request closes the link. This needs the decoders from step 2 |
+| 4 | Grouped requests are added to the approved list with an exact limit on their size |
 | 5 | The VIN is hidden before anything is logged. No VIN command may be added without this |
 
 ## Version numbers

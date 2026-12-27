@@ -10,15 +10,15 @@ class Command<out T> internal constructor(
     val timeout: Duration,
     private val interpret: (ElmReply) -> T
 ) {
-    init { require(allowed.any { it.matches(wire) }) { "Command is not on the read-only list" } }
+    init { require(allowed.any { it.matches(wire) }) { "Command is not on the read-only list: $wire" } }
 
     fun value(reply: ElmReply): T = interpret(reply)
     override fun toString() = wire
 
     private companion object {
         val allowed = listOf(
-            // ATSP also accepts fixed protocols. Only automatic search and hints are used.
-            Regex("ATZ|ATI|AT@1|STI|ATE0|ATL0|ATS0|ATH1|ATSP0|ATSPA[1-9]|ATDPN|ATRV|ATIGN"),
+            // ATSP is allowed only for automatic search. With a protocol it is saved in the adapter for good.
+            Regex("ATZ|ATI|AT@1|STI|ATE0|ATL0|ATS0|ATH1|ATSP0|ATTPA[1-9]|ATDPN|ATRV|ATIGN"),
             Regex("01[0-9A-F]{2}")
         )
     }
@@ -37,8 +37,8 @@ object AdapterCommands {
     val spacesOff = setting("ATS0")
     val headersOn = setting("ATH1")
     val automaticProtocol = setting("ATSP0")
-    // Try this protocol first, then search as usual.
-    fun protocolHint(code: Char) = setting("ATSPA$code")
+    // Try this protocol first, then search as usual. Unlike ATSPA, choosing it saves nothing.
+    fun protocolHint(code: Char) = setting("ATTPA$code")
 
     val protocol = Command("ATDPN", 5.seconds, ElmDecoder::protocolCode)
     val voltage = Command("ATRV", 5.seconds, ElmDecoder::voltage)
