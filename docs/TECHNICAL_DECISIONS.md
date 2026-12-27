@@ -58,7 +58,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 | 2B | `SerialDecoder` | Reads 1 to 5 and verifies the checksum of each line. One damaged line does not discard the others | Not started |
 | 2C | `ObdDecoder`, `SupportBitmap` | Matches a reply to its request: data, refusal, "please wait" or a wrong answer. Lists supported readings | Not started |
 | 2D | `standard-measurements.json`, `MeasurementCatalogue` | Reads and checks the [formula file](#decisions) (R16). One converter turns bytes into values, later also for vehicle files. Starts with the 33 standard readings of the old app, each formula checked again | Not started |
-| 2E | `Evidence` | The states and sources of a fact, and the rules for replacing one (R08, R15) | Not started |
+| 2E | `Evidence` | Track each fact and its source. The latest complete, valid reply wins. Do not record conflicts (R08, R15) | Not started |
 | 2F | Tests | Decodes the real replies from step 1 | Needs step 1 |
 
 - Damaged, missing and refused replies stay apart, and none of them becomes zero. An unknown protocol or line is reported as unreadable, never guessed.
@@ -185,7 +185,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | R05 | Keep automated tests in the repository. Replaces 015. No CI yet | The old parsers drifted apart unnoticed |
 | R06 | One request queue. Discovery and live readings alternate until discovery ends. Tests can ask for exclusive use | Readings appear early, and neither side starves |
 | R07 | A lost prompt means a new connection, until step 1 shows that the adapter recovers safely | A wrong pairing is worse than a slow recovery |
-| R08 | Each fact is not asked, not answered, known, unsupported, invalid or in conflict. A known value records its ECU, time, and whether it came from the vehicle file, the local copy or this connection. "Not answered" never replaces "known". "In conflict" means that the car's own replies disagree. A car that disagrees with its file follows R15 | In the old app, one lost `0140` reply erased the car's identity |
+| R08 | Each fact is not asked, not answered, known, unsupported or invalid. A known value records its ECU, time, and whether it came from the vehicle file, the local copy or this connection. For the same car, ECU and fact, a newer complete, valid reply replaces the previous value even if the two differ. No conflict is recorded. An unanswered request never erases a known value. See R15 | In the old app, one lost `0140` reply erased the car's identity |
 | R09 | The main ECU is the one that also reports engine-only readings such as fuel trim, ignition timing or manifold pressure. On a tie, ask the driver once and remember it | A gearbox can also report RPM, speed, load and coolant. Never assume `7E8` or the first reply |
 | R10 | Requests state the adapter settings they need. The configurator sends only the differences | No separate restore step can be forgotten |
 | R11 | Disconnect when the app goes to the background without an active trip. Rotation, theme and language changes keep the connection | Same product behaviour as before, without losing the link when the screen is recreated |
@@ -203,7 +203,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | Vehicle file, one for each model | Protocol, ECUs, which standard readings the car has, and what is special to it | A new version of the file |
 | Local copy, one for each car | The vehicle file's data, replaced and extended by what the car reports | The app |
 
-- **What may overwrite.** Only a complete, valid reply from the car, such as its protocol, its ECUs or its list of supported readings. A missing, damaged or timed out reply changes nothing (R08).
+- **What may overwrite.** A complete, valid reply replaces the corresponding value in the local copy, whether it came from the vehicle file or an earlier reply from the same ECU. A missing, damaged or timed out reply changes nothing (R08).
 - **Only the right car.** Nothing is overwritten until the car is known to be the one the copy belongs to. A different car gets its own copy.
 - **Source.** Each value records whether it came from the file or the car, with the ECU, time and adapter. A new version of the vehicle file therefore replaces only values that the car has not reported.
 - **No file.** The local copy starts empty and is filled from the car.
