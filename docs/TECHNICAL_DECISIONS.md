@@ -29,7 +29,7 @@ Useful parts of the old documentation:
 
 | Step | Build | Finished when | State |
 |---|---|---|---|
-| 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | **Code written. Waiting for the real adapter** |
+| 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Report sharing and permission restoration updated. Waiting for phone and adapter checks. |
 | 2 | Protocols, evidence, result models and all decoders | They read the raw replies from step 1 and every known protocol layout | Not started |
 | 3 | Request queue, session and connection | Requests are ordered, cancelled and recovered within fixed limits | Not started |
 | 4 | Discovery and live readings | Live readings appear while discovery continues | Not started |
@@ -45,7 +45,7 @@ About 31 production files are planned for connection and discovery. A file is ad
 |---|---|---|
 | `obd-core` | `Commands`, `ElmDecoder`, `Adapter` (firmware only) | `Protocol`, `Evidence`, `VehicleIdentity`, `DiscoveryResult`, `MeasurementCatalogue`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `RequestLimits` |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `AdapterCheck` (temporary) | `ScannerSession`, `ScannerState`, `RequestQueue`, `Timing`, `ConnectionEngine`, `AdapterConfigurator`, `DiscoveryEngine`, `LiveMonitor`, `CapabilityResolver`, `IdentityResolver`, `ScannerRepository` |
-| `app` | `BluetoothEnvironment`, `BluetoothTransport`, `CheckRunner` and `CheckScreen` (temporary) | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
+| `app` | `ScannerApp`, `MainActivity`, `SharedReport`, `BluetoothEnvironment`, `BluetoothTransport`, `CheckRunner` and `CheckScreen` (temporary) | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
 | `vehicle-files` | None | Designed after step 5. Generic connection must work without it |
 
 ### What has been checked
@@ -56,7 +56,14 @@ About 31 production files are planned for connection and discovery. A file is ad
 | Debug APK | Builds with JDK 21 and Android SDK 35 |
 | Bluetooth on/off noticed without a screen | One-off check on a computer passes. The test is not in the repository |
 | Light status bar icons, settings button after a refusal, sharing as a file, stop reasons | **Written, not compiled or tested yet** |
+| SharedReportTest (background file writing and separate copies), permission restoration and background stop | No compile checks or tests run for this update |
 | Phone, real adapter and car | **Not done** |
+
+### Phone regression checks (pending)
+
+- On Android 12 or later, deny Nearby devices and rotate. **Open app settings** should remain visible. Grant access and verify the prompt disappears.
+- Rotate during a check and verify it continues. Press Home and return. The report should say the app left the screen.
+- Share a report and confirm the receiving app can open the full text as `adapter-check.txt`.
 
 ### Questions for the real adapter
 
@@ -113,6 +120,7 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | Bluetooth input and output | [`BluetoothTransport.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothTransport.kt) |
 | Permissions and what Android starts | [`AndroidManifest.xml`](../app/src/main/AndroidManifest.xml) |
 | Permission question, sharing and what leaving the app does | [`MainActivity.kt`](../app/src/main/java/com/avirup/elmobd/MainActivity.kt) |
+| Preparing a separate cached copy on `Dispatchers.IO` for each share | [SharedReport.kt](../app/src/main/java/com/avirup/elmobd/check/SharedReport.kt) |
 | Bluetooth state and paired adapters | [`BluetoothEnvironment.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothEnvironment.kt) |
 | The simulated adapter | [`SimulatedTransport.kt`](../scanner-engine/src/test/kotlin/com/avirup/elmobd/engine/SimulatedTransport.kt) |
 
@@ -141,6 +149,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 
 | Question | Needed by |
 |---|---|
+| **Pending** — derive whether a trip is active from the recording session for R11. Until then, leaving the app stops the adapter check | When recording is implemented |
 | Room or plain SQLite for the new database | Step 6 |
 | A permanent signing key | Before anything in the app is worth keeping. See below |
 | What internet access is for, and how the offline rule changes. The owner plans to add it | Before the `INTERNET` permission is added |
