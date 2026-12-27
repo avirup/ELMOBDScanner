@@ -1,6 +1,7 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.AdapterCommands
+import com.avirup.elmobd.core.AdapterError
 import com.avirup.elmobd.core.Command
 import com.avirup.elmobd.core.Firmware
 import com.avirup.elmobd.core.Protocol
@@ -21,8 +22,8 @@ sealed interface Setup {
 // connection sends everything again. Only the queue's worker may call it.
 class AdapterConfigurator(private val link: CommandExecutor, canBlocked: Boolean = false) {
     // This fault outlives the connection, so the next configurator must be told about it.
-    var canBlocked = canBlocked
-        private set
+    private var clearedFaults = if (canBlocked) -1L else 0L
+    val canBlocked get() = link.canFaults > clearedFaults
     var firmware: Firmware? = null
         private set
 
@@ -31,17 +32,19 @@ class AdapterConfigurator(private val link: CommandExecutor, canBlocked: Boolean
     private val retried = mutableSetOf<String>()
     private var search: String? = null
 
-    // Every command goes through here, so no restart is missed.
+    // Settings go through prepare so a caller cannot bypass ATM0 or invalidate the cached search.
     suspend fun <T> execute(command: Command<T>): ExchangeResult<T> {
-        val result = link.execute(command)
-        val reply = (result as? ExchangeResult.Replied)?.exchange?.reply
-        if (reply?.canBlocked == true || (result as? ExchangeResult.Restarted)?.canBlocked == true) canBlocked = true
-        if (result.restarted || command === AdapterCommands.reset) {
-            settled.clear()
-            retried.clear()
-            search = null
+        require(command.shareable || command === AdapterCommands.reset) { "Use prepare for adapter settings" }
+        return link.execute(command).also {
+            if (it.restarted || command === AdapterCommands.reset) invalidate()
         }
-        return result
+    }
+
+    private fun invalidate() {
+        settled.clear()
+        retried.clear()
+        search = null
+        firmware = null
     }
 
     // Sends only what is missing. The hint is the protocol to try first.
@@ -49,48 +52,55 @@ class AdapterConfigurator(private val link: CommandExecutor, canBlocked: Boolean
         var restarts = 0
         var newSearch = false
         while (true) {
-            if (settled[AdapterCommands.headersOn.wire] == false) return Setup.HeadersRefused
-            val command = missing(hint) ?: return Setup.Ready(newSearch)
-            val result = execute(command)
+            val refused = settled[AdapterCommands.headersOn.wire] == false
+            val command = if (refused) null else missing(hint)
+            val faultsBefore = link.canFaults
+            val result = (if (command != null) link.execute(command) else link.checkPending())
+                ?: return if (refused) Setup.HeadersRefused else Setup.Ready(newSearch)
             if (result.restarted) {
+                invalidate()
                 if (++restarts > RESTARTS) return Setup.KeepsRestarting
             } else if (result !is ExchangeResult.Replied) {
                 return Setup.Lost(result)
-            } else if (settle(command, result.exchange.value)) {
-                if (command.wire == search) newSearch = true
-                continue
+            } else {
+                val exchange = result.exchange
+                if (settle(exchange, faultsBefore)) newSearch = true
+                // STOPPED can be followed by a second prompt even on the last attempt.
+                if (exchange.reply.error != AdapterError.Stopped) continue
             }
-            // An adapter that was still busy takes the rest of the command for another one and answers that too.
-            // The second prompt must arrive before the next command, or every later reply would be one behind.
             delay(SETTLE)
         }
     }
 
     private fun missing(hint: Protocol?): Command<*>? =
         basics.firstOrNull { it.wire !in settled }
-            ?: AdapterCommands.forgetFaults.takeIf { canBlocked }
+            ?: AdapterCommands.forgetFaults.takeIf { canBlocked && settled[it.wire] != false }
             ?: protocol(hint).takeIf { it.wire != search }
 
     // With its memory on, an adapter would save the hint for good.
     private fun protocol(hint: Protocol?): Command<Boolean> {
-        val hinted = hint?.let { AdapterCommands.protocolHint(it.code) }
-        val usable = settled[AdapterCommands.memoryOff.wire] == true && settled[hinted?.wire] != false
-        return if (hinted != null && usable) hinted else AdapterCommands.automaticProtocol
+        if (hint == null || settled[AdapterCommands.memoryOff.wire] != true) return AdapterCommands.automaticProtocol
+        val hinted = AdapterCommands.protocolHint(hint.code)
+        return if (settled[hinted.wire] == false) AdapterCommands.automaticProtocol else hinted
     }
 
-    // False when the command should be tried again.
-    private fun settle(command: Command<*>, value: Any?): Boolean {
+    // Only a completed protocol selection starts a new search.
+    private fun settle(exchange: Exchange<*>, faultsBefore: Long): Boolean {
+        val command = exchange.command
+        val value = exchange.value
         val accepted = value is Firmware || value == true
         if (!accepted && retried.add(command.wire)) return false
         settled[command.wire] = accepted
         if (value is Firmware) firmware = value
-        when {
-            // Refused by adapters that do not know this fault, so asking again cannot help.
-            command === AdapterCommands.forgetFaults -> canBlocked = false
-            command in basics -> Unit
-            // An adapter that refuses the automatic search still searches by itself.
-            accepted || command === AdapterCommands.automaticProtocol -> search = command.wire
+        if (command in basics) return false
+        if (command === AdapterCommands.forgetFaults) {
+            // A newer fault may already have arrived behind the acknowledgement.
+            if (accepted) clearedFaults = faultsBefore
+            return false
         }
+        // A refused hint falls back to automatic search. Older adapters search automatically anyway.
+        if (!accepted && command !== AdapterCommands.automaticProtocol) return false
+        search = command.wire
         return true
     }
 

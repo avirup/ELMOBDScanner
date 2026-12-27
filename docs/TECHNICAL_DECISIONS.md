@@ -31,7 +31,7 @@ Useful parts of the old documentation:
 |---|---|---|---|
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
 | 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Code complete and tested. It closes when `AdapterReportTest` reads a real report from step 1 |
-| 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Parts 3A, 3B and 3C done, tests pass. Does not wait for step 1 |
+| 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Parts 3A through 3C implemented. The 3C fixes await checks. Does not wait for step 1 |
 | 4 | Vehicle files, discovery and live readings. The file format is designed before this step starts | Live readings appear while discovery continues, and a car is compared with its file | Not started |
 | 5 | Vehicle identity and main ECU | Known, provisional and multi-ECU cars are handled | Not started |
 | 6 | Local vehicle copies, storage and reconnection | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Not started |
@@ -44,7 +44,7 @@ About 31 production files are planned for connection and discovery. A file is ad
 | Module | Written | Planned |
 |---|---|---|
 | `obd-core` | `Commands`, `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementCatalogue`, `Evidence` and the data file `standard-measurements.json` | Steps 4 and 5: `DiscoveryResult`, `RequestLimits`, `VehicleIdentity` |
-| `scanner-engine` | `Transport`, `CommandExecutor`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (one per connection), `AdapterCheck` (temporary) | `ScannerSession`, `ScannerState`, `Timing`, `ConnectionEngine`, `DiscoveryEngine`, `LiveMonitor`, `CapabilityResolver`, `IdentityResolver`, `ScannerRepository` |
+| `scanner-engine` | `Transport`, `CommandExecutor`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `AdapterCheck` (temporary) | `ScannerSession`, `ScannerState`, `Timing`, `ConnectionEngine`, `DiscoveryEngine`, `LiveMonitor`, `CapabilityResolver`, `IdentityResolver`, `ScannerRepository` |
 | `app` | `ScannerApp`, `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport`, `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
 | `vehicle-files` | None | Format designed after step 2, files read in step 4, local copies saved in step 6. A car without a file must still connect |
 
@@ -101,7 +101,7 @@ Plain Kotlin in `scanner-engine`, with small additions in `obd-core`. Nothing ch
 |---|---|---|---|
 | 3A | `Commands`, `ElmDecoder`, `CommandExecutor` | A short limit once the protocol is known. A lost link is announced at once with a reason type. Sleep warnings and restarts between commands are noticed | Done, tests pass |
 | 3B | `RequestQueue` | Discovery and live reads take turns. Equal waiting reads share one exchange. Settings and resets keep their place | Done, tests pass |
-| 3C | `AdapterConfigurator` | Identifies the adapter and sends only the settings that are missing. Sends all of them after a restart or a new connection | Done, tests pass |
+| 3C | `AdapterConfigurator` | Identifies the adapter and sends only the settings that are missing. Rechecks the link before reusing settings and sends them all after a restart or a new connection | Fixes await checks |
 | 3D | `ScannerSession`, `Timing` | Runs one open connection. Finds the protocol, then decodes the first reply. Closes the link if a reply does not match its request | Not started |
 | 3E | `ConnectionEngine`, `ScannerState` | Connects, recovers, retries and disconnects, and always frees the Bluetooth link | Not started |
 
@@ -130,17 +130,20 @@ Decided while building 3B:
 
 Decided while building 3C:
 
-- The order is echo off, identity, line feeds off, spaces off, headers on, memory off, `ATFE` if needed, and last the protocol search or hint. `ATSP0` is sent on every new connection and is not saved in the adapter.
+- The order is echo off, identity, line feeds off, spaces off, headers on, memory off, `ATFE` if needed, and last the protocol search or hint. Setup uses `ATSP0` when there is no usable hint. Reads and resets use `execute`. Only `prepare` sends settings.
 - `Restarted` says whether the restart was a fault that blocks CAN. An ordinary restart gets no `ATFE`. The fault outlives the connection and even `ATZ`, so `canBlocked` is handed to the next configurator.
-- A refused command is asked for once more, then never again. Only headers are essential, because without them nobody can tell which ECU answered. If `ATM0` is refused, no hint is sent.
-- An adapter still busy with an earlier search answers `STOPPED`, then answers the rest of the command as well. The configurator waits half a second for that second prompt, or every later reply would be one behind.
-- After three restarts during one setup it gives up.
+- Before returning cached readiness or header refusal, setup checks for pending restarts and link loss without writing a command. A reset or restart clears the previous identity and settings.
+- The reader counts observed CAN faults, even just before disconnection. A confirmed `ATFE` clears only faults seen before that request. A refusal leaves the fault pending for the next connection.
+- A refused command is asked for once more per setup cycle. Only headers are essential, because without them nobody can tell which ECU answered. If `ATM0` is refused, no hint is sent.
+- An adapter still busy with an earlier search answers `STOPPED`, then answers the rest of the command as well. The configurator waits half a second after each `STOPPED`, including the final attempt, to keep later replies in step.
+- Setup allows three restarts and gives up on the fourth.
 
 ### What has been checked
 
 | Check | Result |
 |---|---|
-| Automated tests after 3C, 27 December 2026 | 152 passed, 1 skipped, none failed: 97 in `obd-core` and 55 in `scanner-engine`. They include the queue fixes of `0f8c3ba`. The skipped test waits for a real adapter report. No hardware was used |
+| Step 3C review fixes | Tests and compilation were not run. No hardware checks were performed. |
+| Automated tests at `eecde8d`, 27 December 2026 | 152 passed, 1 skipped, none failed: 97 in `obd-core` and 55 in `scanner-engine`. They include the queue fixes of `0f8c3ba`. The skipped test waits for a real adapter report. No hardware was used |
 | Earlier automated checks | 26 passed on an earlier revision (8 adapter text, 9 command executor, 9 adapter check). A separate Bluetooth on/off check predates background reads. |
 | Debug build | Build 1 produced an APK. Debug Kotlin compilation passed at `6615f8d` with Java 21 and Android SDK 35. |
 | Pending software checks | UI and sharing, Bluetooth handling, command execution and reply decoding need regression testing. The decoder and executor tests pass, but the manual checks below and the current `app` code have not been run or compiled. |
@@ -152,7 +155,7 @@ Decided while building 3C:
 | Whole path, adapter text to evidence (2F) | Five tests in `ReplayTest` and three in `AdapterReportTest`. The 23 readings in the real car's lists match the 23 that it answered. Pass, except the skipped one |
 | Lost links, sleep and restarts (3A) | Eight new tests in `CommandExecutorTest`, one in `AdapterCheckTest` and one in `ElmDecoderTest`. Seven rules were broken on purpose in a scratch copy, and the tests caught each one |
 | Request queue (3B) | The original ten tests include 2,000 requests from several threads. Five new tests in `RequestQueueTest` cover ordering, cancellation, single worker ownership, link loss and failure paths. The shared read test now checks result reuse. Pass |
-| Adapter setup (3C) | Thirteen tests in `AdapterConfiguratorTest`. Fifteen rules were broken on purpose in a scratch copy, and the tests caught each one |
+| Adapter setup (3C) | The original thirteen tests passed at `eecde8d`. Seven additional cases in `AdapterConfiguratorTest` cover cached state, CAN fault handoff, settings access and repeated interruptions |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -249,7 +252,7 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | Vehicle and adapter scopes, fact ownership and evidence replacement | [`Evidence.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Evidence.kt) |
 | Command writes, reply buffering, stray prompt limits and why a link was lost | [`CommandExecutor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CommandExecutor.kt) |
 | Lane order, settings, merging, cancellation and queue shutdown | [`RequestQueue.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/RequestQueue.kt) |
-| Adapter settings, their order, restarts and faults | [`AdapterConfigurator.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/AdapterConfigurator.kt) |
+| Adapter settings, cache invalidation, restarts and CAN fault handoff | [`AdapterConfigurator.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/AdapterConfigurator.kt) |
 | What the adapter check asks | [`AdapterCheck.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/AdapterCheck.kt) |
 | Bluetooth input, output and socket ownership across reconnects | [`BluetoothTransport.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothTransport.kt) |
 | Permissions and what Android starts | [`AndroidManifest.xml`](../app/src/main/AndroidManifest.xml) |
@@ -330,7 +333,7 @@ Found while reviewing the connection code. Each must be met in its step.
 | 3 | Once the protocol is known, `0100` is asked with `ObdCommands.supportPage(0)`, not with `firstSupportPage`, which has the long limit of the search |
 | 3 | A reply that does not match its request (`EcuAnswer.Mismatch`) closes the link |
 | 3 | After `EcuAnswer.Waiting`, the real answer can still arrive late. ELM327 v2.1 waits for it by itself, but older adapters may not. Ask the car nothing for up to five seconds, so the late answer is not taken for another one |
-| 3 | The session sends every command through `AdapterConfigurator.execute`, so no restart is missed. After `Setup.Ready` with `newSearch`, the next car request is `firstSupportPage` |
+| 3 | The session uses `AdapterConfigurator.prepare` for settings and `execute` for reads and resets. After `Setup.Ready` with `newSearch`, the next car request is `firstSupportPage` |
 | 3 | The connection engine hands `canBlocked` from one configurator to the next |
 | 3 | **Ask the owner:** an `ERR94` from before the app started is unknown, and CAN then stays blocked until the adapter loses power. Sending `ATFE` once when a search finds no car would solve it, but it was approved only after a fault that was seen |
 | 3 | After `LinkLoss.Asleep`, wait until the adapter has gone to sleep before connecting again |

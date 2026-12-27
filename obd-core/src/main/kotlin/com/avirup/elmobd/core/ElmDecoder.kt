@@ -8,10 +8,8 @@ enum class AdapterError {
 // One reply without echo and progress text. A damaged reply keeps its lines beside the error.
 // "restarted" means that the adapter lost its settings. It is also true after a requested reset.
 data class ElmReply(val lines: List<String>, val error: AdapterError?, val echoed: Boolean, val searched: Boolean,
-                    val restarted: Boolean, val hasBanner: Boolean) {
+                    val restarted: Boolean, val hasBanner: Boolean, val canBlocked: Boolean = false) {
     val ok get() = error == null && lines == listOf("OK")
-    // After either of these, the adapter leaves CAN out of its search until it gets ATFE.
-    val canBlocked get() = lines.any { it.uppercase() in ElmDecoder.faults }
 }
 
 // The only code that interprets adapter text. It says what arrived, not what to do about it.
@@ -27,7 +25,7 @@ object ElmDecoder {
         "ERROR" to AdapterError.Other
     )
     // Both follow a full restart, but neither prints the start-up text.
-    internal val faults = setOf("LV RESET", "ERR94")
+    private val faults = setOf("LV RESET", "ERR94")
     // ACT comes a minute before sleep and any command stops it. LP comes two seconds before and nothing stops it.
     private val alert = Regex("!?(ACT|LP) ALERT", RegexOption.IGNORE_CASE)
     private val sleep = Regex("!?LP ALERT", RegexOption.IGNORE_CASE)
@@ -43,6 +41,13 @@ object ElmDecoder {
     // Warnings arrive at any time, also without a prompt, so both of these accept unfinished text.
     fun fallsAsleep(raw: String) = split(raw).any(sleep::matches)
     fun saysNothing(raw: String) = split(raw).all(alert::matches)
+
+    // The link may close before anyone asks for the next command. Validate candidates with the
+    // normal decoder so progress text counts and a fault name inside a description does not.
+    fun reportsCanFault(raw: String): Boolean {
+        val clean = raw.replace("\u0000", "")
+        return faults.any { clean.contains(it, ignoreCase = true) } && decode("", clean).canBlocked
+    }
 
     fun decode(wire: String, raw: String): ElmReply {
         // Removed first, because a warning can come before the echo.
@@ -70,8 +75,9 @@ object ElmDecoder {
         // AT@1 can name the chip. A separate start-up line still counts.
         val hasBanner = if (wire == "AT@1") lines.drop(1).any(elm::matches)
                         else lines.any(elm::containsMatchIn)
-        val restarted = (hasBanner && wire != "ATI") || lines.any { it.uppercase() in faults }
-        return ElmReply(lines, error, echoed, searched, restarted, hasBanner)
+        val canBlocked = lines.any { it.uppercase() in faults }
+        val restarted = (hasBanner && wire != "ATI") || canBlocked
+        return ElmReply(lines, error, echoed, searched, restarted, hasBanner, canBlocked)
     }
 
     private fun errorIn(line: String): AdapterError? {

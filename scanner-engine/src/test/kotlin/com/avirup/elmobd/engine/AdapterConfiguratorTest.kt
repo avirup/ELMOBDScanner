@@ -147,6 +147,89 @@ class AdapterConfiguratorTest {
         assertEquals(4, adapter.received.count { it == "ATH1" })
     }
 
+    @Test fun cachedSetupChecksForIdleRestartsAndDropsStaleFirmware() = runTest {
+        val adapter = adapter()
+        val setup = connect(adapter)
+        setup.setUp()
+        assertNotNull(setup.firmware)
+        adapter.taken()
+        adapter.replies["ATI"] = refused
+        adapter.says("ELM327 v1.5\r>")
+        runCurrent()
+        assertEquals(Setup.Ready(true), setup.setUp())
+        assertNull(setup.firmware)
+        assertEquals(basics.take(2) + "ATI" + basics.drop(2) + "ATSP0", adapter.taken())
+    }
+
+    @Test fun restartClearsAnEarlierHeaderRefusal() = runTest {
+        val adapter = adapter().apply { replies["ATH1"] = refused }
+        val setup = connect(adapter)
+        assertEquals(Setup.HeadersRefused, setup.setUp())
+        adapter.replies.clear()
+        adapter.says("LV RESET\r>")
+        runCurrent()
+        assertEquals(Setup.Ready(true), setup.setUp())
+        assertFalse(setup.canBlocked)
+    }
+
+    @Test fun aFaultBeforeDisconnectSurvivesWithoutAnotherRequest() = runTest {
+        val adapter = adapter()
+        val setup = connect(adapter)
+        setup.setUp()
+        adapter.taken()
+        adapter.says("SEARCHING...err94\r>")
+        adapter.unplug()
+        runCurrent()
+        assertTrue(setup.canBlocked)
+        val lost = assertIs<Setup.Lost>(setup.setUp())
+        assertEquals(LinkLoss.Disconnected, assertIs<ExchangeResult.LinkLost>(lost.result).reason)
+        assertTrue(adapter.received.isEmpty())
+        connect(adapter, setup.canBlocked).setUp()
+        assertEquals(basics + "ATFE" + "ATSP0", adapter.taken())
+    }
+
+    @Test fun aRefusedFaultClearCarriesOverToTheNextConnection() = runTest {
+        val adapter = adapter().apply { replies["ATFE"] = refused }
+        val setup = connect(adapter, canBlocked = true)
+        setup.setUp()
+        setup.setUp()
+        assertTrue(setup.canBlocked)
+        assertEquals(2, adapter.taken().count { it == "ATFE" })
+        adapter.replies.clear()
+        val next = connect(adapter, setup.canBlocked)
+        next.setUp()
+        assertFalse(next.canBlocked)
+        assertEquals(basics + "ATFE" + "ATSP0", adapter.taken())
+    }
+
+    @Test fun directSettingsCannotBypassPreparation() = runTest {
+        val adapter = adapter()
+        val setup = connect(adapter)
+        assertFailsWith<IllegalArgumentException> { setup.execute(AdapterCommands.protocolHint('6')) }
+        assertFailsWith<IllegalArgumentException> { setup.execute(AdapterCommands.forgetFaults) }
+        assertTrue(adapter.received.isEmpty())
+    }
+
+    @Test fun aSecondStoppedReplyStillGetsTimeToSettle() = runTest {
+        val adapter = adapter().apply { replies["ATE0"] = SimulatedAdapter.Answer("STOPPED") }
+        val setup = connect(adapter)
+        val done = async { setup.setUp() }
+        advanceTimeBy(600)
+        assertEquals(listOf("ATE0", "ATE0"), adapter.received)
+        assertEquals(Setup.Ready(true), done.await())
+    }
+
+    @Test fun anIdleDisconnectInvalidatesReady() = runTest {
+        val adapter = adapter()
+        val setup = connect(adapter)
+        setup.setUp()
+        adapter.says("description containing ERR94\r>")
+        adapter.unplug()
+        runCurrent()
+        assertFalse(setup.canBlocked)
+        assertIs<Setup.Lost>(setup.setUp())
+    }
+
     @Test fun aLostLinkEndsTheSetup() = runTest {
         val adapter = adapter().apply { silent += "ATS0" }
         val lost = assertIs<Setup.Lost>(connect(adapter).setUp())

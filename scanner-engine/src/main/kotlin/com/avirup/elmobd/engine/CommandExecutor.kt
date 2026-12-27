@@ -91,6 +91,9 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
     private val started = AtomicBoolean()
     private val frames = Channel<Frame>(FRAME_LIMIT)
     @Volatile private var overflow = false
+    // The reader records faults even if the connection ends before the next request.
+    @Volatile internal var canFaults = 0L
+        private set
     // Only the command holding turn touches this count.
     private var strays = 0
     private val turn = Mutex()
@@ -113,6 +116,7 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
                     val bytes = transport.read() ?: break
                     val texts = reader.feed(bytes)
                     for (text in texts) {
+                        if (ElmDecoder.reportsCanFault(text)) canFaults++
                         if (frames.trySend(Frame(text, start.elapsedNow())).isFailure) {
                             // A closed channel still delivers buffered frames. Reject them too.
                             overflow = true
@@ -146,7 +150,10 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
     // unlike a carriage return, which repeats the last one.
     suspend fun <T> executeInterrupted(command: Command<T>, after: Duration): ExchangeResult<T> = run(command, after)
 
-    private suspend fun <T> run(command: Command<T>, interruptAfter: Duration?): ExchangeResult<T> = turn.withLock {
+    // Cached setup decisions need the same restart and loss checks as a wire command.
+    internal suspend fun checkPending(): ExchangeResult<Nothing>? = withTurn { null }
+
+    private suspend fun <T> withTurn(send: suspend () -> ExchangeResult<T>?): ExchangeResult<T>? = turn.withLock {
         if (step == Step.Lost) return@withLock ExchangeResult.OutOfStep
         step = Step.Lost
         strays = 0
@@ -163,25 +170,12 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
                 if (reply.restarted) restarted = true
                 if (reply.canBlocked) canBlocked = true
             }
+            if (loss.isCompleted) return@withLock ExchangeResult.LinkLost(loss.getCompleted(), "Connection ended")
             if (restarted) {
                 step = Step.Ready
                 return@withLock ExchangeResult.Restarted(canBlocked)
             }
-            val sent = start.elapsedNow()
-            if (!send(command.wire + "\r", WireEvent.Kind.Sent, command.wire, command.timeout))
-                return@withLock timedOut(command, command.timeout)
-            var interrupted = false
-            var frame = await(sent + (interruptAfter ?: command.timeout))
-            if (frame == null && interruptAfter != null) {
-                interrupted = true
-                val asked = start.elapsedNow()
-                if (send(" ", WireEvent.Kind.Interrupt, "space", interruptLimit)) frame = await(asked + interruptLimit)
-            }
-            if (frame == null) return@withLock timedOut(command, start.elapsedNow() - sent)
-            log(WireEvent(frame.at, WireEvent.Kind.Received, frame.text))
-            step = Step.Ready
-            val reply = ElmDecoder.decode(command.wire, frame.text)
-            ExchangeResult.Replied(Exchange(command, frame.text, reply, sent, frame.at, interrupted))
+            send().also { if (it == null || it is ExchangeResult.Replied) step = Step.Ready }
         } catch (e: IOException) {
             val failure = e.asFailure()
             loss.complete(failure.reason)
@@ -195,6 +189,24 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
             }
         }
     }
+
+    private suspend fun <T> run(command: Command<T>, interruptAfter: Duration?): ExchangeResult<T> =
+        checkNotNull(withTurn {
+            val sent = start.elapsedNow()
+            if (!send(command.wire + "\r", WireEvent.Kind.Sent, command.wire, command.timeout))
+                return@withTurn timedOut(command, command.timeout)
+            var interrupted = false
+            var frame = await(sent + (interruptAfter ?: command.timeout))
+            if (frame == null && interruptAfter != null) {
+                interrupted = true
+                val asked = start.elapsedNow()
+                if (send(" ", WireEvent.Kind.Interrupt, "space", interruptLimit)) frame = await(asked + interruptLimit)
+            }
+            if (frame == null) return@withTurn timedOut(command, start.elapsedNow() - sent)
+            log(WireEvent(frame.at, WireEvent.Kind.Received, frame.text))
+            val reply = ElmDecoder.decode(command.wire, frame.text)
+            ExchangeResult.Replied(Exchange(command, frame.text, reply, sent, frame.at, interrupted))
+        })
 
     private fun timedOut(command: Command<*>, after: Duration): ExchangeResult.TimedOut {
         loss.complete(LinkLoss.NoPrompt)
