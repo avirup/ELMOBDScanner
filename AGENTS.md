@@ -20,7 +20,8 @@ This branch, `rebuild`, is a fresh start. The old app is on `main` and is a refe
 
 ## Finish and hand off
 
-- For code changes, run `bash gradlew :obd-core:test :scanner-engine:test`. If `app` changed, also run `:app:compileDebugKotlin`, which makes no APK. JDK 17 or 21 and Android SDK 35 are needed.
+- Run tests and compile checks only when the user asks. The commands are `bash gradlew :obd-core:test :scanner-engine:test` and, for `app`, `:app:compileDebugKotlin`, which makes no APK. JDK 17 or 21 and Android SDK 35 are needed.
+- When they were not run, say so plainly in the reply, the commit and the check table.
 - Build an APK only when the user asks for one. Do not run emulators or test the APK. The user does that on a phone.
 - Add or update tests for changed behaviour. A simulated pass is not a hardware pass, so report the two separately.
 - When an APK is requested, raise `appBuild` in `gradle.properties` first and add the build to the build table.
