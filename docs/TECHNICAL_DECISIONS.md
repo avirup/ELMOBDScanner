@@ -2,7 +2,7 @@
 
 This is the main document for the rebuild. It says what is being built, why, and how far it has got. Update it whenever a decision, a file or a status changes.
 
-Step 1 is implemented and awaits a real adapter. See [progress](#progress).
+Step 1 is implemented and awaits a real adapter. No later step waits for it, because the app must suit any adapter. See [progress](#progress).
 
 ## What this is
 
@@ -31,7 +31,7 @@ Useful parts of the old documentation:
 |---|---|---|---|
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
 | 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Code complete and tested. It closes when `AdapterReportTest` reads a real report from step 1 |
-| 3 | Request queue, session and connection | Requests are ordered, cancelled and recovered within fixed limits | Not started |
+| 3 | Request queue, session and connection | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Not started. Does not wait for step 1 |
 | 4 | Vehicle files, discovery and live readings. The file format is designed before this step starts | Live readings appear while discovery continues, and a car is compared with its file | Not started |
 | 5 | Vehicle identity and main ECU | Known, provisional and multi-ECU cars are handled | Not started |
 | 6 | Local vehicle copies, storage and reconnection | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Not started |
@@ -139,16 +139,18 @@ The 32-frame queue and 16-stray limit are defensive defaults pending validation 
 
 ### Questions for the real adapter
 
-Step 1 answers these. Steps 2 to 4 depend on the results. Record them here with the adapter and date.
+The app must work with any ELM327 adapter, so no answer about one adapter decides the design. Each question has a choice that is safe for all of them. The results only find mistakes and help with speed. Record them here with the adapter and date.
 
-| Question | Why it matters | Result |
+Run the check before anyone relies on the app in a car. Simulated tests cannot prove that Bluetooth and real replies work.
+
+| Question | Safe choice for every adapter | Result |
 |---|---|---|
-| Can it connect again without a reset? Does it keep its settings? | Decides how fast a dropped link can recover | Open |
-| Does it accept settings before a car is found? | Lets headers be switched on once, so `0100` is sent once | Open |
-| Does it accept a protocol hint, and is that faster? | Decides whether to remember the last protocol | Open |
-| Does it stay in step after an interrupted request? | Decides whether a lost prompt always needs a new connection ([R07](#decisions)) | Open |
-| Does it give the same identity every time? | Identity is part of what saved settings are matched against | Open |
-| How long do the search and a normal reply take? | Sets real time limits | Open |
+| Can it connect again without a reset? Does it keep its settings? | Assume that it keeps nothing. Send every setting again after each connection | Open |
+| Does it accept settings before a car is found? | Try them first. Repeat any refused one after the car answers, then ask `0100` again | Open |
+| Does it accept a protocol hint, and is that faster? | Try the hint. If it is refused, search as usual. Always ask which protocol was found | Open |
+| Does it stay in step after an interrupted request? | Assume not. Never interrupt a request, and connect again after a lost prompt ([R07](#decisions)) | Open |
+| Does it give the same identity every time? | Never rely on the text alone. See the conditions for step 6 | Open |
+| How long do the search and a normal reply take? | Start with generous limits and measure during each connection | Open |
 
 **How to run it**
 
@@ -217,7 +219,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | R04 | Freeze the old app at 30H4. Fix only crashes and data loss. 30I to 30K are not built | Work there would be thrown away |
 | R05 | Keep automated tests in the repository. Replaces 015. No CI yet | The old parsers drifted apart unnoticed |
 | R06 | One request queue. Discovery and live readings alternate until discovery ends. Tests can ask for exclusive use | Readings appear early, and neither side starves |
-| R07 | A lost prompt means a new connection, until step 1 shows that the adapter recovers safely | A wrong pairing is worse than a slow recovery |
+| R07 | A lost prompt always means a new connection, on every adapter. A request is never interrupted in normal use | A wrong pairing is worse than a slow recovery, and one adapter that recovers says nothing about the others |
 | R08 | Each fact is not asked, not answered, known, unsupported or invalid. A known value records its ECU, time, and whether it came from the vehicle file, the local copy or this connection. For the same car, ECU and fact, a newer complete, valid reply replaces the previous value even if the two differ. No conflict is recorded. An unanswered request never erases a known value. See R15 | In the old app, one lost `0140` reply erased the car's identity |
 | R09 | The main ECU is the one that also reports engine-only readings such as fuel trim, ignition timing or manifold pressure. On a tie, ask the driver once and remember it | A gearbox can also report RPM, speed, load and coolant. Never assume `7E8` or the first reply |
 | R10 | Requests state the adapter settings they need. The configurator sends only the differences | No separate restore step can be forgotten |
@@ -263,7 +265,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 - Remove `AdapterCheck`, `CheckScreen`, `CheckRunner`, their check-only tests and the references in `ScannerApp` and `MainActivity`.
 - Remove `MainActivity.share()`, `SharedReport.kt` and `SharedReportTest.kt`. Unless trip sharing needs them, remove the manifest's `FileProvider`, `shared_files.xml` and the direct `androidx.core:core` dependency after checking for other users.
 - Remove `ElmReply.hasBanner` once its check-only callers are gone. Keep restart detection in the decoder.
-- Start the reader when constructing `CommandExecutor` with an open transport. Remove explicit `start()` calls and update the single-reader check. Retain `executeInterrupted` only if the Step 1 recovery check below succeeds.
+- Start the reader when constructing `CommandExecutor` with an open transport. Remove explicit `start()` calls and update the single-reader check. Remove `executeInterrupted`, which only the adapter check uses.
 
 ### Conditions for later steps
 
@@ -271,8 +273,7 @@ Found while reviewing the connection code. Each must be met in its step.
 
 | Step | Condition |
 |---|---|
-| After 1 | Keep `executeInterrupted` only if the real adapter recovers safely. Otherwise delete it |
-| After 1 | Set one limit for the protocol search from the measured time. The code allows 35 s and the requirements 30 s |
+| After 1 | The code allows 35 s for the protocol search and the requirements 30 s. Keep 35 s until real adapters are measured, because a shorter limit could close the link during a slow search |
 | 3 | The first car reply arrives before the protocol is known. Keep the raw reply, ask for the protocol, then decode it. Do the same after a protocol hint, because the adapter may have found another one |
 | 3 | The connection engine must close each transport in `finally` when a session ends, fails, is cancelled or is replaced. A leaked socket blocks later connections. |
 | 3 | Once the protocol is known, a request gets a short limit, not the one for the search |
