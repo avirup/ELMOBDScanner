@@ -11,15 +11,16 @@ import kotlinx.coroutines.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectionEngineTest {
-    private val answering = ScannerState.Connected(Firmware("ELM327 v1.5", "1.5"), CarState.Answering(Protocol.Can11Fast))
+    private val answering = CarState.Answering(Protocol.Can11Fast)
 
     private inner class Bench(val test: TestScope) {
         val adapter = SimulatedAdapter(test.backgroundScope)
         // When each transport was created.
         val tries = mutableListOf<Long>()
         val transports = TransportFactory { tries += test.testScheduler.currentTime; adapter.transport() }
+        val events = mutableListOf<WireEvent>()
         val job = Job(test.backgroundScope.coroutineContext[Job])
-        val engine = ConnectionEngine(CoroutineScope(test.backgroundScope.coroutineContext + job), test.testTimeSource)
+        val engine = ConnectionEngine(CoroutineScope(test.backgroundScope.coroutineContext + job), test.testTimeSource) { events += it }
         val seen = mutableListOf<ScannerState>()
         init {
             test.backgroundScope.launch { engine.state.collect { seen += it } }
@@ -28,7 +29,7 @@ class ConnectionEngineTest {
 
         // Limited, so a missing state fails at once instead of hanging.
         suspend fun reaches(what: (ScannerState) -> Boolean) = withTimeout(300.seconds) { engine.state.first(what) }
-        suspend fun connected() = reaches { it == answering }
+        suspend fun connected() = reaches { it is ScannerState.Connected && it.car == answering }
         suspend fun failed() = assertIs<ScannerState.Failed>(reaches { it is ScannerState.Failed }).reason
         // Loses the link and waits until it is back or given up.
         suspend fun lose() {
@@ -43,12 +44,14 @@ class ConnectionEngineTest {
     @Test fun connectsAndDisconnects() = bench {
         engine.connect(transports)
         connected()
+        val session = assertNotNull(engine.session)
+        val firmware = Firmware("ELM327 v1.5", "1.5")
         assertEquals(listOf(ScannerState.Disconnected, ScannerState.Connecting,
-            ScannerState.Connected(answering.firmware, CarState.Searching), answering), seen)
-        val session = assertNotNull(engine.session.value)
+            ScannerState.Connected(firmware, CarState.Searching, session),
+            ScannerState.Connected(firmware, answering, session)), seen)
         engine.disconnect()
         reaches { it == ScannerState.Disconnected }
-        assertNull(engine.session.value)
+        assertNull(engine.session)
         assertEquals(0, adapter.occupied)
         assertEquals(LinkLoss.ClosedByApp, assertIs<ExchangeResult.LinkLost>(session.findCar()).reason)
         test.advanceTimeBy(300.seconds)
@@ -59,9 +62,9 @@ class ConnectionEngineTest {
         engine.connect(transports)
         test.advanceTimeBy(350)
         assertTrue(adapter.received.isNotEmpty())
-        assertNull(engine.session.value)
+        assertNull(engine.session)
         assertEquals(ScannerState.Connecting, engine.state.value)
-        withTimeout(1.seconds) { engine.session.first { it != null } }
+        withTimeout(1.seconds) { engine.state.first { it is ScannerState.Connected } }
         assertTrue("ATSP0" in adapter.received)
     }
 
@@ -131,7 +134,7 @@ class ConnectionEngineTest {
         assertEquals(ScannerState.Failed(LinkLoss.Disconnected), engine.state.value)
         assertEquals(4, tries.size)
         assertEquals(0, adapter.occupied)
-        assertNull(engine.session.value)
+        assertNull(engine.session)
         assertEquals(0, count("ATZ"))
     }
 
@@ -189,7 +192,7 @@ class ConnectionEngineTest {
         engine.connect(transports)
         connected()
         adapter.silent += "0120"
-        val result = assertNotNull(engine.session.value).ask(ObdCommands.supportPage(0x20), Lane.Live)
+        val result = assertNotNull(engine.session).ask(ObdCommands.supportPage(0x20), Lane.Live)
         assertIs<ExchangeResult.TimedOut>(result)
         connected()
         assertEquals(1, count("0120"))
@@ -278,7 +281,7 @@ class ConnectionEngineTest {
         engine.disconnect()
         test.runCurrent()
         val closing = engine.state.value
-        val old = engine.session.value
+        val old = engine.session
         released.complete(Unit)
         reaches { it == ScannerState.Disconnected }
         assertNull(old)
@@ -296,13 +299,54 @@ class ConnectionEngineTest {
         assertEquals(1, tries.size)
     }
 
+    @Test fun aStuckReleaseFailsAndRetryStillRespectsOwnership() = bench {
+        val released = connectWithDelayedClose()
+        engine.disconnect()
+        assertEquals(LinkLoss.ReleaseTimeout, failed())
+        engine.connect(transports)
+        test.advanceTimeBy(1.seconds)
+        assertTrue(tries.isEmpty())
+        released.complete(Unit)
+        connected()
+        assertEquals(1, tries.size)
+    }
+
+    @Test fun closingIsVisibleDuringACancelledOpen() = bench {
+        val released = CompletableDeferred<Unit>()
+        engine.connect(TransportFactory {
+            object : Transport by adapter.transport() {
+                override suspend fun awaitClosed() { released.await() }
+            }
+        })
+        test.advanceTimeBy(100)
+        engine.disconnect()
+        test.runCurrent()
+        assertEquals(ScannerState.Closing, engine.state.value)
+        released.complete(Unit)
+        reaches { it == ScannerState.Disconnected }
+    }
+
+    @Test fun recoveryUsesTheObservedProtocolAndKeepsOneLogClock() = bench {
+        engine.connect(transports, Protocol.KwpFastStart)
+        connected()
+        lose()
+        connected()
+        assertEquals(1, count("ATTPA5"))
+        assertEquals(1, count("ATTPA6"))
+        assertFalse(ScannerState.Closing in seen)
+        assertEquals(adapter.received, events.filter { it.kind == WireEvent.Kind.Sent }.map { it.text })
+        assertTrue(events.any { it.kind == WireEvent.Kind.Received })
+        assertTrue(events.any { it.kind == WireEvent.Kind.Note && "Disconnected" in it.text })
+        assertTrue(events.zipWithNext().all { (a, b) -> a.at <= b.at })
+    }
+
     @Test fun endingTheAppFreesTheAdapter() = bench {
         engine.connect(transports)
         connected()
         job.cancel()
         test.runCurrent()
         assertEquals(0, adapter.occupied)
-        assertNull(engine.session.value)
+        assertNull(engine.session)
         assertEquals(ScannerState.Disconnected, engine.state.value)
     }
 }

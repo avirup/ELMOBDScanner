@@ -8,21 +8,16 @@ import kotlinx.coroutines.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ScannerSessionTest {
-    private val setup = listOf("ATE0", "ATI", "ATL0", "ATS0", "ATH1", "ATM0")
     private val page0 = mapOf(0 to listOf(0xBE, 0x3E, 0xB8, 0x13))
 
     private class Running(val session: ScannerSession, val ended: Deferred<LinkLoss>, val job: Job)
 
     private fun TestScope.run(adapter: SimulatedAdapter, hint: Protocol? = null, canBlocked: Boolean = false): Running {
-        val link = CommandExecutor(adapter.transport(), backgroundScope, testTimeSource).also { it.start() }
+        val link = executor(adapter)
         val session = ScannerSession(link, hint, canBlocked)
         val ended = CompletableDeferred<LinkLoss>()
         return Running(session, ended, backgroundScope.launch { ended.complete(session.run()) })
     }
-    private fun TestScope.adapter(vararg replies: Pair<String, String>) = SimulatedAdapter(backgroundScope).apply {
-        replies.forEach { (command, text) -> this.replies[command] = SimulatedAdapter.Answer(text) }
-    }
-    private fun SimulatedAdapter.taken() = received.toList().also { received.clear() }
     // Limited, so a missing answer fails at once instead of hanging.
     private suspend fun ScannerSession.get(page: Int) =
         withTimeout(200.seconds) { ask(ObdCommands.supportPage(page), Lane.Live) }
@@ -30,7 +25,6 @@ class ScannerSessionTest {
     private suspend fun Running.end() = withTimeout(1.seconds) { ended.await() }
     private fun ExchangeResult<*>.car() = assertNotNull(assertIs<ExchangeResult.Replied<*>>(this).exchange.car)
     private fun ExchangeResult<*>.data() = car().answers.associate { it.ecu to assertIs<EcuAnswer.Data<*>>(it).value }
-    private fun reason(result: ExchangeResult<*>) = assertIs<ExchangeResult.LinkLost>(result).reason
 
     @Test fun findsTheCarAndDecodesItsFirstReply() = runTest {
         val adapter = adapter()
@@ -39,7 +33,7 @@ class ScannerSessionTest {
         assertEquals(mapOf("7E8" to page0), session.search().data())
         assertEquals(CarState.Answering(Protocol.Can11Fast), session.car.value)
         assertEquals("1.5", session.firmware?.elmVersion)
-        assertEquals(setup + "ATSP0" + "0100" + "ATDPN", adapter.taken())
+        assertEquals(basicSettings + "ATSP0" + "0100" + "ATDPN", adapter.taken())
         // The first reply is kept, so asking for a known car sends nothing.
         assertEquals(mapOf("7E8" to page0), session.search().data())
         assertEquals(emptyList(), adapter.taken())
@@ -57,7 +51,7 @@ class ScannerSessionTest {
         val reply = session.search()
         assertEquals(Protocol.Can29Fast, reply.car().protocol)
         assertEquals(listOf(page0), reply.data().values.toList())
-        assertEquals("ATTPA6", adapter.received[setup.size])
+        assertEquals("ATTPA6", adapter.received[basicSettings.size])
     }
 
     @Test fun aSilentCarIsSearchedTwiceAndCanBeAskedAgain() = runTest {
@@ -65,7 +59,7 @@ class ScannerSessionTest {
         val session = run(adapter).session
         session.search()
         assertEquals(CarState.Silent(AdapterError.UnableToConnect), session.car.value)
-        assertEquals(setup + "ATSP0" + "0100" + "ATFE" + "0100", adapter.taken())
+        assertEquals(basicSettings + "ATSP0" + "0100" + "ATFE" + "0100", adapter.taken())
         // Readings do not start a long search, but the adapter still answers.
         assertSame(ExchangeResult.NoCar, session.get(0x20))
         assertIs<ExchangeResult.Replied<Double?>>(session.ask(AdapterCommands.voltage, Lane.Live))
@@ -142,7 +136,7 @@ class ScannerSessionTest {
         session.ask(AdapterCommands.voltage, Lane.Live)
         assertEquals(CarState.Searching, session.car.value)
         assertEquals(mapOf("7E8" to mapOf(0x20 to listOf(0x80, 0, 0, 1))), session.get(0x20).data())
-        assertEquals(setup + "ATFE" + "ATSP0" + "ATRV" + "0100" + "ATDPN" + "0120", adapter.taken())
+        assertEquals(basicSettings + "ATFE" + "ATSP0" + "ATRV" + "0100" + "ATDPN" + "0120", adapter.taken())
     }
 
     @Test fun aRestartDuringTheSearchSearchesOnceMore() = runTest {
@@ -257,12 +251,11 @@ class ScannerSessionTest {
         assertEquals(mapOf("7E8" to page0), session.search().data())
     }
 
-    @Test fun aResetInvalidatesTheFirstReplyImmediately() = runTest {
+    @Test fun resetsAreRestrictedToStartup() = runTest {
         val session = run(adapter()).session
         session.search()
-        session.ask(AdapterCommands.reset, Lane.Live)
-        assertEquals(CarState.Searching, session.car.value)
-        assertNull(session.firmware)
+        assertFailsWith<IllegalArgumentException> { session.ask(AdapterCommands.reset, Lane.Live) }
+        assertEquals(CarState.Answering(Protocol.Can11Fast), session.car.value)
     }
 
     @Test fun anotherPendingReplyExtendsTheWaitEvenForAdapterReads() = runTest {
@@ -289,6 +282,47 @@ class ScannerSessionTest {
         assertEquals(LinkLoss.Mismatch, reason(running.session.get(0x40)))
         assertEquals(LinkLoss.Mismatch, running.end())
         assertEquals("0120", adapter.received.last())
+    }
+
+    @Test fun adapterTextDoesNotProveACarIsAnswering() = runTest {
+        for (noise in listOf("OK", "unrelated text")) {
+            val session = run(adapter("0100" to noise, "ATDPN" to "A6")).session
+            session.search()
+            assertIs<CarState.Silent>(session.car.value)
+        }
+    }
+
+    @Test fun aPendingFirstReplyDelaysProtocolIdentification() = runTest {
+        val adapter = adapter("0100" to "7E8037F0178", "ATDPN" to "A6")
+        val session = run(adapter).session
+        advanceTimeBy(4_000)
+        assertEquals("0100", adapter.received.last())
+        adapter.says("7E8037F0178\r>")
+        advanceTimeBy(4_900)
+        assertEquals("0100", adapter.received.last())
+        assertIs<EcuAnswer.Waiting>(session.search().car().answers.single())
+        assertEquals("ATDPN", adapter.received.last())
+    }
+
+    @Test fun aSearchAlreadyInProgressIsShared() = runTest {
+        val adapter = adapter().apply { car = false }
+        val session = run(adapter).session
+        advanceTimeBy(1_000)
+        session.search()
+        assertEquals(2, adapter.received.count { it == "0100" })
+    }
+
+    @Test fun aRestartDoesNotReadTheSamePageTwice() = runTest {
+        val adapter = adapter()
+        val session = run(adapter).session
+        session.search()
+        adapter.taken()
+        adapter.says("ELM327 v1.5\r>")
+        runCurrent()
+        assertEquals(mapOf("7E8" to page0), session.get(0).data())
+        assertEquals(1, adapter.received.count { it == "0100" })
+        session.get(0)
+        assertEquals(2, adapter.received.count { it == "0100" })
     }
 
     @Test fun stoppingTheSessionAnswersEveryone() = runTest {

@@ -8,7 +8,7 @@ import kotlin.time.Duration.Companion.seconds
 class Command<out T> internal constructor(
     val wire: String,
     val timeout: Duration,
-    val shareable: Boolean = false,
+    val isRead: Boolean = false,
     // The data bytes of each item asked from the car. Empty when only the adapter answers.
     val widths: Map<Int, Int> = emptyMap(),
     private val interpret: (ElmReply) -> T
@@ -29,9 +29,9 @@ class Command<out T> internal constructor(
 
 // Keep one instance per read and time limit. Settings and resets always run separately.
 private fun <T> read(wire: String, timeout: Duration, interpret: (ElmReply) -> T) =
-    Command(wire, timeout, shareable = true, interpret = interpret)
+    Command(wire, timeout, isRead = true, interpret = interpret)
 
-private fun readPage(page: Int, timeout: Duration) = Command("01%02X".format(page), timeout, shareable = true,
+private fun readPage(page: Int, timeout: Duration) = Command("01%02X".format(page), timeout, isRead = true,
     widths = mapOf(page to SupportBitmap.WIDTH)) { it }
 
 object AdapterCommands {
@@ -54,7 +54,8 @@ object AdapterCommands {
     // After ERR94 or LV RESET an adapter leaves CAN out of its search. This ends that. It changes nothing in the car.
     val forgetFaults = setting("ATFE")
     // Try this protocol first, then search as usual. Unlike ATSPA, choosing it saves nothing.
-    fun protocolHint(code: Char) = setting("ATTPA$code")
+    private val hints = Protocol.entries.associate { it.code to setting("ATTPA${it.code}") }
+    fun protocolHint(code: Char) = requireNotNull(hints[code])
 
     val protocol = read("ATDPN", timeout, ElmDecoder::protocolCode)
     val voltage = read("ATRV", timeout, ElmDecoder::voltage)

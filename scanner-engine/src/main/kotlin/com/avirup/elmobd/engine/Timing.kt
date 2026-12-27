@@ -12,6 +12,8 @@ internal object Timing {
     val MORE_TIME = 5.seconds
     // Includes waiting until the phone has freed the previous connection.
     val CONNECT = 15.seconds
+    // Keep the socket reserved if Android fails to finish closing it.
+    val RELEASE = 5.seconds
     // Gives the adapter time to notice that the previous connection ended.
     val RECONNECT = 1.seconds
     // An adapter sleeps two seconds after its warning. Connecting earlier would reach it just before.

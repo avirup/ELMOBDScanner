@@ -9,12 +9,12 @@ import com.avirup.elmobd.core.ObdCommands
 import com.avirup.elmobd.core.ObdDecoder
 import com.avirup.elmobd.core.Protocol
 import kotlin.time.Duration
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 // Separate from the adapter's connection, so a silent car can be asked again without a new one.
 sealed interface CarState {
@@ -28,133 +28,168 @@ sealed interface CarState {
 
 // Runs one open connection. The link must have been started. The hint is the protocol to try first.
 // "reset" restarts the adapter before anything else.
-class ScannerSession(private val link: CommandExecutor, private val hint: Protocol? = null,
-                     canBlocked: Boolean = false, private val reset: Boolean = false) {
+class ScannerSession internal constructor(
+    private val link: CommandExecutor, private val hint: Protocol? = null,
+    canBlocked: Boolean = false, private val reset: Boolean = false,
+    private val publish: (ScannerState.Connected) -> Unit = {}
+) {
     private val adapter = AdapterConfigurator(link, canBlocked)
-    private val queue = RequestQueue(firstRead = ObdCommands.firstSupportPage)
+    private val queue = RequestQueue()
+    private val startup = CompletableDeferred<ExchangeResult<ElmReply>>()
     private val state = MutableStateFlow<CarState>(CarState.Searching)
-    private val prepared = MutableStateFlow(false)
-
-    // Only the queue's worker uses these.
-    private var protocol: Protocol? = null
-    private var found: ExchangeResult<ElmReply>? = null
-    private var exhausted = false
+    private val protocol get() = (state.value as? CarState.Answering)?.protocol
+    private var found: ExchangeResult.Replied<ElmReply>? = null
 
     val car: StateFlow<CarState> = state.asStateFlow()
-    // True once the adapter has accepted its settings. A later restart does not change it.
-    val ready: StateFlow<Boolean> = prepared.asStateFlow()
     internal var readyAt: Duration? = null
         private set
+    internal var lastProtocol: Protocol? = null
+        private set
     val firmware get() = adapter.firmware
-    val canBlocked get() = adapter.canBlocked
+    internal val canBlocked get() = adapter.canBlocked
 
     suspend fun <T> ask(command: Command<T>, lane: Lane): ExchangeResult<T> {
-        // Reject invalid requests in the caller, before they can terminate the worker.
-        adapter.validate(command)
+        if (command === ObdCommands.firstSupportPage && !startup.isCompleted)
+            return startup.await().forCommand(command)
         return queue.ask(command, lane)
     }
 
-    // Searches again if the car was silent. Otherwise it returns the first reply of the known car.
     suspend fun findCar(): ExchangeResult<ElmReply> = ask(ObdCommands.firstSupportPage, Lane.Discovery)
 
-    // Looks for the car, then serves requests until the link is lost.
-    suspend fun run(): LinkLoss = coroutineScope {
-        launch(start = CoroutineStart.UNDISPATCHED) {
-            // A busy adapter only stops its work at the first try.
-            if (reset && ask(AdapterCommands.reset, Lane.Discovery).stopped) ask(AdapterCommands.reset, Lane.Discovery)
-            findCar()
+    internal suspend fun run(): LinkLoss = try {
+        queue.serve(link.lost, startup = {
+            startup.complete(guard {
+                if (reset) {
+                    val first = adapter.execute(AdapterCommands.reset)
+                    val result = if (first.stopped) adapter.execute(AdapterCommands.reset) else first
+                    if (result is ExchangeResult.Failure && !result.restarted) return@guard result
+                }
+                prepare() ?: search()
+            })
+        }) { command -> guard { dispatch(command) } }
+    } finally {
+        if (!startup.isCompleted) {
+            val reason = if (currentCoroutineContext().isActive && link.lost.isCompleted) link.lost.await() else LinkLoss.ClosedByApp
+            startup.complete(ExchangeResult.LinkLost(reason, "Startup ended"))
         }
-        queue.serve(link.lost, ::handle)
     }
 
-    private suspend fun handle(command: Command<*>): ExchangeResult<*> = try {
-        dispatch(command)
+    private suspend fun <T> guard(block: suspend () -> ExchangeResult<T>): ExchangeResult<T> = try {
+        block()
     } catch (failure: LinkFailure) {
-        close(failure.reason, failure.message)
+        link.close(failure.reason)
+        ExchangeResult.LinkLost(failure.reason, failure.message)
+    }
+
+    private fun update(car: CarState) {
+        state.value = car
+        if (readyAt != null && !link.lost.isCompleted) publish(ScannerState.Connected(firmware, car, this))
     }
 
     private suspend fun dispatch(command: Command<*>): ExchangeResult<*> {
-        // A reset must also reach an adapter that cannot be prepared.
-        if (command !== AdapterCommands.reset) prepare()?.let { return it }
+        prepare()?.let { return it }
         if (command.widths.isEmpty()) return adapter.execute(command).also {
-            if (it.restarted || command === AdapterCommands.reset) resetSearch()
+            if (it.restarted) resetSearch()
         }
         if (command === ObdCommands.firstSupportPage) return found ?: search()
         if (protocol == null) {
-            // A silent car is not searched again for every reading, because each search takes long.
             if (state.value != CarState.Searching) return ExchangeResult.NoCar
             val result = search()
-            if (protocol == null) return result.failure ?: ExchangeResult.NoCar
+            if (result is ExchangeResult.Failure) return result
+            val first = found?.exchange ?: return ExchangeResult.NoCar
+            if (command === ObdCommands.supportPage(0) && first.car?.answers?.any { it is EcuAnswer.Data } == true) {
+                // The search just obtained this page for the queued request.
+                return ExchangeResult.Replied(Exchange(command, first.raw, first.reply, first.sent,
+                    first.received, first.interrupted, first.car))
+            }
         }
-        val result = askCar(command)
-        if (protocol == null && state.value is CarState.Answering) state.value = CarState.Silent(result.error)
-        return result
+        return askCar(command)
     }
 
     private fun resetSearch() {
-        protocol = null
         found = null
-        exhausted = false
-        state.value = CarState.Searching
+        update(CarState.Searching)
     }
 
-    // Null when the adapter is ready. After a restart the car must be found again.
-    private suspend fun prepare(): ExchangeResult<Nothing>? = when (val setup = adapter.prepare(hint)) {
+    private suspend fun prepare(): ExchangeResult.Failure? = when (val setup = adapter.prepare(hint)) {
         is Setup.Ready -> {
+            if (readyAt == null) readyAt = link.elapsed
             if (setup.newSearch) {
-                if (!exhausted) resetSearch()
-                exhausted = false
-            }
-            if (readyAt == null) {
-                readyAt = link.elapsed
-                prepared.value = true
+                found = null
+                // After a failed search, only findCar may start another one.
+                update(if (state.value is CarState.Silent) state.value else CarState.Searching)
             }
             null
         }
-        Setup.HeadersRefused -> close(LinkLoss.NoHeaders, "The adapter does not show headers")
-        Setup.KeepsRestarting -> close(LinkLoss.Unstable, "The adapter keeps restarting")
-        is Setup.Lost -> setup.result
+        is Setup.Lost -> setup.result.also { if (it is ExchangeResult.LinkLost) link.close(it.reason) }
     }
 
     private suspend fun search(): ExchangeResult<ElmReply> {
         resetSearch()
         var result = askCar(ObdCommands.firstSupportPage)
-        if (protocol == null && state.value == CarState.Searching && !link.lost.isCompleted) {
+        if (state.value == CarState.Searching && !link.lost.isCompleted) {
             val clear = if (result.restarted) null else adapter.forgetUnseenFaults()
-            if (clear != null && !clear.restarted) clear.failure?.let { return it }
+            if (clear is ExchangeResult.Failure && !clear.restarted) return clear
             if (result.restarted || clear?.restarted == true || (clear is ExchangeResult.Replied && clear.exchange.value)) {
                 prepare()?.let { return it }
                 result = askCar(ObdCommands.firstSupportPage)
             }
         }
         if (result is ExchangeResult.Replied && protocol != null) found = result
-        else if (state.value == CarState.Searching && !link.lost.isCompleted) {
-            // Reapplying settings after the final restart must not start another pair of searches.
-            exhausted = result.restarted
-            state.value = CarState.Silent(result.error)
-        }
+        else if (state.value == CarState.Searching && !link.lost.isCompleted) update(CarState.Silent(result.error))
         return result
     }
 
-    // Decoded before anything else is sent, so nothing follows a reply that does not match.
-    // "protocol" is null afterwards if there is no readable car.
     private suspend fun <T> askCar(command: Command<T>): ExchangeResult<T> {
         val result = adapter.execute(command)
         if (result.restarted) return result.also { resetSearch() }
         if (result !is ExchangeResult.Replied) return result
         val exchange = result.exchange
         val reply = exchange.reply
-        val heard = reply.lines.isNotEmpty() && (reply.error == null || reply.error == AdapterError.DataError)
-        if (reply.error in gone) protocol = null
-        // The adapter may have searched again by itself, and found another protocol.
-        if (heard && (protocol == null || reply.searched)) identify()?.let {
-            if (it.restarted) resetSearch()
-            return it
+        if (reply.error in gone) {
+            found = null
+            if (protocol != null) update(CarState.Silent(reply.error))
+            return result
         }
-        val known = protocol ?: return result.also { found = null }
-        val decoded = decode(known, command, reply)
-        if (decoded.waiting) link.expectLateReply(exchange.received) { decode(known, command, it).waiting }
-        state.value = CarState.Answering(known)
+        val previous = protocol
+        var known = previous
+        var late: MutableList<ElmReply>? = null
+        if ((previous == null || reply.searched) && reply.lines.isNotEmpty() && !reply.ok &&
+            (reply.error == null || reply.error == AdapterError.DataError)) {
+            // Until ATDPN answers, use a possible pending marker only to defer writes, never to infer framing.
+            if (reply.mayBePending) {
+                val buffered = mutableListOf<ElmReply>()
+                late = buffered
+                link.expectLateReply(exchange.received) {
+                    buffered += it
+                    it.mayBePending
+                }
+            }
+            val id = adapter.execute(AdapterCommands.protocol)
+            if (id.restarted) {
+                resetSearch()
+                return ExchangeResult.Restarted
+            }
+            if (id is ExchangeResult.Failure) return id
+            val code = (id as ExchangeResult.Replied).exchange.value
+            known = code?.let { Protocol.of(it) }
+            if (known != previous) found = null
+            if (known == null) {
+                update(CarState.Unreadable(code))
+                return result
+            }
+        }
+        val bus = known ?: return result
+        val decoded = decode(bus, command, reply)
+        late?.forEach { decode(bus, command, it) }
+        if (decoded.waiting && late == null)
+            link.expectLateReply(exchange.received) { decode(bus, command, it).waiting }
+        if (decoded.answers.isNotEmpty()) {
+            lastProtocol = bus
+            update(CarState.Answering(bus))
+        } else if (previous != null && bus != previous) {
+            resetSearch()
+        }
         return ExchangeResult.Replied(exchange.with(decoded))
     }
 
@@ -163,24 +198,6 @@ class ScannerSession(private val link: CommandExecutor, private val hint: Protoc
         if (answers.any { it is EcuAnswer.Mismatch })
             throw LinkFailure(LinkLoss.Mismatch, "The reply does not match the request")
         return CarReply(known, answers)
-    }
-
-    // Asks which protocol the adapter found. Null when it said something.
-    private suspend fun identify(): ExchangeResult<Nothing>? {
-        val result = adapter.execute(AdapterCommands.protocol)
-        result.failure?.let { return it }
-        val exchange = (result as ExchangeResult.Replied).exchange
-        if (exchange.reply.restarted) return ExchangeResult.Restarted(exchange.reply.canBlocked)
-        val now = exchange.value?.let { Protocol.of(it) }
-        if (now != protocol) found = null
-        protocol = now
-        if (now == null) state.value = CarState.Unreadable(exchange.value)
-        return null
-    }
-
-    private fun close(reason: LinkLoss, detail: String): ExchangeResult.LinkLost {
-        link.close(reason)
-        return ExchangeResult.LinkLost(reason, detail)
     }
 
     private val CarReply.waiting get() = answers.any { it is EcuAnswer.Waiting }

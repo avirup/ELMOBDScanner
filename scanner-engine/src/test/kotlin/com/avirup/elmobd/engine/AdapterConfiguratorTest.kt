@@ -8,21 +8,18 @@ import kotlinx.coroutines.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AdapterConfiguratorTest {
-    private val basics = listOf("ATE0", "ATI", "ATL0", "ATS0", "ATH1", "ATM0")
     private val refused = SimulatedAdapter.Answer("?")
 
     private fun TestScope.connect(adapter: SimulatedAdapter, canBlocked: Boolean = false) = AdapterConfigurator(
-        CommandExecutor(adapter.transport(), backgroundScope, testTimeSource).also { it.start() }, canBlocked)
-    private fun TestScope.adapter() = SimulatedAdapter(backgroundScope)
+        executor(adapter), canBlocked)
     // Limited, so an endless loop fails at once instead of hanging.
     private suspend fun AdapterConfigurator.setUp(hint: Protocol? = null) = withTimeout(60.seconds) { prepare(hint) }
-    private fun SimulatedAdapter.taken() = received.toList().also { received.clear() }
 
     @Test fun preparesANewConnectionInOrder() = runTest {
         val adapter = adapter()
         val setup = connect(adapter)
         assertEquals(Setup.Ready(newSearch = true), setup.setUp())
-        assertEquals(basics + "ATSP0", adapter.taken())
+        assertEquals(basicSettings + "ATSP0", adapter.taken())
         assertEquals(Firmware("ELM327 v1.5", "1.5"), setup.firmware)
     }
 
@@ -44,7 +41,7 @@ class AdapterConfiguratorTest {
         connect(adapter).setUp()
         adapter.taken()
         connect(adapter).setUp(Protocol.KwpSlowStart)
-        assertEquals(basics + "ATTPA4", adapter.taken())
+        assertEquals(basicSettings + "ATTPA4", adapter.taken())
     }
 
     @Test fun aRequestedResetSendsEverythingAgain() = runTest {
@@ -57,7 +54,7 @@ class AdapterConfiguratorTest {
             setup.execute(AdapterCommands.reset)
             adapter.taken()
             assertEquals(Setup.Ready(newSearch = true), setup.setUp())
-            assertEquals(basics + "ATSP0", adapter.taken(), text)
+            assertEquals(basicSettings + "ATSP0", adapter.taken(), text)
         }
     }
 
@@ -72,7 +69,7 @@ class AdapterConfiguratorTest {
             assertIs<ExchangeResult.Restarted>(setup.execute(ObdCommands.supportPage(0)))
             assertEquals(extra.isNotEmpty(), setup.canBlocked)
             setup.setUp()
-            assertEquals(basics + extra + "ATSP0", adapter.taken(), text)
+            assertEquals(basicSettings + extra + "ATSP0", adapter.taken(), text)
             assertFalse(setup.canBlocked)
         }
     }
@@ -87,14 +84,14 @@ class AdapterConfiguratorTest {
         assertTrue(first.canBlocked)
         adapter.taken()
         connect(adapter, first.canBlocked).setUp()
-        assertEquals(basics + "ATFE" + "ATSP0", adapter.taken())
+        assertEquals(basicSettings + "ATFE" + "ATSP0", adapter.taken())
     }
 
     @Test fun aHintIsNeverSentWhileTheMemoryMayBeOn() = runTest {
         val adapter = adapter().apply { replies["ATM0"] = refused }
         val setup = connect(adapter)
         assertEquals(Setup.Ready(newSearch = true), setup.setUp(Protocol.Can11Fast))
-        assertEquals(basics + "ATM0" + "ATSP0", adapter.taken())
+        assertEquals(basicSettings + "ATM0" + "ATSP0", adapter.taken())
     }
 
     @Test fun refusedSettingsDoNotStopTheSetup() = runTest {
@@ -112,7 +109,7 @@ class AdapterConfiguratorTest {
     @Test fun anAdapterWithoutHeadersIsNotUsed() = runTest {
         val adapter = adapter().apply { replies["ATH1"] = refused }
         val setup = connect(adapter)
-        repeat(2) { assertEquals(Setup.HeadersRefused, setup.setUp()) }
+        repeat(2) { assertEquals(LinkLoss.NoHeaders, reason(assertIs<Setup.Lost>(setup.setUp()).result)) }
         assertFalse("ATSP0" in adapter.received)
     }
 
@@ -126,7 +123,7 @@ class AdapterConfiguratorTest {
         val setup = AdapterConfigurator(link)
         assertEquals(Setup.Ready(newSearch = true), setup.setUp())
         assertEquals("1.5", setup.firmware?.elmVersion)
-        assertEquals(listOf("0100", "TE0", "ATE0") + basics.drop(1) + "ATSP0", adapter.taken())
+        assertEquals(listOf("0100", "TE0", "ATE0") + basicSettings.drop(1) + "ATSP0", adapter.taken())
         assertEquals(12.4, assertIs<ExchangeResult.Replied<Double?>>(setup.execute(AdapterCommands.voltage)).exchange.value)
     }
 
@@ -138,12 +135,12 @@ class AdapterConfiguratorTest {
         advanceTimeBy(300)
         adapter.replies.clear()
         assertEquals(Setup.Ready(newSearch = true), done.await())
-        assertEquals(basics.take(5) + basics + "ATFE" + "ATSP0", adapter.taken())
+        assertEquals(basicSettings.take(5) + basicSettings + "ATFE" + "ATSP0", adapter.taken())
     }
 
     @Test fun anAdapterThatKeepsRestartingIsGivenUp() = runTest {
         val adapter = adapter().apply { replies["ATH1"] = SimulatedAdapter.Answer("LV RESET") }
-        assertEquals(Setup.KeepsRestarting, connect(adapter).setUp())
+        assertEquals(LinkLoss.Unstable, reason(assertIs<Setup.Lost>(connect(adapter).setUp()).result))
         assertEquals(4, adapter.received.count { it == "ATH1" })
     }
 
@@ -158,13 +155,13 @@ class AdapterConfiguratorTest {
         runCurrent()
         assertEquals(Setup.Ready(true), setup.setUp())
         assertNull(setup.firmware)
-        assertEquals(basics.take(2) + "ATI" + basics.drop(2) + "ATSP0", adapter.taken())
+        assertEquals(basicSettings.take(2) + "ATI" + basicSettings.drop(2) + "ATSP0", adapter.taken())
     }
 
     @Test fun restartClearsAnEarlierHeaderRefusal() = runTest {
         val adapter = adapter().apply { replies["ATH1"] = refused }
         val setup = connect(adapter)
-        assertEquals(Setup.HeadersRefused, setup.setUp())
+        assertEquals(LinkLoss.NoHeaders, reason(assertIs<Setup.Lost>(setup.setUp()).result))
         adapter.replies.clear()
         adapter.says("LV RESET\r>")
         runCurrent()
@@ -185,7 +182,7 @@ class AdapterConfiguratorTest {
         assertEquals(LinkLoss.Disconnected, assertIs<ExchangeResult.LinkLost>(lost.result).reason)
         assertTrue(adapter.received.isEmpty())
         connect(adapter, setup.canBlocked).setUp()
-        assertEquals(basics + "ATFE" + "ATSP0", adapter.taken())
+        assertEquals(basicSettings + "ATFE" + "ATSP0", adapter.taken())
     }
 
     @Test fun aRefusedFaultClearCarriesOverToTheNextConnection() = runTest {
@@ -199,7 +196,7 @@ class AdapterConfiguratorTest {
         val next = connect(adapter, setup.canBlocked)
         next.setUp()
         assertFalse(next.canBlocked)
-        assertEquals(basics + "ATFE" + "ATSP0", adapter.taken())
+        assertEquals(basicSettings + "ATFE" + "ATSP0", adapter.taken())
     }
 
     @Test fun directSettingsCannotBypassPreparation() = runTest {

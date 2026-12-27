@@ -1,11 +1,8 @@
 package com.avirup.elmobd.engine
 
-import com.avirup.elmobd.core.AdapterError
 import com.avirup.elmobd.core.Command
-import com.avirup.elmobd.core.EcuAnswer
 import com.avirup.elmobd.core.ElmDecoder
 import com.avirup.elmobd.core.ElmReply
-import com.avirup.elmobd.core.Protocol
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
@@ -24,77 +21,6 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-
-// What each ECU said. No answers means that none was heard, not that the car lacks something.
-class CarReply(val protocol: Protocol, val answers: List<EcuAnswer<Map<Int, List<Int>>>>)
-
-// One completed request. Times count from the same start as the wire log. "car" is only there once a
-// session has decoded the reply.
-class Exchange<out T>(val command: Command<T>, val raw: String, val reply: ElmReply,
-                      val sent: Duration, val received: Duration, val interrupted: Boolean,
-                      val car: CarReply? = null) {
-    val value: T by lazy { command.value(reply) }
-    val latency get() = received - sent
-    internal fun with(car: CarReply) = Exchange(command, raw, reply, sent, received, interrupted, car)
-}
-
-sealed interface ExchangeResult<out T> {
-    // The prompt arrived. The reply can still be an error such as NO DATA.
-    class Replied<T>(val exchange: Exchange<T>) : ExchangeResult<T>
-    // No prompt in time. A late reply could answer the wrong request, so the link is closed.
-    data class TimedOut(val command: String, val after: Duration) : ExchangeResult<Nothing>
-    // "detail" is only for the log.
-    data class LinkLost(val reason: LinkLoss, val detail: String) : ExchangeResult<Nothing>
-    // Nothing was sent, because an earlier request never finished.
-    data object OutOfStep : ExchangeResult<Nothing>
-    // Nothing was sent, because the adapter restarted by itself and lost its settings. The link still works.
-    data class Restarted(val canBlocked: Boolean) : ExchangeResult<Nothing>
-    // Nothing was sent, because the last search found no readable car. It waits until someone searches again.
-    data object NoCar : ExchangeResult<Nothing>
-}
-
-// Null when the adapter replied.
-internal val ExchangeResult<*>.failure: ExchangeResult<Nothing>? get() = when (this) {
-    is ExchangeResult.Replied -> null
-    is ExchangeResult.TimedOut -> this
-    is ExchangeResult.LinkLost -> this
-    is ExchangeResult.Restarted -> this
-    ExchangeResult.OutOfStep -> ExchangeResult.OutOfStep
-    ExchangeResult.NoCar -> ExchangeResult.NoCar
-}
-
-internal val ExchangeResult<*>.restarted
-    get() = this is ExchangeResult.Restarted || (this is ExchangeResult.Replied && exchange.reply.restarted)
-
-internal val ExchangeResult<*>.stopped
-    get() = this is ExchangeResult.Replied && exchange.reply.error == AdapterError.Stopped
-
-enum class LinkLoss {
-    ClosedByApp,
-    // It could not be opened. The adapter is off, out of range or used by another app.
-    Unreachable,
-    // Bluetooth failed, or the adapter lost power or went out of range.
-    Disconnected,
-    NoPrompt,
-    // A running command was cancelled, so its reply could answer the next one.
-    Abandoned,
-    // More text or prompts than any real reply.
-    Flooded,
-    // The adapter announced that it is switching itself off.
-    Asleep,
-    // A complete reply was about something else, so later replies could be wrong too.
-    Mismatch,
-    // Without headers nobody can tell which ECU answered.
-    NoHeaders,
-    // The adapter restarts again and again. Usually bad power.
-    Unstable
-}
-
-internal class LinkFailure(val reason: LinkLoss, override val message: String) : IOException(message)
-
-class WireEvent(val at: Duration, val kind: Kind, val text: String) {
-    enum class Kind { Sent, Received, Interrupt, Stray, Note }
-}
 
 // Collects bytes into replies. The prompt ends a reply and is not part of it.
 internal class PromptReader(private val limit: Int = 16 * 1024) {
@@ -117,10 +43,11 @@ internal class PromptReader(private val limit: Int = 16 * 1024) {
 // Sends one command at a time over one open connection and pairs it with its reply.
 // Deciding which command goes next belongs to the request queue.
 @OptIn(ExperimentalCoroutinesApi::class)
-class CommandExecutor(private val transport: Transport, private val scope: CoroutineScope,
+internal class CommandExecutor(private val transport: Transport, private val scope: CoroutineScope,
                       time: TimeSource, private val log: (WireEvent) -> Unit = {}) {
-    private class Frame(val text: String, val at: Duration)
-    private enum class Step { Ready, Lost }
+    private class Frame(val text: String, val at: Duration) {
+        val parsed = ElmDecoder.frame(text)
+    }
 
     private val start = time.markNow()
     internal val elapsed get() = start.elapsedNow()
@@ -133,7 +60,6 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
     // Only the command holding turn touches this count.
     private var strays = 0
     private val turn = Mutex()
-    private var step = Step.Ready
     private val loss = CompletableDeferred<LinkLoss>()
 
     // Completes as soon as the link is lost, also while nothing is being asked. The first reason counts.
@@ -151,16 +77,19 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
                 while (true) {
                     val bytes = transport.read() ?: break
                     val texts = reader.feed(bytes)
+                    var asleep = false
                     for (text in texts) {
-                        if (ElmDecoder.reportsCanFault(text)) canFaults++
-                        if (frames.trySend(Frame(text, start.elapsedNow())).isFailure) {
+                        val frame = Frame(text, elapsed)
+                        if (frame.parsed.asleep) asleep = true
+                        if (frame.parsed.canBlocked) canFaults++
+                        if (frames.trySend(frame).isFailure) {
                             // A closed channel still delivers buffered frames. Reject them too.
                             overflow = true
                             throw LinkFailure(LinkLoss.Flooded, OVERFLOW)
                         }
                     }
                     // Checked last, so a good reply before the warning still counts.
-                    if ((texts + reader.unfinished).any(ElmDecoder::fallsAsleep))
+                    if (asleep || ElmDecoder.fallsAsleep(reader.unfinished))
                         throw LinkFailure(LinkLoss.Asleep, "The adapter is switching itself off")
                 }
                 failure = LinkFailure(LinkLoss.Disconnected, "The adapter closed the connection")
@@ -195,14 +124,15 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
     }
 
     // Cached setup decisions need the same restart and loss checks as a wire command.
-    internal suspend fun checkPending(): ExchangeResult<Nothing>? = withTurn { null }
+    internal suspend fun checkPending(): ExchangeResult.Failure? {
+        if (!loss.isCompleted && pending == null && frames.isEmpty) return null
+        return withTurn<Nothing> { null } as? ExchangeResult.Failure
+    }
 
     private suspend fun <T> withTurn(send: suspend () -> ExchangeResult<T>?): ExchangeResult<T>? = turn.withLock {
-        if (step == Step.Lost) return@withLock ExchangeResult.OutOfStep
-        step = Step.Lost
+        if (loss.isCompleted) return@withLock ExchangeResult.LinkLost(loss.await(), "Connection ended")
         strays = 0
         var restarted = false
-        var canBlocked = false
         try {
             val late = pending
             pending = null
@@ -214,28 +144,20 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
                     ?: (if (late != null && !restarted) await(late.until) else null)
                     ?: break
                 stray(frame)
-                val reply = ElmDecoder.decode("", frame.text)
+                val reply = ElmDecoder.decode("", frame.parsed)
                 if (reply.restarted) restarted = true
-                if (reply.canBlocked) canBlocked = true
                 if (!restarted && late != null && late.waiting(reply)) late.until = frame.at + Timing.MORE_TIME
             }
-            if (loss.isCompleted) return@withLock ExchangeResult.LinkLost(loss.getCompleted(), "Connection ended")
-            if (restarted) {
-                step = Step.Ready
-                return@withLock ExchangeResult.Restarted(canBlocked)
-            }
-            send().also { if (it == null || it is ExchangeResult.Replied) step = Step.Ready }
+            if (loss.isCompleted) return@withLock ExchangeResult.LinkLost(loss.await(), "Connection ended")
+            if (restarted) return@withLock ExchangeResult.Restarted
+            send()
         } catch (e: IOException) {
             val failure = e.asFailure()
-            loss.complete(failure.reason)
-            ExchangeResult.LinkLost(loss.getCompleted(), failure.message)
-        } finally {
-            // Nothing can be sent any more, so the adapter must not stay occupied.
-            if (step == Step.Lost) {
-                // Every other way to get here has already given its reason.
-                loss.complete(LinkLoss.Abandoned)
-                transport.close()
-            }
+            close(failure.reason)
+            ExchangeResult.LinkLost(loss.await(), failure.message)
+        } catch (failure: Throwable) {
+            close(LinkLoss.Abandoned)
+            throw failure
         }
     }
 
@@ -253,12 +175,12 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
             }
             if (frame == null) return@withTurn timedOut(command, start.elapsedNow() - sent)
             log(WireEvent(frame.at, WireEvent.Kind.Received, frame.text))
-            val reply = ElmDecoder.decode(command.wire, frame.text)
+            val reply = ElmDecoder.decode(command.wire, frame.parsed)
             ExchangeResult.Replied(Exchange(command, frame.text, reply, sent, frame.at, interrupted))
         })
 
     private fun timedOut(command: Command<*>, after: Duration): ExchangeResult.TimedOut {
-        loss.complete(LinkLoss.NoPrompt)
+        close(LinkLoss.NoPrompt)
         return ExchangeResult.TimedOut(command.wire, after)
     }
 
@@ -299,7 +221,7 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
                 onTimeout(left) { null }
             } ?: return null
             if (overflow) throw LinkFailure(LinkLoss.Flooded, OVERFLOW)
-            if (!ElmDecoder.saysNothing(frame.text)) return frame
+            if (!frame.parsed.empty) return frame
             stray(frame)
         }
     }

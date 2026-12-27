@@ -12,7 +12,7 @@ import kotlinx.coroutines.test.*
 @OptIn(ExperimentalCoroutinesApi::class)
 class CommandExecutorTest {
     private fun TestScope.connect(adapter: SimulatedAdapter, log: MutableList<WireEvent> = mutableListOf()) =
-        CommandExecutor(adapter.transport(), backgroundScope, testTimeSource) { log += it }.also { it.start() }
+        executor(adapter) { log += it }
     // Limited, so a missing announcement fails at once instead of hanging.
     private suspend fun CommandExecutor.loss() = withTimeout(1.seconds) { lost.await() }
     private fun <T> ExchangeResult<T>.exchange() = assertIs<ExchangeResult.Replied<T>>(this).exchange
@@ -37,7 +37,7 @@ class CommandExecutorTest {
         val link = connect(adapter)
         assertIs<ExchangeResult.TimedOut>(link.execute(AdapterCommands.identify))
         assertEquals(5000, currentTime)
-        assertIs<ExchangeResult.OutOfStep>(link.execute(AdapterCommands.voltage))
+        assertEquals(LinkLoss.NoPrompt, reason(link.execute(AdapterCommands.voltage)))
         assertEquals(listOf("ATI"), adapter.received)
     }
 
@@ -47,7 +47,7 @@ class CommandExecutorTest {
         val job = launch { link.execute(ObdCommands.firstSupportPage) }
         advanceTimeBy(50)
         job.cancelAndJoin()
-        assertIs<ExchangeResult.OutOfStep>(link.execute(AdapterCommands.identify))
+        assertEquals(LinkLoss.Abandoned, reason(link.execute(AdapterCommands.identify)))
     }
 
     @Test fun interruptReturnsThePromptEarly() = runTest {

@@ -15,7 +15,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 enum class Lane { Discovery, Live }
 
 // One worker per connection. Nothing waiting here carries over to the next connection.
-class RequestQueue(private var firstRead: Command<*>? = null) {
+internal class RequestQueue {
     private class Waiter(
         val command: Command<*>,
         val lane: Lane,
@@ -30,6 +30,7 @@ class RequestQueue(private var firstRead: Command<*>? = null) {
     private var ended: ExchangeResult.LinkLost? = null
 
     suspend fun <T> ask(command: Command<T>, lane: Lane): ExchangeResult<T> {
+        require(command.isRead) { "The queue accepts reads only" }
         val result = suspendCancellableCoroutine<ExchangeResult<*>> { answer ->
             val waiter = Waiter(command, lane, answer)
             val failure = synchronized(lock) {
@@ -43,13 +44,11 @@ class RequestQueue(private var firstRead: Command<*>? = null) {
                 arrived.trySend(Unit)
             }
         }
-        // Exchange derives its value from this exact command. All other outcomes carry no value.
-        if (result is ExchangeResult.Replied) check(result.exchange.command === command)
-        @Suppress("UNCHECKED_CAST")
-        return result as ExchangeResult<T>
+        return result.forCommand(command)
     }
 
-    suspend fun serve(lost: Deferred<LinkLoss>, execute: suspend (Command<*>) -> ExchangeResult<*>): LinkLoss {
+    suspend fun serve(lost: Deferred<LinkLoss>, startup: suspend () -> Unit = {},
+                      execute: suspend (Command<*>) -> ExchangeResult<*>): LinkLoss {
         synchronized(lock) {
             check(!started) { "This queue already has a worker" }
             started = true
@@ -67,6 +66,7 @@ class RequestQueue(private var firstRead: Command<*>? = null) {
                     stop(reason).reason
                 }
                 try {
+                    if (!lost.isCompleted) startup()
                     while (!lost.isCompleted) {
                         ensureActive()
                         running = next(lost)
@@ -106,20 +106,12 @@ class RequestQueue(private var firstRead: Command<*>? = null) {
     private fun next(lost: Deferred<LinkLoss>): List<Waiter> {
         synchronized(lock) {
             val active = waiting.asSequence().filter { it.answer.isActive }
-            // Neither lane can jump over a reset or settings change.
-            val reads = active.takeWhile { it.command.shareable }
             while (!lost.isCompleted) {
-                // The initial search also serves any readings waiting at startup.
-                val initial = firstRead?.let { command -> reads.firstOrNull { it.command === command } }
-                val first = initial ?: reads.firstOrNull { it.lane != last } ?: active.firstOrNull() ?: break
-                val batch = if (first.command.shareable) {
-                    reads.filter { it.command === first.command }.toList()
-                } else listOf(first)
-                // Cancellation can mark a continuation inactive while its removal waits for the lock.
+                val first = active.firstOrNull { it.lane != last } ?: active.firstOrNull() ?: break
+                val batch = active.filter { it.command === first.command }.toList()
                 if (!first.answer.isActive) continue
                 if (lost.isCompleted) break
-                firstRead = null
-                if (first.command.shareable) last = first.lane
+                last = first.lane
                 batch.forEach { waiting.remove(it) }
                 return batch
             }

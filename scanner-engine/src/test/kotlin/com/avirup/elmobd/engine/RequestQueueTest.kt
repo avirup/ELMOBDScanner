@@ -12,7 +12,7 @@ class RequestQueueTest {
 
     private fun TestScope.setup(change: SimulatedAdapter.() -> Unit = {}): Setup {
         val adapter = SimulatedAdapter(backgroundScope).apply(change)
-        val link = CommandExecutor(adapter.transport(), backgroundScope, testTimeSource).also { it.start() }
+        val link = executor(adapter)
         val queue = RequestQueue()
         return Setup(adapter, link, queue, backgroundScope.async { queue.serve(link.lost) { link.execute(it) } })
     }
@@ -20,7 +20,6 @@ class RequestQueueTest {
     // Distinct harmless requests. The simulated car answers NO DATA after 20 ms.
     private fun page(number: Int) = ObdCommands.supportPage(number * 0x20)
     private fun <T> ExchangeResult<T>.value() = assertIs<ExchangeResult.Replied<T>>(this).exchange.value
-    private fun reason(result: ExchangeResult<*>) = assertIs<ExchangeResult.LinkLost>(result).reason
 
     @Test fun bothLanesTakeTurnsAndKeepTheirOrder() = runTest {
         val s = setup()
@@ -125,26 +124,10 @@ class RequestQueueTest {
         assertIs<ExchangeResult.LinkLost>(withTimeout(1.seconds) { s.queue.ask(page(3), Lane.Live) })
     }
 
-    @Test fun settingsAndResetsKeepTheirPlaceBetweenReads() = runTest {
+    @Test fun settingsAndResetsNeverEnterTheQueue() = runTest {
         val queue = RequestQueue()
-        val lost = CompletableDeferred<LinkLoss>()
-        val requests = listOf(
-            AdapterCommands.voltage, AdapterCommands.automaticProtocol, AdapterCommands.protocolHint('6'),
-            AdapterCommands.automaticProtocol, AdapterCommands.voltage, AdapterCommands.reset, AdapterCommands.reset
-        )
-        val asked = requests.mapIndexed { i, command ->
-            async(start = CoroutineStart.UNDISPATCHED) {
-                queue.ask(command, if (i == 0) Lane.Discovery else Lane.Live)
-            }
-        }
-        val sent = mutableListOf<String>()
-        val worker = backgroundScope.async {
-            queue.serve(lost) { sent += it.wire; ExchangeResult.Restarted(false) }
-        }
-        asked.awaitAll()
-        assertEquals(requests.map { it.wire }, sent)
-        lost.complete(LinkLoss.Disconnected)
-        worker.await()
+        for (command in listOf(AdapterCommands.automaticProtocol, AdapterCommands.protocolHint('6'), AdapterCommands.reset))
+            assertFailsWith<IllegalArgumentException> { queue.ask(command, Lane.Discovery) }
     }
 
     @Test fun cancellationTakesEffectBeforeTheCallerRunsAgain() = runTest {
@@ -163,7 +146,7 @@ class RequestQueueTest {
         val queue = RequestQueue()
         val lost = CompletableDeferred<LinkLoss>()
         val release = CompletableDeferred<Unit>()
-        val restarted = ExchangeResult.Restarted(false)
+        val restarted = ExchangeResult.Restarted
         val worker = backgroundScope.async {
             queue.serve(lost) { release.await(); restarted }
         }
@@ -209,7 +192,7 @@ class RequestQueueTest {
         val answers = withContext(Dispatchers.Default) {
             val queue = RequestQueue()
             val lost = CompletableDeferred<LinkLoss>()
-            val serving = launch { queue.serve(lost) { ExchangeResult.Restarted(false) } }
+            val serving = launch { queue.serve(lost) { ExchangeResult.Restarted } }
             val asked = (1..2000).map { i -> async { queue.ask(page(i % 8), Lane.entries[i % 2]) } }
             asked.take(1500).awaitAll()
             lost.complete(LinkLoss.Disconnected)

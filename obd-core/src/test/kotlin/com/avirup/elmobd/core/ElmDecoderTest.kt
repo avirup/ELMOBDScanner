@@ -62,8 +62,8 @@ class ElmDecoderTest {
     @Test fun tellsBothSleepWarningsApart() {
         for (text in listOf("LP ALERT", "\r!lp alert\r", "0100\r7E8064100BE3EB813\rLP ALERT")) assertTrue(ElmDecoder.fallsAsleep(text), text)
         for (text in listOf("", "ACT ALERT\r", "HELP ALERT", "LP ALER")) assertFalse(ElmDecoder.fallsAsleep(text), text)
-        for (text in listOf("", "\u0000\r", "ACT ALERT\r\r", "!LP ALERT")) assertTrue(ElmDecoder.saysNothing(text), text)
-        assertFalse(ElmDecoder.saysNothing("ACT ALERT\rOK"))
+        for (text in listOf("", "\u0000\r", "ACT ALERT\r\r", "!LP ALERT")) assertTrue(ElmDecoder.frame(text).empty, text)
+        assertFalse(ElmDecoder.frame("ACT ALERT\rOK").empty)
         assertEquals(listOf("7E8064100BE3EB813"), decode("ACT ALERT\r0100\r7E8064100BE3EB813\r").lines)
     }
 }
