@@ -6,7 +6,8 @@ sealed interface EcuAnswer<out T> {
 
     class Data<T>(override val ecu: String, val value: T) : EcuAnswer<T>
     // The ECU's own reason. Some refusals mean "never", others only "not now".
-    class Refused(override val ecu: String, val code: Int) : EcuAnswer<Nothing>
+    // A null item means that the refusal covered a group.
+    class Refused(override val ecu: String, val code: Int, val service: Int, val singleItem: Int?) : EcuAnswer<Nothing>
     // It asked for more time, and nothing followed.
     class Waiting(override val ecu: String) : EcuAnswer<Nothing>
     // It answered, but a part is missing, unreadable or has the wrong length.
@@ -18,7 +19,7 @@ sealed interface EcuAnswer<out T> {
 // Compares a reply with its request. Gives one answer for each ECU that was heard, in the order they were
 // first heard. No answers means that nothing readable arrived, which is not the same as "unsupported".
 object ObdDecoder {
-    private const val READINGS = 0x01
+    internal const val READINGS = 0x01
     private const val VEHICLE_INFO = 0x09
     private const val REFUSED = 0x7F
     private const val MORE_TIME = 0x78
@@ -104,7 +105,7 @@ object ObdDecoder {
                     own.mismatch -> EcuAnswer.Mismatch(ecu)
                     data != null -> EcuAnswer.Data(ecu, data)
                     own.damaged || own.bodies.isNotEmpty() -> EcuAnswer.Damaged(ecu)
-                    code != null -> EcuAnswer.Refused(ecu, code)
+                    code != null -> EcuAnswer.Refused(ecu, code, service, items.singleOrNull())
                     else -> EcuAnswer.Waiting(ecu)
                 })
             }

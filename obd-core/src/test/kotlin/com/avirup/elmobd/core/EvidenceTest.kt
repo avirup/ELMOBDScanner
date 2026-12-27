@@ -5,28 +5,34 @@ import kotlin.test.*
 class EvidenceTest {
     private val ecu = "7E8"
     private val adapter = Firmware("ELM327 v1.5", "1.5")
-    private val fromFile: Evidence<String> = Evidence.Known("file", Origin(ecu, Source.VehicleFile))
+    private val car = VehicleScope()
+    private val fact = Fact.Discovery(car, ecu, "calibration")
+    private val connected = Origin(fact, Source.Connection, 5, adapter)
+    private val support = connected.copy(fact = Fact.Support(car, ecu, 0x0C))
+    private val yes = SupportBitmap(0, listOf(0, 0x10, 0, 0))
+    private val no = SupportBitmap(0, listOf(0, 0, 0, 0))
+    private val fromFile: Evidence<String> = Evidence.Known("file", Origin(fact, Source.VehicleFile))
     private fun said(value: String, at: Long = 1, from: String = ecu): Evidence<String> =
-        Evidence.of(EcuAnswer.Data(from, value), at, adapter)
-    private fun refused(code: Int): Evidence<String> = Evidence.of(EcuAnswer.Refused(ecu, code), 5)
+        Evidence.of(EcuAnswer.Data(from, value), connected.copy(fact = Fact.Discovery(car, from, "calibration"), at = at))
+    private fun refused(code: Int): Evidence<String> = Evidence.of(EcuAnswer.Refused(ecu, code, 9, 4), connected)
     private fun valueOf(evidence: Evidence<String>) = assertIs<Evidence.Known<String>>(evidence).value
 
     private val failures: List<Evidence<String>> = listOf(
-        Evidence.of(null, 5), Evidence.of(EcuAnswer.Waiting(ecu), 5), Evidence.of(EcuAnswer.Damaged(ecu), 5),
-        Evidence.of(EcuAnswer.Mismatch(ecu), 5), refused(0x22))
+        Evidence.of(null, connected), Evidence.of(EcuAnswer.Waiting(ecu), connected), Evidence.of(EcuAnswer.Damaged(ecu), connected),
+        Evidence.of(EcuAnswer.Mismatch(ecu), connected), refused(0x22))
 
     @Test fun keepsEveryStateApart() {
-        assertNull(assertIs<Evidence.NotAnswered>(Evidence.of<String>(null, 1)).refusal)
-        assertIs<Evidence.NotAnswered>(Evidence.of<String>(EcuAnswer.Waiting(ecu), 1))
-        assertIs<Evidence.Invalid>(Evidence.of<String>(EcuAnswer.Damaged(ecu), 1))
-        assertIs<Evidence.Invalid>(Evidence.of<String>(EcuAnswer.Mismatch(ecu), 1))
+        assertNull(assertIs<Evidence.NotAnswered>(Evidence.of<String>(null, connected)).refusal)
+        assertIs<Evidence.NotAnswered>(Evidence.of<String>(EcuAnswer.Waiting(ecu), connected))
+        assertIs<Evidence.Invalid>(Evidence.of<String>(EcuAnswer.Damaged(ecu), connected))
+        assertIs<Evidence.Invalid>(Evidence.of<String>(EcuAnswer.Mismatch(ecu), connected))
         assertEquals(0x22, assertIs<Evidence.NotAnswered>(refused(0x22)).refusal)
         for (code in listOf(0x11, 0x12, 0x31)) assertEquals(code, assertIs<Evidence.Unsupported>(refused(code)).refusal)
         assertEquals("a", valueOf(said("a")))
     }
 
     @Test fun recordsWhereAValueCameFrom() =
-        assertEquals(Origin(ecu, Source.Connection, 7, adapter), said("a", at = 7).origin)
+        assertEquals(Origin(fact, Source.Connection, 7, adapter), said("a", at = 7).origin)
 
     @Test fun theLatestValidReplyWins() {
         assertEquals("new", valueOf(said("new").over(said("old"))))
@@ -37,7 +43,7 @@ class EvidenceTest {
     }
 
     @Test fun aFailedRequestNeverErasesAnything() {
-        val list = Evidence.NotAsked.withSupport(false, Origin(ecu, Source.Connection, 1))
+        val list = Evidence.Unsupported(connected)
         for (failure in failures) for (known in listOf(said("a"), fromFile, refused(0x11), list)) {
             assertSame(known, failure.over(known))
         }
@@ -55,23 +61,85 @@ class EvidenceTest {
     }
 
     @Test fun followsTheListOfTheEcu() {
-        val origin = Origin(ecu, Source.Connection, 9)
-        // Only PID 0C is listed.
-        val page = SupportBitmap(0, listOf(0x00, 0x10, 0x00, 0x00))
-        val missing = said("a").withSupport(page.supports(0x0D), origin)
-        assertEquals(origin, assertIs<Evidence.Unsupported>(missing).origin)
+        val missing = Evidence.support(no, support)
+        assertEquals(support, assertIs<Evidence.Unsupported>(missing).origin)
         assertNull(missing.refusal)
-        assertSame(Evidence.NotAsked, missing.withSupport(page.supports(0x0C), origin))
-        val known = said("a")
-        assertSame(known, known.withSupport(page.supports(0x0C), origin))
-        // Another page says nothing about this one.
-        assertSame(known, known.withSupport(page.supports(0x2F), origin))
+        val known = Evidence.support(yes, support).over(missing)
+        assertTrue(assertIs<Evidence.Known<Boolean>>(known).value)
+        assertIs<Evidence.Unsupported>(missing.over(known))
+        val otherPage = SupportBitmap(0x20, listOf(0, 0, 0, 0))
+        assertSame(known, Evidence.support(otherPage, support).over(known))
+    }
+
+    @Test fun aFileCannotUndoSupportEvenBeforeTheFirstReading() {
+        val file = Origin(support.fact, Source.VehicleFile)
+        val absent = Evidence.support(no, file)
+        val known = Evidence.support(yes, support).over(absent)
+        assertFailsWith<IllegalArgumentException> { Evidence.Known(0, support) }
+        assertSame(known, absent.over(known))
+        val saved = known.reopened(absent).reopened(absent)
+        assertTrue(assertIs<Evidence.Known<Boolean>>(saved).value)
+        assertEquals(support.copy(source = Source.LocalCopy), saved.origin)
+        val unsupported = Evidence.support(no, support)
+        assertSame(unsupported, Evidence.support(yes, file).over(unsupported))
+    }
+
+    @Test fun protectsTheCurrentConnectionFromStaleSources() {
+        val current = said("current")
+        val saved = said("saved").reopened()
+        assertSame(current, fromFile.over(current))
+        assertSame(saved, fromFile.over(saved))
+        assertSame(current, saved.over(current))
+        assertSame(current, current.over(saved))
+        assertSame(saved, saved.over(fromFile))
+    }
+
+    @Test fun neverMixesCarsPidsOrFacts() {
+        val otherCar = connected.copy(fact = Fact.Discovery(VehicleScope(), ecu, "calibration"))
+        val otherFact = connected.copy(fact = Fact.Discovery(car, ecu, "version"))
+        for (origin in listOf(otherCar, otherFact)) {
+            val other = Evidence.Known("other", origin)
+            assertFailsWith<IllegalArgumentException> { other.over(said("a")) }
+            assertFailsWith<IllegalArgumentException> { other.reopened(fromFile) }
+        }
+        val otherPid = support.copy(fact = Fact.Support(car, ecu, 0x0D))
+        assertFailsWith<IllegalArgumentException> { Evidence.support(no, otherPid).over(Evidence.support(yes, support)) }
+        assertFailsWith<IllegalArgumentException> { Evidence.support(yes, connected) }
+    }
+
+    @Test fun groupedOrUnrelatedRefusalsAreInconclusive() {
+        val reply = Protocol.Can11Fast.decode(listOf("7E8 03 7F 01 31"))
+        fun refusal(vararg widths: Pair<Int, Int>) =
+            Evidence.of(ObdDecoder.readings(reply, mapOf(*widths)).single(), support)
+        assertEquals(0x31, assertIs<Evidence.NotAnswered>(refusal(12 to 2, 13 to 1)).refusal)
+        assertIs<Evidence.NotAnswered>(refusal(13 to 1))
+        assertIs<Evidence.Unsupported>(refusal(12 to 2))
+        assertIs<Evidence.NotAnswered>(Evidence.of(EcuAnswer.Refused(ecu, 0x12, 9, 12), support))
+    }
+
+    @Test fun zeroIsLiveOnly() {
+        val live = connected.copy(fact = Fact.Live(car, ecu, "engine.rpm"))
+        val zero = Evidence.of(EcuAnswer.Data(ecu, 0), live)
+        assertEquals(0, assertIs<Evidence.Known<Int>>(zero).value)
+        assertSame(Evidence.NotAsked, zero.reopened())
+        assertIs<Evidence.NotAnswered>(Evidence.of(EcuAnswer.Refused(ecu, 0x31, 1, 12), live))
+        assertFailsWith<IllegalArgumentException> { Origin(live.fact, Source.VehicleFile) }
+        assertFailsWith<IllegalArgumentException> { live.copy(source = Source.LocalCopy) }
+    }
+
+    @Test fun vehicleWideFactsKeepTheirOriginalAdapter() {
+        val origin = connected.copy(fact = Fact.Discovery(car, null, "protocol"), adapterScope = AdapterScope())
+        val saved = Evidence.Known(Protocol.Can11Fast, origin).reopened().reopened()
+        assertNull(saved.origin?.fact?.ecu)
+        assertSame(origin.adapterScope, saved.origin?.adapterScope)
+        assertEquals(origin.copy(source = Source.LocalCopy), saved.origin)
+        assertNotEquals(origin, origin.copy(adapterScope = AdapterScope()))
     }
 
     @Test fun aNewConnectionKeepsWhatTheCarSaid() {
         val saved = said("car", at = 3).reopened(fromFile)
         assertEquals("car", valueOf(saved))
-        assertEquals(Origin(ecu, Source.LocalCopy, 3, adapter), saved.origin)
+        assertEquals(Origin(fact, Source.LocalCopy, 3, adapter), saved.origin)
         val unsupported = assertIs<Evidence.Unsupported>(refused(0x11).reopened(fromFile))
         assertEquals(Source.LocalCopy, unsupported.origin.source)
         assertEquals(0x11, unsupported.refusal)
@@ -82,7 +150,7 @@ class EvidenceTest {
             assertSame(fromFile, old.reopened(fromFile))
             assertSame(Evidence.NotAsked, old.reopened())
         }
-        val newer: Evidence<String> = Evidence.Known("newer file", Origin(ecu, Source.VehicleFile))
+        val newer: Evidence<String> = Evidence.Known("newer file", Origin(fact, Source.VehicleFile))
         assertSame(newer, fromFile.reopened(newer))
         // The new version of the file no longer has it.
         assertSame(Evidence.NotAsked, fromFile.reopened())
@@ -94,14 +162,14 @@ class EvidenceTest {
         assertFailsWith<IllegalArgumentException> { other.over(said("a")) }
         assertFailsWith<IllegalArgumentException> { other.over(fromFile) }
         assertFailsWith<IllegalArgumentException> { other.reopened(fromFile) }
-        assertFailsWith<IllegalArgumentException> { other.withSupport(false, Origin(ecu, Source.Connection, 1)) }
+        assertFailsWith<IllegalArgumentException> { Evidence.of(EcuAnswer.Data("7E9", "b"), connected) }
     }
 
     @Test fun refusesAnImpossibleOrigin() {
-        assertFailsWith<IllegalArgumentException> { Origin(ecu, Source.Connection) }
-        assertFailsWith<IllegalArgumentException> { Origin(ecu, Source.VehicleFile, 1) }
-        assertFailsWith<IllegalArgumentException> { Origin(ecu, Source.VehicleFile, adapter = adapter) }
-        assertFailsWith<IllegalArgumentException> { Origin(" ", Source.VehicleFile) }
+        assertFailsWith<IllegalArgumentException> { Origin(fact, Source.Connection) }
+        assertFailsWith<IllegalArgumentException> { Origin(fact, Source.VehicleFile, 1) }
+        assertFailsWith<IllegalArgumentException> { Origin(fact, Source.VehicleFile, adapter = adapter) }
+        assertFailsWith<IllegalArgumentException> { Fact.Discovery(car, " ", "bad") }
     }
 
     @Test fun printingNeverShowsTheValue() {
@@ -112,7 +180,8 @@ class EvidenceTest {
     // From the adapter's text to evidence. The second reply is cut short.
     @Test fun worksFromTheRawReply() {
         fun page(line: String) = Evidence.of(
-            ObdDecoder.readings(Protocol.Can11Fast.decode(listOf(line)), mapOf(0 to 4)).singleOrNull(), 1)
+            ObdDecoder.readings(Protocol.Can11Fast.decode(listOf(line)), mapOf(0 to 4)).singleOrNull(),
+            connected.copy(fact = Fact.Discovery(car, ecu, "support.00")))
         val first = page("7E8 06 41 00 BE 3F A8 13")
         val lost = page("7E8 06 41 00 BE 3F")
         assertIs<Evidence.Invalid>(lost)

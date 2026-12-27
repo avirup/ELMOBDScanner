@@ -30,7 +30,7 @@ Useful parts of the old documentation:
 | Step | Build | Finished when | State |
 |---|---|---|---|
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
-| 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Parts 2A to 2E written and tested on made-up and data sheet replies. 2F needs the real replies from step 1 |
+| 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Parts 2A to 2E passed simulated tests at `a546738`. Revised evidence rules await testing. 2F needs the real replies from step 1 |
 | 3 | Request queue, session and connection | Requests are ordered, cancelled and recovered within fixed limits | Not started |
 | 4 | Vehicle files, discovery and live readings. The file format is designed before this step starts | Live readings appear while discovery continues, and a car is compared with its file | Not started |
 | 5 | Vehicle identity and main ECU | Known, provisional and multi-ECU cars are handled | Not started |
@@ -58,7 +58,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 | 2B | `SerialDecoder` | Checks headers, lengths and checksums on protocols 1 to 5. Keeps damaged lines in order | Done, tests pass |
 | 2C | `ObdDecoder`, `SupportBitmap` | Matches a reply to its request: data, refusal, "please wait" or a wrong answer. Checks the length, because protocol 3 cannot notice a lost zero byte. Joins the numbered parts of long answers on protocols 1 to 5. Lists supported readings | Done, tests pass |
 | 2D | `standard-measurements.json`, `Measurement`, `MeasurementCatalogue` | Reads and checks the [formula file](#decisions) (R16). One converter turns bytes into values, later also for vehicle files. The 33 standard PIDs produce 36 values | Done, tests pass |
-| 2E | `Evidence` | Track each fact and its source. The latest complete, valid reply wins. Do not record conflicts (R08, R15) | Done, tests pass |
+| 2E | `Evidence` | Track each fact and its source. The latest complete, valid reply wins. Do not record conflicts (R08, R15) | Revised, not compiled or tested |
 | 2F | Tests | Decodes the real replies from step 1 | Needs step 1 |
 
 - Damaged, missing and refused replies stay apart, and none of them becomes zero. An unknown protocol or line is reported as unreadable, never guessed.
@@ -74,9 +74,10 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 - Loading checks field bounds, code ranges, missing markers, shared table references and finite scaling across each raw range. Conversion validates each payload once. Catalogue definitions and results are read-only.
 - The formulas were compared with the public PID table on Wikipedia, because the standard itself is not free. Codes that only one of the old app and that table explains are left out, and are shown as a number. The readiness tests in PID `01` come with diagnostics.
 - "Not available" is kept apart from zero, for example when an oxygen sensor takes no part in the fuel trim.
-- `Evidence` holds one fact of one ECU. Newer evidence is put over older in the order it arrives. The phone's clock does not decide, because it can be set back.
-- A refusal counts as "unsupported" only for the reasons that do not pass (`11`, `12`, `31`). It replaces a value from the vehicle file, but never one that the car gave earlier. The ECU's own list of supported readings can replace either.
-- A new connection keeps what the car said and takes everything else from the current vehicle file.
+- Each fact belongs to a vehicle scope, an ECU where applicable, and a stable discovery ID, support PID or live measurement ID. A vehicle-wide fact such as protocol has no ECU. Never combine facts across these boundaries.
+- Current connection evidence takes precedence over saved discoveries, which take precedence over a vehicle file. Within a source, the latest complete, valid reply wins in arrival order even if the clock moves backwards. Failures leave established facts intact.
+- PID support is independent of its live value. A complete bitmap can confirm or withdraw support on its own page. A positive bit survives reconnects without a reading. A new connection discards live values and refreshes file-only facts from the current file.
+- Refusal codes `11`, `12`, `31` can establish unsupported status for a single discovery request, or for the matching service 01 PID when checking support. They can replace a file assumption but never an earlier known car value. Grouped, unrelated and temporary refusals remain inconclusive. Keep their reason code and retry individual items.
 - Tests hold no VIN. Long replies are tested with the calibration ID in the ELM327 data sheet.
 - The tests ran after 2E. They run again after 2F.
 
@@ -91,7 +92,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 
 | Check | Result |
 |---|---|
-| Automated tests, 27 December 2026 | 101 passed, none failed or skipped: 83 in `obd-core` and 18 in `scanner-engine`. Simulated replies only, no hardware |
+| Automated tests at `a546738`, 27 December 2026 | 101 passed, none failed or skipped: 83 in `obd-core` and 18 in `scanner-engine`. Simulated replies only, no hardware |
 | Earlier automated checks | 26 passed on an earlier revision (8 adapter text, 9 command executor, 9 adapter check). A separate Bluetooth on/off check predates background reads. |
 | Debug build | Build 1 produced an APK. Debug Kotlin compilation passed at `6615f8d` with Java 21 and Android SDK 35. |
 | Pending software checks | UI and sharing, Bluetooth handling, command execution and reply decoding need regression testing. The decoder and executor tests pass, but the manual checks below and the current `app` code have not been run or compiled. |
@@ -99,7 +100,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 | Replies of protocols 1 to 5 (2B) | Twelve tests written in `SerialDecoderTest`, including header mismatches, length limits, split bytes, zero and ordered replies. Pass |
 | Matching replies to requests, and supported readings (2C) | Fifteen tests in `ObdDecoderTest` and five in `SupportBitmapTest`, including per-PID replacement, gaps, invalid widths, service 09 support and immutable results. Pass |
 | Standard measurements (2D) | Fifteen tests in `MeasurementCatalogueTest` cover ranges, overflow, invalid input, immutable results, bit extraction and both fuel systems. JSON syntax checked. Pass |
-| Facts and their sources (2E) | Thirteen tests in `EvidenceTest`. Five rules were broken on purpose in a scratch copy, and the tests caught each one |
+| Facts and their sources (2E) | Nineteen tests in `EvidenceTest`, including source precedence, separate support and live values, isolation and grouped refusals. Tests and compile checks not run for this revision |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -191,7 +192,7 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | The formula, unit and wording of a standard reading | [`standard-measurements.json`](../obd-core/src/main/resources/standard-measurements.json) |
 | How a described value is read from bytes | [`Measurement.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Measurement.kt) |
 | Reading and checking the formula file and looking up a measurement by ID | [`MeasurementCatalogue.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/MeasurementCatalogue.kt) |
-| What is known about a fact, where it came from and what may replace it | [`Evidence.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Evidence.kt) |
+| Vehicle and adapter scopes, fact ownership and evidence replacement | [`Evidence.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Evidence.kt) |
 | Command writes, reply buffering and stray prompt limits | [`CommandExecutor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CommandExecutor.kt) |
 | What the adapter check asks | [`AdapterCheck.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/AdapterCheck.kt) |
 | Bluetooth input, output and socket ownership across reconnects | [`BluetoothTransport.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothTransport.kt) |
@@ -283,7 +284,9 @@ Found while reviewing the connection code. Each must be met in its step.
 | 4 | Before a vehicle file can ask for more than seven bytes on protocols 1 to 5, decide whether to approve `ATAL`. Without it, the adapter cuts longer replies and they are refused |
 | 4 | A refusal of a grouped request says nothing about each reading in it. Ask for them one by one before recording `Evidence` |
 | 4 | Grouped requests are added to the approved list with an exact limit on their size |
+| 5 | Assign a fresh vehicle scope until identity is established. Reuse a saved scope only for the same confirmed car. |
 | 5 | The VIN is hidden before anything is logged, and printing an `ElmReply` does not show its lines. No VIN command may be added without this |
+| 6 | Map opaque scopes to private vehicle and adapter records. Preserve the original observation time and adapter across reconnects. Firmware alone cannot identify the adapter. Persist only durable discoveries and support. |
 | 6 | Saved adapter settings are matched on the Bluetooth address as well as the firmware, because many cheap adapters report the same text. The address stays in private storage |
 | 6 | Decide from the real adapter's reply whether to keep text after the ELM version. `ElmDecoder.firmware` drops it, and it may be all that tells two adapters apart |
 | Diagnostics | Older cars send several lines of fault codes without numbers, and a damaged line can seem to come from the wrong ECU. So one damaged line makes the list of every ECU in that reply incomplete. An incomplete list is never shown as "no codes" |
