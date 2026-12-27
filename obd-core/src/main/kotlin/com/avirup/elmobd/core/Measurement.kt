@@ -90,7 +90,14 @@ class Measurement(
     // Bind checked fields to their exact payload length once when loading a file.
     class Layout(val bytes: Int, define: MutableList<Measurement>.() -> Unit) {
         val fields: List<Measurement> = buildList(define)
-        init { fields.forEach { it.requireFits(bytes) } }
+        init {
+            require(bytes > 0 && fields.isNotEmpty()) { "A layout needs data bytes and values" }
+            val ids = mutableSetOf<String>()
+            for (field in fields) {
+                field.requireFits(bytes)
+                require(ids.add(field.id)) { "${field.id} is listed twice" }
+            }
+        }
 
         fun values(data: List<Int>): Map<String, MeasuredValue> {
             require(data.size == bytes) { "Expected $bytes data bytes" }

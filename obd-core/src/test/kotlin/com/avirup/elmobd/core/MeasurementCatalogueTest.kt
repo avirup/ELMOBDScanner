@@ -131,6 +131,13 @@ class MeasurementCatalogueTest {
         assertEquals(MeasuredValue.Number(4294967295.0), word.value(List(4) { 255 }))
     }
 
+    @Test fun layoutsRequireDistinctFieldsAndData() {
+        val field = Measurement("test.value", "Value", width = 8, unit = "x")
+        assertFailsWith<IllegalArgumentException> { Measurement.Layout(1) {} }
+        assertFailsWith<IllegalArgumentException> { Measurement.Layout(0) { add(field) } }
+        assertFailsWith<IllegalArgumentException> { Measurement.Layout(1) { add(field); add(field) } }
+    }
+
     @Test fun readsReversedBytesAndSignedNumbers() {
         val word = Measurement("test.word", "Word", bit = 8, width = 16, unit = "x", divisor = 4.0, littleEndian = true)
         assertEquals(MeasuredValue.Number(1726.0), word.value(listOf(0, 0xF8, 0x1A)))

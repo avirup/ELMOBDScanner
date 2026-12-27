@@ -32,7 +32,7 @@ Useful parts of the old documentation:
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
 | 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Request matching and live sample selection tightened. It closes when `AdapterReportTest` reads a real report from step 1 |
 | 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Read commands, ECU deadlines and logging revised. Real adapter checks follow in step 7 |
-| 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A is done. 4B is next |
+| 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A is complete with stricter file validation. 4B is next |
 | 5 | Vehicle identity and main ECU | Known, provisional and multi-ECU cars are handled | Not started |
 | 6 | Local vehicle copies, storage and reconnection | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Not started |
 | 7 | Finished screens | Checked on the phone and in the car | Not started |
@@ -46,7 +46,7 @@ About 31 production files are planned for connection and discovery. A file is ad
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence` and the data file `standard-measurements.json` | Steps 4 and 5: `DiscoveryResult`, `VehicleIdentity` |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `AdapterCheck` (temporary) | `DiscoveryEngine`, `LiveMonitor`, `CapabilityResolver`, `IdentityResolver`, `ScannerRepository` |
 | `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
-| `vehicle-files` | `VehicleFile`, `VehicleFileReader`. No vehicle files yet | The files themselves, from 4G. Local copies are saved in step 6. A car without a file must still connect |
+| `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks). No production vehicle files yet | The files themselves, from 4G. Local copies are saved in step 6. A car without a file must still connect |
 
 ### Step 2 plan
 
@@ -157,13 +157,13 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 ```
 
 - **Only the first six entries are required.** A file may know just the name and engine size. The car fills in the rest, so there is no separate kind of draft.
-- **`supports`** lists standard readings. Their formulas stay in `standard-measurements.json` (R16) and are never repeated here.
+- **`supports`** lists PIDs defined in the standard catalogue. Their formulas stay in `standard-measurements.json` (R16) and are never repeated here.
 - **`reads`** holds what is special to the car. `bytes` counts the data after the service and identifier. The length must match exactly, or the reply is refused as damaged.
 - **`confirmed`** says whether a value was compared with a known one on a real car. Every value must say it. The others are shown as unconfirmed.
 - **`littleEndian`** and **`signed`** describe numbers with the lowest byte first and numbers below zero. Both are off unless given.
 - **`supports` and `reads` need a `protocol`.** Addresses are `7E8` to `7EF`, `18DAF1xx`, or two digits on protocols 1 to 5. Those older protocols can list `supports` only.
-- **Same ID, same meaning.** A value with a standard ID must use the standard unit. The app then prefers the standard reading, and uses the file's only if the car lacks it.
-- **Checked when read.** Unknown entries, wrong lengths, forbidden requests and repeated IDs refuse the whole file and name the entry. A file is at most 256 KiB. A bundled file with an error fails the tests.
+- **Same ID, same meaning.** A shared ID keeps its unit, state codes and flag definitions across ECUs and the standard catalogue. The app then prefers the standard reading, and uses the file's only if the car lacks it.
+- **Checked when read.** Unknown entries, wrong lengths, forbidden requests and repeated IDs refuse the whole file and name the entry. A file is at most 256 KiB in UTF-8. Calibration IDs have at most 16 characters. Duplicate JSON keys and ambiguous state codes are rejected. Validated collections are read-only. Tests check every bundled file and require distinct file IDs.
 - **Never in a file:** a VIN, plate, adapter command or program code. The reader refuses anything that looks like a VIN, and the identification requests `22F180` to `22F19F`, because their replies can hold one.
 - **Left out until a car needs it:** layouts that depend on another value, repeated items such as battery cells, text, and test plans. Each would raise `format`.
 
@@ -203,18 +203,18 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 
 | Check | Result |
 |---|---|
-| Automated tests, 27 December 2026 | 236 passed, 1 skipped, 0 failed: 100 in `obd-core`, 127 in `scanner-engine` and 9 in `vehicle-files`. The skipped replay needs a real adapter report. |
+| Automated tests, 27 December 2026 | 242 passed, 1 skipped, 0 failed. 101 passed in `obd-core`, 127 in `scanner-engine` and 14 in `vehicle-files`. The skipped replay needs a real adapter report. |
 | Simulated connection checks | Passed for late replies, independent ECU deadlines, false pending bytes, damaged frames, delayed Bluetooth release and failing log callbacks. |
-| Android | Debug Kotlin compilation passed at `a67e13d` with JDK 17 and SDK 35. Not compiled since. No APK built. |
+| Android | Debug Kotlin compilation passed after the 4A review with JDK 17 and SDK 35. No APK built. |
 | Pending checks | UI, sharing, Bluetooth socket behaviour and actual adapter timing still need phone checks. |
 | Protocol list and CAN replies (2A) | Fifteen tests written in `CanDecoderTest`, including damaged interleaved replies, address limits, padding and byte ownership. Pass |
 | Replies of protocols 1 to 5 (2B) | Twelve tests written in `SerialDecoderTest`, including header mismatches, length limits, split bytes, zero and ordered replies. Pass |
 | Matching replies to requests, and supported readings (2C) | Fifteen tests in `ObdDecoderTest` and five in `SupportBitmapTest`, including per-PID replacement, gaps, invalid widths, service 09 support and immutable results. Pass |
-| Standard measurements (2D) | Sixteen tests in `MeasurementCatalogueTest` cover ranges, overflow, invalid input, immutable results, bit extraction and both fuel systems. JSON syntax checked. Pass |
+| Standard measurements (2D) | Seventeen tests in `MeasurementCatalogueTest` cover ranges, overflow, invalid input, immutable results, bit extraction and both fuel systems. JSON syntax checked. Pass |
 | Facts and their sources (2E) | Twenty-one tests in `EvidenceTest`, including source precedence, separate support and live values, isolation and grouped refusals. Pass |
 | Whole path, adapter text to evidence (2F) | Five tests in `ReplayTest` and three in `AdapterReportTest`. The 23 readings in the real car's lists match the 23 that it answered. Pass, except the skipped one |
 | Connection (3A–3E) | Simulated transport, ordering, setup, protocol identification, pending replies, device replacement, timeouts and recovery. Shared helpers live in `EngineTestHelpers.kt`. |
-| Vehicle file format (4A) | Nine tests in `VehicleFileReaderTest` with the invented car of this document, and one in `MeasurementCatalogueTest` for reversed bytes and signed numbers. Sixteen rules were broken on purpose, and the tests caught each one. No real vehicle file has been read. |
+| Vehicle file format (4A) | Fourteen tests in `VehicleFileReaderTest` cover the example, duplicate and escaped keys, privacy, byte limits, immutable results and measurement definitions. There are no production vehicle files to test yet. |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -310,6 +310,7 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | Reading and checking the formula file and looking up a measurement by ID | [`MeasurementCatalogue.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/MeasurementCatalogue.kt) |
 | How one value is written in a data file | [`MeasurementField.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/MeasurementField.kt) |
 | What a vehicle file holds | [`VehicleFile.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/VehicleFile.kt) |
+| UTF-8 size, duplicate keys and privacy checks | [`VehicleJson.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/VehicleJson.kt) |
 | Which vehicle files are accepted, and why one is refused | [`VehicleFileReader.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/VehicleFileReader.kt) |
 | Vehicle and adapter scopes, fact ownership and evidence replacement | [`Evidence.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Evidence.kt) |
 | Command writes, late reply waits, reply buffering, stray prompt limits and why a link was lost | [`CommandExecutor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CommandExecutor.kt) |

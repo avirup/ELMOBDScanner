@@ -25,11 +25,10 @@ class MeasurementCatalogue private constructor(file: MeasurementFile) {
         val unused = file.stateTables.keys.toMutableSet()
         byPid = buildMap {
             for ((pid, bytes, values) in file.measurements) {
-                require(pidPattern.matches(pid)) { "$pid is not a PID" }
-                val number = pid.toInt(16)
+                val number = parsePid(pid)
                 require(number !in this) { "PID $pid is listed twice" }
                 require(SupportBitmap.isReading(number)) { "PID $pid is a support page" }
-                require(bytes in 1..MAX_PID_BYTES && values.isNotEmpty()) { "PID $pid has invalid length or no values" }
+                require(bytes in 1..MAX_PID_BYTES) { "PID $pid has invalid length" }
                 put(number, Measurement.Layout(bytes) {
                     for (field in values) {
                         field.stateTable?.let { unused.remove(it) }
@@ -48,6 +47,10 @@ class MeasurementCatalogue private constructor(file: MeasurementFile) {
     operator fun get(id: String): Measurement = byId.getValue(id)
     fun find(id: String): Measurement? = byId[id]
 
+    fun pid(text: String): Int = parsePid(text).also {
+        require(it in pids) { "$text is not in the standard catalogue" }
+    }
+
     fun widths(pids: Collection<Int>): Map<Int, Int> = buildMap {
         for (pid in pids) put(pid, byPid.getValue(pid).bytes)
     }
@@ -59,6 +62,11 @@ class MeasurementCatalogue private constructor(file: MeasurementFile) {
         private const val MAX_PID_BYTES = 255
         private const val FORMAT = 1
         private val pidPattern = Regex("[0-9A-F]{2}")
+
+        private fun parsePid(text: String): Int {
+            require(pidPattern.matches(text)) { "$text is not a PID" }
+            return text.toInt(16)
+        }
 
         // First use reads the bundled file. Load it away from the UI thread.
         val standard: MeasurementCatalogue by lazy {

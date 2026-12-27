@@ -89,14 +89,63 @@ class VehicleFileReaderTest {
         assertTrue("CAN" in refusal(changed("\"protocol\": \"6\"", "\"protocol\": \"4\"").replace("7E8", "10")))
     }
 
-    @Test fun aVinIsRefused() {
-        assertTrue("VIN" in refusal(changed("EXAMPLE-001", "1M8GDM9AXKP042788")))
+    @Test fun rejectsPrivateTextAfterDecodingEscapes() {
+        val token = "a".repeat(16) + "1"
+        for (text in listOf(token, token.uppercase(), token.dropLast(1) + "\\u0031")) {
+            val error = refusal(changed("Example City", text))
+            assertTrue("VIN" in error)
+            assertFalse(token in error.lowercase())
+        }
+    }
+
+    @Test fun checksUtf8BytesAndCalibrationLength() {
+        val limit = 256 * 1024
+        val padded = smallest.padEnd(limit)
+        assertEquals("a.b", reader.read(padded).id)
+        assertTrue("large" in refusal(padded.replace("A", "é")))
+        assertTrue("calibration" in refusal(changed("EXAMPLE-001", "X".repeat(17))))
+    }
+
+    @Test fun refusesDuplicateKeysEvenWithEscapes() {
+        for (key in listOf("request", "reque\\u0073t")) {
+            assertTrue("Repeated" in refusal(changed("\"request\"", "\"$key\": \"04\", \"request\"")))
+        }
+        refusal(changed("\"factor\": 10, \"unit\": \"rpm\"", "\"states\": {\"1\":\"A\", \"01\":\"B\"}"))
+        refusal(changed("\"format\": 3", "\"format\": \"3\""))
+        refusal(changed("\"format\": 3", "\"format\": 1, \"format\": 3"))
+        assertEquals("A \"{x}\"", reader.read(smallest.replace("A", "A \\\"{x}\\\"")).name)
+    }
+
+    @Test fun protectsValidatedCollections() {
+        val file = reader.read(changed("false", "true").replace("\"EXAMPLE-001\"", "\"A\", \"B\""))
+        val ecu = file.ecus.single()
+        val read = ecu.reads.single()
+        for (items in listOf(file.ecus, ecu.calibrations, ecu.supports, ecu.reads, read.confirmed, read.layout.fields))
+            assertFailsWith<UnsupportedOperationException> { (items as MutableCollection<*>).clear() }
+    }
+
+    @Test fun standardReadingsNeedAFormulaAndMatchingMeaning() {
+        refusal(changed("\"0B\"", "\"FF\""))
+        val flags = changed("engine.idleTarget", "emissions.mil")
+            .replace("\"factor\": 10, \"unit\": \"rpm\"", "\"flags\": [\"A\"]")
+            .replace("\"width\": 8", "\"width\": 1")
+        assertTrue("emissions.mil" in refusal(flags))
+    }
+
+    @Test fun bundledFilesAreValidAndHaveDistinctIds() {
+        val ids = mutableSetOf<String>()
+        java.io.File("src/main/resources").walkTopDown().filter { it.isFile && it.extension == "json" }.forEach {
+            val file = reader.read(it.readText())
+            assertTrue(ids.add(file.id), "Duplicate vehicle file id in ${it.name}")
+        }
     }
 
     @Test fun nothingIsListedTwice() {
         val ecu = example.substring(example.indexOf("    { \"address\""), example.indexOf("\n  ]\n}"))
         assertTrue("ECU 7E8" in refusal(example.replace(ecu, "$ecu,\n$ecu")))
         assertEquals(2, reader.read(example.replace(ecu, "$ecu,\n${ecu.replace("7E8", "7E9")}")).ecus.size)
+        val other = ecu.replace("7E8", "7E9").replace("rpm", "km/h")
+        assertTrue("engine.idleTarget" in refusal(example.replace(ecu, "$ecu,\n$other")))
         val read = ecu.substring(ecu.indexOf("{ \"request\""), ecu.lastIndexOf("] }"))
         assertTrue("2101" in refusal(example.replace(read, "$read, $read")))
         assertTrue("engine.idleTarget" in refusal(example.replace(read, "$read, ${read.replace("2101", "2102")}")))
