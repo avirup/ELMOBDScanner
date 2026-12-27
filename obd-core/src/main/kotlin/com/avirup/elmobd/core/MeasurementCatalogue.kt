@@ -51,6 +51,9 @@ class MeasurementCatalogue private constructor(file: MeasurementFile) {
         require(it in pids) { "$text is not in the standard catalogue" }
     }
 
+    // The values of one PID, or null when the app has no formula for it.
+    fun layout(pid: Int): Measurement.Layout? = byPid[pid]
+
     fun widths(pids: Collection<Int>): Map<Int, Int> = buildMap {
         for (pid in pids) put(pid, byPid.getValue(pid).bytes)
     }

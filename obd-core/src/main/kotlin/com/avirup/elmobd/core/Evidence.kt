@@ -72,6 +72,12 @@ sealed interface Evidence<out T> {
             return Known(value, origin)
         }
 
+        // A file says what its model supports. It never says what a car lacks.
+        fun listed(origin: Origin): Evidence<Boolean> {
+            require(origin.fact is Fact.Support && origin.source == Source.VehicleFile)
+            return Known(true, origin)
+        }
+
         // Select the requested measurement before creating evidence for a live sample.
         fun live(values: Map<String, MeasuredValue>, origin: Origin): Evidence<MeasuredValue> {
             val fact = origin.fact
@@ -88,7 +94,7 @@ sealed interface Evidence<out T> {
             require(answer == null || answer.ecu == origin.fact.ecu)
             val request = when (val fact = origin.fact) {
                 is Fact.Discovery -> asked
-                is Fact.Support -> RequestItem(ObdDecoder.READINGS, fact.pid)
+                is Fact.Support -> RequestItem.standard(fact.pid)
                 is Fact.Live -> null
             }
             return when (answer) {

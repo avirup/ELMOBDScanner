@@ -3,6 +3,10 @@ package com.avirup.elmobd.core
 // Service 22 names its items with two bytes, every other service with one.
 data class RequestItem(val service: Int, val item: Int) {
     init { require(service in 1..255 && item in 0..(if (service == 0x22) 0xFFFF else 0xFF)) }
+
+    companion object {
+        fun standard(pid: Int) = RequestItem(ObdDecoder.READINGS, pid)
+    }
 }
 
 // What one ECU said about one request. Not data classes, because printing one must never reveal a VIN.
