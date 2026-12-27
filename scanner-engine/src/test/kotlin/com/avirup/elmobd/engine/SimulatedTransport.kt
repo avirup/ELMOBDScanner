@@ -17,6 +17,8 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
 
     var banner = "ELM327 v1.5"
     var car = true
+    // A fault from before the connection. Only ATFE ends it.
+    var canBlocked = false
     var replies = mutableMapOf<String, Answer>()
     // Commands that never get a prompt.
     val silent = mutableSetOf<String>()
@@ -87,8 +89,9 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
         command == "STI" -> Answer("?")
         command == "ATDPN" -> Answer(if (searched) "A6" else "A${hint ?: 0}")
         command.startsWith("ATSP") || command.startsWith("ATTPA") -> { hint = command.last().takeIf { it != '0' }; searched = false; Answer("OK") }
+        command == "ATFE" -> { canBlocked = false; Answer("OK") }
         command.startsWith("AT") -> Answer("OK")
-        command == "0100" && !car -> Answer("SEARCHING...\rUNABLE TO CONNECT", 12.seconds)
+        command == "0100" && (!car || canBlocked) -> Answer("SEARCHING...\rUNABLE TO CONNECT", 12.seconds)
         command == "0100" -> {
             val first = !searched
             searched = true

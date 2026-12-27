@@ -9,6 +9,8 @@ class Command<out T> internal constructor(
     val wire: String,
     val timeout: Duration,
     val shareable: Boolean = false,
+    // The data bytes of each item asked from the car. Empty when only the adapter answers.
+    val widths: Map<Int, Int> = emptyMap(),
     private val interpret: (ElmReply) -> T
 ) {
     init { require(allowed.any { it.matches(wire) }) { "Command is not on the read-only list: $wire" } }
@@ -28,6 +30,9 @@ class Command<out T> internal constructor(
 // Keep one instance per read and time limit. Settings and resets always run separately.
 private fun <T> read(wire: String, timeout: Duration, interpret: (ElmReply) -> T) =
     Command(wire, timeout, shareable = true, interpret = interpret)
+
+private fun readPage(page: Int, timeout: Duration) = Command("01%02X".format(page), timeout, shareable = true,
+    widths = mapOf(page to SupportBitmap.WIDTH)) { it }
 
 object AdapterCommands {
     private val timeout = 5.seconds
@@ -60,12 +65,10 @@ object AdapterCommands {
 
 object ObdCommands {
     // The first request makes the adapter search every protocol, so it needs far longer.
-    val firstSupportPage = read("0100", 35.seconds) { it }
+    val firstSupportPage = readPage(0, 35.seconds)
 
     // Only once the protocol is known. A car that is busy may ask for five more seconds, and older cars are slow.
-    private val pages = (0..255).filter { SupportBitmap.isPage(it) }.associateWith { page ->
-        read("01%02X".format(page), 8.seconds) { it }
-    }
+    private val pages = (0..255).filter { SupportBitmap.isPage(it) }.associateWith { readPage(it, 8.seconds) }
 
     fun supportPage(page: Int): Command<ElmReply> = requireNotNull(pages[page])
 }

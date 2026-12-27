@@ -5,7 +5,6 @@ import com.avirup.elmobd.core.AdapterError
 import com.avirup.elmobd.core.Command
 import com.avirup.elmobd.core.Firmware
 import com.avirup.elmobd.core.Protocol
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 
 sealed interface Setup {
@@ -15,7 +14,7 @@ sealed interface Setup {
     data object HeadersRefused : Setup
     // Usually bad power.
     data object KeepsRestarting : Setup
-    class Lost(val result: ExchangeResult<*>) : Setup
+    class Lost(val result: ExchangeResult<Nothing>) : Setup
 }
 
 // Prepares the adapter and remembers what it has been told. Each connection gets its own, so a new
@@ -31,6 +30,7 @@ class AdapterConfigurator(private val link: CommandExecutor, canBlocked: Boolean
     private val settled = mutableMapOf<String, Boolean>()
     private val retried = mutableSetOf<String>()
     private var search: String? = null
+    private var forgot = false
 
     // Settings go through prepare so a caller cannot bypass ATM0 or invalidate the cached search.
     suspend fun <T> execute(command: Command<T>): ExchangeResult<T> {
@@ -47,6 +47,19 @@ class AdapterConfigurator(private val link: CommandExecutor, canBlocked: Boolean
         firmware = null
     }
 
+    // A fault from before this connection is unknown, and it hides CAN cars from the search. Tried once.
+    // True means that another search may find more.
+    suspend fun forgetUnseenFaults(): Boolean {
+        if (forgot) return false
+        forgot = true
+        val faultsBefore = link.canFaults
+        val result = link.execute(AdapterCommands.forgetFaults)
+        if (result.restarted) invalidate()
+        if ((result as? ExchangeResult.Replied)?.exchange?.value != true) return false
+        clearedFaults = faultsBefore
+        return true
+    }
+
     // Sends only what is missing. The hint is the protocol to try first.
     suspend fun prepare(hint: Protocol? = null): Setup {
         var restarts = 0
@@ -57,18 +70,19 @@ class AdapterConfigurator(private val link: CommandExecutor, canBlocked: Boolean
             val faultsBefore = link.canFaults
             val result = (if (command != null) link.execute(command) else link.checkPending())
                 ?: return if (refused) Setup.HeadersRefused else Setup.Ready(newSearch)
+            val failure = result.failure
             if (result.restarted) {
                 invalidate()
                 if (++restarts > RESTARTS) return Setup.KeepsRestarting
-            } else if (result !is ExchangeResult.Replied) {
-                return Setup.Lost(result)
-            } else {
+            } else if (failure != null) {
+                return Setup.Lost(failure)
+            } else if (result is ExchangeResult.Replied) {
                 val exchange = result.exchange
                 if (settle(exchange, faultsBefore)) newSearch = true
                 // STOPPED can be followed by a second prompt even on the last attempt.
                 if (exchange.reply.error != AdapterError.Stopped) continue
             }
-            delay(SETTLE)
+            delay(Timing.SETTLE)
         }
     }
 
@@ -96,6 +110,7 @@ class AdapterConfigurator(private val link: CommandExecutor, canBlocked: Boolean
         if (command === AdapterCommands.forgetFaults) {
             // A newer fault may already have arrived behind the acknowledgement.
             if (accepted) clearedFaults = faultsBefore
+            forgot = true
             return false
         }
         // A refused hint falls back to automatic search. Older adapters search automatically anyway.
@@ -104,12 +119,8 @@ class AdapterConfigurator(private val link: CommandExecutor, canBlocked: Boolean
         return true
     }
 
-    private val ExchangeResult<*>.restarted
-        get() = this is ExchangeResult.Restarted || (this is ExchangeResult.Replied && exchange.reply.restarted)
-
     private companion object {
         const val RESTARTS = 3
-        val SETTLE = 500.milliseconds
         // Echo first, so later replies are clean. Headers show which ECU answered.
         val basics = listOf(AdapterCommands.echoOff, AdapterCommands.identify, AdapterCommands.lineFeedsOff,
             AdapterCommands.spacesOff, AdapterCommands.headersOn, AdapterCommands.memoryOff)

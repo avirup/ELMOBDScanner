@@ -1,8 +1,10 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.Command
+import com.avirup.elmobd.core.EcuAnswer
 import com.avirup.elmobd.core.ElmDecoder
 import com.avirup.elmobd.core.ElmReply
+import com.avirup.elmobd.core.Protocol
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
@@ -22,11 +24,17 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
-// One completed request. Times count from the same start as the wire log.
+// What each ECU said. No answers means that none was heard, not that the car lacks something.
+class CarReply(val protocol: Protocol, val answers: List<EcuAnswer<Map<Int, List<Int>>>>)
+
+// One completed request. Times count from the same start as the wire log. "car" is only there once a
+// session has decoded the reply.
 class Exchange<out T>(val command: Command<T>, val raw: String, val reply: ElmReply,
-                      val sent: Duration, val received: Duration, val interrupted: Boolean) {
+                      val sent: Duration, val received: Duration, val interrupted: Boolean,
+                      val car: CarReply? = null) {
     val value: T = command.value(reply)
     val latency get() = received - sent
+    internal fun with(car: CarReply) = Exchange(command, raw, reply, sent, received, interrupted, car)
 }
 
 sealed interface ExchangeResult<out T> {
@@ -40,7 +48,22 @@ sealed interface ExchangeResult<out T> {
     data object OutOfStep : ExchangeResult<Nothing>
     // Nothing was sent, because the adapter restarted by itself and lost its settings. The link still works.
     data class Restarted(val canBlocked: Boolean) : ExchangeResult<Nothing>
+    // Nothing was sent, because the last search found no readable car. It waits until someone searches again.
+    data object NoCar : ExchangeResult<Nothing>
 }
+
+// Null when the adapter replied.
+internal val ExchangeResult<*>.failure: ExchangeResult<Nothing>? get() = when (this) {
+    is ExchangeResult.Replied -> null
+    is ExchangeResult.TimedOut -> this
+    is ExchangeResult.LinkLost -> this
+    is ExchangeResult.Restarted -> this
+    ExchangeResult.OutOfStep -> ExchangeResult.OutOfStep
+    ExchangeResult.NoCar -> ExchangeResult.NoCar
+}
+
+internal val ExchangeResult<*>.restarted
+    get() = this is ExchangeResult.Restarted || (this is ExchangeResult.Replied && exchange.reply.restarted)
 
 enum class LinkLoss {
     ClosedByApp,
@@ -52,7 +75,13 @@ enum class LinkLoss {
     // More text or prompts than any real reply.
     Flooded,
     // The adapter announced that it is switching itself off.
-    Asleep
+    Asleep,
+    // A complete reply was about something else, so later replies could be wrong too.
+    Mismatch,
+    // Without headers nobody can tell which ECU answered.
+    NoHeaders,
+    // The adapter restarts again and again. Usually bad power.
+    Unstable
 }
 
 internal class LinkFailure(val reason: LinkLoss, override val message: String) : IOException(message)
@@ -138,8 +167,8 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
         }
     }
 
-    fun close() {
-        loss.complete(LinkLoss.ClosedByApp)
+    fun close(reason: LinkLoss = LinkLoss.ClosedByApp) {
+        loss.complete(reason)
         transport.close()
     }
 
