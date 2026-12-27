@@ -29,7 +29,7 @@ class Exchange<out T>(val command: Command<T>, val raw: String, val reply: ElmRe
 sealed interface ExchangeResult<out T> {
     // The prompt arrived. The reply can still be an error such as NO DATA.
     class Replied<T>(val exchange: Exchange<T>) : ExchangeResult<T>
-    // No prompt in time. A late reply could answer the wrong request, so the link must be replaced.
+    // No prompt in time. A late reply could answer the wrong request, so the link is closed.
     data class TimedOut(val command: String, val after: Duration) : ExchangeResult<Nothing>
     data class LinkLost(val reason: String) : ExchangeResult<Nothing>
     // Nothing was sent, because an earlier request never finished.
@@ -101,7 +101,11 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
     private suspend fun <T> run(command: Command<T>, interruptAfter: Duration?): ExchangeResult<T> = turn.withLock {
         if (step == Step.Lost) return@withLock ExchangeResult.OutOfStep
         while (true) {
-            val stray = frames.tryReceive().getOrNull() ?: break
+            val waiting = frames.tryReceive()
+            // The link dropped since the last command. Sending now would hide the real reason.
+            if (waiting.isClosed)
+                return@withLock ExchangeResult.LinkLost(waiting.exceptionOrNull()?.message ?: "Connection lost")
+            val stray = waiting.getOrNull() ?: break
             log(WireEvent(stray.at, WireEvent.Kind.Stray, stray.text))
         }
         // Stays Lost if anything below fails or is cancelled while the adapter may still be working.
@@ -125,8 +129,10 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            transport.close()
             ExchangeResult.LinkLost(e.message ?: "Connection lost")
+        } finally {
+            // Nothing can be sent any more, so the adapter must not stay occupied.
+            if (step == Step.Lost) transport.close()
         }
     }
 

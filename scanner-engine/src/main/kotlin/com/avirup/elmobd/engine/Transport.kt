@@ -9,7 +9,8 @@ interface Transport {
     suspend fun write(bytes: ByteArray)
     // Null or IOException means the connection ended.
     suspend fun read(): ByteArray?
-    // Safe from any thread, at any time, more than once.
+    // Safe from any thread, at any time, more than once. It can return before the adapter is free.
+    // A later open waits for that, within the caller's time limit.
     fun close()
 }
 

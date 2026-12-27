@@ -52,12 +52,12 @@ About 31 production files are planned for connection and discovery. A file is ad
 
 | Check | Result |
 |---|---|
-| Automated tests on a computer | 26 pass: adapter text 8, command executor 9, adapter check 9 |
+| Automated tests on a computer | 26 passed: adapter text 8, command executor 9, adapter check 9. Not repeated since the command executor changed |
 | Debug APK | Builds with JDK 21 and Android SDK 35 |
 | Bluetooth on/off noticed without a screen | A one-off check on a computer passed on an earlier version. Not repeated since reads moved to the background |
 | Light status bar icons, settings button after a refusal, sharing as a file, stop reasons | **Written, not compiled or tested yet** |
 | SharedReportTest (background file writing and separate copies), permission restoration and background stop | No compile checks or tests run for this update |
-| Pairing changes, adapter names and order, hidden Low Energy devices, Stop button, background Bluetooth reads, refusal despite permission, background socket closing, single open | No compile checks or tests run for this update |
+| Pairing changes, adapter names and order, hidden Low Energy devices, Stop button, background Bluetooth reads, refusal despite permission, background socket closing, single open, closing a link that is out of step, real reason for a link lost between commands | No compile checks or tests run for this update |
 | Refresh after a failed Bluetooth read and reconnect during a slow close | No compile checks or tests run for this update |
 | Phone, real adapter and car | **Not done** |
 
@@ -165,6 +165,18 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | A permanent signing key | Before anything in the app is worth keeping. See below |
 | What internet access is for, and how the offline rule changes. The owner plans to add it | Before the `INTERNET` permission is added |
 | How data moves from phone to phone. The owner plans to add it | Before that transfer is built |
+
+### Conditions for later steps
+
+Found while reviewing the connection code. Each must be met in its step.
+
+| Step | Condition |
+|---|---|
+| After 1 | Keep `executeInterrupted` only if the real adapter recovers safely. Otherwise delete it |
+| 3 | Dropping a request cancels it only while it waits. A running one finishes, because cancelling it closes the link. Leaving a screen must not force a reconnect |
+| 3 | A lost link is announced at once, with a reason type instead of text |
+| 3 | A reply that does not match its request closes the link. This needs the decoders from step 2 |
+| 5 | The VIN is hidden before anything is logged. No VIN command may be added without this |
 
 ## Version numbers
 
