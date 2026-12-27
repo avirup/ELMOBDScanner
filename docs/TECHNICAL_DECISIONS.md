@@ -45,7 +45,7 @@ About 31 production files are planned for connection and discovery. A file is ad
 |---|---|---|
 | `obd-core` | `Commands`, `ElmDecoder`, `Adapter` (firmware only) | `Protocol`, `Evidence`, `VehicleIdentity`, `DiscoveryResult`, `MeasurementCatalogue`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `RequestLimits` |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `AdapterCheck` (temporary) | `ScannerSession`, `ScannerState`, `RequestQueue`, `Timing`, `ConnectionEngine`, `AdapterConfigurator`, `DiscoveryEngine`, `LiveMonitor`, `CapabilityResolver`, `IdentityResolver`, `ScannerRepository` |
-| `app` | `ScannerApp`, `MainActivity`, `SharedReport`, `BluetoothEnvironment`, `BluetoothTransport`, `CheckRunner` and `CheckScreen` (temporary) | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
+| `app` | `ScannerApp`, `MainActivity`, `SharedReport`, `BluetoothEnvironment`, `BluetoothTransport`, `PhoneClock`, `CheckRunner` and `CheckScreen` (temporary) | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
 | `vehicle-files` | None | Designed after step 5. Generic connection must work without it |
 
 ### What has been checked
@@ -57,7 +57,7 @@ About 31 production files are planned for connection and discovery. A file is ad
 | Bluetooth on/off noticed without a screen | A one-off check on a computer passed on an earlier version. Not repeated since reads moved to the background |
 | Light status bar icons, settings button after a refusal, sharing as a file, stop reasons | **Written, not compiled or tested yet** |
 | SharedReportTest (background file writing and separate copies), permission restoration and background stop | No compile checks or tests run for this update |
-| Pairing changes, adapter names and order, hidden Low Energy devices, Stop button, background Bluetooth reads, refusal despite permission | No compile checks or tests run for this update |
+| Pairing changes, adapter names and order, hidden Low Energy devices, Stop button, background Bluetooth reads, refusal despite permission, background socket closing, single open | No compile checks or tests run for this update |
 | Phone, real adapter and car | **Not done** |
 
 ### Phone regression checks (pending)

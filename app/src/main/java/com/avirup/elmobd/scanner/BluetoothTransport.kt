@@ -2,14 +2,11 @@ package com.avirup.elmobd.scanner
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothSocket
-import android.os.SystemClock
 import com.avirup.elmobd.engine.Transport
 import java.io.IOException
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.time.AbstractLongTimeSource
-import kotlin.time.DurationUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -24,10 +21,16 @@ class BluetoothTransport(private val adapter: PairedAdapter) : Transport {
 
     override suspend fun open() = blocking {
         val fresh = adapter.device.createRfcommSocketToServiceRecord(SERIAL_PORT)
-        val usable = synchronized(lock) { if (!closed) socket = fresh; !closed }
-        if (!usable) {
+        val problem = synchronized(lock) {
+            when {
+                closed -> "Connection closed"
+                socket != null -> "Already opened"
+                else -> { socket = fresh; null }
+            }
+        }
+        if (problem != null) {
             fresh.close()
-            throw IOException("Connection closed")
+            throw IOException(problem)
         }
         fresh.connect()
     }
@@ -44,8 +47,9 @@ class BluetoothTransport(private val adapter: PairedAdapter) : Transport {
 
     override fun close() {
         val old = synchronized(lock) { closed = true; socket.also { socket = null } }
-        // Never under the lock. Closing can wait for a call that is still running.
-        runCatching { old?.close() }
+        // Never under the lock or on the caller's thread, which may be the screen's.
+        // Closing can wait for a call that is still running.
+        if (old != null) io.execute { runCatching { old.close() } }
     }
 
     private fun current() = synchronized(lock) { socket } ?: throw IOException("Connection closed")
@@ -58,7 +62,7 @@ class BluetoothTransport(private val adapter: PairedAdapter) : Transport {
                 waiting.resumeWithException(when (it) {
                     is SecurityException -> IOException("Bluetooth access lost. Check the Nearby devices permission", it)
                     is IOException -> it
-                    else -> IOException("Bluetooth failed", it)
+                    else -> IOException("Bluetooth failed: ${it.javaClass.simpleName}", it)
                 })
             }
         }
@@ -68,9 +72,4 @@ class BluetoothTransport(private val adapter: PairedAdapter) : Transport {
         val SERIAL_PORT: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
         val io = Dispatchers.IO.asExecutor()
     }
-}
-
-// Keeps counting while the phone sleeps, unlike the default clock.
-object PhoneClock : AbstractLongTimeSource(DurationUnit.NANOSECONDS) {
-    override fun read() = SystemClock.elapsedRealtimeNanos()
 }
