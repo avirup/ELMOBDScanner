@@ -80,6 +80,48 @@ class CanDecoderTest {
         assertTrue(decode("41 00 BE 3F B8 13", protocol = Protocol.Can29Fast).messages.isEmpty())
     }
 
+    @Test fun damagedFrameEndsOnlyItsOwnLongReply() {
+        val first = "7E8 10 08 49 04 01 11 22 33"
+        val last = "7E8 21 44 55"
+        for (bad in listOf("7e8 21 4 4 55", "7E82144F", "7E8 21 44 <DATA ERROR", "7E8")) {
+            val reply = decode(first, "7E9 10 08 49 04 01 AA BB CC", bad, last, "7E9 21 DD EE")
+            assertEquals(listOf("7E9 490401AABBCCDDEE"), reply.text())
+            assertEquals(listOf(first, bad, last), reply.unreadable)
+        }
+    }
+
+    @Test fun joinsLongAddressesAndDropsFinalPadding() {
+        val reply = decode("18 da f1 10 10 08 49 04 01 aa bb cc", "18DAF11021DDEE0000000000",
+            protocol = Protocol.Can29Slow)
+        assertEquals(listOf("18DAF110 490401AABBCCDDEE"), reply.text())
+        assertTrue(reply.unreadable.isEmpty())
+    }
+
+    @Test fun acceptsOnlyWholeBytesAndValidAddresses() {
+        for ((protocol, address) in listOf(Protocol.Can11Slow to "7ff", Protocol.Can29Fast to "1fffffff")) {
+            val tooHigh = if (protocol == Protocol.Can11Slow) "800" else "20000000"
+            val bad = listOf("$tooHigh 03 41 0D 12", "$address 03 41 0D 1 2", "$address 0 3 41 0D 12",
+                "$address 03 41 0D 12 00 00 00 00 00")
+            val reply = decode(*bad.toTypedArray(), "$address  03 41 0d 12", protocol = protocol)
+            assertEquals(listOf("${address.uppercase()} 410D12"), reply.text())
+            assertEquals(bad, reply.unreadable)
+        }
+    }
+
+    @Test fun emptyInputGivesNoMessagesOrErrors() {
+        val reply = decode()
+        assertTrue(reply.messages.isEmpty())
+        assertTrue(reply.unreadable.isEmpty())
+    }
+
+    @Test fun messageKeepsItsOwnBytes() {
+        val source = mutableListOf(0x41, 0x0D, 0)
+        val message = EcuMessage("7E8", source)
+        source.clear()
+        assertEquals(listOf(0x41, 0x0D, 0), message.bytes)
+        assertFailsWith<UnsupportedOperationException> { (message.bytes as MutableList<Int>).clear() }
+    }
+
     @Test fun leavesOlderProtocolsAlone() {
         val line = "48 6B 10 41 00 BE 3E B8 11 FA"
         val reply = decode(line, protocol = Protocol.J1850Vpw)

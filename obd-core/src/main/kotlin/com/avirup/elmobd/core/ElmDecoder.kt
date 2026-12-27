@@ -94,7 +94,7 @@ object ElmDecoder {
     fun protocolCode(reply: ElmReply): Char? = reply.singleValue(protocolReply)?.single()
 
     fun voltage(reply: ElmReply): Double? = reply.singleValue(voltageReply)?.toDouble()
-}
 
-// Adapters may print spaces even after being told not to.
-internal fun String.squeezed() = filterNot(Char::isWhitespace).uppercase()
+    // Adapter text can contain spaces even inside an echoed command.
+    private fun String.squeezed() = filterNot(Char::isWhitespace).uppercase()
+}

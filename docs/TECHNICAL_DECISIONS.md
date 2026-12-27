@@ -30,7 +30,7 @@ Useful parts of the old documentation:
 | Step | Build | Finished when | State |
 |---|---|---|---|
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
-| 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Part 2A written, not compiled or tested |
+| 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Part 2A revised, not compiled or tested |
 | 3 | Request queue, session and connection | Requests are ordered, cancelled and recovered within fixed limits | Not started |
 | 4 | Vehicle files, discovery and live readings. The file format is designed before this step starts | Live readings appear while discovery continues, and a car is compared with its file | Not started |
 | 5 | Vehicle identity and main ECU | Known, provisional, conflicting and multi-ECU cars are handled | Not started |
@@ -54,7 +54,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 
 | Part | Files | What it does | State |
 |---|---|---|---|
-| 2A | `Protocol`, `CanDecoder` | Lists protocols 1 to 9. Reads 6 to 9, joins long replies and keeps each ECU apart | Written, not compiled or tested |
+| 2A | `Protocol`, `CanDecoder` | Lists protocols 1 to 9. Reads 6 to 9, joins long replies and checks byte boundaries for each ECU | Revised, not compiled or tested |
 | 2B | `SerialDecoder` | Reads 1 to 5 and verifies the checksum of each line. One damaged line does not discard the others | Not started |
 | 2C | `ObdDecoder`, `SupportBitmap` | Matches a reply to its request: data, refusal, "please wait" or a wrong answer. Lists supported readings | Not started |
 | 2D | `standard-measurements.json`, `MeasurementCatalogue` | Reads and checks the [formula file](#decisions) (R16). One converter turns bytes into values, later also for vehicle files. Starts with the 33 standard readings of the old app, each formula checked again | Not started |
@@ -63,6 +63,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 
 - Damaged, missing and refused replies stay apart, and none of them becomes zero. An unknown protocol or line is reported as unreadable, never guessed.
 - Cut, mixed or damaged replies never produce a value. Every ECU is reported. Choosing the main one is step 5.
+- CAN replies may be compact or spaced between whole bytes. A damaged frame with a readable address ends only that ECU’s unfinished reply. Completed messages keep their own bytes.
 - Tests hold no VIN. Long replies are tested with the calibration ID in the ELM327 data sheet.
 - The owner agreed to run the tests once after 2E and again after 2F.
 
@@ -80,7 +81,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 | Earlier automated checks | 26 passed on an earlier revision (8 adapter text, 9 command executor, 9 adapter check). A separate Bluetooth on/off check predates background reads. |
 | Debug build | Build 1 produced an APK. Debug Kotlin compilation passed at `6615f8d` with Java 21 and Android SDK 35. |
 | Pending software checks | UI and sharing, Bluetooth handling, command execution and reply decoding need regression testing. No compilation or tests run for the current simplifications. |
-| Protocol list and CAN replies (2A) | Ten tests written in `CanDecoderTest`. Tests and compile checks not run. They run after 2E |
+| Protocol list and CAN replies (2A) | Fifteen tests written in `CanDecoderTest`, including damaged interleaved replies, address limits, padding and byte ownership. Tests and compile checks not run. They run after 2E |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
