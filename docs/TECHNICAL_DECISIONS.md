@@ -29,7 +29,7 @@ Useful parts of the old documentation:
 
 | Step | Build | Finished when | State |
 |---|---|---|---|
-| 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Bluetooth refresh recovery and socket close ordering updated. Waiting for phone and adapter checks. |
+| 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Command buffering, reader startup and write logging updated. Waiting for phone and adapter checks. |
 | 2 | Protocols, evidence, result models and all decoders | They read the raw replies from step 1 and every known protocol layout | Not started |
 | 3 | Request queue, session and connection | Requests are ordered, cancelled and recovered within fixed limits | Not started |
 | 4 | Discovery and live readings | Live readings appear while discovery continues | Not started |
@@ -59,7 +59,17 @@ About 31 production files are planned for connection and discovery. A file is ad
 | SharedReportTest (background file writing and separate copies), permission restoration and background stop | No compile checks or tests run for this update |
 | Pairing changes, adapter names and order, hidden Low Energy devices, Stop button, background Bluetooth reads, refusal despite permission, background socket closing, single open, closing a link that is out of step, real reason for a link lost between commands | No compile checks or tests run for this update |
 | Refresh after a failed Bluetooth read and reconnect during a slow close | No compile checks or tests run for this update |
+| Command queue limits, duplicate start and write confirmation | Tests and compile checks not run for this update |
 | Phone, real adapter and car | **Not done** |
+
+### Command executor regression checks (pending)
+
+The 32-frame queue and 16-stray limit are defensive defaults pending validation on the real adapter.
+
+- Call `start()` twice. Verify only one reader consumes replies.
+- Queue 33 complete frames before a command. Verify overflow closes the link and no command is sent.
+- Feed 17 stray prompts across the initial drain and reply wait. Verify the link closes. Up to 16 are tolerated per command, including its interrupt.
+- Fail, time out or cancel a write. Verify only a completed write appears as sent or interrupted. Other attempts get an unconfirmed note.
 
 ### Bluetooth regression checks (pending)
 
@@ -125,7 +135,7 @@ Only `app` may use Android. The build enforces this, because the other modules a
 |---|---|
 | Which commands may be sent, and their time limits | [`Commands.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Commands.kt) |
 | How adapter text and errors are understood | [`ElmDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/ElmDecoder.kt) |
-| How a command is sent and paired with its reply | [`CommandExecutor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CommandExecutor.kt) |
+| Command writes, reply buffering and stray prompt limits | [`CommandExecutor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CommandExecutor.kt) |
 | What the adapter check asks | [`AdapterCheck.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/AdapterCheck.kt) |
 | Bluetooth input, output and socket ownership across reconnects | [`BluetoothTransport.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothTransport.kt) |
 | Permissions and what Android starts | [`AndroidManifest.xml`](../app/src/main/AndroidManifest.xml) |

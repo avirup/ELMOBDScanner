@@ -4,6 +4,7 @@ import com.avirup.elmobd.core.Command
 import com.avirup.elmobd.core.ElmDecoder
 import com.avirup.elmobd.core.ElmReply
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -65,12 +66,17 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
     private enum class Step { Ready, Lost }
 
     private val start = time.markNow()
-    private val frames = Channel<Frame>(Channel.UNLIMITED)
+    private val started = AtomicBoolean()
+    private val frames = Channel<Frame>(FRAME_LIMIT)
+    @Volatile private var overflow = false
+    // Only the command holding turn touches this count.
+    private var strays = 0
     private val turn = Mutex()
     private var step = Step.Ready
 
     // Call once, after the transport is open.
     fun start() {
+        if (!started.compareAndSet(false, true)) return
         // Undispatched, so nothing the adapter sends can arrive before someone listens.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val reader = PromptReader()
@@ -78,7 +84,13 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
             try {
                 while (true) {
                     val bytes = transport.read() ?: break
-                    for (text in reader.feed(bytes)) frames.trySend(Frame(text, start.elapsedNow()))
+                    for (text in reader.feed(bytes)) {
+                        if (frames.trySend(Frame(text, start.elapsedNow())).isFailure) {
+                            // A closed channel still delivers buffered frames. Reject them too.
+                            overflow = true
+                            throw IOException(OVERFLOW)
+                        }
+                    }
                 }
             } catch (e: IOException) {
                 reason = e.message ?: reason
@@ -100,18 +112,16 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
 
     private suspend fun <T> run(command: Command<T>, interruptAfter: Duration?): ExchangeResult<T> = turn.withLock {
         if (step == Step.Lost) return@withLock ExchangeResult.OutOfStep
-        while (true) {
-            val waiting = frames.tryReceive()
-            // The link dropped since the last command. Sending now would hide the real reason.
-            if (waiting.isClosed)
-                return@withLock ExchangeResult.LinkLost(waiting.exceptionOrNull()?.message ?: "Connection lost")
-            val stray = waiting.getOrNull() ?: break
-            log(WireEvent(stray.at, WireEvent.Kind.Stray, stray.text))
-        }
-        // Stays Lost if anything below fails or is cancelled while the adapter may still be working.
         step = Step.Lost
-        val sent = start.elapsedNow()
+        strays = 0
         try {
+            while (true) {
+                val waiting = frames.tryReceive()
+                if (overflow) throw IOException(OVERFLOW)
+                if (waiting.isClosed) throw (waiting.exceptionOrNull() ?: IOException("Connection lost"))
+                stray(waiting.getOrNull() ?: break)
+            }
+            val sent = start.elapsedNow()
             if (!send(command.wire + "\r", WireEvent.Kind.Sent, command.wire, command.timeout))
                 return@withLock ExchangeResult.TimedOut(command.wire, command.timeout)
             var interrupted = false
@@ -137,8 +147,24 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
     }
 
     private suspend fun send(text: String, kind: WireEvent.Kind, label: String, limit: Duration): Boolean {
-        log(WireEvent(start.elapsedNow(), kind, label))
-        return withTimeoutOrNull(limit) { transport.write(text.toByteArray(Charsets.US_ASCII)); true } ?: false
+        val began = start.elapsedNow()
+        var written = false
+        try {
+            written = withTimeoutOrNull(limit) {
+                transport.write(text.toByteArray(Charsets.US_ASCII))
+                true
+            } ?: false
+            return written
+        } finally {
+            // A failed or cancelled write may have sent some bytes.
+            if (written) log(WireEvent(began, kind, label))
+            else log(WireEvent(began, WireEvent.Kind.Note, "Write unconfirmed: $label"))
+        }
+    }
+
+    private fun stray(frame: Frame) {
+        if (++strays > STRAY_LIMIT) throw IOException("Too many unsolicited prompts")
+        log(WireEvent(frame.at, WireEvent.Kind.Stray, frame.text))
     }
 
     // A blank reply is a leftover prompt and never answers a request.
@@ -153,10 +179,16 @@ class CommandExecutor(private val transport: Transport, private val scope: Corou
                 }
                 onTimeout(left) { null }
             } ?: return null
+            if (overflow) throw IOException(OVERFLOW)
             if (frame.text.isNotBlank()) return frame
-            log(WireEvent(frame.at, WireEvent.Kind.Stray, frame.text))
+            stray(frame)
         }
     }
 
-    private companion object { val interruptLimit = 3.seconds }
+    private companion object {
+        const val FRAME_LIMIT = 32
+        const val STRAY_LIMIT = 16
+        const val OVERFLOW = "Adapter reply queue overflow"
+        val interruptLimit = 3.seconds
+    }
 }
