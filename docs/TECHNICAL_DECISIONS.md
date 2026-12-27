@@ -54,10 +54,10 @@ About 31 production files are planned for connection and discovery. A file is ad
 |---|---|
 | Automated tests on a computer | 26 pass: adapter text 8, command executor 9, adapter check 9 |
 | Debug APK | Builds with JDK 21 and Android SDK 35 |
-| Bluetooth on/off noticed without a screen | One-off check on a computer passes. The test is not in the repository |
+| Bluetooth on/off noticed without a screen | A one-off check on a computer passed on an earlier version. Not repeated since reads moved to the background |
 | Light status bar icons, settings button after a refusal, sharing as a file, stop reasons | **Written, not compiled or tested yet** |
 | SharedReportTest (background file writing and separate copies), permission restoration and background stop | No compile checks or tests run for this update |
-| Pairing changes, adapter names and order, hidden Low Energy devices, Stop button | No compile checks or tests run for this update |
+| Pairing changes, adapter names and order, hidden Low Energy devices, Stop button, background Bluetooth reads, refusal despite permission | No compile checks or tests run for this update |
 | Phone, real adapter and car | **Not done** |
 
 ### Phone regression checks (pending)
@@ -154,6 +154,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 |---|---|
 | **Pending** — derive whether a trip is active from the recording session for R11. Until then, leaving the app stops the adapter check | When recording is implemented |
 | Room or plain SQLite for the new database | Step 6 |
+| What to tell the user when Android refuses Bluetooth although the app has permission. The state is `Unknown`, and the temporary screen shows nothing for it | Step 7 |
 | A permanent signing key | Before anything in the app is worth keeping. See below |
 | What internet access is for, and how the offline rule changes. The owner plans to add it | Before the `INTERNET` permission is added |
 | How data moves from phone to phone. The owner plans to add it | Before that transfer is built |

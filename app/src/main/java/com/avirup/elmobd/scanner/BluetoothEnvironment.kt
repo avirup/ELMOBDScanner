@@ -11,15 +11,23 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
-// Not a data class. Printing one would reveal the Bluetooth address.
-class PairedAdapter(val name: String?, val address: String, internal val device: BluetoothDevice)
+// Compared by content, so reading the same list again does not redraw the screen.
+data class PairedAdapter(val name: String?, val address: String, internal val device: BluetoothDevice) {
+    // Printing one must never reveal the Bluetooth address.
+    override fun toString() = "PairedAdapter"
+}
 
 // What the phone must provide before any connection can be tried.
 sealed interface BluetoothState {
-    // Not read yet. Never shown as off.
+    // Not read yet, or Android refused although the app has permission. Never shown as off.
     data object Unknown : BluetoothState
     data object Missing : BluetoothState
     data object NeedsPermission : BluetoothState
@@ -31,6 +39,9 @@ class BluetoothEnvironment(private val context: Context) {
     private val current = MutableStateFlow<BluetoothState>(BluetoothState.Unknown)
     val state: StateFlow<BluetoothState> = current
 
+    // Holds at most one waiting request, because one new read answers all of them.
+    private val requests = Channel<Unit>(Channel.CONFLATED)
+
     // Never unregistered. It lives as long as the app, so it also works without a screen.
     private val radio = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = refresh()
@@ -40,17 +51,23 @@ class BluetoothEnvironment(private val context: Context) {
         context.registerReceiver(radio, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         })
+        // Android's Bluetooth calls can block. One reader also means an old result never replaces a newer one.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            for (request in requests) current.value = read()
+        }
     }
 
     // Also call when a screen or service starts, and when the permission is answered.
-    fun refresh() { current.value = read() }
+    // Returns at once. The result arrives in state.
+    fun refresh() { requests.trySend(Unit) }
+
+    private fun allowed() = Build.VERSION.SDK_INT < 31 ||
+        context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
     @SuppressLint("MissingPermission")
     private fun read(): BluetoothState {
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return BluetoothState.Missing
-        if (Build.VERSION.SDK_INT >= 31 &&
-            context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
-            return BluetoothState.NeedsPermission
+        if (!allowed()) return BluetoothState.NeedsPermission
         return try {
             if (!adapter.isEnabled) BluetoothState.Off
             else BluetoothState.Ready(adapter.bondedDevices.orEmpty()
@@ -60,7 +77,8 @@ class BluetoothEnvironment(private val context: Context) {
                 // Cheap adapters often share a name, so the address keeps their order steady.
                 .sortedWith(compareBy({ it.name == null }, { it.name?.lowercase() }, { it.address })))
         } catch (_: SecurityException) {
-            BluetoothState.NeedsPermission
+            // Asking for a permission the app already has would mislead the user.
+            if (allowed()) BluetoothState.Unknown else BluetoothState.NeedsPermission
         }
     }
 }
