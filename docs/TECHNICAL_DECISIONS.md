@@ -30,7 +30,7 @@ Useful parts of the old documentation:
 | Step | Build | Finished when | State |
 |---|---|---|---|
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
-| 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Parts 2A and 2B revised, not compiled or tested |
+| 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Parts 2A to 2C written, not compiled or tested |
 | 3 | Request queue, session and connection | Requests are ordered, cancelled and recovered within fixed limits | Not started |
 | 4 | Vehicle files, discovery and live readings. The file format is designed before this step starts | Live readings appear while discovery continues, and a car is compared with its file | Not started |
 | 5 | Vehicle identity and main ECU | Known, provisional and multi-ECU cars are handled | Not started |
@@ -43,7 +43,7 @@ About 31 production files are planned for connection and discovery. A file is ad
 
 | Module | Written | Planned |
 |---|---|---|
-| `obd-core` | `Commands`, `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder` | Step 2: `ObdDecoder`, `SupportBitmap`, `MeasurementCatalogue`, `Evidence` and the data file `standard-measurements.json`. Steps 4 and 5: `DiscoveryResult`, `RequestLimits`, `VehicleIdentity` |
+| `obd-core` | `Commands`, `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap` | Step 2: `MeasurementCatalogue`, `Evidence` and the data file `standard-measurements.json`. Steps 4 and 5: `DiscoveryResult`, `RequestLimits`, `VehicleIdentity` |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `AdapterCheck` (temporary) | `ScannerSession`, `ScannerState`, `RequestQueue`, `Timing`, `ConnectionEngine`, `AdapterConfigurator`, `DiscoveryEngine`, `LiveMonitor`, `CapabilityResolver`, `IdentityResolver`, `ScannerRepository` |
 | `app` | `ScannerApp`, `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport`, `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
 | `vehicle-files` | None | Format designed after step 2, files read in step 4, local copies saved in step 6. A car without a file must still connect |
@@ -56,7 +56,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 |---|---|---|---|
 | 2A | `Protocol`, `CanDecoder` | Lists protocols 1 to 9. Reads 6 to 9, joins long replies and checks byte boundaries for each ECU | Revised, not compiled or tested |
 | 2B | `SerialDecoder` | Checks headers, lengths and checksums on protocols 1 to 5. Keeps damaged lines in order | Revised, not compiled or tested |
-| 2C | `ObdDecoder`, `SupportBitmap` | Matches a reply to its request: data, refusal, "please wait" or a wrong answer. Checks the length, because protocol 3 cannot notice a lost zero byte. Joins the numbered parts of long answers on protocols 1 to 5. Lists supported readings | Not started |
+| 2C | `ObdDecoder`, `SupportBitmap` | Matches a reply to its request: data, refusal, "please wait" or a wrong answer. Checks the length, because protocol 3 cannot notice a lost zero byte. Joins the numbered parts of long answers on protocols 1 to 5. Lists supported readings | Written, not compiled or tested |
 | 2D | `standard-measurements.json`, `MeasurementCatalogue` | Reads and checks the [formula file](#decisions) (R16). One converter turns bytes into values, later also for vehicle files. Starts with the 33 standard readings of the old app, each formula checked again | Not started |
 | 2E | `Evidence` | Track each fact and its source. The latest complete, valid reply wins. Do not record conflicts (R08, R15) | Not started |
 | 2F | Tests | Decodes the real replies from step 1 | Needs step 1 |
@@ -66,6 +66,8 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 - CAN replies may be compact or spaced between whole bytes. A damaged frame with a readable address ends only that ECU’s unfinished reply. Completed messages keep their own bytes.
 - Both decoders read whole bytes with a limit per frame. Standard OBD replies start with `41 6B` for PWM, `48 6B` for VPW and ISO 9141, or a physical KWP address format (`80` to `BF`) targeting `F1`. The source ECU varies.
 - Step 2C uses `BusReply.parts` in order. A damaged serial line interrupts assembly for its apparent source. If the source is unknown, avoid joining across the gap. A damaged header or payload cannot establish a vehicle fact. A complete CAN message appears at its final frame.
+- `ObdDecoder` gives one answer for each ECU: data, refused, waiting, damaged or mismatch. A mismatch outranks data from the same ECU, because replies and requests may be out of step. Damaged outranks refused, so a lost line never looks like "unsupported".
+- It reads services 01 and 09. Fault codes come with diagnostics.
 - Tests hold no VIN. Long replies are tested with the calibration ID in the ELM327 data sheet.
 - The owner agreed to run the tests once after 2E and again after 2F.
 
@@ -85,6 +87,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 | Pending software checks | UI and sharing, Bluetooth handling, command execution and reply decoding need regression testing. No compilation or tests run for the current simplifications. |
 | Protocol list and CAN replies (2A) | Fifteen tests written in `CanDecoderTest`, including damaged interleaved replies, address limits, padding and byte ownership. Tests and compile checks not run. They run after 2E |
 | Replies of protocols 1 to 5 (2B) | Twelve tests written in `SerialDecoderTest`, including header mismatches, length limits, split bytes, zero and ordered replies. Tests and compile checks not run. Scheduled after 2E |
+| Matching replies to requests, and supported readings (2C) | Nine tests in `ObdDecoderTest` and four in `SupportBitmapTest`. Tests and compile checks not run. The rules gave the expected results in a separate script |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -171,6 +174,8 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | Protocols, bounded byte reading and ordered reply parts | [`Protocol.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Protocol.kt) |
 | Reading and joining replies from CAN cars (protocols 6 to 9) | [`CanDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/CanDecoder.kt) |
 | Reading replies from older cars (protocols 1 to 5) and their checksums | [`SerialDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/SerialDecoder.kt) |
+| Whether a reply answers its request, and what each ECU said | [`ObdDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/ObdDecoder.kt) |
+| Which readings an ECU supports | [`SupportBitmap.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/SupportBitmap.kt) |
 | Command writes, reply buffering and stray prompt limits | [`CommandExecutor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CommandExecutor.kt) |
 | What the adapter check asks | [`AdapterCheck.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/AdapterCheck.kt) |
 | Bluetooth input, output and socket ownership across reconnects | [`BluetoothTransport.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothTransport.kt) |
@@ -254,14 +259,17 @@ Found while reviewing the connection code. Each must be met in its step.
 | 3 | Turn the adapter's memory off (`ATM0`) before a protocol hint. Otherwise it saves a hinted protocol that works |
 | 3 | Dropping a request cancels it only while it waits. A running one finishes, because cancelling it closes the link. Leaving a screen must not force a reconnect |
 | 3 | A lost link is announced at once, with a reason type instead of text |
-| 3 | A reply that does not match its request closes the link. This needs the decoders from step 2 |
+| 3 | A reply that does not match its request (`EcuAnswer.Mismatch`) closes the link |
+| 3 | After `EcuAnswer.Waiting`, the real answer can still arrive late. ELM327 v2.1 waits for it by itself, but older adapters may not. Decide how long to listen before the next request, so the late answer is not taken for another one |
 | 3 | After `ElmReply.restarted`, all settings are sent again. Decide whether to approve `ATFE`, because a restart can stop the adapter from searching CAN protocols |
 | 3 | `ElmReply.sleepWarning` is acted on, also when the warning arrives between commands |
+| 4 | Before a vehicle file can read manufacturer data on protocols 1 and 2, `SerialDecoder` must accept its headers, such as `6C F1 10`. Now it refuses all but the standard ones |
 | 4 | Before a vehicle file can ask for more than seven bytes on protocols 1 to 5, decide whether to approve `ATAL`. Without it, the adapter cuts longer replies and they are refused |
 | 4 | Grouped requests are added to the approved list with an exact limit on their size |
 | 5 | The VIN is hidden before anything is logged, and printing an `ElmReply` does not show its lines. No VIN command may be added without this |
 | 6 | Saved adapter settings are matched on the Bluetooth address as well as the firmware, because many cheap adapters report the same text. The address stays in private storage |
 | 6 | Decide from the real adapter's reply whether to keep text after the ELM version. `ElmDecoder.firmware` drops it, and it may be all that tells two adapters apart |
+| Diagnostics | Older cars send several lines of fault codes without numbers, and a damaged line can seem to come from the wrong ECU. So one damaged line makes the list of every ECU in that reply incomplete. An incomplete list is never shown as "no codes" |
 
 ## Version numbers
 

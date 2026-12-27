@@ -11,6 +11,11 @@ enum class Protocol(val code: Char, val framing: Framing) {
     Can11Fast('6', Framing.Can11), Can29Fast('7', Framing.Can29),
     Can11Slow('8', Framing.Can11), Can29Slow('9', Framing.Can29);
 
+    val isCan get() = framing == Framing.Can11 || framing == Framing.Can29
+
+    fun decode(lines: List<String>): BusReply =
+        if (isCan) CanDecoder.decode(this, lines) else SerialDecoder.decode(this, lines)
+
     companion object {
         fun of(code: Char): Protocol? = entries.find { it.code == code }
     }
@@ -28,10 +33,8 @@ class EcuMessage(override val ecu: String, bytes: List<Int>) : BusPart {
 // Serial parts stay in wire order. A joined CAN message appears at its final frame.
 class BusReply internal constructor(collect: MutableList<BusPart>.() -> Unit) {
     val parts: List<BusPart> = buildList(collect)
-    val messages: List<EcuMessage> get() = buildList { for (part in parts) if (part is EcuMessage) add(part) }
-    val unreadable: List<String> get() = buildList {
-        for (part in parts) if (part is UnreadableLine) add(part.text)
-    }
+    val messages: List<EcuMessage> get() = parts.filterIsInstance<EcuMessage>()
+    val unreadable: List<String> get() = parts.filterIsInstance<UnreadableLine>().map { it.text }
 
     internal companion object {
         fun rejected(lines: List<String>) = BusReply { lines.mapTo(this) { UnreadableLine(it) } }
