@@ -70,11 +70,11 @@ class CheckRunner(context: Context) {
 }
 
 // The Bluetooth address is left out, because the report is meant to be shared.
-private fun render(report: CheckReport, adapter: String, began: Instant) = buildString {
+private fun render(report: CheckReport, adapter: String?, began: Instant) = buildString {
     appendLine("Adapter check · $began")
     appendLine("App ${BuildConfig.VERSION_NAME} build ${BuildConfig.VERSION_CODE} · ${BuildConfig.COMMIT}")
     appendLine("Phone ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}")
-    appendLine("Adapter $adapter")
+    appendLine("Adapter ${adapter ?: "without a name"}")
     appendLine(report.status)
     appendLine()
     for (f in report.findings) appendLine("[${f.verdict.label}] ${f.question} · ${f.detail}")

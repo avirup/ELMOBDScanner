@@ -57,12 +57,15 @@ About 31 production files are planned for connection and discovery. A file is ad
 | Bluetooth on/off noticed without a screen | One-off check on a computer passes. The test is not in the repository |
 | Light status bar icons, settings button after a refusal, sharing as a file, stop reasons | **Written, not compiled or tested yet** |
 | SharedReportTest (background file writing and separate copies), permission restoration and background stop | No compile checks or tests run for this update |
+| Pairing changes, adapter names and order, hidden Low Energy devices, Stop button | No compile checks or tests run for this update |
 | Phone, real adapter and car | **Not done** |
 
 ### Phone regression checks (pending)
 
 - On Android 12 or later, deny Nearby devices and rotate. **Open app settings** should remain visible. Grant access and verify the prompt disappears.
 - Rotate during a check and verify it continues. Press Home and return. The report should say the app left the screen.
+- Turn Bluetooth off during a check. **Stop** should stay until the check ends.
+- The adapter must still be in the list. Low Energy-only devices are now hidden.
 - Share a report and confirm the receiving app can open the full text as `adapter-check.txt`.
 
 ### Questions for the real adapter

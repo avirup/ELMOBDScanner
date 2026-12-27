@@ -14,7 +14,8 @@ import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-class PairedAdapter(val name: String, val address: String, internal val device: BluetoothDevice)
+// Not a data class. Printing one would reveal the Bluetooth address.
+class PairedAdapter(val name: String?, val address: String, internal val device: BluetoothDevice)
 
 // What the phone must provide before any connection can be tried.
 sealed interface BluetoothState {
@@ -35,7 +36,11 @@ class BluetoothEnvironment(private val context: Context) {
         override fun onReceive(context: Context, intent: Intent) = refresh()
     }
 
-    init { context.registerReceiver(radio, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)) }
+    init {
+        context.registerReceiver(radio, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        })
+    }
 
     // Also call when a screen or service starts, and when the permission is answered.
     fun refresh() { current.value = read() }
@@ -49,7 +54,11 @@ class BluetoothEnvironment(private val context: Context) {
         return try {
             if (!adapter.isEnabled) BluetoothState.Off
             else BluetoothState.Ready(adapter.bondedDevices.orEmpty()
-                .map { PairedAdapter(it.name ?: "Unnamed", it.address, it) }.sortedBy { it.name.lowercase() })
+                // Low Energy devices have no serial port. An unknown type stays, because it may have one.
+                .filter { it.type != BluetoothDevice.DEVICE_TYPE_LE }
+                .map { PairedAdapter(it.name?.takeIf(String::isNotBlank), it.address, it) }
+                // Cheap adapters often share a name, so the address keeps their order steady.
+                .sortedWith(compareBy({ it.name == null }, { it.name?.lowercase() }, { it.address })))
         } catch (_: SecurityException) {
             BluetoothState.NeedsPermission
         }

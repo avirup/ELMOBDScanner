@@ -66,16 +66,17 @@ fun CheckScreen(bluetooth: BluetoothEnvironment, runner: CheckRunner, refused: B
                                 enabled = !running, role = Role.RadioButton) { chosen = adapter.address },
                                 verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(chosen == adapter.address, onClick = null, enabled = !running)
-                                Text("${adapter.name} · ${adapter.address.takeLast(5)}", Modifier.padding(start = 12.dp))
+                                Text("${adapter.name ?: "Unnamed"} · ${adapter.address.takeLast(5)}", Modifier.padding(start = 12.dp))
                             }
                         }
-                        item {
+                        if (!running) item {
                             val adapter = now.paired.find { it.address == chosen }
-                            if (running) OutlinedButton(runner::stop) { Text("Stop") }
-                            else Button({ adapter?.let(runner::start) }, enabled = adapter != null) { Text("Run check") }
+                            Button({ adapter?.let(runner::start) }, enabled = adapter != null) { Text("Run check") }
                         }
                     }
                 }
+                // Outside the states above, so it stays when Bluetooth goes off.
+                if (running) item { OutlinedButton(runner::stop) { Text("Stop") } }
                 report?.let { r ->
                     item {
                         if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
