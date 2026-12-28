@@ -2,7 +2,13 @@ package com.avirup.elmobd
 
 import android.app.Application
 import com.avirup.elmobd.check.CheckRunner
+import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.scanner.BluetoothEnvironment
+import com.avirup.elmobd.scanner.ConnectionLog
+import com.avirup.elmobd.scanner.PhoneClock
+import com.avirup.elmobd.scanner.PhoneConnection
+import com.avirup.elmobd.vehicles.CarStore
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -13,4 +19,7 @@ class ScannerApp : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val bluetooth by lazy { BluetoothEnvironment(this, scope) }
     val check by lazy { CheckRunner(this, scope) }
+    val log = ConnectionLog()
+    val scanner by lazy { ScannerRepository(scope, PhoneClock, log = log::add, store = CarStore(File(filesDir, "cars"))) }
+    val connection by lazy { PhoneConnection(getSharedPreferences("connection", MODE_PRIVATE), scanner, log) }
 }

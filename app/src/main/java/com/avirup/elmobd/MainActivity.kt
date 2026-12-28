@@ -23,8 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import com.avirup.elmobd.check.CheckScreen
 import com.avirup.elmobd.check.prepareReport
+import com.avirup.elmobd.ui.PhonePages
+import com.avirup.elmobd.ui.ScannerScreens
 import kotlinx.coroutines.launch
 import java.io.IOException
 
@@ -41,13 +42,13 @@ class MainActivity : ComponentActivity() {
                 refused = !granted
                 app.bluetooth.refresh()
             }
-            CheckScreen(app.bluetooth, app.check, refused,
+            ScannerScreens(app, refused, PhonePages(
                 allow = { if (Build.VERSION.SDK_INT >= 31) permission.launch(Manifest.permission.BLUETOOTH_CONNECT) },
-                openAppSettings = {
+                appSettings = {
                     openPage(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                 },
-                openBluetooth = { openPage(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
-                share = { text -> share(text) })
+                bluetooth = { openPage(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+                share = { name, text -> share(name, text) }))
         }
     }
 
@@ -55,30 +56,34 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // The permission or the paired adapters may have changed in Settings.
         app.bluetooth.refresh()
+        app.connection.back()
     }
 
     override fun onStop() {
         // Rotation or a theme change recreates the screen and must not end the connection.
-        if (!isChangingConfigurations) app.check.leave()
+        if (!isChangingConfigurations) {
+            app.check.leave()
+            app.connection.leave()
+        }
         super.onStop()
     }
 
     // Shared as a file, because Android limits the size of shared text.
-    private fun share(text: String) {
+    private fun share(name: String, text: String) {
         lifecycleScope.launch {
             val file = try {
                 prepareReport(text) { cacheDir }
             } catch (_: IOException) {
-                say("The report could not be prepared")
+                say("The file could not be prepared")
                 return@launch
             }
             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
-            val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.files", file, "adapter-check.txt")
+            val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.files", file, name)
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_SUBJECT, "Adapter check").putExtra(Intent.EXTRA_STREAM, uri)
+                .putExtra(Intent.EXTRA_SUBJECT, name.removeSuffix(".txt")).putExtra(Intent.EXTRA_STREAM, uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             // Lets the share menu read the file as well, for its preview.
-            send.clipData = ClipData.newRawUri("Adapter check", uri)
+            send.clipData = ClipData.newRawUri(name, uri)
             openPage(Intent.createChooser(send, null))
         }
     }

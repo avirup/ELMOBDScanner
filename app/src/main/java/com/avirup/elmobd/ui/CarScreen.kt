@@ -1,0 +1,140 @@
+package com.avirup.elmobd.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.avirup.elmobd.core.Evidence
+import com.avirup.elmobd.core.MainEcu
+import com.avirup.elmobd.engine.CarIdentity
+import com.avirup.elmobd.engine.CarState
+import com.avirup.elmobd.engine.ScannerRepository
+import com.avirup.elmobd.engine.StorageProblem
+import com.avirup.elmobd.vehicles.VehicleFile
+
+// The connected car, and below it every saved one.
+@Composable
+internal fun CarScreen(scanner: ScannerRepository, files: List<VehicleFile>, back: () -> Unit, chooseFile: () -> Unit) {
+    val connection by scanner.connection.collectAsStateWithLifecycle()
+    val cars by scanner.cars.collectAsStateWithLifecycle()
+    val problem by scanner.storageProblem.collectAsStateWithLifecycle()
+    Page("Car", back) {
+        problem?.let { item { Note(words(it), Modifier.padding(top = 16.dp)) } }
+        item {
+            Section("Connected car")
+            if (connection.car is CarState.Answering) ConnectedCar(scanner, files, chooseFile) else Note("None.")
+        }
+        item { Section("Saved cars") }
+        val saved = cars?.values?.sortedByDescending { it.lastSeen ?: 0 }
+        if (saved.isNullOrEmpty()) item { Note(if (saved == null) "Reading…" else "None yet. A car is saved once it has given its VIN, or after you confirm it.") }
+        else items(saved, key = { it.id }) { SavedCar(scanner, it, files) }
+    }
+}
+
+private fun words(problem: StorageProblem) = when (problem) {
+    StorageProblem.Damaged -> "A saved car could not be read. Its file was set aside, and the car counts as new."
+    StorageProblem.NotSaved -> "The last change could not be saved. The phone may be out of space. The app tries again at the next change."
+}
+
+@Composable
+private fun ConnectedCar(scanner: ScannerRepository, files: List<VehicleFile>, chooseFile: () -> Unit) {
+    val found by scanner.discovered.collectAsStateWithLifecycle()
+    val identity by scanner.identity.collectAsStateWithLifecycle()
+    val main by scanner.mainEcu.collectAsStateWithLifecycle()
+    val selected by scanner.selectedFile.collectAsStateWithLifecycle()
+    val cars by scanner.cars.collectAsStateWithLifecycle()
+    val current by scanner.currentCar.collectAsStateWithLifecycle()
+    val record = current?.let { cars?.get(it) }
+    val engine = (main as? MainEcu.Found)?.ecu
+    Column {
+        InfoRow("Name", carName(record, selected?.file, files))
+        InfoRow("VIN", when (val now = identity) {
+            is CarIdentity.Known -> now.vin
+            CarIdentity.Provisional -> record?.vin ?: "This car gives none"
+            CarIdentity.Unknown -> "Not read yet"
+        })
+        (found.protocol as? Evidence.Known)?.let { InfoRow("Protocol", protocolName(it.value)) }
+        for (ecu in found.ecus.sorted()) {
+            val software = found.identity.calibrationsByEcu[ecu]?.joinToString() ?: "Software not known"
+            InfoRow(if (ecu == engine) "Main ECU $ecu" else "ECU $ecu", software)
+        }
+        MainEcuQuestion(scanner)
+
+        Section("Vehicle file")
+        val file = selected
+        if (file == null) Note("None in use. Standard readings work without one.") else {
+            Text(file.file.name, style = MaterialTheme.typography.titleMedium)
+            Note(if (file.byApp) "Selected automatically" else "Chosen by you")
+        }
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (file?.byApp == true) Action("Correct") { scanner.choose(file.file) }
+            Action("Change", secondary = true, onClick = chooseFile)
+        }
+        if (cars != null && found.identity.complete) {
+            // The VIN that this car gave now settles it, so then there is no question.
+            if (record != null && found.identity.freshVin(engine) == null) {
+                Section("Is this ${carName(record, selected?.file, files)}?")
+                Note("The car gave no VIN this time. The app recognised it by its adapter and software.")
+                Action("This is another car", Modifier.padding(top = 10.dp), secondary = true) { scanner.declineCar() }
+            } else if (record == null) ConfirmCar(scanner, files, hasVin = identity is CarIdentity.Known)
+        }
+    }
+}
+
+@Composable
+private fun ConfirmCar(scanner: ScannerRepository, files: List<VehicleFile>, hasVin: Boolean) = Column {
+    val cars by scanner.cars.collectAsStateWithLifecycle()
+    var failed by rememberSaveable { mutableStateOf(false) }
+    Section("Is this your car?")
+    Note(if (hasVin) "This car is not saved." else "The app cannot recognise it by itself, because it gives no VIN. Save it to keep your choices for the next time.")
+    Action("Save this car", Modifier.padding(top = 10.dp)) { failed = !scanner.confirmCar() }
+    if (!hasVin) for (car in cars?.values.orEmpty()) {
+        Action("This is ${carName(car, null, files)}", Modifier.padding(top = 8.dp), secondary = true) { failed = !scanner.confirmCar(car.id) }
+    }
+    if (failed) Note("This could not be saved. The VIN may belong to another saved car.", Modifier.padding(top = 8.dp))
+}
+
+@Composable
+internal fun FileScreen(scanner: ScannerRepository, files: List<VehicleFile>, back: () -> Unit) {
+    val selected by scanner.selectedFile.collectAsStateWithLifecycle()
+    Page("Vehicle file", back) {
+        item { Note("A vehicle file adds readings that only this model has.", Modifier.padding(vertical = 16.dp)) }
+        items(files, key = { it.id }) { file ->
+            Choice(file.name, selected?.file?.id == file.id) {
+                scanner.choose(file)
+                back()
+            }
+        }
+        item {
+            Choice("None of these", selected == null) {
+                scanner.choose(null)
+                back()
+            }
+        }
+    }
+}
+
+@Composable
+private fun Choice(label: String, chosen: Boolean, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(chosen, role = Role.RadioButton, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(chosen, onClick = null)
+        Text(label, Modifier.padding(start = 12.dp))
+    }

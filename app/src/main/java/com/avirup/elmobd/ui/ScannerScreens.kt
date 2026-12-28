@@ -1,0 +1,63 @@
+package com.avirup.elmobd.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import com.avirup.elmobd.ScannerApp
+import com.avirup.elmobd.check.CheckScreen
+import com.avirup.elmobd.vehicles.BundledFiles
+import com.avirup.elmobd.vehicles.VehicleFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+// Back always leads to the parent.
+internal enum class Screen { Home, Adapter, Live, Car, File, Settings, Log, Licences, Check;
+    val parent get() = when (this) {
+        File -> Car
+        Log, Licences, Check -> Settings
+        else -> Home
+    }
+}
+
+// What only the activity can do. "share" takes a file name and the text.
+class PhonePages(val allow: () -> Unit, val appSettings: () -> Unit, val bluetooth: () -> Unit, val share: (String, String) -> Unit)
+
+@Composable
+fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
+    var screen by rememberSaveable { mutableStateOf(Screen.Home) }
+    val files by produceState(emptyList<VehicleFile>()) { value = withContext(Dispatchers.IO) { BundledFiles.all } }
+    val open: (Screen) -> Unit = { next ->
+        // Both use the adapter, and it serves only one at a time.
+        if (next == Screen.Check) app.connection.disconnect()
+        if (screen == Screen.Check) app.check.stop()
+        screen = next
+    }
+    val back = { open(screen.parent) }
+    BackHandler(screen != Screen.Home) { back() }
+    ScannerTheme {
+        Box(Modifier.fillMaxSize()) {
+            when (screen) {
+                Screen.Home -> HomeScreen(app, files, refused, pages, open)
+                Screen.Adapter -> AdapterPicker(app, pages, back)
+                Screen.Live -> LiveScreen(app.scanner, back)
+                Screen.Car -> CarScreen(app.scanner, files, back) { open(Screen.File) }
+                Screen.File -> FileScreen(app.scanner, files, back)
+                Screen.Settings -> SettingsScreen(back, open)
+                Screen.Log -> LogScreen(app.log, back, pages.share)
+                Screen.Licences -> LicenceScreen(files, back)
+                Screen.Check -> CheckScreen(app.bluetooth, app.check, refused, pages.allow, pages.appSettings, pages.bluetooth) {
+                    pages.share("adapter-check.txt", it)
+                }
+            }
+            SelectionNotice(app.scanner, Modifier.align(Alignment.BottomCenter)) { open(Screen.File) }
+        }
+    }
+}

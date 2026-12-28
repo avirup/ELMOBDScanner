@@ -6,10 +6,10 @@ import com.avirup.elmobd.BuildConfig
 import com.avirup.elmobd.engine.AdapterCheck
 import com.avirup.elmobd.engine.CheckReport
 import com.avirup.elmobd.engine.Verdict
-import com.avirup.elmobd.engine.WireEvent
 import com.avirup.elmobd.scanner.BluetoothTransport
 import com.avirup.elmobd.scanner.PairedAdapter
 import com.avirup.elmobd.scanner.PhoneClock
+import com.avirup.elmobd.scanner.line
 import java.io.File
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -86,22 +86,4 @@ internal val Verdict.label get() = when (this) {
     Verdict.No -> "No"
     Verdict.Unclear -> "Unclear"
     Verdict.NotTested -> "Not tested"
-}
-
-// Control characters stay visible, so a saved report can become a test case.
-internal fun WireEvent.line(): String {
-    val sign = when (kind) {
-        WireEvent.Kind.Sent -> "→"
-        WireEvent.Kind.Received -> "←"
-        WireEvent.Kind.Interrupt -> "‖"
-        WireEvent.Kind.Stray -> "?"
-        WireEvent.Kind.Note -> "·"
-    }
-    val shown = text.map { c -> when {
-        c == '\r' -> "\\r"
-        c == '\n' -> "\\n"
-        kind != WireEvent.Kind.Note && c !in ' '..'~' -> "\\x%02X".format(c.code)
-        else -> c.toString()
-    } }.joinToString("")
-    return "%7d %s %s".format(at.inWholeMilliseconds, sign, shown)
 }

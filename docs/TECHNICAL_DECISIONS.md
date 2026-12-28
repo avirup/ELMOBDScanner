@@ -35,7 +35,7 @@ Useful parts of the old documentation:
 | 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A through 4G are built and reviewed together. Simulated checks pass. Real adapter checks follow in step 7 |
 | 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A through 5D are built. The 5D review and simulated checks are complete. Real car checks follow in step 7 |
 | 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | 6A through 6D are built. Simulated checks pass. Real car checks follow in step 7 |
-| 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | Plan written, waiting for approval |
+| 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | The code of 7A through 7E is written. **Not compiled and not tried on a phone.** The adapter check is still in Settings |
 
 ### Files
 
@@ -45,7 +45,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 |---|---|---|
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult`, `VehicleIdentity`, `MainEcu`, `SavedFacts` and the data file `standard-measurements.json` | |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (session-scoped discovery and polling, app integration pending), `AdapterCheck` (temporary) | |
-| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | See the [step 7 plan](#step-7-plan) |
+| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice`, `CarScreen`, `SavedCar` and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen` | |
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
 
 ### Step 2 plan
@@ -289,7 +289,7 @@ Only the owner uses the app and its logs, so nothing is hidden inside it. Privat
 
 - **Inside the app** these are handled like other data. Logs may hold them, screens may show them, and step 6 saves them. The owner may ask for more protection later.
 - **In every export or shared file** they are left out. For the VIN that means the car record, and everything received between `0902` and the next command. This does not depend on finding a VIN in the text, so damaged replies are covered too.
-- **The only export today** is the adapter check, which holds none of them. The removal is therefore built with the first export that can.
+- **The exports today** are the adapter check, which holds none of them, and the connection log of step 7, which leaves them out.
 - **Vehicle files, tests and documents** never hold them, because they are kept in the repository.
 
 #### Limits
@@ -403,17 +403,17 @@ This changed R13, which asked for a database now. The rest of R13 stays: each fi
 
 ### Step 7 plan
 
-Proposed on 28 December 2026. **Not approved and not built.** It assumes that step 6 is built first as proposed. The result: the app is usable for the first time. The driver picks the adapter, taps **Connect**, sees live readings and knows which car the app believes it is. Then it is tried on the phone and in the car.
+Approved on 28 December 2026 with all proposals. The code is written, but **it has never been compiled or run**, because the owner asked not to build the app here. The result: the app is usable for the first time. The driver picks the adapter, taps **Connect**, sees live readings and knows which car the app believes it is. Then it is tried on the phone and in the car.
 
 | Part | Files in `app` | What it does |
 |---|---|---|
-| 7A | `ScannerApp`, `PhoneConnection` | One `ScannerRepository` for the whole app. Remembers the chosen adapter, names the folder for saved cars, and disconnects when the driver leaves the app |
+| 7A | `ScannerApp`, `PhoneConnection`, `ScannerScreens` | One `ScannerRepository` for the whole app. Remembers the chosen adapter, names the folder for saved cars, and disconnects when the driver leaves the app |
 | 7B | `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker` | Home with the connection card, choosing an adapter, permission and Bluetooth questions |
 | 7C | `ReadingText`, `LiveScreen` | A list of live values with their unit and state |
-| 7D | `SelectionNotice`, `CarScreen`, `CarList` | The timed popup, the vehicle file, the main ECU, confirming a car without a VIN, and saved cars |
-| 7E | `ConnectionLog`, `LogScreen` | The last connection's log, shared without private data. Then the phone and car checks, and an APK |
+| 7D | `SelectionNotice`, `CarScreen`, `SavedCar` | The timed popup, the vehicle file, the main ECU, confirming a car without a VIN, and saved cars |
+| 7E | `ConnectionLog`, `SettingsScreens` | The last connection's log, shared without private data. Then the phone and car checks, and an APK |
 
-Each part is one commit. `PhoneConnection` replaces the planned `LocalScannerRepository`, because `ScannerRepository` already does that work.
+All parts came in one commit, because the screens need each other. `PhoneConnection` replaces the planned `LocalScannerRepository`, because `ScannerRepository` already does that work.
 
 **Not in step 7:** dashboards, graphs, recording, trips, fault codes and fuel. They are designed later on this base.
 
@@ -471,7 +471,7 @@ R11 stays: leaving ends the connection, and rotation does not. When the driver r
 
 #### The log
 
-The last connection's commands and replies stay in memory, up to 2,000 lines, so a fault in the car can be looked at. Sharing one is the first export that can hold private data. It leaves out everything between `0902` and the next command, the Bluetooth address, and the car record. This meets the condition for the first export.
+The last connection's commands and replies stay in memory, up to 2,000 lines, so a fault in the car can be looked at. Sharing one is the first export that can hold private data. It leaves out everything received between `0902` and the next command, the Bluetooth address, and the car record. It also leaves out late pieces after the next command, and any reply whose request is missing from the log. This meets the condition for the first export.
 
 #### How it is checked
 
@@ -493,8 +493,8 @@ Set up and check only while parked. Record each result with adapter, phone and d
 | Only a simple list of live values now, with graphs and dashboards as their own steps later? | Yes. The car check then comes much sooner |
 | Connect again by itself when you return to the app? | Yes, if it was connected when you left |
 | A log of the last connection that you can share, with private data removed? | Yes. Without it, a fault in the car is hard to find |
-| May I accept the Android SDK licence and install the SDK in my cloud environment? Almost all of step 7 is Android code, and I cannot compile it here now | Yes. Otherwise you compile each part, as you do now |
-| One APK at the end, or one after 7C as well? | One after 7C as well, so that the connection is tried in the car early |
+| May the Android SDK be installed in the cloud environment, to compile step 7 there? | Changed by the owner on 28 December 2026: the app is not built there |
+| One APK at the end, or one after 7C as well? | Changed by the owner on 28 December 2026: no APK and no app build for now |
 
 ### What has been checked
 
@@ -526,6 +526,8 @@ Set up and check only while parked. Record each result with adapter, phone and d
 | Saved files (6B) | Six tests in `CarStoreTest` cover damaged, newer, half-written and refused files, and keep the VIN out of names and messages. Pass |
 | Returning cars (6C, 6D) | Fourteen tests in `SavedCarsTest` restart the app and check pages, choices, notices, cars without a VIN, twins, forgetting, the protocol hint and storage trouble. Nine deliberate mistakes in the code were all noticed. Pass, simulated only |
 | Automated tests after step 6 | 421 passed, 1 skipped, 0 failed. 140 passed in `obd-core`, 256 in `scanner-engine` and 25 in `vehicle-files` |
+| Words, values and the shared log (step 7) | Thirteen tests in `ConnectionPresentationTest`, `ReadingTextTest` and `ConnectionLogTest`. They ran on a computer without building the app. The wording of a connected state is not covered. Pass |
+| Screens (step 7) | Parsed without syntax errors, and imports checked by a script. **Not compiled, and no screen has been seen** |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -550,6 +552,18 @@ The 32-frame queue and 16-stray limit are defensive defaults pending validation 
 - Fail one Bluetooth state read, then request a successful refresh. Verify the same reader publishes the new state.
 - Delay socket close and request another connection. Verify the next socket opens only after close returns. Cancel a waiting connection and verify a subsequent attempt can still open.
 - Cancel during socket creation and connection. Verify cleanup releases ownership once, even after repeated close calls.
+
+### Step 7 checks on the phone and in the car (pending)
+
+Compile first with `:app:compileDebugKotlin`. Set up and check only while parked.
+
+- Without a car: refuse and grant the permission, turn Bluetooth off during a connection, rotate every screen, and use large text.
+- Leave the app while connected and return. It should connect again. After **Disconnect** or a fresh start it should not.
+- Choose an adapter, close the app and open it. The adapter should still be chosen.
+- In the car: note the time to the first reading. Check that the popup names the right car, closes after 8 s and does not return at the next connection.
+- Open **Car**. Note whether `0902` and `0904` are answered. Rename the car, close the app, connect again and check the name.
+- Switch the ignition off and on, then unplug the adapter and plug it in again. Readings should return by themselves, and old values should be dimmed or gone.
+- Share the connection log and search it for the VIN. It must not be there.
 
 ### Phone regression checks (pending)
 
@@ -656,6 +670,19 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | Fixed waits and connection limits | [`Timing.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/Timing.kt) |
 | What the adapter check asks | [`AdapterCheck.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/AdapterCheck.kt) |
 | Bluetooth input, output and socket ownership across reconnects | [`BluetoothTransport.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothTransport.kt) |
+| The chosen adapter, and what leaving and returning does | [`PhoneConnection.kt`](../app/src/main/java/com/avirup/elmobd/scanner/PhoneConnection.kt) |
+| The connection log, and leaving the VIN out when it is shared | [`ConnectionLog.kt`](../app/src/main/java/com/avirup/elmobd/scanner/ConnectionLog.kt) |
+| Which screens exist and where Back leads | [`ScannerScreens.kt`](../app/src/main/java/com/avirup/elmobd/ui/ScannerScreens.kt) |
+| Colours, fonts and shared parts of a screen | [`Theme.kt`](../app/src/main/java/com/avirup/elmobd/ui/Theme.kt) |
+| The words and buttons of the connection card, protocol names and the car's name | [`ConnectionPresentation.kt`](../app/src/main/java/com/avirup/elmobd/ui/ConnectionPresentation.kt) |
+| Home and what its buttons do | [`HomeScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/HomeScreen.kt) |
+| Choosing the adapter | [`AdapterPicker.kt`](../app/src/main/java/com/avirup/elmobd/ui/AdapterPicker.kt) |
+| Which live values are asked and how often, and the main ECU question | [`LiveScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/LiveScreen.kt) |
+| Decimals, and words for missing and old values | [`ReadingText.kt`](../app/src/main/java/com/avirup/elmobd/ui/ReadingText.kt) |
+| The timed popup | [`SelectionNotice.kt`](../app/src/main/java/com/avirup/elmobd/ui/SelectionNotice.kt) |
+| The connected car and choosing its vehicle file | [`CarScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/CarScreen.kt) |
+| Renaming and forgetting a saved car | [`SavedCar.kt`](../app/src/main/java/com/avirup/elmobd/ui/SavedCar.kt) |
+| Settings, log and licences | [`SettingsScreens.kt`](../app/src/main/java/com/avirup/elmobd/ui/SettingsScreens.kt) |
 | Permissions and what Android starts | [`AndroidManifest.xml`](../app/src/main/AndroidManifest.xml) |
 | Permission question, sharing and what leaving the app does | [`MainActivity.kt`](../app/src/main/java/com/avirup/elmobd/MainActivity.kt) |
 | Preparing a separate cached copy on `Dispatchers.IO` for each share | [SharedReport.kt](../app/src/main/java/com/avirup/elmobd/check/SharedReport.kt) |
@@ -709,7 +736,6 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | **Pending** — derive whether a trip is active from the recording session for R11. Until then, leaving the app stops the adapter check | When recording is implemented |
 | Whether older cars put a part number in their reply to `0900`. `ObdDecoder.vehicleInfoSupport` expects none, and no free source settles it. If they do, the reply counts as damaged and never gives a wrong list | Before `0900` is used on protocols 1 to 5 |
 | Room or plain SQLite for the database of recordings | When recording is designed |
-| What to tell the user when Android refuses Bluetooth although the app has permission. The state is `Unknown`, and the temporary screen shows nothing for it | Step 7 |
 | A permanent signing key | Before anything in the app is worth keeping. See below |
 | What internet access is for, and how the offline rule changes. The owner plans to add it | Before the `INTERNET` permission is added |
 | How data moves from phone to phone. The owner plans to add it | Before that transfer is built |
@@ -717,7 +743,8 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 ### When the permanent connection screen replaces the adapter check
 
 - Remove `AdapterCheck`, `CheckScreen`, `CheckRunner`, their check-only tests and the references in `ScannerApp` and `MainActivity`.
-- Remove `MainActivity.share()`, `SharedReport.kt` and `SharedReportTest.kt`. Unless trip sharing needs them, remove the manifest's `FileProvider`, `shared_files.xml` and the direct `androidx.core:core` dependency after checking for other users.
+- Keep `MainActivity.share()`, `SharedReport.kt`, its test, the `FileProvider` and `shared_files.xml`, because the connection log uses them. Move `SharedReport.kt` out of the `check` package and rename its files.
+- Remove the check from `Screen` and `SettingsScreen`.
 - Retire `description` (`AT@1`), `stnIdentity` (`STI`) and `ignition` (`ATIGN`) with their allowlist entries and simulator branches if still check-only. Keep voltage and protocol reads.
 - Remove `ElmReply.hasBanner` while keeping decoder restart detection. Review `echoed` against report replay before removal. Drop `Exchange.interrupted`, interrupt log events and interrupt-only test cases with the interrupt path.
 - Remove simulator switches `ignoresInterrupt`, `lateReply`, `losesSettings` and the check-only connection counter once their last tests are gone.
@@ -734,8 +761,7 @@ Found while reviewing the connection code. Each must be met in its step.
 | 4 | Before a vehicle file can ask for more than seven bytes on protocols 1 to 5, decide whether to approve `ATAL`. Without it, the adapter cuts longer replies and they are refused |
 | Before adapter settings are saved | Match them on the Bluetooth address as well as the firmware, because many cheap adapters report the same text. Only the last protocol is saved now, and only as a hint |
 | Before adapter settings are saved | Decide from the real adapter's reply whether to keep text after the ELM version. `ElmDecoder.firmware` drops it, and it may be all that tells two adapters apart |
-| First export after step 5 | Leave out the VIN, Bluetooth address and locations, as described in [privacy](#privacy). Test the VIN with whole, damaged and several replies |
-| 7 | Show the timed popup and the mark for an automatically selected car, as described in [telling the driver](#telling-the-driver) |
+| Every new export | Leave out the VIN, Bluetooth address and locations, as described in [privacy](#privacy) |
 | Diagnostics | Older cars send several lines of fault codes without numbers, and a damaged line can seem to come from the wrong ECU. So one damaged line makes the list of every ECU in that reply incomplete. An incomplete list is never shown as "no codes" |
 
 ## Version numbers
@@ -750,7 +776,7 @@ The version has one source, [`gradle.properties`](../gradle.properties).
 
 The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 
-**Signing:** builds use the debug key of the computer that made them. An APK from another computer, including a new cloud session, cannot update an installed one. Uninstall the old build first. This loses only the last check report.
+**Signing:** builds use the debug key of the computer that made them. An APK from another computer, including a new cloud session, cannot update an installed one. Uninstall the old build first. From step 7 on, this loses the saved cars, their names and choices.
 
 | Build | Version | Contents |
 |---|---|---|
