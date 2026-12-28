@@ -226,7 +226,7 @@ Approved by the owner on 28 December 2026, with a notice when the app selects a 
 
 | Part | Files | What it does |
 |---|---|---|
-| 5A | `Commands`, `CommandExecutor`, `Exchange` | Two new reads, the VIN (`0902`) and the calibration ID (`0904`). Their replies are hidden in the log before the VIN can be asked at all |
+| 5A | `Commands`, `ObdDecoder` | Two new reads, the VIN (`0902`) and the calibration ID (`0904`) |
 | 5B | `VehicleIdentity`, `MainEcu` in `obd-core` | Checks a VIN, compares two cars and finds the main ECU. Calculation only |
 | 5C | `DiscoveryEngine`, `IdentityResolver` | Asks after the support pages and works out who the car is, also after a reconnect |
 | 5D | `BundledFiles`, `ScannerRepository` | Finds the fitting vehicle file, reports when the app selected it, keeps choices with their car, and lets a wish name the main ECU. Tests cover the whole path |
@@ -282,12 +282,14 @@ The app never selects a car silently.
 
 Step 5 supplies the facts: which file is selected, whether the app or the driver chose it, and whether the notice was shown. The popup itself is part of the screens in step 7.
 
-#### Keeping the VIN private
+#### The VIN
 
-- The log shows that `0902` was asked and how much came back, never the text. This covers damaged and late replies too.
-- Printing an identity shows only its state. Errors never quote a reply.
-- The VIN stays in memory in this step. Step 6 saves it in private storage only. The adapter check never asks for it.
-- Tests use an invented VIN, built in parts so that no complete one stands in the code.
+The owner uses this app on their own cars, so the VIN gets no special protection inside it. It is removed when data leaves the app.
+
+- **Inside the app** it is handled like other data. The log may hold it, a screen may show it, and step 6 saves it with the car.
+- **In every export or shared file** it is left out: the VIN of the car record, and everything received between `0902` and the next command. This does not depend on finding a VIN in the text, so damaged replies are covered too.
+- **The only export today** is the adapter check, which never asks for the VIN. The removal is therefore built with the first export that can hold one.
+- **Vehicle files, tests and documents** still never hold a VIN, because they are kept in the repository.
 
 #### Limits
 
@@ -304,6 +306,7 @@ Step 5 supplies the facts: which file is selected, whether the app or the driver
 |---|---|
 | May the approved list grow by `0902` and `0904`? | Yes. Both only read |
 | May the app choose a vehicle file by itself? Step 4 allows manufacturer reads only if the driver chose the file | Yes, when protocol, address and calibration all agree with exactly one file. A timed popup says so, and the driver can always change it. This extends the rule of step 4 |
+| How is the VIN protected? | Only in exports, where it is left out. Inside the app it needs no hiding |
 | What about a car without a VIN? | It works fully, but each new connection counts as a new car. From step 6 the driver can say once "this is my car", and the app then remembers it |
 
 ### What has been checked
@@ -524,10 +527,10 @@ Found while reviewing the connection code. Each must be met in its step.
 | 4 | Before a vehicle file can read manufacturer data on protocols 1 and 2, `SerialDecoder` must accept its headers, such as `6C F1 10`. Now it refuses all but the standard ones |
 | 4 | Before a vehicle file can ask for more than seven bytes on protocols 1 to 5, decide whether to approve `ATAL`. Without it, the adapter cuts longer replies and they are refused |
 | 5 | Assign a fresh vehicle scope until identity is established. Reuse a saved scope only for the same confirmed car. |
-| 5 | The VIN is hidden before anything is logged, and printing an `ElmReply` does not show its lines. No VIN command may be added without this |
 | 6 | Map opaque scopes to private vehicle and adapter records. Preserve the original observation time and adapter across reconnects. Firmware alone cannot identify the adapter. Persist only durable discoveries and support. |
 | 6 | Saved adapter settings are matched on the Bluetooth address as well as the firmware, because many cheap adapters report the same text. The address stays in private storage |
 | 6 | Decide from the real adapter's reply whether to keep text after the ELM version. `ElmDecoder.firmware` drops it, and it may be all that tells two adapters apart |
+| First export after step 5 | Leave out the VIN, as described in [the VIN](#the-vin). Test it with whole, damaged and several replies |
 | 7 | Show the timed popup and the mark for an automatically selected car, as described in [telling the driver](#telling-the-driver) |
 | Diagnostics | Older cars send several lines of fault codes without numbers, and a damaged line can seem to come from the wrong ECU. So one damaged line makes the list of every ECU in that reply incomplete. An incomplete list is never shown as "no codes" |
 

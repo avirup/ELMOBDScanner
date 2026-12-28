@@ -15,7 +15,7 @@ This branch, `rebuild`, is a fresh start. The old app is on `main` and is a refe
 - The app works offline and only reads from the car. Never add a way to clear codes, write, unlock or drive anything.
 - `obd-core` and `scanner-engine` never import Android. No source file outside `vehicle-files` data names a particular car.
 - Keep missing, stale and zero apart. Never invent ECU data or requirements.
-- Never put a VIN, Bluetooth address or location in logs, reports, tests or documents.
+- Never put a Bluetooth address or location in logs, reports, tests or documents. The app's own log and storage may hold the VIN, but exports, reports, tests and documents never do.
 - Keep files small and comments short. Explain why, not what.
 
 ## Finish and hand off
