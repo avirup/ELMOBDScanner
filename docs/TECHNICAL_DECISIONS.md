@@ -35,7 +35,7 @@ Useful parts of the old documentation:
 | 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A through 4G are built and reviewed together. Simulated checks pass. Real adapter checks follow in step 7 |
 | 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A through 5D are built. The 5D review and simulated checks are complete. Real car checks follow in step 7 |
 | 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Plan written, waiting for approval |
-| 7 | Finished screens | Checked on the phone and in the car | Not started |
+| 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | Plan written, waiting for approval |
 
 ### Files
 
@@ -45,7 +45,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 |---|---|---|
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult`, `VehicleIdentity`, `MainEcu` and the data file `standard-measurements.json` | |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (session-scoped discovery and polling, app integration pending), `AdapterCheck` (temporary) | |
-| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
+| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | See the [step 7 plan](#step-7-plan) |
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. Local copies are saved in step 6. A car without a file must still connect |
 
 ### Step 2 plan
@@ -391,6 +391,101 @@ This changes R13, which asks for a database now. The rest of R13 stays: each fil
 | May `0902` be asked before the other support pages when a car is saved? | Yes |
 | Should the popup about an automatic selection return at each new connection of a saved car? | No, once for each car and file. The mark "Selected automatically" stays until you confirm it |
 | When is the permanent signing key made? Without it, an app built on another computer cannot update the installed one. Uninstalling deletes the saved cars | Before recording. Until then a lost record costs only the driver's choices and confirmations. The app learns the rest again |
+
+### Step 7 plan
+
+Proposed on 28 December 2026. **Not approved and not built.** It assumes that step 6 is built first as proposed. The result: the app is usable for the first time. The driver picks the adapter, taps **Connect**, sees live readings and knows which car the app believes it is. Then it is tried on the phone and in the car.
+
+| Part | Files in `app` | What it does |
+|---|---|---|
+| 7A | `ScannerApp`, `PhoneConnection` | One `ScannerRepository` for the whole app. Remembers the chosen adapter, names the folder for saved cars, and disconnects when the driver leaves the app |
+| 7B | `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker` | Home with the connection card, choosing an adapter, permission and Bluetooth questions |
+| 7C | `ReadingText`, `LiveScreen` | A list of live values with their unit and state |
+| 7D | `SelectionNotice`, `CarScreen`, `CarList` | The timed popup, the vehicle file, the main ECU, confirming a car without a VIN, and saved cars |
+| 7E | `ConnectionLog`, `LogScreen` | The last connection's log, shared without private data. Then the phone and car checks, and an APK |
+
+Each part is one commit. `PhoneConnection` replaces the planned `LocalScannerRepository`, because `ScannerRepository` already does that work.
+
+**Not in step 7:** dashboards, graphs, recording, trips, fault codes and fuel. They are designed later on this base.
+
+#### Look
+
+The old Home screen stays as the model: dark colours, Barlow font, the connection card and the row **Bluetooth → Scanner → ECU**. The design, font and icons are taken over with their licence texts. The code is written new (R01).
+
+| Screen | Shows |
+|---|---|
+| Home | Car name, connection card, entries for Live data, Car and Settings |
+| Choose adapter | Paired adapters, the last used one marked, and a way to the phone's Bluetooth page |
+| Live data | The readings of this car |
+| Car | Name, VIN, protocol, ECUs, vehicle file and main ECU of the connected car, and the list of saved cars |
+| Settings | Connection log, app version and font and icon licences. The adapter check stays here until it is retired |
+
+No navigation library is needed for five screens. Rotation and a theme change keep the screen and the connection.
+
+#### What the connection card says
+
+One function turns states into a title, a note and one main button. Screens hold no other logic about the connection (rule 7).
+
+| State | Title and note | Button |
+|---|---|---|
+| No permission, Bluetooth off, no adapter paired or chosen | What is missing | Allow, Open Bluetooth, Pair, Choose |
+| Android refuses Bluetooth although the app has permission | Bluetooth cannot be used right now | Try again. This answers an [open question](#still-open) |
+| Disconnected | Adapter name | Connect |
+| Connecting | Adapter name | Cancel |
+| Adapter connected, looking for the car | Looking for the car. This can take half a minute | Cancel |
+| Car silent | The car does not answer. Is the ignition on? | Search again |
+| Car went quiet | The car stopped answering. Readings return by themselves | Disconnect |
+| Protocol unreadable | The app cannot read this car yet | Disconnect |
+| Car answers | Connected, with the car's name | Disconnect |
+| Reconnecting | Connection lost, trying again | Cancel |
+| Failed | The reason in plain words, such as no power, out of range or an adapter that keeps restarting | Try again |
+
+#### Live data
+
+- **What is listed:** every value the car offers now, in the order of the formula file. The car's special values follow. An unconfirmed one is marked.
+- **What is asked:** only rows on the screen, and only while the list is open. Engine speed, road speed, throttle and manifold pressure are wanted twice a second, everything else every two seconds. The schedule already copes when an adapter is slower.
+- **Every row has one state:** waiting, value, old value (dimmed), not available, or asked rarely because it keeps failing. A real zero is shown as zero, and missing data never is.
+- **Main ECU:** values of the main ECU come first. If the app cannot tell which it is, the list asks once, with the ECU addresses and what each one reports.
+- **The screen stays on** while the list is open.
+
+#### The car
+
+- **The name** is the driver's own, otherwise the vehicle file's name, otherwise "Unknown car". The mark "Selected automatically" follows [telling the driver](#telling-the-driver).
+- **The popup** lies over any screen for 8 s, counted only while it is visible. `noticeShown` receives the selection that was displayed.
+- **Change** opens the list of bundled files, with "None of these".
+- **A car without a VIN** is offered "Remember this car" on the Car page, not in a popup.
+- **Saved cars** can be renamed and forgotten. Forgetting asks first.
+
+#### Leaving the app
+
+R11 stays: leaving ends the connection, and rotation does not. When the driver returns, the app connects again only if it was connected before. Opening the app fresh never connects by itself.
+
+#### The log
+
+The last connection's commands and replies stay in memory, up to 2,000 lines, so a fault in the car can be looked at. Sharing one is the first export that can hold private data. It leaves out everything between `0902` and the next command, the Bluetooth address, and the car record. This meets the condition for the first export.
+
+#### How it is checked
+
+| Where | What |
+|---|---|
+| On a computer | `ConnectionPresentation`, `ReadingText` and the log's removal of private data are plain Kotlin with tests. They cover every state, and whole, damaged and several VIN replies |
+| On the phone, without a car | Permission refused and granted, Bluetooth off during a connection, rotation, leaving and returning, large text, and the pending [phone](#phone-regression-checks-pending) and [Bluetooth](#bluetooth-regression-checks-pending) checks |
+| In the parked car | Connect, first reading, car name and popup, `0902` and `0904` on the Eon, ignition off and on, adapter unplugged and back, second connection to the saved car |
+
+Set up and check only while parked. Record each result with adapter, phone and date. The owner does the phone and car checks.
+
+**The adapter check goes last.** It stays until its questions are answered by one report, or until the owner drops it. No other part waits for it. Its removal follows the [list below](#when-the-permanent-connection-screen-replaces-the-adapter-check), except that the new log keeps the sharing code.
+
+#### Questions for the owner
+
+| Question | Proposed |
+|---|---|
+| Keep the look of the old Home screen? | Yes |
+| Only a simple list of live values now, with graphs and dashboards as their own steps later? | Yes. The car check then comes much sooner |
+| Connect again by itself when you return to the app? | Yes, if it was connected when you left |
+| A log of the last connection that you can share, with private data removed? | Yes. Without it, a fault in the car is hard to find |
+| May I accept the Android SDK licence and install the SDK in my cloud environment? Almost all of step 7 is Android code, and I cannot compile it here now | Yes. Otherwise you compile each part, as you do now |
+| One APK at the end, or one after 7C as well? | One after 7C as well, so that the connection is tried in the car early |
 
 ### What has been checked
 
