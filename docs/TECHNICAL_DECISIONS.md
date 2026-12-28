@@ -631,6 +631,7 @@ The recorder adds no VIN or Bluetooth address to the database. The random car ID
 | How long does a trip wait for the car? | 5 minutes, with a new try every 15 s. This extends the limit of three in [step 3](#step-3-plan) during a trip only |
 | When can recording begin? | After full discovery. Live values may appear earlier |
 | What starts automatic stop? | Zero RPM from the first ECU reporting RPM or loss of communication. Both use one five-minute countdown |
+| What if a car never reports RPM? | No special handling. Only RPM cancels the countdown, so a loss of communication ends such a trip after five minutes even if other readings return |
 | What decides how often a value is asked? | What the screen shows, as in the old app. This changes the even slowing of [step 4](#limits). Recording the other standard values more slowly follows from the same behaviour |
 | Room or plain SQLite? | SQLite, used directly through `androidx.sqlite` |
 | May the manifest get `WAKE_LOCK`? | Yes. Held only during a trip |
@@ -937,6 +938,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | Build | Version | Contents |
 |---|---|---|
 | 1 | `2.0.0-alpha01` | Adapter check |
+| 2 | `2.0.0-alpha01` | Steps 1 to 8, with trip recording. For the first phone checks |
 
 ## Lessons from the old app
 
