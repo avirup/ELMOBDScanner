@@ -3,40 +3,38 @@ package com.avirup.elmobd.engine
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-// Values that change quickly while driving.
-private val quickValues = setOf("engine.rpm", "vehicle.speed", "intake.throttle", "intake.map")
-val Capability.quick get() = measurement.id in quickValues
+// What the screen shows. "large" is the one value that fills it, if any.
+data class Wanted(val shown: Set<ValueKey> = emptySet(), val large: ValueKey? = null) {
+    internal val all get() = if (large != null) shown + large else shown
+}
 
-internal data class PollingDemand(
-    val intervals: Map<Capability, Duration>,
-    val visible: Set<ValueKey>,
-    val recording: Boolean
-) {
-    companion object {
-        val QUICK = 1.seconds
-
-        // "screen" already names the actual ECU of every value.
-        fun merge(available: List<Capability>, screen: Map<ValueKey, Duration>, recording: Boolean): PollingDemand {
-            val shown = mutableSetOf<ValueKey>()
-            val wanted = buildMap<Capability, Duration> {
-                for (cap in available) {
-                    val key = cap.key
-                    val display = screen[key]
-                    if (display != null) shown += key
-                    val background = if (recording && cap.request.isStandard) cap.background else null
-                    listOfNotNull(display, background).minOrNull()?.let { put(cap, it) }
-                }
+// What is asked: everything shown, and during a trip every standard reading.
+internal object PollingDemand {
+    // "wanted" already names the actual ECU of every value.
+    fun of(available: List<Capability>, wanted: Wanted, recording: Boolean): Map<Capability, Urgency> {
+        val shown = wanted.all
+        return buildMap {
+            for (cap in available) {
+                val screen = if (cap.key in shown) ReadingPriority.of(cap.measurement.id, cap.key == wanted.large) else null
+                val trip = if (recording && cap.request.isStandard) cap.background else null
+                val urgency = if (screen != null && trip != null) screen.and(trip) else screen ?: trip
+                if (urgency != null) put(cap, urgency)
             }
-            return PollingDemand(wanted, shown, recording)
         }
+    }
 
-        // How often a trip needs a value that is not on the screen.
-        private val Capability.background: Duration get() = if (quick) QUICK else when (measurement.id) {
+    // How often a trip needs a value that is not on the screen. The two speeds keep their level.
+    private val Capability.background: Urgency get() {
+        val id = measurement.id
+        if (id == ENGINE_SPEED || id == ROAD_SPEED) return Urgency(1, 1.seconds, 2.seconds)
+        val every: Duration = when (id) {
+            "intake.throttle", "intake.map" -> 1.seconds
             "engine.load", "engine.absoluteLoad", "ignition.advance", "fuel.stft1", "emissions.oxygen1",
             "emissions.oxygen1Trim", "intake.maf", "fuel.rate" -> 2.seconds
             "emissions.mil", "emissions.faultCount", "emissions.milDistance", "emissions.clearDistance",
             "emissions.compliance", "emissions.oxygenSensors", "emissions.warmups", "fuel.type" -> 60.seconds
             else -> 10.seconds
         }
+        return Urgency(Urgency.BACKGROUND, every, every * 3)
     }
 }

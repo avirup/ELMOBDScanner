@@ -9,8 +9,10 @@ import com.avirup.elmobd.vehicles.BundledFiles
 import com.avirup.elmobd.vehicles.AdapterRecord
 import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.CarStore
+import com.avirup.elmobd.vehicles.GaugeLimits
+import com.avirup.elmobd.vehicles.Tuning
 import com.avirup.elmobd.vehicles.VehicleFile
-import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -47,7 +49,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     private val mine = CurrentCar(saved)
     private var adapterName: String? = null
     private val catalogue by lazy { files().toList() }
-    private val wishes = MutableStateFlow<Map<ValueKey, Duration>>(emptyMap())
+    private val wishes = MutableStateFlow(Wanted())
 
     val trip = TripSession(scope, logDispatcher, time, tripStore, now)
     val connection: StateFlow<ScannerState> = engine.state
@@ -57,6 +59,8 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     // Open with several candidates means that the driver has to choose.
     val mainEcu: StateFlow<MainEcu> = main.asStateFlow()
     val selectedFile: StateFlow<SelectedFile?> = mine.inUse.asStateFlow()
+    // Limits and gearing of the connected car. See gaugeLimits.
+    val tuning: StateFlow<Tuning> = mine.tuning.asStateFlow()
     // Null until they were read from the disk.
     val cars: StateFlow<Map<String, CarRecord>?> = saved.all
     // The record of the connected car. Null for a car that is not saved.
@@ -65,6 +69,8 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     // Everything that can be read now.
     val capabilities: StateFlow<List<Capability>> = offered.asStateFlow()
     val readings: StateFlow<Map<ValueKey, Reading>> = shown.asStateFlow()
+    val history = LiveHistory(time)
+    private val learner = GearLearner()
 
     init {
         scope.launch {
@@ -90,6 +96,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         shown.value = emptyMap()
         offered.value = emptyList()
         known.value = DiscoveryResult(slot.scope)
+        history.follow(slot.scope)
         engine.connect(transports, address?.let(saved::hint), slot)
     }
 
@@ -136,6 +143,14 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     // "This is another car", for one that was recognised without a VIN.
     fun declineCar(): Boolean = synchronized(lock) { hasTarget && declineCurrent?.invoke() == true }
 
+    // The driver's own limits of one gauge, for the connected car. Null returns to those of the vehicle file.
+    fun setLimits(id: String, limits: GaugeLimits?): Boolean = synchronized(lock) {
+        if (!hasTarget || limits != null && !limits.possible) return@synchronized false
+        val now = mine.tuning.value
+        mine.tune(now.copy(limits = if (limits == null) now.limits - id else now.limits + (id to limits)))
+        true
+    }
+
     // A blank name removes it.
     fun renameCar(id: String, name: String) = synchronized(lock) {
         saved.all.value?.get(id)?.let { saved.put(it.copy(name = name.trim().ifEmpty { null })) }
@@ -146,16 +161,35 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     fun forgetCar(id: String) = synchronized(lock) { mine.forget(id) }
 
     // Replaces the previous wishes. They stay when the car or the connection changes.
-    fun want(wanted: Map<ValueKey, Duration>) {
-        require(wanted.values.all { it.isPositive() && it.isFinite() }) { "An interval must be finite and positive" }
-        wishes.value = wanted.toMap()
+    // How often each value is asked follows from the priority list.
+    fun want(wanted: Wanted) { wishes.value = wanted }
+    fun want(shown: Set<ValueKey>) = want(Wanted(shown.toSet()))
+
+    // Learning starts again from nothing.
+    fun forgetGearing() = synchronized(lock) {
+        learner.clear()
+        mine.tune(mine.tuning.value.copy(gearing = emptyList()))
+    }
+
+    // The gear right now. It gets old within seconds, so a screen asks again and again. It needs the wish for GEAR,
+    // ENGINE_SPEED and ROAD_SPEED of the main ECU.
+    fun gear(): Gear = synchronized(lock) {
+        GearResolver.reported(shown.value[ValueKey(null, GEAR)])?.let { return Gear(it) }
+        val ecu = mainEcuNow ?: return Gear()
+        val ratios = gearing(mine.tuning.value, mine.inUse.value?.file)
+        val offers = offered.value
+        // Learning needs both speeds, and is not needed when the ECU knows the gear.
+        if (ratios.isEmpty()) return Gear(learning = offers.none { it.measurement.id == GEAR } &&
+            listOf(ENGINE_SPEED, ROAD_SPEED).all { id -> offers.any { it.key == ValueKey(ecu, id) } })
+        Gear(GearResolver.calculated(history.points(ValueKey(ecu, ENGINE_SPEED), 5.seconds), history.points(ValueKey(ecu, ROAD_SPEED), 5.seconds),
+            history.now, ratios)?.toString())
     }
 
     private class Offer(val vehicle: VehicleScope, val capabilities: List<Capability>, val main: String?) {
-        fun locate(key: ValueKey) = if (key.ecu != null) key else main?.let { key.copy(ecu = it) }
-        fun locate(wanted: Map<ValueKey, Duration>): Map<ValueKey, Duration> = buildMap {
-            for ((key, every) in wanted) locate(key)?.let { put(it, minOf(every, get(it) ?: every)) }
-        }
+        // Often only the gearbox knows the gear.
+        private val gear = capabilities.filter { it.measurement.id == GEAR }.let { all -> all.find { it.ecu == main } ?: all.singleOrNull() }?.key
+        fun locate(key: ValueKey) = if (key.ecu != null) key else if (key.id == GEAR) gear else main?.let { key.copy(ecu = it) }
+        fun locate(wanted: Wanted) = Wanted(wanted.shown.mapNotNull { locate(it) }.toSet(), wanted.large?.let { locate(it) })
     }
 
     // Loading the catalogue can read resources. Do it outside the lock, and only when it is needed.
@@ -179,7 +213,10 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         val discovery = DiscoveryEngine(session, before, { saved.list.any { it.vin != null } }, { refresh() }, now)
         // The scope whose saved facts were added.
         var joined: VehicleScope? = null
-        val monitor = LiveMonitor(session, time, now).also { it.trip = trip }
+        val monitor = LiveMonitor(session, time, now).also {
+            it.trip = trip
+            it.history = history
+        }
         val offer = MutableStateFlow(Offer(before.vehicle, emptyList(), null))
 
         // Explicit connect can replace the car before collectLatest cancels this session.
@@ -187,9 +224,24 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         fun show() = publish {
             val samples = monitor.readings.value
             shown.value = buildMap {
-                for (key in wishes.value.keys) samples[offer.value.locate(key)]
+                for (key in wishes.value.all) samples[offer.value.locate(key)]
                     ?.takeIf { it.capability.vehicle === known.value.vehicle }?.let { put(key, it) }
             }
+        }
+        fun grow() = publish {
+            val rpm = offer.value.locate(ValueKey(null, ENGINE_SPEED)) ?: return@publish
+            val now = mine.tuning.value
+            if (gaugeLimits(ENGINE_SPEED, now.copy(rpmTop = null), mine.inUse.value?.file).high != null) return@publish
+            grownTop(history.points(rpm, 5.seconds).map { it.value }, now.rpmTop)?.let { mine.tune(now.copy(rpmTop = it)) }
+        }
+        fun learn() = publish {
+            val main = mainEcuNow
+            learner.follow(known.value.vehicle, main)
+            // The file knows better.
+            if (main == null || !mine.inUse.value?.file?.gearing.isNullOrEmpty()) return@publish
+            if (!learner.read(history.points(ValueKey(main, ENGINE_SPEED), 10.seconds), history.points(ValueKey(main, ROAD_SPEED), 10.seconds))) return@publish
+            val now = mine.tuning.value
+            mine.tune(now.copy(gearing = learner.gearing(now.gearing)))
         }
         // Reads the current state itself, so a late signal cannot bring back an older one.
         fun evaluate(files: List<VehicleFile>): Unit = synchronized(lock) {
@@ -214,6 +266,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                 ecu = MainEcu.of(found, mine.choices.value.mainEcu)
             }
             known.value = found
+            history.follow(found.vehicle)
             main.value = ecu
             car.value = IdentityResolver.identity(found, ecu)
             mine.select(found, files)
@@ -246,6 +299,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                             trip.stop(TripEnd.Changed)
                             val fresh = discovery.startOver()
                             known.value = fresh
+                            history.follow(fresh.vehicle)
                             main.value = MainEcu.of(fresh)
                             car.value = IdentityResolver.identity(fresh, main.value)
                             shown.value = emptyMap()
@@ -257,7 +311,13 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                     }
                 }
                 launch { monitor.run() }
-                launch { combine(monitor.readings, wishes) { _, _ -> }.collect { show() } }
+                launch {
+                    combine(monitor.readings, wishes) { _, _ -> }.collect {
+                        show()
+                        grow()
+                        learn()
+                    }
+                }
                 refresh = { evaluate(filesFor(discovery.result.value)) }
                 launch {
                     combine(discovery.result, mine.choices, mine.refused, mine.id, saved.all) { _, _, _, _, _ -> }
@@ -265,9 +325,9 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                 }
                 launch {
                     combine(offer, wishes, trip.state.map { it.polling }.distinctUntilChanged()) { offer, wanted, recording ->
-                        offer.vehicle to PollingDemand.merge(offer.capabilities, offer.locate(wanted), recording)
+                        offer.vehicle to PollingDemand.of(offer.capabilities, offer.locate(wanted), recording)
                     }.distinctUntilChanged().collect { (vehicle, demand) ->
-                        monitor.want(demand.intervals, vehicle, demand.visible, demand.recording)
+                        monitor.want(demand, vehicle)
                     }
                 }
                 launch {

@@ -36,7 +36,7 @@ internal class Bench(val test: TestScope, files: List<VehicleFile> = emptyList()
         adapter.replies["ATDPN"] = SimulatedAdapter.Answer("A6")
     }
     fun pass(time: Duration) { test.advanceTimeBy(time); test.runCurrent() }
-    fun want(vararg keys: ValueKey) = scanner.want(keys.associateWith { 1.seconds })
+    fun want(vararg keys: ValueKey) = scanner.want(keys.toSet())
     fun number(key: ValueKey) = ((scanner.readings.value[key]?.sample as? Evidence.Known)?.value as? MeasuredValue.Number)?.value
     fun source(key: ValueKey) = scanner.capabilities.value.find { it.key == key }?.source
     fun support(pid: Int) = scanner.discovered.value.support("7E8", pid)

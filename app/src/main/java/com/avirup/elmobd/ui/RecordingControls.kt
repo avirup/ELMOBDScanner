@@ -6,12 +6,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.engine.CarState
@@ -52,6 +55,16 @@ internal fun RecordingControls(scanner: ScannerRepository, record: () -> Unit, s
     }
 }
 
+// The short form for the header of the dashboard.
+@Composable
+internal fun RecordButton(scanner: ScannerRepository, record: () -> Unit) {
+    val state by scanner.trip.state.collectAsStateWithLifecycle()
+    if (state.active) Note(elapsed(state.elapsed), Modifier.semantics { contentDescription = "${state.phase.label} ${elapsed(state.elapsed)}" })
+    if (state.active) TextButton({ scanner.trip.stop() }, enabled = state.phase != TripPhase.Saving) {
+        Text("Stop", color = MaterialTheme.colorScheme.error)
+    } else TextButton(record, enabled = state.ready) { Text("Record") }
+}
+
 @Composable
 private fun LastTrip(trip: TripSummary) {
     var expanded by rememberSaveable(trip.started) { mutableStateOf(false) }
@@ -65,7 +78,7 @@ private fun LastTrip(trip: TripSummary) {
     }
 }
 
-private fun elapsed(ms: Long): String {
+internal fun elapsed(ms: Long): String {
     val seconds = ms / 1000
     return "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
 }

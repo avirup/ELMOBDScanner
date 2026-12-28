@@ -1,24 +1,23 @@
 package com.avirup.elmobd.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -32,19 +31,17 @@ import com.avirup.elmobd.engine.CarState
 import com.avirup.elmobd.engine.Pace
 import com.avirup.elmobd.engine.Reading
 import com.avirup.elmobd.engine.ScannerRepository
-import com.avirup.elmobd.engine.quick
+import com.avirup.elmobd.engine.ValueKey
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-private val Capability.interval get() = if (quick) 500.milliseconds else 2.seconds
 // A list key must be something Android can save.
 private val Capability.listKey get() = "$ecu ${measurement.id}"
 
 @Composable
-internal fun LiveScreen(scanner: ScannerRepository, back: () -> Unit, record: () -> Unit) {
+internal fun LiveScreen(scanner: ScannerRepository, list: LazyListState, back: () -> Unit, record: () -> Unit, graph: (ValueKey) -> Unit) {
     val connection by scanner.connection.collectAsStateWithLifecycle()
     val capabilities by scanner.capabilities.collectAsStateWithLifecycle()
     val readings by scanner.readings.collectAsStateWithLifecycle()
@@ -54,7 +51,6 @@ internal fun LiveScreen(scanner: ScannerRepository, back: () -> Unit, record: ()
     val groups = remember(capabilities, engine) {
         capabilities.distinctBy { it.listKey }.groupBy { it.ecu }.toList().sortedBy { (ecu, _) -> ecu != engine }
     }
-    val list = rememberLazyListState()
 
     // Only what is on the screen is asked, once scrolling has settled.
     val owner = LocalLifecycleOwner.current
@@ -63,19 +59,15 @@ internal fun LiveScreen(scanner: ScannerRepository, back: () -> Unit, record: ()
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.key } }.distinctUntilChanged().collectLatest { visible ->
                 delay(300.milliseconds)
-                scanner.want(visible.mapNotNull { byKey[it] }.associate { it.key to it.interval })
+                scanner.want(visible.mapNotNull { byKey[it]?.key }.toSet())
             }
         }
     }
     // Not when the list above only grows, because that would blank the values already shown.
     LifecycleStartEffect(scanner, owner) {
-        onStopOrDispose { scanner.want(emptyMap()) }
+        onStopOrDispose { scanner.want(emptySet()) }
     }
-    val view = LocalView.current
-    DisposableEffect(view) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
+    KeepScreenOn()
 
     Page("Live data", back, list, header = { RecordingControls(scanner, record) }) {
         item { MainEcuQuestion(scanner) }
@@ -86,17 +78,19 @@ internal fun LiveScreen(scanner: ScannerRepository, back: () -> Unit, record: ()
         }
         for ((ecu, values) in groups) {
             if (groups.size > 1) item("ECU $ecu") { Section(if (ecu == engine) "Main ECU $ecu" else "ECU $ecu") }
-            items(values, key = { it.listKey }) { ValueRow(it, readings[it.key]) }
+            items(values, key = { it.listKey }) { ValueRow(it, readings[it.key]) { graph(it.key) } }
         }
     }
 }
 
 @Composable
-private fun ValueRow(capability: Capability, reading: Reading?) {
+private fun ValueRow(capability: Capability, reading: Reading?, graph: () -> Unit) {
     val shown = readingText(capability.measurement, reading?.sample, reading?.stale ?: false, reading?.pace ?: Pace.Normal)
     val color = if (shown.old || !shown.isValue) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
     Column {
-        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Only a number has a line.
+        val touch = if (capability.measurement.unit == null) Modifier else Modifier.clickable(onClickLabel = "Show graph", onClick = graph)
+        Row(Modifier.fillMaxWidth().then(touch).heightIn(min = 60.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(capability.measurement.name, style = MaterialTheme.typography.bodyMedium)
                 if (!capability.confirmed) Note("Not checked against a known value")

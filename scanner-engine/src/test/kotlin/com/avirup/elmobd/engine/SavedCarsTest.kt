@@ -3,7 +3,10 @@ package com.avirup.elmobd.engine
 import com.avirup.elmobd.core.*
 import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.CarStore
+import com.avirup.elmobd.vehicles.GaugeLimits
+import com.avirup.elmobd.vehicles.Tuning
 import com.avirup.elmobd.vehicles.VehicleFile
+import com.avirup.elmobd.vehicles.VehicleFileReader
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.*
@@ -335,5 +338,65 @@ class SavedCarsTest {
             assertNull(selected)
             assertEquals(0, asked("0120"))
         }
+    }
+
+    private val fast = one + ("010C" to "7E804410C8000")
+
+    // Limits belong to this car. The next one starts with its own.
+    @Test fun limitsAreSavedWithTheCar() = runTest {
+        val own = GaugeLimits(0.0, 6500.0, 5500.0)
+        app {
+            assertFalse(scanner.setLimits("engine.rpm", own))
+            start(one)
+            assertFalse(scanner.setLimits("engine.rpm", GaugeLimits(high = 1.0, redFrom = 2.0)))
+            assertTrue(scanner.setLimits("engine.rpm", own))
+            assertTrue(scanner.setLimits("engine.coolant", own))
+            assertTrue(scanner.setLimits("engine.coolant", null))
+        }
+        app {
+            assertEquals(Tuning(), scanner.tuning.value)
+            start(replies + identity(CAR_TWO))
+            assertEquals(Tuning(), scanner.tuning.value)
+        }
+        app {
+            start(one)
+            assertEquals(mapOf("engine.rpm" to own), scanner.tuning.value.limits)
+            scanner.forgetCar(assertNotNull(scanner.currentCar.value))
+            assertEquals(Tuning(), scanner.tuning.value)
+        }
+    }
+
+    @Test fun aGeneralScaleGrowsOnce() = runTest {
+        app {
+            want(rpm)
+            start(fast)
+            assertEquals(8192.0, number(rpm))
+            assertEquals(9000.0, scanner.tuning.value.rpmTop)
+        }
+        app {
+            want(rpm)
+            start(one)
+            assertEquals(GaugeLimits(high = 9000.0), gaugeLimits("engine.rpm", scanner.tuning.value, null))
+            // A known scale stays as it is.
+            scanner.setLimits("engine.rpm", GaugeLimits(high = 6000.0))
+            assertEquals(6000.0, gaugeLimits("engine.rpm", scanner.tuning.value, null).high)
+        }
+    }
+
+    @Test fun oneDamagedReadingDoesNotGrowTheScale() {
+        assertNull(grownTop(listOf(9000.0), null))
+        assertNull(grownTop(listOf(800.0, 9000.0), null))
+        assertNull(grownTop(listOf(7000.0, 7000.0), null))
+        assertEquals(8000.0, grownTop(listOf(800.0, 7100.0, 7300.0), null))
+        assertNull(grownTop(listOf(7100.0, 7300.0), 8000.0))
+    }
+
+    // The driver's entry replaces the file's as a whole, so a red zone can be removed too.
+    @Test fun theDriverWinsOverTheFile() {
+        val file = VehicleFileReader().read("""{"format": 4, "id": "example.limits", "version": 1, "name": "Example", "source": "Test",
+            "licence": "None", "gauges": {"engine.rpm": {"high": 6500, "redFrom": 5800}}}""")
+        assertEquals(GaugeLimits(null, 6500.0, 5800.0), gaugeLimits("engine.rpm", Tuning(rpmTop = 9000.0), file))
+        assertEquals(GaugeLimits(0.0, 7000.0), gaugeLimits("engine.rpm", Tuning(mapOf("engine.rpm" to GaugeLimits(0.0, 7000.0))), file))
+        assertEquals(GaugeLimits(), gaugeLimits("engine.coolant", Tuning(), file))
     }
 }

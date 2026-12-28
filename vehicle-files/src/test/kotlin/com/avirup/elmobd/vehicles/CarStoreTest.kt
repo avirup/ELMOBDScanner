@@ -19,7 +19,8 @@ class CarStoreTest {
     private val car = CarRecord("one", vin, setOf("AA:BB"), "My car", CarRecord.FileDecision(null), "example.car", "7E8",
         SavedFacts(Seen(Protocol.Can11Fast, 7, firmware, adapter), mapOf(
             "7E8" to SavedEcu(Seen(vin, 8, firmware, adapter), Seen(setOf("A", "B"), 9), mapOf(0 to Seen(listOf(0, 255, 16, 1), 7), 0x20 to Seen(listOf(0, 0, 0, 0), 7))),
-            "7E9" to SavedEcu())))
+            "7E9" to SavedEcu())),
+        Tuning(mapOf("engine.rpm" to GaugeLimits(high = 6500.0), "engine.coolant" to GaugeLimits(40.0, 120.0, 110.0)), 8000.0, listOf(140.0, 85.0)))
     private val adapters = listOf(AdapterRecord("AA:BB", "OBDII", "ELM327 v1.5", Protocol.Can11Fast, 7), AdapterRecord("CC:DD"))
 
     @Test fun recordsComeBackAsTheyWere() {
@@ -38,6 +39,20 @@ class CarStoreTest {
         assertEquals(listOf(bare), store.load().cars)
     }
 
+    @Test fun aRecordOfTheFirstFormatStillLoads() {
+        File(folder, "saved").mkdirs()
+        path("car-old.json").writeText("""{"format":1,"id":"old","name":"Mine","mainEcu":"7E8"}""")
+        assertEquals(CarRecord("old", name = "Mine", mainEcu = "7E8"), store.load().cars.single())
+    }
+
+    // Now wins over saved, and a grown scale never shrinks.
+    @Test fun tuningIsCombined() {
+        val saved = Tuning(mapOf("a.a" to GaugeLimits(1.0), "b.b" to GaugeLimits(2.0)), 9000.0, listOf(140.0, 85.0))
+        assertEquals(Tuning(mapOf("a.a" to GaugeLimits(3.0), "b.b" to GaugeLimits(2.0)), 9000.0, listOf(140.0, 85.0)),
+            Tuning(mapOf("a.a" to GaugeLimits(3.0)), 8000.0).over(saved))
+        assertEquals(saved, Tuning().over(saved))
+    }
+
     // "Undecided" and "no file" are different decisions.
     @Test fun undecidedIsNotNoFile() {
         store.save(car.copy(file = null))
@@ -52,7 +67,7 @@ class CarStoreTest {
         val whole = path("car-one.json").readText()
         val bad = listOf(whole.dropLast(20), "", "[]", """{"id":"one"}""", """{"format":0,"id":"one"}""", """{"format":"x","id":"one"}""",
             """{"format":1,"id":"other"}""", whole.replace("\"00\":", "\"0\":"), whole.replace("00FF1001", "00FF"), whole.replace("7E9", "XYZ"),
-            whole.replace(vin, "short"), " ".repeat(300_000) + whole)
+            whole.replace(vin, "short"), whole.replace("110.0", "130.0"), whole.replace("85.0", "139.0"), " ".repeat(300_000) + whole)
         for (text in bad) {
             path("car-one.json").writeText(text)
             val found = store.load()
@@ -80,7 +95,7 @@ class CarStoreTest {
 
     @Test fun aNewerRecordIsLeftAlone() {
         store.save(car)
-        val car = """{"format":2,"id":"one","new":true}"""
+        val car = """{"format":3,"id":"one","new":true}"""
         val list = """{"format":2,"adapters":{}}"""
         path("car-one.json").writeText(car)
         path("adapters.json").writeText(list)

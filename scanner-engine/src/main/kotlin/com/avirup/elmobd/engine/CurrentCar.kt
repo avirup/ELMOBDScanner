@@ -4,6 +4,7 @@ import com.avirup.elmobd.core.DiscoveryResult
 import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.MainEcu
 import com.avirup.elmobd.vehicles.CarRecord
+import com.avirup.elmobd.vehicles.Tuning
 import com.avirup.elmobd.vehicles.VehicleFile
 import com.avirup.elmobd.vehicles.fits
 import java.util.UUID
@@ -18,11 +19,14 @@ internal class CurrentCar(private val cars: SavedCars) {
     val inUse = MutableStateFlow<SelectedFile?>(null)
     // The driver forgot this car or said that it is another one. Lasts until the next car or connection.
     val refused = MutableStateFlow(false)
+    // Limits and gearing. An unsaved car keeps them until it is disconnected.
+    val tuning = MutableStateFlow(Tuning())
 
     private val record get() = id.value?.let { cars.all.value?.get(it) }
 
     fun clear() {
         choices.value = Choices()
+        tuning.value = Tuning()
         inUse.value = null
         leave()
     }
@@ -52,6 +56,7 @@ internal class CurrentCar(private val cars: SavedCars) {
 
     fun restore(record: CarRecord, files: List<VehicleFile>) {
         id.value = record.id
+        tuning.value = tuning.value.over(record.tuning)
         choices.value = choices.value.or(Choices(record.file?.let { decision ->
             // A decision about a file that no longer exists counts as undecided.
             if (decision.id == null) Choices.FileChoice(null) else files.find { it.id == decision.id }?.let(Choices::FileChoice)
@@ -65,7 +70,14 @@ internal class CurrentCar(private val cars: SavedCars) {
         cars.put(record.copy(file = now.file?.let { CarRecord.FileDecision(it.file?.id) } ?: record.file,
             mainEcu = now.mainEcu ?: record.mainEcu,
             noticeShownFor = if (sure) inUse.value?.takeIf { it.byApp && !it.noticeDue }?.file?.id else record.noticeShownFor,
-            facts = if (sure) found.saved() else record.facts))
+            facts = if (sure) found.saved() else record.facts, tuning = tuning.value.over(record.tuning)))
+    }
+
+    // Saves it at once, even when disconnect is the very next call.
+    fun tune(next: Tuning) {
+        if (next == tuning.value) return
+        tuning.value = next
+        record?.let { cars.put(it.copy(tuning = next)) }
     }
 
     // Save a decision before returning, even when disconnect is the very next call.
@@ -112,7 +124,7 @@ internal class CurrentCar(private val cars: SavedCars) {
         val chosen = choices.value
         cars.put(record.copy(vin = vin ?: record.vin, confirmedWith = record.confirmedWith + adapter,
             file = chosen.file?.let { CarRecord.FileDecision(it.file?.id) } ?: record.file,
-            mainEcu = chosen.mainEcu ?: record.mainEcu,
+            mainEcu = chosen.mainEcu ?: record.mainEcu, tuning = tuning.value.over(record.tuning),
             noticeShownFor = inUse.value?.takeIf { it.byApp && !it.noticeDue }?.file?.id ?: record.noticeShownFor))
         refused.value = false
         id.value = record.id
@@ -131,6 +143,7 @@ internal class CurrentCar(private val cars: SavedCars) {
         cars.remove(forgotten)
         if (id.value != forgotten) return
         id.value = null
+        tuning.value = Tuning()
         refused.value = true
     }
 }

@@ -25,8 +25,10 @@ import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.MainEcu
 import com.avirup.elmobd.engine.CarIdentity
 import com.avirup.elmobd.engine.CarState
+import com.avirup.elmobd.engine.GearSource
 import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.StorageProblem
+import com.avirup.elmobd.engine.gearSources
 import com.avirup.elmobd.vehicles.VehicleFile
 
 // The connected car, and below it every saved one.
@@ -53,6 +55,14 @@ private fun words(problem: StorageProblem) = when (problem) {
     StorageProblem.NotSaved -> "The last change could not be saved. The phone may be out of space. The app tries again at the next change."
 }
 
+private fun words(gear: List<GearSource>) = gear.joinToString(", otherwise ") {
+    when (it) {
+        GearSource.Ecu -> "from the ECU"
+        GearSource.File -> "calculated with the vehicle file"
+        GearSource.Learned -> "calculated with learned gears"
+    }
+}.ifEmpty { "not known" }.replaceFirstChar { it.uppercase() }
+
 @Composable
 private fun ConnectedCar(scanner: ScannerRepository, files: List<VehicleFile>, chooseFile: () -> Unit) {
     val found by scanner.discovered.collectAsStateWithLifecycle()
@@ -61,6 +71,8 @@ private fun ConnectedCar(scanner: ScannerRepository, files: List<VehicleFile>, c
     val selected by scanner.selectedFile.collectAsStateWithLifecycle()
     val cars by scanner.cars.collectAsStateWithLifecycle()
     val current by scanner.currentCar.collectAsStateWithLifecycle()
+    val capabilities by scanner.capabilities.collectAsStateWithLifecycle()
+    val tuning by scanner.tuning.collectAsStateWithLifecycle()
     val record = current?.let { cars?.get(it) }
     val engine = (main as? MainEcu.Found)?.ecu
     Column {
@@ -75,6 +87,9 @@ private fun ConnectedCar(scanner: ScannerRepository, files: List<VehicleFile>, c
             val software = found.identity.calibrationsByEcu[ecu]?.joinToString() ?: "Software not known"
             InfoRow(if (ecu == engine) "Main ECU $ecu" else "ECU $ecu", software)
         }
+        val gear = gearSources(capabilities, tuning, selected?.file)
+        InfoRow("Gear", words(gear))
+        if (GearSource.Learned in gear) Action("Learn the gears again", Modifier.padding(top = 8.dp), secondary = true) { scanner.forgetGearing() }
         MainEcuQuestion(scanner)
 
         Section("Vehicle file")

@@ -23,12 +23,12 @@ internal class LiveSchedule {
     class Plan(val command: ReadCommand<ElmReply>, val polls: List<Poll>, val group: Boolean) : Next
 
     // One value on a screen.
-    class Wish(val capability: Capability, val every: Duration, before: Wish?) {
+    class Wish(val capability: Capability, val urgency: Urgency, before: Wish?) {
         val fact get() = capability.fact
         var sample: Evidence<MeasuredValue> = before?.sample ?: Evidence.NotAsked
         var at: Duration? = before?.at
 
-        fun stale(now: Duration) = at?.let { now - it >= maxOf(Timing.STALE, every * 2) } ?: false
+        fun stale(now: Duration) = at?.let { now - it >= urgency.lasts } ?: false
     }
 
     // A reading that got nothing from a group is asked alone next. That tells a car that dislikes groups
@@ -44,21 +44,11 @@ internal class LiveSchedule {
         var wishes = listOf<Wish>()
             set(value) {
                 field = value
-                interval = value.minOf { it.every }
+                urgency = value.map { it.urgency }.reduce(Urgency::and)
             }
-        private var interval = Duration.INFINITE
+        private var urgency = Urgency(1, Timing.SELDOM, Timing.SELDOM)
         var asked: Duration? = null
-        var priority = SHOWN
-        var waitingSince = Duration.ZERO
-
-        // Lower goes first. Engine and road speed lead only once their recording pace is reached. Every other
-        // value moves ahead once after a long wait. Otherwise a slow adapter would never get to the rest.
-        fun rank(now: Duration): Int {
-            if (!recording) return SHOWN
-            val waited = now - (asked ?: waitingSince)
-            if (priority < SHOWN) return if (asked == null || waited >= PollingDemand.QUICK) ENGINE_SPEED else SHOWN
-            return if (!promotedLast && waited >= every * 3) PROMOTED else priority
-        }
+        var since = Duration.ZERO
         var misses = 0
         val stopped get() = target in refused
         var doubt: Doubt? = null
@@ -71,39 +61,43 @@ internal class LiveSchedule {
         }
         val groupable get() = standard && !stopped && doubt == null && misses == 0 && groupMisses < GROUP_TRIES
         val slow get() = misses >= MISSES
-        val every get() = if (slow) maxOf(interval, Timing.SELDOM) else interval
+        // A reading that keeps failing must not push the others aside.
+        val level get() = if (slow) Int.MAX_VALUE else urgency.level
+        val every get() = if (slow) maxOf(urgency.every, Timing.SELDOM) else urgency.every
+        private val limit get() = if (slow) maxOf(urgency.limit, every * 2) else urgency.limit
         val pace get() = if (stopped) Pace.Stopped else if (slow) Pace.Slow else Pace.Normal
 
         // One means that it is due now, two that it is a whole interval late.
         fun overdue(now: Duration) = asked?.let { (now - it) / every } ?: Double.POSITIVE_INFINITY
+
+        // Zero as long as it has not waited longer than it may. What is shown for the first time goes first. What
+        // only a trip needs queues, or its first round would hold up the speeds for seconds.
+        fun late(now: Duration): Double {
+            val before = asked
+            val waited = when {
+                before != null -> (now - before) / limit
+                urgency.background -> (now - since) / minOf(limit, Timing.FIRST)
+                else -> Double.POSITIVE_INFINITY
+            }
+            return if (waited >= 1) waited else 0.0
+        }
     }
 
     private var polls = listOf<Poll>()
-    private var recording = false
-    private var promotedLast = false
     private var failedGroups = 0
     private val refused = mutableSetOf<Target>()
 
-    fun want(vehicle: VehicleScope, wanted: Map<Capability, Duration>,
-             visible: Set<ValueKey> = emptySet(), recording: Boolean = false, now: Duration = Duration.ZERO) {
+    fun want(vehicle: VehicleScope, wanted: Map<Capability, Urgency>, now: Duration = Duration.ZERO) {
         require(wanted.keys.all { it.vehicle === vehicle }) { "Capability belongs to another vehicle" }
         require(wanted.keys.map { it.key }.toSet().size == wanted.size) { "A value is wanted twice" }
         val targets = wanted.keys.groupBy { Target(it.protocol, it.ecu, it.request) }
         require(targets.values.all { members -> members.all { it.layout === members.first().layout } }) {
             "Conflicting layouts for one request"
         }
-        this.recording = recording
         val previous = polls.associateBy { it.target }
         polls = targets.map { (target, members) ->
             val layout = members.first().layout
-            val poll = previous[target]?.takeIf { it.layout === layout } ?: Poll(target, layout).also { it.waitingSince = now }
-            poll.priority = when {
-                !recording -> SHOWN
-                members.any { it.key.id == "engine.rpm" } -> ENGINE_SPEED
-                members.any { it.key.id == "vehicle.speed" } -> ROAD_SPEED
-                members.any { it.key in visible } -> SHOWN
-                else -> BACKGROUND
-            }
+            val poll = previous[target]?.takeIf { it.layout === layout } ?: Poll(target, layout).also { it.since = now }
             poll.wishes = members.map { one ->
                 Wish(one, wanted.getValue(one), poll.wishes.find { it.fact == one.fact })
             }
@@ -111,11 +105,13 @@ internal class LiveSchedule {
         }
     }
 
-    // Keep at most three distinct candidates. A standard request reaches every ECU.
+    // Whatever waited longer than it may goes first, the latest before the others. Then the highest level that is
+    // due. So a fast adapter reaches every pace, and a slow one keeps the important values quick (R21).
+    // At most three distinct candidates. A standard request reaches every ECU.
     fun next(now: Duration, can: Boolean): Next {
         var wait = Duration.INFINITE
         var due: Poll? = null
-        val order = compareBy<Poll> { it.rank(now) }.thenByDescending { it.overdue(now) }.thenBy { it.priority }
+        val order = compareByDescending<Poll> { it.late(now) }.thenBy { it.level }.thenByDescending { it.overdue(now) }
         var group = can && failedGroups < GROUP_TRIES
         for (poll in polls) {
             if (poll.stopped) continue
@@ -129,7 +125,6 @@ internal class LiveSchedule {
         }
         val first = due ?: return Wait(wait)
         if (!first.standard) {
-            promotedLast = false
             first.asked = now
             return Plan(first.single, listOf(first), false)
         }
@@ -143,9 +138,7 @@ internal class LiveSchedule {
         }
         val grouped = chosen.size > 1
         val served = polls.filter { !it.stopped && it.standard && it.request.item in chosen }
-        val promoted = first.rank(now) == PROMOTED
         for (poll in served) if (!grouped || poll.groupable) poll.asked = now
-        promotedLast = promoted
         return Plan(if (grouped) ObdCommands.readings(chosen) else first.single, served, grouped)
     }
 
@@ -157,6 +150,7 @@ internal class LiveSchedule {
     }
 
     fun take(plan: Plan, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Duration, wall: Long, adapter: Firmware?,
+             keep: ((Wish, MeasuredValue?) -> Unit)? = null,
              capture: ((Capability, MeasuredValue?, TripOutcome, List<Int>?) -> Unit)? = null) {
         val missed = mutableListOf<Poll>()
         for (poll in plan.polls) {
@@ -191,6 +185,7 @@ internal class LiveSchedule {
                 capture?.invoke(wish.capability, value, if (value == MeasuredValue.NotAvailable) TripOutcome.Unavailable else TripOutcome.Value, data)
                 wish.sample = Evidence.live(values, Origin(wish.fact, Source.Connection, wall, adapter)).over(wish.sample)
                 wish.at = at
+                keep?.invoke(wish, value)
             }
             poll.misses = 0
             if (!plan.group) answeredAlone(poll)
@@ -237,7 +232,7 @@ internal class LiveSchedule {
     fun forget() {
         polls = polls.map { old ->
             Poll(old.target, old.layout).apply {
-                wishes = old.wishes.map { Wish(it.capability, it.every, null) }
+                wishes = old.wishes.map { Wish(it.capability, it.urgency, null) }
             }
         }
         failedGroups = 0
@@ -253,10 +248,5 @@ internal class LiveSchedule {
         const val MISSES = 3
         const val GROUP_TRIES = 2
         const val NEARLY = 0.5
-        const val PROMOTED = -1
-        const val ENGINE_SPEED = 0
-        const val ROAD_SPEED = 1
-        const val SHOWN = 2
-        const val BACKGROUND = 3
     }
 }

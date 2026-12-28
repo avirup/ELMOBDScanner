@@ -37,6 +37,7 @@ Useful parts of the old documentation:
 | 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | 6A through 6D reviewed with step 7. Tests cover rejected matches, immediate disconnects and file failures. Real car checks pending |
 | 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | 7A through 7E compile and unit tests pass. Phone and car checks are pending. The adapter check is in Settings |
 | 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and automatic reconnects. After a crash, committed samples can be reopened without mixing cars | Recording starts after discovery. Zero RPM or connection loss starts one five-minute countdown. R19 removes the confirmation prompt on recovery. The latest changes await compilation, tests and phone checks |
+| 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J are written with tests. **Nothing has been compiled or tested yet.** Phone and car checks pending |
 
 ### Files
 
@@ -45,9 +46,9 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Module | Written | Planned |
 |---|---|---|
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult`, `VehicleIdentity`, `MainEcu`, `SavedFacts` and the data file `standard-measurements.json` | |
-| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (discovery and polling for the app, including a fresh vehicle scope after a rejected match), `AdapterCheck` (temporary), `PollingDemand`, `TripSession` (start eligibility and stop timer) and `TripStore` (includes `SampleBatch` and `TripSummary`) | |
-| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`), `CarScreen`, `SavedCar` and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen`. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls` | |
-| `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
+| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (discovery and polling for the app, including a fresh vehicle scope after a rejected match), `AdapterCheck` (temporary), `PollingDemand`, `TripSession` (start eligibility and stop timer) and `TripStore` (includes `SampleBatch` and `TripSummary`), `LiveHistory` (the last five minutes for graphs), `ReadingPriority` (the one priority list), `CarGauges` (limits of a gauge from the driver or the vehicle file), `GearResolver`, `GearLearner` | |
+| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`), `CarScreen`, `SavedCar` and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen`. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls`. The package `dashboard` holds `DashGrid`, `Presets`, `TileValue`, `DashboardFile`, `DashboardStore`, `GaugeScale`, `TileState`, `FaceInk` (shared drawing), `DialFace`, `BarFace`, `NumberFace`, `TrendFace`, `InstrumentFace`, `DashTile`, `DashboardScreen`, `DashboardHeader`, `DashboardEditor`, `TileSettings` and `LimitsDialog`. `LiveWishes` (what a visible screen asks) and `GraphScreen` are in `ui` | |
+| `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, `SafeFile` (writing for car records and dashboards), the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
 
 ### Step 2 plan
 
@@ -135,11 +136,11 @@ The order gives every car standard readings first (4A to 4D). Each part is one c
 
 #### Vehicle file format
 
-One JSON file for each model, in `vehicle-files`. It comes with the app. `format` is 3, so that a file of the old app (1 or 2) is refused with a clear reason. The car in this example is invented.
+One JSON file for each model, in `vehicle-files`. It comes with the app. `format` is 4. The reader still accepts 3, which has no limits or gearing. A file of the old app (1 or 2) is refused with a clear reason. The car in this example is invented.
 
 ```json
 {
-  "format": 3,
+  "format": 4,
   "id": "example.city-1.0-petrol",
   "version": 1,
   "name": "Example City 1.0 petrol",
@@ -147,6 +148,8 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
   "licence": "CC BY-SA 4.0",
   "covers": { "make": "Example", "model": "City", "years": [2012, 2018], "engine": "1.0 petrol" },
   "vehicle": { "energy": "petrol", "engineCc": 998, "cylinders": 3 },
+  "gauges": { "engine.rpm": { "high": 6500, "redFrom": 5800 } },
+  "gearing": [140.0, 85.0, 58.0, 43.0, 35.0],
   "protocol": "6",
   "ecus": [
     { "address": "7E8", "name": "Engine", "calibrations": ["EXAMPLE-001"],
@@ -170,6 +173,7 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 - **Same ID, same meaning.** A shared ID keeps its unit, state codes and flag definitions across ECUs and the standard catalogue. Only a confirmed manufacturer alternative may reuse a standard ID. It is used only when the ECU confirms the standard reading is absent. Missing, refused and damaged pages leave that question open.
 - **Checked when read.** Unknown entries, wrong lengths, forbidden requests and repeated IDs refuse the whole file and name the entry. A file is at most 256 KiB in UTF-8. Calibration IDs have at most 16 characters. Duplicate JSON keys and ambiguous state codes are rejected. Validated collections are read-only. Tests check every bundled file and require distinct file IDs.
 - **Never in a file:** a VIN, plate, adapter command or program code. The reader refuses anything that looks like a VIN, and the identification requests `22F180` to `22F19F`, `2180` and `2181`, because their replies can hold one.
+- **`gauges` and `gearing`** hold the ends of a gauge, its red zone and the engine speed for each km/h by gear. See [limits and gearing](#limits-and-gearing-of-each-car).
 - **Left out until a car needs it:** layouts that depend on another value, repeated items such as battery cells, text, and test plans. Each would raise `format`.
 
 #### The Eon file
@@ -341,7 +345,7 @@ This changed R13, which asked for a database now. The rest of R13 stays: each fi
 
 | Record | Holds |
 |---|---|
-| Car, one file each | A random ID, VIN, calibration IDs, protocol, the support pages of each ECU, the driver's file and main ECU, whether the notice about an automatic selection was shown, a name, and when it was last seen |
+| Car, one file each | A random ID, VIN, calibration IDs, protocol, the support pages of each ECU, the driver's file and main ECU, whether the notice about an automatic selection was shown, a name, when it was last seen, and since format 2 the driver's gauge limits, a grown engine speed scale and learned gearing |
 | Adapters, one file | Bluetooth address, name, firmware text, last protocol, and when it was last used |
 
 - **Every fact keeps its origin:** ECU, time and adapter, as R08 asks. The first observation time survives a reconnect.
@@ -642,9 +646,214 @@ The recorder adds no VIN or Bluetooth address to the database. The random car ID
 These are recommendations for later planning. Only recording is scheduled here.
 
 1. **Trip history and review.** Browse by car, inspect graphs with visible gaps and manage storage. Add privacy-checked exports so the owner can verify recordings outside the app. Proposed is a CSV file with one row for each value: time, ECU, ID, name, value, unit and state, without the car's name or ID. Work out distance from the main ECU's road speed, leave out gaps longer than 5 s, and say how much of the time is covered.
-2. **Live dashboards and graphs.** Reuse the shared polling schedule. Compare requested and actual rates on real adapters before tuning it.
+2. **Live dashboards and graphs.** See the [step 10 plan](#step-10-plan). Reuse the shared polling schedule. Compare requested and actual rates on real adapters before tuning it.
 3. **Read-only diagnostics.** Start with supported fault codes, readiness and freeze frames. Keep exclusive tests separate from ongoing or recovering trips. Any new read needs review under R12.
 4. **Vehicle and fuel records.** Build on reliable trip history. Add service reminders and validate any derived figures against recorded evidence.
+
+### Step 10 plan
+
+**Proposed and approved on 28 December 2026.** All parts are written, but not compiled, tested or run on a phone yet. The owner asked for the dashboard of the old app to be adapted, because it more or less works. This is an exception to R01 and is recorded as [R20](#decisions). The owner also decided [polling](#what-is-asked-first-on-the-dashboard) (R21), [gauge limits and gear](#limits-and-gearing-of-each-car) (R22). Step 9 has no plan yet, and step 10 does not depend on it.
+
+The result: from Home the driver opens a full-screen dashboard in one of the three old styles, sees live gauges and graphs, and can rearrange them while parked. It works on any car, during discovery and during a trip.
+
+#### What is adapted
+
+The old code is in commit `9eb7e0f`, under `app/src/main/java/com/avirup/elmobdscanner/`.
+
+| Old code | Kept | Changed, and why |
+|---|---|---|
+| `DashGrid` and `Tile` in `DashboardLayout.kt` | The grid of 12 × 24 cells upright and 24 × 12 sideways, the smallest size of 3 × 2, the overlap check, swapping tiles of equal size, and the search for a free place | A tile names a `ValueKey` instead of an entry in the fixed `Metric` list. Any value the car offers can then be shown, including those of a vehicle file, which the old dashboard [never could](https://github.com/avirup/ELMOBDScanner/blob/9eb7e0fe03b51be000e2a2a4056b1443866c016e/docs/BUGS_AND_REFACTORS.md#b5-approved-readings-never-reach-the-dashboard) |
+| `DashGrid.preset` | Modern Digital, Motorsport and OEM Classic, each upright and sideways | Nothing but the value names. The IDs of the two apps are the same |
+| `Metric` | The short labels and the gauge ranges, such as 0 to 180 km/h | They become a small table by measurement ID, for display only. Name, unit, decimals and decoding come from `Measurement` (rule 1) |
+| `InstrumentFace` in `Instruments.kt` | The drawing of dial, segmented bar, number and trend, the needle movement, and the rule that a needle never sweeps up from zero when data returns | Split into one file for each face. It receives a finished tile state and no longer looks into the connection, the garage or a clock |
+| `Dashboard.kt` | Header, style and orientation menu, grid dots, drag to move, corner to resize, snapped outline, 25 steps of undo, reset, tile settings | Split into view, editor and settings. It uses `ScannerRepository` and the shared trip session |
+| `SearchPicker` in `RecordingCharts.kt` | Searching a reading by name | Lists what this car offers first |
+| `Signal.points` and `Trace` | A trend of 60 seconds with gaps | Replaced by `LiveHistory`, see below |
+| `matchedGear` and `confirmedGear` | The gear from engine and road speed, shown only when two pairs of readings agree | Reads `LiveHistory`. The driver no longer types the ratios. They come from the vehicle file or are learned |
+
+**Faults of the old dashboard that are not taken over**
+
+| Fault | In the rebuild |
+|---|---|
+| One unreadable tile silently replaced the whole layout with the preset | The file is set aside, the presets are used and the app says so |
+| The red zone started at 6,000 rpm on every car | It comes from the vehicle file, like the top of the scale. Without a known limit there is no red zone |
+| An old value was blanked | The number stays, dimmed. The needle, bar and lit segments disappear, because they cannot show that they are old |
+| The trend stretched the smallest noise over its full height | The scale has a smallest span and shows its lowest and highest value |
+| Leaving the dashboard forced the upright position | The app follows the phone again, because the other screens can turn too |
+
+#### Parts
+
+Each part is one commit with its tests.
+
+| Part | Files | What it does | Evidence of completion |
+|---|---|---|---|
+| 10A, built | `LiveHistory` in `scanner-engine`, `LiveSchedule`, `LiveMonitor`, `ScannerRepository` | Keeps the last five minutes of every number that arrives | Two equal readings in a row give two points. Zero is a point. A gap stays a gap. Another car starts empty |
+| 10B, built | `ReadingPriority` in `scanner-engine`, `PollingDemand`, `LiveSchedule`, `LiveScreen` | The priority list, and polling that adjusts to the adapter | Tests at 0.17, 0.4 and 0.7 s a request, one at a time and in groups, with and without a trip. Nothing shown or recorded is left out |
+| 10C, built | `VehicleFile`, `VehicleFileReader`, the Eon file, `CarRecord`, `RecordJson` | Gauge limits and gearing in the vehicle file, and what is saved with each car | Vehicle files of format 3 and car records of format 1 still load. Impossible limits refuse the file |
+| 10D, built | `DashGrid`, `Presets`, `TileValue`, `DashboardFile`, `DashboardStore` in a new package `dashboard` in `app` | Layout rules, the six presets, short labels, and safe saving | Every preset fits its grid. Move, resize and swap never overlap. A damaged, newer or half-written file loses nothing |
+| 10E, built | `TileState`, `GaugeScale`, `DialFace`, `BarFace`, `NumberFace`, `TrendFace` | Turns a reading and the limits of the car into what a tile shows, then draws it | Every kind of evidence has a tested state. Missing never looks like zero. Drawing holds no decisions |
+| 10F, built | `DashboardScreen`, `DashboardHeader`, `DashTile`, `ScannerScreens`, `HomeScreen`, `RecordingControls` | The screen, its polling, the header with Record and Stop, orientation, and a tile on Home | Opening, turning, leaving and returning ask for exactly the shown values |
+| 10G, built | `DashboardEditor`, `TileSettings`, `LimitsDialog` | Add, move, resize, change, remove, undo and reset. Limits for this car | Editing closes when the car moves. Each change survives a restart |
+| 10H, built | `GraphScreen`, `LiveWishes`, `LiveScreen` | A large graph of one value, opened from a Live data row | The graph is there at once, with the points already received |
+| 10I, built | `GearResolver` in `scanner-engine`, `ScannerRepository`, `CarScreen` | The gear from the ECU, otherwise calculated from the gearing in the vehicle file | The ECU's gear comes first. The calculated one disappears with the clutch pressed and on old readings |
+| 10J, built | `GearLearner` in `scanner-engine`, `ScannerRepository`, `CarScreen` | Learns the gearing of a car whose file does not have it | On simulated drives with gear changes, clutch slip and an automatic without fixed gears, it never shows a wrong gear. Uncertain stays a dash |
+
+10J comes last, because real trips recorded with the app can then test it.
+
+#### Live history (10A)
+
+`ScannerRepository.readings` holds only the latest state and can skip samples, so a graph cannot be built from it. `LiveMonitor` already hands every result to the trip at one place. The history is filled at the same place, before the new state is published.
+
+- **One history for the whole app,** kept in `ScannerRepository` so that it survives screens, rotation and reconnects. It is not saved. Trips keep their own data.
+- **Every number is kept,** also those that a trip reads in the background. A graph opened during a trip is therefore already filled. Without a trip, only shown values are asked, as now.
+- **Time** is when the reply arrived, on the elapsed clock used for trips. A change of the phone's time cannot bend a graph.
+- **Gaps.** Two points are joined only if the first was not yet [old](#what-is-asked-first-on-the-dashboard) when the second arrived. One missed reply does not cut the line. A lost connection and "not available" always do.
+- **Another car** clears it. An automatic reconnect to the same car keeps it, with a gap.
+- **Limits.** Five minutes and 1,200 points for each value. A screen gets a copy, never the list itself.
+
+#### What a tile shows
+
+| Reading | Number | Needle, bar | Trend |
+|---|---|---|---|
+| Current, including a real zero | Value | At the value, or at the end of the scale if it lies outside | Line up to now |
+| Old | Dimmed | None | Line ends at the last point |
+| Waiting, no answer, unreadable, refused, not available | Dash, with the reason in place of the label | None | Line ends at the last point |
+| Not offered by this car, or not connected | Dash, with the label | None | Empty |
+
+- **A tile never moves or disappears by itself,** also when the car changes. It fills again when the value returns.
+- **The number is always the last reading.** Only needle and bar move smoothly. Moved positions never reach the history or a trip.
+- **States and flags,** such as the fuel system, are shown as words. Dial, bar and trend are offered for numbers only.
+- **A clean dashboard.** Tiles carry no marks for unconfirmed or calculated values. The owner decided this. Live data and its graph page say where a value comes from and whether it is confirmed.
+- **Tiles do not respond to touch** for now, except while editing. Graphs on the dashboard are the trend tiles. Large graphs open from Live data only.
+- **Main ECU.** Tiles ask for the main ECU unless the driver picked another one. While the app cannot tell which it is, the header offers the existing question.
+- **Each tile has its own spoken description,** and colour is never the only sign.
+
+#### What is asked first on the dashboard
+
+Decided by the owner (R21). Every reading has a level. It says how often the reading is wanted, and how long it may wait at most when the adapter cannot keep up.
+
+| Level | Readings | Wanted every | Waits at most |
+|---|---|---|---|
+| 1 | Engine speed, road speed | 0.4 s | 1 s |
+| 2 | Manifold pressure, throttle, accelerator pedal | 0.5 s | 2 s |
+| 2 | Gear reported by the ECU | 1 s | 2 s |
+| 3 | Engine load, ignition advance, air flow, fuel rate | 1 s | 4 s |
+| 4 | Fuel trims, oxygen sensors, fuel system, temperatures, voltage, and all others not named here | 3 s | 8 s |
+| 5 | Values that hardly change: fuel level, air pressure outside, time since start, warning light, distances, fuel type | 30 s | 60 s |
+
+**How polling adjusts.** Before each request the schedule decides again:
+
+1. A reading that has waited longer than it may goes first, the latest one before the others.
+2. Otherwise the highest level that is due goes first.
+3. On CAN, up to two more readings that are nearly due join it, highest level first.
+
+No speed of the adapter has to be guessed or saved. A fast adapter reaches every wanted pace. A slow one keeps engine and road speed as quick as it can, and the lower levels fall back towards their limit. If even the limits cannot be kept, everything slows evenly.
+
+- **It also follows what is shown.** Changing the style, the layout or the orientation, or opening a graph, changes what is asked at once. A reading opened in large moves up one level.
+- **During a trip** the recorded values that are not shown come after the shown ones, at the pace [decided for step 8](#what-is-asked-first), and wait at most three times that pace. This replaces the rule by which they moved ahead once. Engine and road speed keep their level with the screen off, at 1 s.
+- **The first round.** Values shown for the first time go ahead once, so a new screen fills quickly. Values that only a trip needs queue instead and are read within about 20 s, or up to 75 s on the slowest adapter in the model. Otherwise engine speed would stand still for several seconds when a trip starts.
+- **Live data** uses the same list, so there is one rule for all screens.
+- **Old values.** A reading counts as old after one and a half times its longest wait, but never before 3 s. Otherwise a slow adapter would make normal values look old.
+- What stays: one queue, groups of three, the turns for discovery, and the pauses after missing or refused replies.
+- **Which readings are asked:** the dashboard uses `ScannerRepository.want`. `ValueKey(null, …)` already means the main ECU, and a value on two tiles is asked once. Road speed is always wanted, because editing depends on it.
+- While the phone is turned, the wishes stay, or every value would go blank for a moment. Leaving the screen or the app removes them.
+
+A model of this rule was run on a computer with the values of the Modern Digital style, including a gear from the ECU. Average seconds between readings:
+
+| Adapter | Engine and road speed | Manifold pressure, throttle | Load | Coolant, voltage |
+|---|---|---|---|---|
+| Groups of three, 0.18 s a request, as measured with the old app | 0.4 | 0.5 | 1.1 | 2.2 |
+| The same during a trip | 0.4 | 0.6 | 0.8 | 2.3 |
+| One at a time, 0.17 s | 0.6 | 1.5 | 4.2 | 8.4 |
+| One at a time, 0.4 s | 1.6 | 3.2 | 6.4 | 12.8 |
+
+The numbers will be tuned with real adapters.
+
+#### Limits and gearing of each car
+
+Decided by the owner (R22). The top of the scale and the red zone belong to a car, not to a tile, because all cars share the layouts. The vehicle file supplies them and the gauges adapt when the file or the car changes. This raises the vehicle file to format 4 with two optional entries. The numbers here are invented:
+
+```json
+"gauges": { "engine.rpm": { "high": 6500, "redFrom": 5800 }, "engine.coolant": { "low": 40, "high": 120, "redFrom": 110 } },
+"gearing": [140.0, 85.0, 58.0, 43.0, 35.0]
+```
+
+- **`gauges`** can name any value with a unit. `low`, `high` and `redFrom` are each optional. The red zone runs to the top of the scale. `gearing` is the engine speed for each km/h, from first gear up.
+- **Checked when read:** the value must exist, the limits must be in order, and the gearing must fall from gear to gear. The author says in the file's `source` where they come from.
+- **In use:** the driver's own limit for this car, otherwise the vehicle file, otherwise the general scale of the old app without a red zone.
+- **A general scale grows.** If two readings in a row are above the top of a general scale, the top moves to the next 1,000 rpm. It never shrinks and never makes a red zone.
+- **The driver's entry replaces the file's as a whole,** so a red zone can be removed too.
+- **Saved with the car:** the driver's own limits, a grown scale and learned gearing. This raises the car's record to format 2. What the vehicle file says is not copied, as in [step 6](#what-is-saved), so a corrected file reaches every car. A car that is not saved keeps them until it is disconnected.
+- **The driver need not enter anything.** Limits can be changed for this car in the tile settings.
+
+**The Eon.** Its file gets the gearing measured in the old app's recordings: 145.8, 88.8, 57.6, 40.6 and 34.5 rpm for each km/h. First to third rest on 53 to 108 samples, fourth on 18 and fifth on 6. The scale ends at 7,000 rpm, as in the old app, and the red zone starts at 6,000 rpm. The owner chose this limit on 28 December 2026. No published figure was found, and the file's `source` says so. [One road test](https://www.autocarindia.com/car-reviews/hyundai-eon-review-test-drive-282257) says that the 0.8 has no rev counter to compare it with.
+
+#### Gear
+
+| Order | Source | Shown |
+|---|---|---|
+| 1 | A gear that the ECU reports, from the vehicle file, such as `2110` on the Eon | As reported |
+| 2 | Calculated with the gearing of the vehicle file | The calculated gear |
+| 3 | Calculated with learned gearing | The calculated gear |
+| 4 | None of these, or unsure | Dash |
+
+- **The source is not shown on the tile.** The Car page says whether the gear comes from the ECU, the vehicle file or learning.
+- **Any ECU may report the gear,** because often only the gearbox knows it. If several do, the main ECU counts.
+- **The ECU's gear** counts only if it is fresh and has a known meaning. The Eon sometimes sends 0 while moving. That is not a gear, so the calculated one takes over.
+- **Calculating** follows the old app: two recent pairs of engine and road speed from the same ECU must both fit the same gear within 6 %, above 10 km/h and 1,000 rpm. With the clutch pressed, while changing gear or standing still, the tile shows a dash. It never says neutral.
+- **Learning** needs no action by the driver. While engine and road speed are read, steady driving in one gear always gives the same ratio, so the gears appear as separate groups. The highest group that returns after most starts from standstill is taken as first gear. Until enough starts and gears were seen, the tile says "Learning gears".
+- **Limits of learning.** Clutch slip gives no steady group. A gearbox without fixed gears never gives one, so no gear is shown. If a higher group appears later, the numbers are worked out again. Learned gearing can be deleted on the Car page.
+- **When learning is certain.** At least three groups with four steady stretches each, first gear after more than half of the starts and at least five times, few stretches outside the groups, and steps that shrink from gear to gear. A skipped gear or a start in second breaks one of these rules, so nothing is learned.
+- **How long it takes.** In the model about 7 starts on a fast adapter. It needs engine and road speed about every 0.6 s or faster. On slower adapters first gear passes too quickly, so the tile keeps saying "Learning gears".
+- **What is kept.** Only the finished gearing is saved. What was seen before that is lost when the app closes.
+- **One known gap.** A car with very short gears that always starts in second gets numbers that are one too low, until first gear is used.
+- The calculated gear never enters a trip, because it can be worked out again from the recorded values. The gear from the ECU is recorded only while it is shown, like every value of a vehicle file.
+- The standard has its own reading for the gear, PID `A4`. It is not used yet, see [still open](#still-open).
+
+#### Editing
+
+- **When:** disconnected, or while the car reports a fresh speed of zero and no trip is running. This is the old rule. Otherwise the menu says why, and an open editor closes. Nothing is lost, because each change is saved at once.
+- **Tile settings:** the reading, how it is drawn and the accent colour. **Limits for this car** opens the scale and the red zone of that reading. They are saved with the connected car and apply to every tile that shows it.
+- **Not offered by this car:** such readings can still be chosen from the standard list, behind a switch. They show a dash.
+- **Reset** restores the preset of this style and orientation only, after a question.
+
+#### Storage
+
+One file `dashboards.json` in the app's folder, format 1, with the chosen style, the orientation and up to six layouts. A layout is saved only once it was changed, so a better preset in a later version reaches everyone else.
+
+- Layouts are shared by all cars, as before. The file holds measurement IDs and no VIN or address.
+- Safe writing moves out of `CarStore` into a small shared helper, so there is one version of it. A newer file is left alone and never overwritten.
+- An ID that this version does not know keeps its tile and its place.
+- `app` needs the serialization plugin and library that `vehicle-files` already uses. The APK holds that library today.
+- Layouts of the old app cannot be read, because it is another app. They start from the same presets.
+
+#### Graph page
+
+A tap on a row in Live data opens the value in large. Dashboard tiles do not open it. The page shows the last one or five minutes, lowest and highest, the current value, its ECU and source, whether it is confirmed, and the pace reached. No average is shown, because the points are not evenly spaced. The scale follows the visible points, with round numbers. Drawing uses Compose, without a chart library. Trip review can later use the same drawing.
+
+#### Not in this step
+
+Decided by the owner: fuel economy, fuel used, trip distance, averages and trip history wait. Manifold vacuum, adapter voltage, miles and Fahrenheit, warnings with sound, several dashboards for each style, and sharing layouts can follow when wanted.
+
+#### How it is checked
+
+| Where | What |
+|---|---|
+| On a computer | 10A, 10B, 10I and 10J on the simulated adapter: grouped replies, two ECUs, a reconnect, another car, slow and fast adapters with and without a trip, and simulated drives through the gears. 10C to 10E as plain Kotlin: files, limits, grid rules, presets, states and scales. The four faces and the editor are only compiled |
+| On the phone, without a car | All six presets, turning in each orientation setting, dragging and resizing at the edges, undo, reset, restart, large text, and leaving with a locked orientation |
+| In the parked car | Engine speed against the old app, one after the other, the pace on the graph page, ignition off and on, adapter out and in, Record from the dashboard, and that the editor closes when the car rolls |
+| On a drive, watched by a passenger | The gear from the ECU against the one the driver chose, then the calculated gear against both, smooth needles, reading in sunlight, and battery and warmth after 30 minutes |
+
+Tests, compilation and an APK follow only when the owner asks for them.
+
+#### Decided by the owner
+
+| Question | Decision |
+|---|---|
+| Where does the red zone of the Eon start? | At 6,000 rpm |
+| May the Eon's unconfirmed gear (`2110`) come before the calculated one? | Yes, and without a mark. The dashboard stays clean |
+| Share the layouts between all cars? | Yes. The limits stay with each car |
+| Does a dashboard tile open a graph? | No. Tiles do not respond to touch yet. Only Live data opens graphs |
 
 ### What has been checked
 
@@ -680,10 +889,13 @@ These are recommendations for later planning. Only recording is scheduled here.
 | Screens (step 7) | Compiled with `:app:compileDebugKotlin` using JDK 17 and SDK 35. No APK built. Screens have not been run on a phone |
 | Review of steps 6 and 7 | 447 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 259 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `AdapterReportTest` still needs a real report |
 | Returning after a lost connection | One test in `ScannerRepositoryTest` covers when a connection counts as having worked, with Bluetooth off at the start and after a loss. Simulated only. After it, 429 module tests passed and 1 was skipped. The change in `PhoneConnection` was not compiled |
+| Step 10 merged with the R19 follow-up | Conflicts resolved by hand. The automatic recovery of R19 stays, so the dashboard has no question about the same car. The decisions of step 10 became R20 to R22. Static checks only. **No tests or Kotlin compilation run on the merged code.** No APK built |
 | R19 follow-up | Static review only. Updated tests for automatic recovery without a VIN, capability changes, saved choices, repeated finalisation and summary failure. No tests or compilation run. On the phone, check Stop while scrolling and recovery after a Bluetooth interruption. |
 | Step 8 review fixes | Fixed starved values on a slow adapter during a trip and live values that went blank during discovery. Made the trip tables smaller and removed duplicated logic. 459 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 271 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `app` and its phone tests compile with JDK 21 and SDK 35. The four tests in `TripDatabaseTest` also passed on a computer in a copy outside the project, with the same SQLite library. **Not run on a phone or in a car. No APK built.** A model of the polling order at 100 to 700 ms a request left no value unasked. The SQL statements passed on SQLite on a computer: duplicates and orphans refused, empty trips dropped, an interrupted trip recovered once. Added tests for the polling order and for stored refusals |
 | Step 8 implementation | Static review, manifest XML and Git whitespace checks only at the owner’s request. Added simulated trip and Android SQLite recovery tests. No tests or Kotlin compilation run. Android library compatibility, phone behaviour and parked-car checks are unverified. No APK built |
+| Step 10 plan | Documentation only. Read the old dashboard code and requirements. Recalculated its six presets on a computer: each fills its grid without overlap. Ran a model of the polling rule at 0.17 to 0.7 s a request, outside the project. It is not the real schedule. No project tests or Kotlin compilation run |
 | Step 8 plan | Documentation only. Reviewed the discovery gate and countdown rules against the scanner design. Checked document links and tables. No project tests or Kotlin compilation run for this plan. The library trial ran outside the project. All recording checks remain pending |
+| Step 10 (10A to 10J) | Written with tests at the owner's request. **No tests or Kotlin compilation run.** Whitespace, JSON and document links checked. The learning of gears was tried in a model outside the project with simulated drives, 100 for each case. Manual gearboxes got the right numbers, and skipped gears, starts in second and gearboxes without fixed gears taught nothing. No APK built |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -810,13 +1022,20 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | Turning what a car said into saved facts and back | [`SavedFacts.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/SavedFacts.kt) |
 | What is saved about a car and an adapter | [`CarRecord.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/CarRecord.kt) |
 | The format of the saved files | [`RecordJson.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/RecordJson.kt) |
-| Safe writing, damaged and newer files | [`CarStore.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/CarStore.kt) |
+| Replacing a file safely | [`SafeFile.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/SafeFile.kt) |
+| Damaged and newer car files | [`CarStore.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/CarStore.kt) |
 | Recognising a saved car, confirming, declining and forgetting it, and choosing its file | [`CurrentCar.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CurrentCar.kt) |
 | Saved cars in memory, and when they are written | [`SavedCars.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/SavedCars.kt) |
 | Known, unknown and provisional cars | [`IdentityResolver.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/IdentityResolver.kt) |
 | The key of a value, the selected file and the driver's choices | [`Choices.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/Choices.kt) |
 | Which values can be read, combining file and car | [`CapabilityResolver.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CapabilityResolver.kt) |
 | What is asked next, groups, misses and slow readings | [`LiveSchedule.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/LiveSchedule.kt) |
+| How urgent each reading is | [`ReadingPriority.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/ReadingPriority.kt) |
+| What is asked for the screen and for a trip | [`PollingDemand.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/PollingDemand.kt) |
+| The last five minutes of every number | [`LiveHistory.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/LiveHistory.kt) |
+| Which limits a gauge uses | [`CarGauges.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CarGauges.kt) |
+| The gear from the ECU or calculated | [`GearResolver.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/GearResolver.kt) |
+| Learning the gearing while driving | [`GearLearner.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/GearLearner.kt) |
 | Showing live values, their age and clearing them | [`LiveMonitor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/LiveMonitor.kt) |
 | Trip state, automatic recovery and writing batches | [`TripSession.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/TripSession.kt) |
 | Storage interface and trip outcomes | [`TripStore.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/TripStore.kt) |
@@ -837,7 +1056,20 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | The words and buttons of the connection card, protocol names and the car's name | [`ConnectionPresentation.kt`](../app/src/main/java/com/avirup/elmobd/ui/ConnectionPresentation.kt) |
 | Home and what its buttons do | [`HomeScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/HomeScreen.kt) |
 | Choosing the adapter | [`AdapterPicker.kt`](../app/src/main/java/com/avirup/elmobd/ui/AdapterPicker.kt) |
-| Which live values are asked and how often, and the main ECU question | [`LiveScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/LiveScreen.kt) |
+| Dashboard styles, tiles and grid rules | [`DashGrid.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/DashGrid.kt) |
+| The six original layouts | [`Presets.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/Presets.kt) |
+| Short labels and general scales of tiles | [`TileValue.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/TileValue.kt) |
+| The saved dashboards, damaged and newer ones | [`DashboardFile.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/DashboardFile.kt) |
+| What a tile shows for each state | [`TileState.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/TileState.kt) |
+| Scales, marks and red zone | [`GaugeScale.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/GaugeScale.kt) |
+| Drawing a tile. The four faces are beside it | [`InstrumentFace.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/InstrumentFace.kt) |
+| The dashboard, what it asks, and when it may be edited | [`DashboardScreen.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/DashboardScreen.kt) |
+| Moving and resizing tiles, undo and reset | [`DashboardEditor.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/DashboardEditor.kt) |
+| Settings of a tile and choosing a reading | [`TileSettings.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/TileSettings.kt) |
+| The driver's limits for this car | [`LimitsDialog.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/LimitsDialog.kt) |
+| The large graph of one value | [`GraphScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/GraphScreen.kt) |
+| Keeping wishes while the phone turns, and the screen on | [`LiveWishes.kt`](../app/src/main/java/com/avirup/elmobd/ui/LiveWishes.kt) |
+| Which live values are asked, and the main ECU question | [`LiveScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/LiveScreen.kt) |
 | Decimals, and words for missing and old values | [`ReadingText.kt`](../app/src/main/java/com/avirup/elmobd/ui/ReadingText.kt) |
 | The timed popup | [`SelectionNotice.kt`](../app/src/main/java/com/avirup/elmobd/ui/SelectionNotice.kt) |
 | The connected car and choosing its vehicle file | [`CarScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/CarScreen.kt) |
@@ -855,7 +1087,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 
 | ID | Decision | Reason |
 |---|---|---|
-| R01 | Rebuild from requirements. No old code, data, database or file format is carried over | Moving the old structure would keep its duplication |
+| R01 | Rebuild from requirements. No old code, data, database or file format is carried over, except the dashboard (R20) | Moving the old structure would keep its duplication |
 | R02 | New application ID, name and version line | Both apps can be installed, and old recordings stay safe |
 | R03 | Four modules: `obd-core`, `scanner-engine`, `vehicle-files`, `app` | `vehicle-files` and the engine must share one definition of a protocol |
 | R04 | Freeze the old app at 30H4. Fix only crashes and data loss. 30I to 30K are not built | Work there would be thrown away |
@@ -874,6 +1106,9 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | R17 | Values on the screen are asked first and most often. During a trip all other standard values are read too, more slowly, so recording never depends on an open screen | Asked for by the owner, as in the old app. A slow adapter should serve what the driver looks at |
 | R18 | Zero RPM from the first ECU reporting RPM or loss of communication starts one five-minute countdown. Fresh positive RPM from that ECU cancels it. Otherwise the trip ends at expiry. During a loss, retry in the same vehicle scope every 15 s after the initial three tries. Outside a trip the limit of three stays | Asked for by the owner. A fuel stop or lost Bluetooth should not split a trip |
 | R19 | **Design for everyday use.** Do not optimise for hypothetical edge cases. In planning and code review, do not require extra logic, prompts or tests for a vehicle or adapter changing unexpectedly during a session. | The driver connects to the ELM adapter plugged into the vehicle they are in. A temporary loss of communication is an ordinary interruption in that same vehicle. |
+| R20 | The dashboard is adapted from the old app: its three styles, layouts, grid rules, drawing and editing. Each piece is checked against the rules here before it is taken over. Polling, history, evidence and storage are new. This is an exception to R01 for the dashboard only | Asked for by the owner on 28 December 2026. The old dashboard more or less works |
+| R21 | Polling follows one [priority list](#what-is-asked-first-on-the-dashboard) for all screens and adjusts to the adapter before each request. Engine and road speed come first, and every reading has a longest wait. Refines R17 | Asked for by the owner on 28 December 2026. A slow adapter should still give a quick rev counter |
+| R22 | Gauge limits and gearing come from the vehicle file and adapt to the car. What the driver changes or the app learns is saved with the car. The gear comes from the ECU if it reports one, otherwise it is calculated. The driver never has to enter ratios | Asked for by the owner on 28 December 2026. Limits differ from engine to engine |
 
 ### Vehicle data
 
@@ -896,6 +1131,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 
 | Question | Needed by |
 |---|---|
+| What the bytes of PID `A4`, the gear in use, mean. The public table gives only a ratio and a note that a bit marks it as supported, not where the gear number is | Before a standard gear reading is added. Until then the gear comes from a vehicle file or is calculated |
 | Whether older cars put a part number in their reply to `0900`. `ObdDecoder.vehicleInfoSupport` expects none, and no free source settles it. If they do, the reply counts as damaged and never gives a wrong list | Before `0900` is used on protocols 1 to 5 |
 | A permanent signing key. The owner keeps the debug key for now and accepts losing data | Before anyone else uses the app, or its data becomes worth keeping. See below |
 | What internet access is for, and how the offline rule changes. The owner plans to add it | Before the `INTERNET` permission is added |

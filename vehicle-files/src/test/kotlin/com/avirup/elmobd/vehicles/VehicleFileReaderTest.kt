@@ -44,9 +44,9 @@ class VehicleFileReaderTest {
     }
 
     @Test fun aFileOfTheOldAppIsRefusedForItsFormat() {
-        for (old in listOf("1", "2")) assertEquals("Format $old cannot be read, only format 3",
+        for (old in listOf("1", "2")) assertEquals("Format $old cannot be read, only 3 and 4",
             refusal("""{"format": $old, "needs": [], "id": "a.b"}"""))
-        assertEquals("Format null cannot be read, only format 3", refusal("{}"))
+        assertEquals("Format null cannot be read, only 3 and 4", refusal("{}"))
         refusal("not a file")
         refusal("[]")
         refusal("")
@@ -130,6 +130,24 @@ class VehicleFileReaderTest {
             .replace("\"factor\": 10, \"unit\": \"rpm\"", "\"flags\": [\"A\"]")
             .replace("\"width\": 8", "\"width\": 1")
         assertTrue("emissions.mil" in refusal(flags))
+    }
+
+    @Test fun gaugesAndGearingNeedFormatFour() {
+        fun four(entries: String) = changed("\"format\": 3", "\"format\": 4").replace("\"protocol\"", "$entries, \"protocol\"")
+        assertEquals(emptyMap(), reader.read(example).gauges)
+        assertEquals(emptyList(), reader.read(example.replace("\"format\": 3", "\"format\": 4")).gearing)
+        val gauges = "\"gauges\": {\"engine.rpm\": {\"high\": 6500, \"redFrom\": 5800}, \"engine.idleTarget\": {\"low\": 400}}"
+        val file = reader.read(four("$gauges, \"gearing\": [140, 85.5, 58]"))
+        assertEquals(GaugeLimits(null, 6500.0, 5800.0), file.gauges["engine.rpm"])
+        assertEquals(GaugeLimits(low = 400.0), file.gauges["engine.idleTarget"])
+        assertEquals(listOf(140.0, 85.5, 58.0), file.gearing)
+        refusal(example.replace("\"protocol\"", "$gauges, \"protocol\""))
+        for (bad in listOf("{}", "{\"high\": 5000, \"redFrom\": 6000}", "{\"low\": 1, \"high\": 1}", "{\"redfrom\": 6000}", "{\"high\": \"many\"}"))
+            refusal(four("\"gauges\": {\"engine.rpm\": $bad}"))
+        for (id in listOf("engine.unknown", "emissions.mil"))
+            assertTrue(id in refusal(four("\"gauges\": {\"$id\": {\"high\": 1}}")), id)
+        for (bad in listOf("[140]", "[85, 140]", "[60, 55]", "[1000, 50]", "[140, -80]"))
+            assertTrue("gearing" in refusal(four("\"gearing\": $bad")), bad)
     }
 
     @Test fun nothingIsListedTwice() {
