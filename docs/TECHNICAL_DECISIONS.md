@@ -467,7 +467,7 @@ One function turns states into a title, a note and one main button. Screens hold
 
 #### Leaving the app
 
-R11 stays: leaving ends the connection, and rotation does not. When the driver returns, the app connects again only if it was connected before. Opening the app fresh never connects by itself.
+R11 stays: leaving ends the connection, and rotation does not. When the driver returns, the app connects again only if the connection had worked before. This includes one that was lost, for example because Bluetooth was off, even when the tries have run out. Opening the app fresh never connects by itself.
 
 #### The log
 
@@ -522,13 +522,14 @@ Set up and check only while parked. Record each result with adapter, phone and d
 | Comparing cars and the main ECU (5B) | Nine tests in `VehicleIdentityTest` and six in `MainEcuTest` cover filler, disagreeing ECUs, lost replies, new software and ties. Pass |
 | Which car it is (5C) | Five tests in `DiscoveryEngineTest` and seven in `CarIdentityTest` cover order, repeats, restarts, the same car, another car and cars without a VIN. Pass, simulated only |
 | Files, main ECU and choices (5D) | Twenty tests in `ChoicesTest` cover driver choices, delayed identity replies, ECU candidates, notices and retry limits. Both bundled file suites use the production index. Pass, simulated only. **Whether the real Eon answers `0902` and `0904` in this app is not known** |
-| Saved facts (6A) | Eight tests in `SavedFactsTest` cover storage and return, changed software and first pages, other buses and cars, and impossible facts. Pass |
-| Saved files (6B) | Six tests in `CarStoreTest` cover damaged, newer, half-written and refused files, and keep the VIN out of names and messages. Pass |
-| Returning cars (6C, 6D) | Fourteen tests in `SavedCarsTest` restart the app and check pages, choices, notices, cars without a VIN, twins, forgetting, the protocol hint and storage trouble. Nine deliberate mistakes in the code were all noticed. Pass, simulated only |
+| Saved facts (6A) | Ten tests in `SavedFactsTest` cover storage and return, changed software and first pages, other buses and cars, and impossible facts. Pass |
+| Saved files (6B) | Eight tests in `CarStoreTest` cover damaged, newer, half-written and refused files, and keep the VIN out of names and messages. Pass |
+| Returning cars (6C, 6D) | Seventeen tests in `SavedCarsTest` restart the app and check pages, choices, notices, cars without a VIN, twins, forgetting, the protocol hint and storage trouble. Nine deliberate mistakes in the code were all noticed. Pass, simulated only |
 | Automated tests after step 6 | 421 passed, 1 skipped, 0 failed. 140 passed in `obd-core`, 256 in `scanner-engine` and 25 in `vehicle-files` |
 | Words, values and the shared log (step 7) | Tests in `ConnectionPresentationTest`, `ReadingTextTest` and `ConnectionLogTest` include connected states, permission refusal during recovery, localized digits, notice timing and delayed CAN fragments. Pass |
 | Screens (step 7) | Compiled with `:app:compileDebugKotlin` using JDK 17 and SDK 35. No APK built. Screens have not been run on a phone |
 | Review of steps 6 and 7 | 447 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 259 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `AdapterReportTest` still needs a real report |
+| Returning after a lost connection | One test in `ScannerRepositoryTest` covers when a connection counts as having worked, with Bluetooth off at the start and after a loss. Simulated only. After it, 429 module tests passed and 1 was skipped. The change in `PhoneConnection` was not compiled |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -559,7 +560,7 @@ The 32-frame queue and 16-stray limit are defensive defaults pending validation 
 Kotlin compilation passed. Set up and check only while parked.
 
 - Without a car: refuse and grant the permission, turn Bluetooth off during a connection, rotate every screen, and use large text.
-- Leave the app while connected and return. It should connect again. After **Disconnect**, an unfinished initial connection or a fresh start it should stay disconnected.
+- Leave the app while connected and return. It should connect again. Turn Bluetooth off while connected, tap **Open Bluetooth**, turn it on and return. It should connect again too. After **Disconnect**, an unfinished initial connection or a fresh start it should stay disconnected.
 - Choose an adapter, close the app and open it. The adapter should still be chosen.
 - In the car: note the time to the first reading. Check that the popup names the right car, closes after 8 s and does not return at the next connection.
 - Open **Car**. Note whether `0902` and `0904` are answered. Rename the car, close the app, connect again and check the name.

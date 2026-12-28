@@ -158,7 +158,7 @@ class ConnectionEngineTest {
         repeat(3) { lose(); connected() }
         assertTrue(test.currentTime < 60_000)
         lose()
-        assertEquals(ScannerState.Failed(LinkLoss.Disconnected), engine.state.value)
+        assertEquals(ScannerState.Failed(LinkLoss.Disconnected, worked = true), engine.state.value)
         assertEquals(4, tries.size)
         assertEquals(0, adapter.occupied)
         assertNull(session())

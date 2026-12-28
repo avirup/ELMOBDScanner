@@ -27,7 +27,7 @@ internal class Recovery(hint: Protocol?) {
         return when {
             worked && losses <= RECONNECTS -> ScannerState.Reconnecting(reason)
             !worked && (losses < FIRST_TRIES || reset) -> ScannerState.Connecting
-            else -> ScannerState.Failed(reason)
+            else -> ScannerState.Failed(reason, worked)
         }
     }
 
