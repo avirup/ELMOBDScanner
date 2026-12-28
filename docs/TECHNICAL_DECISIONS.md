@@ -36,7 +36,7 @@ Useful parts of the old documentation:
 | 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A through 5D are built. The 5D review and simulated checks are complete. Real car checks follow in step 7 |
 | 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | 6A through 6D reviewed with step 7. Tests cover rejected matches, immediate disconnects and file failures. Real car checks pending |
 | 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | 7A through 7E compile and unit tests pass. Phone and car checks are pending. The adapter check is in Settings |
-| 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and verified reconnects. After a crash, committed samples can be reopened without mixing cars | Recording is next. Design proposed, implementation pending |
+| 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and verified reconnects. After a crash, committed samples can be reopened without mixing cars | Recording is next. Polling and trip end decided, the rest proposed. Implementation pending |
 
 ### Files
 
@@ -102,7 +102,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 | 3B | The worker resets if needed and searches before serving reads. Live and discovery take turns. Equal waiting reads share a decoded result when command, address, protocol, layout and timeout match. Only active polls retain their single commands. Cancellation removes a waiting caller and leaves a sent exchange to finish. |
 | 3C | Each connection configures echo, identity, line feeds, spaces, headers, memory, fault clearing when needed and protocol selection in that order. Retry a refusal once. Require headers. Allow three restarts during setup. |
 | 3D | A connected adapter and an answering car are separate. Require data, refusal or a valid wait from an ECU. A damaged frame alone cannot establish the protocol. Never guess the protocol. Publish the latest search and successful silence probe to discovery. Only an explicit search retries a silent car. |
-| 3E | A new target resets recovery. Retry an initial connection once. If either open succeeded, allow a third try with reset. After setup allow three replacements, refreshing the budget after a minute of operation. Never replay a failed request. |
+| 3E | A new target resets recovery. Retry an initial connection once. If either open succeeded, allow a third try with reset. After setup allow three replacements, refreshing the budget after a minute of operation. From step 8 on, an active trip extends this (R18). Never replay a failed request. |
 
 - The owner approved moving reset and initial search ahead of queued readings. Callers can join startup. A new session starts with an empty queue.
 - Search with `0100` for up to 35 s. Once the protocol is known, use the 8 s limit. Confirm the protocol with `ATDPN` after a search. Only hint after `ATM0` succeeds. Automatic reconnects try the last confirmed protocol first and allow fallback.
@@ -203,7 +203,7 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 |---|---|
 | Discovery | Target 5 s, end at 10 s after the protocol is known, including queue time. A page still missing stays "not asked" or "not answered", never "unsupported". A page without an answer is asked once more. Concurrent callers share one pass. A later pass retries only missing pages. Cached replies cost no attempts. After a restart, check the new page zero before retrying |
 | Taking turns | The queue already alternates discovery and live reads (R06). The first reading does not wait for discovery to end |
-| How often | The caller gives each wanted reading an interval. The monitor asks for the one that is most overdue for its interval, so a slow adapter slows everything evenly |
+| How often | The caller gives each wanted reading an interval. The monitor asks for the one that is most overdue for its interval, so a slow adapter slows everything evenly. Step 8 changes this: values on the screen come first (R17) |
 | Stale | A value turns stale after 3 s or twice its interval, whichever is longer. It keeps its time. A lost link clears live values |
 | No answer | After three misses in a row, a reading is asked only every 10 s. A permanent refusal stops it until the next connection, even if the reading is removed and selected again. A temporarily absent ECU can be retried. An answer brings a slow reading back to its own interval. A restart of the adapter during a request counts as a miss, or as a failed group, so one bad request cannot block the others |
 | Groups | Up to three standard readings in one request, on CAN only. After two failed groups on a connection, each reading is asked alone. A refused group says nothing about its members, so each is then asked alone. Only a member that answers alone counts against the group, so a silent car does not end groups. Readings that are nearly due may join, or they would fall out of step for good |
@@ -499,9 +499,9 @@ Set up and check only while parked. Record each result with adapter, phone and d
 
 ### Step 8 plan
 
-**Offline trip recording is next.** The design below is proposed. No recording code has been added. The existing [decisions](#decisions) still apply. It combines two plans written on 28 December 2026. Where they differed, the choice is under [questions](#questions-for-the-owner-2).
+**Offline trip recording is next.** The owner decided polling and the end of a trip on 28 December 2026. The rest of the design is proposed. No recording code has been added. The existing [decisions](#decisions) still apply. It combines two plans written on 28 December 2026. Where they differed, the choice is under [questions](#questions-for-the-owner-2).
 
-While parked, the driver connects, chooses readings and taps **Record**. The trip continues on Home, in another app and with the screen off. **Stop** saves it. After reopening the app the driver can check the last trip’s duration, recorded channels, sample counts, gaps and reason for ending.
+While parked, the driver connects and taps **Record**. The trip continues on Home, in another app and with the screen off. **Stop** saves it. After reopening the app the driver can check the last trip’s duration, recorded channels, sample counts, gaps and reason for ending.
 
 Before the first recording build, settle [permanent signing](#version-numbers) with the owner. Keep the key and passwords outside Git, because the repository is public. If the key is lost, the installed app can never be updated again, so keep two copies. Check an in-place update with disposable data. If switching from the debug key requires uninstalling, explain the loss of saved cars before the switch. Continue the [step 7 phone checks](#step-7-checks-on-the-phone-and-in-the-car-pending) alongside development.
 
@@ -511,20 +511,34 @@ Each part includes its regression checks. Keep the four existing modules. The en
 
 | Part | Work | Evidence of completion |
 |---|---|---|
-| 8A | In `scanner-engine`, add `PollingDemand` to `ScannerRepository`. Give `LiveScreen` and recording separate requests for readings. Resolve the main ECU before merging by actual ECU and measurement ID | A visible and a recorded value share one poll at the shorter interval. Scrolling away, backgrounding or closing Live data removes only display demand. Discovery still gets its turns |
+| 8A | In `scanner-engine`, add `PollingDemand` to `ScannerRepository`. Each screen states what it shows, and recording states its slower background pace. Resolve the main ECU before merging by actual ECU and measurement ID. Teach `LiveSchedule` the [order](#what-is-asked-first) | A shown and a recorded value share one poll at the shorter interval. Scrolling away, backgrounding or closing Live data removes only display demand. On a slow adapter the shown values keep their pace, and every background value is still read. Discovery still gets its turns |
 | 8B | Have `LiveSchedule.take` and `LiveMonitor` deliver a `SampleBatch` for each completed poll using the existing conversion. Include the connection, vehicle scope and acquisition times | Two identical successive readings produce two samples. A redraw, stale transition or change of polling rate produces none. Grouped replies keep each ECU and field separate |
-| 8C | Add `TripSession` and a `TripStore` interface in the engine. Exercise start, recording, gaps, stop and failure with a fake store and the simulated adapter | Repeated taps create one trip. A delayed reply from a previous session cannot enter it. The tests below cover interruptions and car changes |
+| 8C | Add `TripSession` and a `TripStore` interface in the engine. Extend `Recovery` and `ConnectionEngine` so that an active trip keeps trying in the same vehicle scope. Exercise start, recording, gaps, stop and failure with a fake store and the simulated adapter | Repeated taps create one trip. A delayed reply from a previous session cannot enter it. Without a trip the limit of three stays. The tests below cover interruptions and car changes |
 | 8D | Implement `TripDatabase` in `app`. Write ordered batches, close a trip and recover unfinished trips on startup | Reopen after a forced interruption at each transaction boundary. Recover the same committed rows exactly once. Verify migration, storage failure and a newer schema. Begin by compiling `app` with the chosen library |
 | 8E | Add `RecordingService` to the manifest. Connect `ScannerApp`, `MainActivity` and `PhoneConnection` to the same trip session | Screen off and rotation keep a single scanner owner. Stop from the notification works. A failed start releases the service and leaves ordinary monitoring usable |
 | 8F | Put shared `RecordingControls` on Home and Live data. Add `TripSummary` and guard adapter changes and the adapter check in `ScannerScreens` | Start from one screen, stop from the other, reopen and compare the summary with the stored rows. Check both a saved and a provisional car |
 
 #### Which readings enter the trip
 
-- Start when the car answers and at least one selected reading is available. Offer the supported subset of engine speed, road speed, throttle and manifold pressure as defaults. Allow a different selection, including explicit ECU choices when the main ECU is unresolved. A VIN and a vehicle file are optional.
-- Reuse the [Live data intervals](#live-data) initially. They are targets. Keep one queue, one monitor and the existing grouping, retry and refusal limits. Apply the same file, protocol, ECU and confirmation rules as Live data. Add no commands.
-- Keep the selected channels for the trip independently of screen visibility. Save every genuine result for those channels once, even when the screen requests a faster rate. `ScannerRepository.readings` holds the latest display state and can skip intermediate samples. The connection log can drop events. Neither is a recording source.
+- Start when the car answers and at least one standard reading is available. Record every standard reading that the car offers, from every ECU, so there is nothing to choose. A VIN and a vehicle file are optional.
+- The screen decides the pace and never what is recorded. Keep one queue, one monitor and the existing grouping, retry and refusal limits. Apply the same file, protocol, ECU and confirmation rules as Live data. Add no commands. Values that only a vehicle file describes are recorded only while they are shown, because each needs its own request.
+- Save every genuine result once, also when the screen requests a faster rate. `ScannerRepository.readings` holds the latest display state and can skip intermediate samples. The connection log can drop events. Neither is a recording source.
 - Use one elapsed clock across connections, backed by `PhoneClock`. Convert exchange times to that clock before storing them. Keep wall time for the trip date. Preserve real zero, codes, flags and unavailable values. Record misses and refusals as outcomes. Never repeat a previous sample to fill a gap.
 - A trip that ends without any value is not kept, and the app says so.
+
+#### What is asked first
+
+Decided by the owner (R17). It follows the behaviour of the old app, which recorded all standard values and asked for the shown ones faster. Its code, saved group failures and adapter timing commands are not taken over (R01, R12).
+
+| Order | Values | Pace |
+|---|---|---|
+| 1 | Engine speed and road speed, during a trip only. They also tell when the engine is off | At least every 1 s |
+| 2 | What the open screen shows: Live data now, dashboards later | As in [Live data](#live-data), 0.5 or 2 s |
+| 3 | Everything else that is recorded, during a trip only | Throttle and manifold pressure 1 s. Load, ignition timing, short-term trim, oxygen sensor, air flow and fuel rate 2 s. Values that hardly change, such as the warning light, distances and fuel type, 60 s. All others 10 s |
+
+- **A slow adapter** delays the third group first. Nothing in it is dropped: a value that has waited three times its pace moves ahead once. These numbers are proposed and will be tuned with real adapters.
+- **With the screen off**, or on a screen without readings, only the first and third group remain. Without a trip nothing is asked then, as now.
+- For the Eon the background alone is about 7 readings a second. The old app measured 5.9 a second one at a time and 14.8 in groups.
 
 #### When the connection changes
 
@@ -533,18 +547,21 @@ Each part includes its regression checks. Keep the four existing modules. The en
 | Event | Proposed behaviour |
 |---|---|
 | A response is missing or the car goes quiet | Keep the trip open and let ordinary polling detect the car’s return. Mark a gap when communication stops. An individual missing reading does not end the trip |
-| The link is lost or the adapter restarts | Suspend recording demand and open one gap. Let the engine search and retry within its existing limits. Reject samples during the identity check |
+| The engine is off but the car answers | Keep recording. See the 5 minutes below |
+| The link is lost or the adapter restarts | Suspend recording demand and open one gap. After the usual three quick tries, try again 15 s after each failed one, in the same vehicle scope. Bluetooth being off counts as a failed try. Reject samples during the identity check |
 | The same car answers again | Resume under the same trip ID after a fresh matching VIN, or a unique, previously confirmed match using the [step 6 checks](#when-a-car-returns) on fresh replies. A cached identity or a working Bluetooth connection alone cannot authorize resume |
 | The match is ambiguous or the car has no reliable identity | Keep the gap open. Offer confirmation while parked for the same scope with no conflicting identity. If the driver cannot confirm, save a partial trip. Never assign later readings to the first car by guesswork |
-| The vehicle scope changes, a match is rejected or recovery fails | Close the original as partial with its reason. A different car needs a new **Record** action |
+| The vehicle scope changes, or a match is rejected | Close the original as partial with its reason. A different car needs a new **Record** action |
 | The driver stops, disconnects or wants to switch adapters | Stop accepting samples, remove recording demand and drain accepted batches before closing. Require the trip to finish before switching adapters or running the adapter check. Repeated Stop actions are harmless |
 
-Proposed limit for an uninterrupted gap is 60 seconds, including any wait for confirmation. End earlier on a definitive failure. This bounds how long an unattended trip stays open and gives the scanner no extra retries. A partial trip keeps all committed data.
+**A trip waits 5 minutes** (R18). One clock covers the engine being off and the car being out of reach:
 
-Two consequences of the present code, for the owner to weigh in the [questions](#questions-for-the-owner-2):
-
-- **The retries often end before the 60 seconds.** After a working connection the engine reconnects three times, 1 s apart. With Bluetooth off each try fails at once, so the trip would end after about 3 s. Connecting again by hand starts a new vehicle scope, so it cannot continue the trip.
-- **A normal drive can end as partial.** If the driver switches the ignition off before tapping **Stop**, the car goes silent and the gap limit ends the trip. A short stop with the ignition off splits a trip in two.
+- It runs while engine speed and road speed are both a real zero, or while no valid reply arrives, including any wait for confirmation. Any other valid reply sets it back. It does not start again when the ignition goes off after the engine.
+- At 5 minutes the trip ends and is saved. Before that, neither the engine, the ignition, the adapter nor Bluetooth can end it. A fuel stop therefore stays one trip.
+- The driver, another car, full storage and a failed write still end it at once.
+- A missing engine speed never counts as off. If the engine never ran during the trip, or the car does not report engine speed, only silence or the driver ends it.
+- The end is complete if the engine was seen off, otherwise partial with its reason. The final waiting time is not counted in the duration, but a stop within the trip is. All committed data stays.
+- After the end the app disconnects if it is not on the screen, so an unattended trip cannot keep the adapter busy.
 
 #### Storage and recovery
 
@@ -583,23 +600,28 @@ Keep the VIN and Bluetooth address out of the database. The random car ID leads 
 
 #### Acceptance checks
 
-1. **Simulated adapter.** Compare the delivered and stored batches with two ECUs, grouped reads, equal values, missing members, zero, stale data, delayed replies and a clock change. Change screens and selections during discovery. Verify one outstanding exchange and no duplicate rows.
-2. **Recovery.** Exercise the same car, another car, a lost identity reply, indistinguishable cars, rejection of a match and Stop during recovery. Check the gap boundaries and every sample’s owner. Inject a slow writer, a full disk and a crash before and after commit.
+1. **Simulated adapter.** Compare the delivered and stored batches with two ECUs, grouped reads, equal values, missing members, zero, stale data, delayed replies and a clock change. Change screens during discovery. Slow the adapter down and check the order of polling with the list open, closed and the screen off. Verify one outstanding exchange and no duplicate rows.
+2. **Recovery.** Exercise the same car, another car, a lost identity reply, indistinguishable cars, rejection of a match and Stop during recovery. Return after 4 and after 6 minutes, with the engine off, the ignition off, the adapter away and Bluetooth off. Check that engine off followed by silence ends after 5 minutes in total. Check the gap boundaries and every sample’s owner. Inject a slow writer, a full disk and a crash before and after commit.
 3. **Owner’s phone and parked car.** Check notification permission allowed and denied, screen off, rotation, background Stop, Bluetooth off and on, adapter removal for less and more than the gap limit, swiping the app away, and process death on a disposable trip. Record 30 minutes with the screen off and note battery use, because only a real phone shows whether its battery saver stops the service. Reopen twice and compare counts, elapsed time and gaps. Record phone, Android version, adapter model, build and results separately from simulated tests.
 
 #### Questions for the owner
 
 | Choice | Recommendation |
 |---|---|
-| What belongs in the first recorder? | Manual start and stop, selected ECU readings and the last-trip summary. Defer automatic triggers, GPS and motion sensors |
+| What belongs in the first recorder? | Manual start and stop, all standard readings and the last-trip summary. Defer automatic start, GPS and motion sensors |
 | Room or plain SQLite? | **The two plans differ.** One recommends Room for query checking and migration tests, once its tooling and speed are confirmed. The other recommends SQLite directly, because four simple tables need no code generator and the measurements above are good |
-| Which readings are recorded? | **The two plans differ.** One takes engine speed, road speed, throttle and manifold pressure, and the driver can change the selection. This keeps them fast. The other takes every standard reading, the slow ones only every 10 to 60 s. For the Eon that is about 7 readings a second. The old app measured 5.9 a second one at a time and 14.8 in groups |
-| How long should the app wait for the same car? | **The two plans differ.** One says up to 60 seconds under the rules above, with no extra retries. The other says 5 minutes, trying every 15 s during a trip. That survives Bluetooth being off and a fuel stop, but extends the limit of three in [step 3](#step-3-plan). In both, a provisional car can record immediately but may need confirmation after a loss |
-| Should a trip end by itself when the engine is off? | Yes, when engine speed and road speed are both a real zero for 5 minutes and the engine ran during the trip. A missing value never counts as off. Such a trip is complete, not partial |
 | May the manifest get `WAKE_LOCK`? | Yes. Recording with the screen off is not reliable without it |
 | Check step 7 with a real adapter before 8E? | Yes, because recording relies on a connection that no real adapter has tried yet. 8A to 8D can be built meanwhile. It needs an APK, best made after the permanent key so that the app is uninstalled only once |
 | Who makes and keeps the permanent signing key? | The owner makes it once. The build reads it from a file that git ignores |
 | How much recent data may a crash cost? | Start with the proposed batching limits. Review actual loss and battery use on the phone before treating them as a guarantee |
+
+#### Decided by the owner
+
+| Question | Decision |
+|---|---|
+| How long does a trip wait for the car? | 5 minutes, with a new try every 15 s. This extends the limit of three in [step 3](#step-3-plan) during a trip only |
+| May engine off end a trip? | Not before those 5 minutes |
+| What decides how often a value is asked? | What the screen shows, as in the old app. This changes the even slowing of [step 4](#limits). Recording the other standard values more slowly follows from the same behaviour |
 
 #### Suggested order after recording
 
@@ -829,6 +851,8 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | R14 | Declare the background service and notification permissions now. The service itself, and the notification question to the user, come with recording | Asked for by the owner. Background behaviour stays as in R11 until then |
 | R15 | Each car's data starts as a local copy of its vehicle file, and discoveries are added to it. If the car disagrees with the file, the car's version overwrites that value in the local copy. The vehicle file itself never changes. See [vehicle data](#vehicle-data) | Asked for by the owner. The car is the best source about itself |
 | R16 | Standard formulas live in their own data file, `standard-measurements.json`, apart from the code and from vehicle files. The app supplies it, and only an app update changes it | Asked for by the owner. A formula is the same for every car, so one correction fixes all of them |
+| R17 | Values on the screen are asked first and most often. During a trip all other standard values are read too, more slowly, so recording never depends on an open screen | Asked for by the owner, as in the old app. A slow adapter should serve what the driver looks at |
+| R18 | A trip ends by itself only after 5 minutes with the engine off or the car out of reach. Until then the app tries to reconnect every 15 s in the same vehicle scope. Outside a trip the limit of three stays | Asked for by the owner. A fuel stop or lost Bluetooth should not split a trip |
 
 ### Vehicle data
 
