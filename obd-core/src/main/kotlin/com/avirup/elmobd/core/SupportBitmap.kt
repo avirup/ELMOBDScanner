@@ -2,6 +2,7 @@ package com.avirup.elmobd.core
 
 // Each page covers 31 items. The final bit announces the next page.
 class SupportBitmap(val page: Int, bytes: List<Int>) {
+    val bytes: List<Int> = buildList { addAll(bytes) }
     val nextPage: Int?
     val pids: Set<Int>
 

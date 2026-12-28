@@ -30,13 +30,13 @@ class VehicleIdentity private constructor(
     }
 
     internal fun with(command: ReadCommand<*>, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Long,
-                      adapter: Firmware?): VehicleIdentity {
+                      adapter: Firmware?, scope: AdapterScope? = null): VehicleIdentity {
         require(command.isIdentity)
         val item = command.widths.keys.single()
         fun <T : Any> Map<String, Evidence<T>>.plus(id: String, read: (List<Int>) -> T?) = buildMap<String, Evidence<T>> {
             putAll(this@plus)
             for (answer in answers) {
-                val origin = Origin(Fact.Discovery(vehicle, answer.ecu, id), Source.Connection, at, adapter)
+                val origin = Origin(Fact.Discovery(vehicle, answer.ecu, id), Source.Connection, at, adapter, scope)
                 val evidence: Evidence<T> = when (answer) {
                     is EcuAnswer.Data -> answer.value[item]?.let(read)?.let { Evidence.Known(it, origin) } ?: Evidence.Invalid
                     is EcuAnswer.Refused -> Evidence.of(answer, origin, RequestItem(ObdDecoder.VEHICLE_INFO, item))
@@ -51,6 +51,17 @@ class VehicleIdentity private constructor(
     }
 
     internal fun completed() = VehicleIdentity(vehicle, vins, codes, complete = true)
+
+    // What a saved car said, wherever this connection has not answered itself.
+    internal fun joined(saved: VehicleIdentity) = VehicleIdentity(vehicle, join(vins, saved.vins), join(codes, saved.codes), complete)
+
+    private fun <T> join(now: Map<String, Evidence<T>>, saved: Map<String, Evidence<T>>) = buildMap {
+        putAll(saved)
+        for ((ecu, value) in now) put(ecu, value.over(saved[ecu] ?: Evidence.NotAsked))
+    }
+
+    internal fun knownVins() = known(vins) { it }
+    internal fun knownCalibrations() = known(codes) { it }
 
     internal fun reopened() = VehicleIdentity(vehicle, known(vins) { it.reopened() }, known(codes) { it.reopened() }, false)
 
@@ -86,11 +97,17 @@ class VehicleIdentity private constructor(
     private fun <T> fresh(facts: Map<String, Evidence<T>>) = facts.filterValues { it.origin?.source == Source.Connection }
 
     companion object {
+        fun isVin(text: String) = vinPattern.matches(text) && text.toSet().size > 1
+
+        // Facts from storage. The caller has checked them.
+        internal fun of(vehicle: VehicleScope, vins: Map<String, Evidence<String>>, codes: Map<String, Evidence<Set<String>>>) =
+            VehicleIdentity(vehicle, vins, codes, complete = false)
+
         private val vinPattern = Regex("[A-HJ-NPR-Z0-9]{17}")
 
         // The check digit is not used, because many countries do not require it.
         private fun vinOf(bytes: List<Int>): String? = text(bytes)?.uppercase()
-            ?.takeIf { vinPattern.matches(it) && it.toSet().size > 1 }
+            ?.takeIf(::isVin)
 
         private fun calibrationsOf(bytes: List<Int>): Set<String>? {
             val texts = bytes.chunked(ObdCommands.CALIBRATION_BYTES).map { text(it) ?: return null }

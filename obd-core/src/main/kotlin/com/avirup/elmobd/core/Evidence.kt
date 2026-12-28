@@ -1,8 +1,9 @@
 package com.avirup.elmobd.core
 
-// Opaque handles supplied by the owner. Reuse a vehicle scope only for the same car.
+// An opaque handle supplied by the owner. Reuse it only for the same car.
 class VehicleScope
-class AdapterScope
+// Firmware does not tell two adapters apart, but the Bluetooth address does.
+data class AdapterScope(val address: String)
 
 sealed class Fact(address: String?) {
     abstract val vehicle: VehicleScope

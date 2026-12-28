@@ -62,8 +62,54 @@ class DiscoveryResult private constructor(
         }
     }, identity.reopened())
 
-    fun with(command: ReadCommand<*>, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Long, adapter: Firmware?) =
-        DiscoveryResult(vehicle, protocol, ecus, pages, identity.with(command, answers, at, adapter))
+    fun with(command: ReadCommand<*>, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Long, adapter: Firmware?,
+             scope: AdapterScope? = null): DiscoveryResult {
+        val next = identity.with(command, answers, at, adapter, scope)
+        // An ECU with new software can support other readings, even if its first page is the same.
+        val renewed = next.calibrationsByEcu.filter { (ecu, codes) ->
+            next.calibrations(ecu).origin?.source == Source.Connection &&
+                identity.calibrationsByEcu[ecu]?.let { it != codes } == true
+        }.keys
+        return DiscoveryResult(vehicle, protocol, ecus, pages.mapValues { (ecu, replies) ->
+            if (ecu in renewed) replies.filterValues { it.origin?.source != Source.LocalCopy } else replies
+        }.filterValues { it.isNotEmpty() }, next)
+    }
+
+    // The driver's car was recognised. Its saved facts fill in what this connection has not said. "saved" comes
+    // from SavedFacts and has the same scope.
+    fun joined(saved: DiscoveryResult): DiscoveryResult {
+        require(vehicle === saved.vehicle) { "Facts belong to another vehicle" }
+        // The addresses of another bus mean nothing here.
+        if (protocol is Evidence.Known && saved.protocol is Evidence.Known && protocol.value != saved.protocol.value) return this
+        val merged = buildMap {
+            for (ecu in saved.pages.keys + pages.keys) {
+                val now = pages[ecu].orEmpty()
+                val old = saved.pages[ecu].orEmpty().toMutableMap()
+                val code = identity.calibrationsByEcu[ecu]
+                val oldCode = saved.identity.calibrationsByEcu[ecu]
+                if (code != null && oldCode != null && code != oldCode) old.clear()
+                for ((number, page) in now) if (page is Evidence.Known) {
+                    val before = old[number]
+                    if (page.value.nextPage == null || before != null && outdated(before, page.value)) old.keys.removeAll { it > number }
+                }
+                put(ecu, old + now.mapValues { (number, page) -> page.over(old[number] ?: Evidence.NotAsked) })
+            }
+        }
+        return DiscoveryResult(vehicle, protocol.over(saved.protocol), ecus, merged, identity.joined(saved.identity))
+    }
+
+    // Everything worth keeping for the next time.
+    fun saved(): SavedFacts {
+        fun <T, R> Evidence<T>.seen(change: (T) -> R): Seen<R>? = (this as? Evidence.Known)
+            ?.takeIf { it.origin.source.fromCar }?.let { Seen(change(it.value), it.origin.at!!, it.origin.adapter, it.origin.adapterScope) }
+        val vins = identity.knownVins()
+        val codes = identity.knownCalibrations()
+        return SavedFacts(protocol.seen { it }, buildMap {
+            for (ecu in described + vins.keys + codes.keys) put(ecu, SavedEcu(vins[ecu]?.seen { it }, codes[ecu]?.seen { it }, buildMap {
+                for ((number, page) in pages[ecu].orEmpty()) page.seen { it.bytes }?.let { put(number, it) }
+            }))
+        })
+    }
 
     // The app has stopped asking who this is, so what is missing stays missing on this connection.
     fun identified() = if (identity.complete) this else DiscoveryResult(vehicle, protocol, ecus, pages, identity.completed())
@@ -85,9 +131,9 @@ class DiscoveryResult private constructor(
         before.origin.source != Source.Connection && (before.value.pids != now.pids || before.value.nextPage != now.nextPage)
 
     fun with(protocol: Protocol, page: Int, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Long,
-             adapter: Firmware?): DiscoveryResult {
+             adapter: Firmware?, scope: AdapterScope? = null): DiscoveryResult {
         require(SupportBitmap.isPage(page))
-        fun origin(ecu: String?, id: String) = Origin(Fact.Discovery(vehicle, ecu, id), Source.Connection, at, adapter)
+        fun origin(ecu: String?, id: String) = Origin(Fact.Discovery(vehicle, ecu, id), Source.Connection, at, adapter, scope)
 
         val request = RequestItem.standard(page)
         val news = linkedMapOf<String, Evidence<SupportBitmap>>()
@@ -132,5 +178,11 @@ class DiscoveryResult private constructor(
         }
         val named = if (heard.isNotEmpty()) Evidence.discovery(protocol, origin(null, "protocol")) else prior.protocol
         return DiscoveryResult(vehicle, named, buildSet { addAll(prior.ecus); addAll(heard) }, merged, prior.identity)
+    }
+
+    companion object {
+        // What SavedFacts brings back. No ECU has answered yet.
+        internal fun of(vehicle: VehicleScope, protocol: Evidence<Protocol>, pages: Map<String, Map<Int, Evidence<SupportBitmap>>>,
+                        identity: VehicleIdentity) = DiscoveryResult(vehicle, protocol, emptySet(), pages, identity)
     }
 }

@@ -144,12 +144,12 @@ class EvidenceTest {
     }
 
     @Test fun vehicleWideFactsKeepTheirOriginalAdapter() {
-        val origin = connected.copy(fact = Fact.Discovery(car, null, "protocol"), adapterScope = AdapterScope())
+        val origin = connected.copy(fact = Fact.Discovery(car, null, "protocol"), adapterScope = AdapterScope("A"))
         val saved = Evidence.Known(Protocol.Can11Fast, origin).reopened().reopened()
         assertNull(saved.origin?.fact?.ecu)
         assertSame(origin.adapterScope, saved.origin?.adapterScope)
         assertEquals(origin.copy(source = Source.LocalCopy), saved.origin)
-        assertNotEquals(origin, origin.copy(adapterScope = AdapterScope()))
+        assertNotEquals(origin, origin.copy(adapterScope = AdapterScope("B")))
     }
 
     @Test fun aNewConnectionKeepsWhatTheCarSaid() {
