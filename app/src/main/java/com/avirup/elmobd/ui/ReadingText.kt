@@ -24,7 +24,7 @@ fun readingText(measurement: Measurement, sample: Evidence<MeasuredValue>?, stal
         Evidence.Invalid -> missing("Unreadable reply")
         is Evidence.Unsupported -> missing("Not available")
         is Evidence.Known -> when (val value = sample.value) {
-            is MeasuredValue.Number -> ReadingText(number(value.value, measurement, locale), measurement.unit, note, stale)
+            is MeasuredValue.Number -> ReadingText(numberText(value, measurement, locale), measurement.unit, note, stale)
             is MeasuredValue.Code -> ReadingText(value.label ?: "Code ${value.code}", note = note, old = stale)
             is MeasuredValue.Flags -> ReadingText(value.set.joinToString().ifEmpty { "None" }, note = note, old = stale)
             MeasuredValue.NotAvailable -> missing("Not available")
@@ -33,7 +33,8 @@ fun readingText(measurement: Measurement, sample: Evidence<MeasuredValue>?, stal
 }
 
 // As many decimals as the sensor can tell apart. Large ranges such as engine speed need none.
-private fun number(value: Double, measurement: Measurement, locale: Locale): String {
+internal fun numberText(number: MeasuredValue.Number, measurement: Measurement, locale: Locale = Locale.getDefault()): String {
+    val value = number.value
     val step = abs(measurement.factor / measurement.divisor)
     val range = step * (1L shl measurement.width)
     val decimals = if (step >= 1 || range >= 10_000) 0 else if (step >= 0.1) 1 else 2

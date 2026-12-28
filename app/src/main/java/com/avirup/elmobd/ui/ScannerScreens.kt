@@ -3,6 +3,7 @@ package com.avirup.elmobd.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,14 +15,16 @@ import androidx.compose.ui.Modifier
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.check.CheckScreen
 import com.avirup.elmobd.dashboard.DashboardScreen
+import com.avirup.elmobd.engine.ValueKey
 import com.avirup.elmobd.vehicles.BundledFiles
 import com.avirup.elmobd.vehicles.VehicleFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // Back always leads to the parent.
-internal enum class Screen { Home, Adapter, Dashboard, Live, Car, File, Settings, Log, Licences, Check;
+internal enum class Screen { Home, Adapter, Dashboard, Live, Graph, Car, File, Settings, Log, Licences, Check;
     val parent get() = when (this) {
+        Graph -> Live
         File -> Car
         Log, Licences, Check -> Settings
         else -> Home
@@ -34,6 +37,10 @@ class PhonePages(val record: () -> Unit, val allow: () -> Unit, val appSettings:
 @Composable
 fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
     var screen by rememberSaveable { mutableStateOf(Screen.Home) }
+    // Two strings, because Android can only save simple things.
+    var graph by rememberSaveable { mutableStateOf("" to "") }
+    // Here, so that Live data is at the same place after a graph.
+    val list = rememberLazyListState()
     val files by produceState(emptyList<VehicleFile>()) { value = withContext(Dispatchers.IO) { BundledFiles.all } }
     val open: (Screen) -> Unit = navigate@{ next ->
         if ((next == Screen.Adapter || next == Screen.Check) && app.scanner.trip.state.value.active) {
@@ -53,7 +60,11 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
                 Screen.Home -> HomeScreen(app, files, refused, pages, open)
                 Screen.Adapter -> AdapterPicker(app, pages, back)
                 Screen.Dashboard -> DashboardScreen(app, files, back, pages.record)
-                Screen.Live -> LiveScreen(app.scanner, back, pages.record)
+                Screen.Live -> LiveScreen(app.scanner, list, back, pages.record) { key ->
+                    graph = key.ecu.orEmpty() to key.id
+                    open(Screen.Graph)
+                }
+                Screen.Graph -> GraphScreen(app.scanner, ValueKey(graph.first, graph.second), back)
                 Screen.Car -> CarScreen(app.scanner, files, back) { open(Screen.File) }
                 Screen.File -> FileScreen(app.scanner, files, back)
                 Screen.Settings -> SettingsScreen(back, open)

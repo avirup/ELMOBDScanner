@@ -25,22 +25,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleStartEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.MeasuredValue
 import com.avirup.elmobd.engine.ENGINE_SPEED
 import com.avirup.elmobd.engine.GEAR
 import com.avirup.elmobd.engine.ROAD_SPEED
-import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.ScannerState
 import com.avirup.elmobd.engine.ValueKey
+import com.avirup.elmobd.engine.Wanted
+import com.avirup.elmobd.ui.Ask
+import com.avirup.elmobd.ui.KeepScreenOn
 import com.avirup.elmobd.ui.active
 import com.avirup.elmobd.vehicles.VehicleFile
 
@@ -77,7 +74,7 @@ internal fun DashboardScreen(app: ScannerApp, files: List<VehicleFile>, back: ()
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(style.background)).safeDrawingPadding().padding(horizontal = 10.dp)) {
         val at = LayoutKey(style, wide = maxWidth > maxHeight)
         val layout = dashboards.layout(at)
-        Ask(scanner, remember(layout) { asked(layout) })
+        Ask(scanner, remember(layout) { Wanted(asked(layout)) })
         if (editing && allowed) key(at) {
             DashboardEditor(scanner, at, layout, { next -> app.dashboards.change { it.with(at, next) } }) { editing = false }
         } else Column(Modifier.fillMaxSize()) {
@@ -98,19 +95,6 @@ internal fun DashboardScreen(app: ScannerApp, files: List<VehicleFile>, back: ()
     }
 }
 
-@Composable
-private fun Ask(scanner: ScannerRepository, shown: Set<ValueKey>) {
-    val activity = LocalContext.current as? Activity
-    val owner = LocalLifecycleOwner.current
-    LaunchedEffect(scanner, owner, shown) {
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { scanner.want(shown) }
-    }
-    // While the phone is turned the wishes stay, or every value would go blank for a moment.
-    LifecycleStartEffect(scanner, owner) {
-        onStopOrDispose { if (activity?.isChangingConfigurations != true) scanner.want(emptySet()) }
-    }
-}
-
 // Keeps the screen on and in the chosen position. Afterwards it follows the phone again.
 @Composable
 private fun HoldScreen(turn: Turn) {
@@ -127,9 +111,5 @@ private fun HoldScreen(turn: Turn) {
             if (activity != null && !activity.isChangingConfigurations) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
-    val view = LocalView.current
-    DisposableEffect(view) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
+    KeepScreenOn()
 }
