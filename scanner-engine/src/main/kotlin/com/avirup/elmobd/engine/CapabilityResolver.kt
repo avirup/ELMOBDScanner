@@ -9,7 +9,6 @@ import com.avirup.elmobd.core.Origin
 import com.avirup.elmobd.core.RequestItem
 import com.avirup.elmobd.core.Source
 import com.avirup.elmobd.core.over
-import com.avirup.elmobd.vehicles.VehicleEcu
 import com.avirup.elmobd.vehicles.VehicleFile
 
 // One value that can be read, and where. "source" says how the app knows that. "confirmed" is false for a
@@ -25,27 +24,23 @@ class CapabilityResolver(private val standard: MeasurementCatalogue = Measuremen
         // A file for another protocol describes another car, so only its name and engine details can be used.
         val listed = file?.takeIf { protocol != null && it.protocol == protocol }?.ecus.orEmpty().associateBy { it.address }
         for (ecu in found.ecus) {
-            val own = standard(found, ecu, listed[ecu])
-            addAll(own)
-            listed[ecu]?.let { addAll(special(it, own.map { known -> known.measurement.id }.toSet())) }
-        }
-    }
+            val model = listed[ecu]
+            val unavailable = mutableSetOf<String>()
+            for ((pid, layout) in standard.layouts) {
+                val assumed = if (model != null && pid in model.supports)
+                    Evidence.listed(Origin(Fact.Support(found.vehicle, ecu, pid), Source.VehicleFile)) else Evidence.NotAsked
+                val support = found.support(ecu, pid).over(assumed)
+                if (model != null && support is Evidence.Unsupported) layout.fields.mapTo(unavailable) { it.id }
+                if (support !is Evidence.Known) continue
+                val request = RequestItem.standard(pid)
+                for (field in layout.fields) add(Capability(ecu, field, request, support.origin.source, confirmed = true))
+            }
 
-    private fun standard(found: DiscoveryResult, ecu: String, listed: VehicleEcu?) = buildList {
-        for (pid in standard.pids) {
-            val file = if (listed != null && pid in listed.supports)
-                Evidence.listed(Origin(Fact.Support(found.vehicle, ecu, pid), Source.VehicleFile)) else Evidence.NotAsked
-            val support = found.support(ecu, pid).over(file)
-            if (support !is Evidence.Known) continue
-            for (value in standard.layout(pid)?.fields.orEmpty())
-                add(Capability(ecu, value, RequestItem.standard(pid), support.origin.source, confirmed = true))
-        }
-    }
-
-    // The standard reading is preferred, because its meaning is certain.
-    private fun special(ecu: VehicleEcu, known: Set<String>) = buildList {
-        for (read in ecu.reads) for (value in read.layout.fields) {
-            if (value.id !in known) add(Capability(ecu.address, value, read.request, Source.VehicleFile, value.id in read.confirmed))
+            // A missing page cannot establish that the standard reading is absent.
+            for (read in model?.reads.orEmpty()) for (field in read.layout.fields) {
+                if (standard.find(field.id) != null && field.id !in unavailable) continue
+                add(Capability(ecu, field, read.request, Source.VehicleFile, field.id in read.confirmed))
+            }
         }
     }
 }

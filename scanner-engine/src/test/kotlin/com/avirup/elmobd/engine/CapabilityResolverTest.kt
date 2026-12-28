@@ -84,4 +84,16 @@ class CapabilityResolverTest {
         assertEquals(listOf("7E8", "7E9"), list.filter { it.measurement.id == "engine.rpm" }.map { it.ecu })
         assertEquals(listOf("engine.rpm"), list.filter { it.ecu == "7E9" }.map { it.measurement.id })
     }
+
+    @Test fun aMissingBitmapDoesNotAuthorizeAManufacturerFallback() {
+        val model = file(supports = "", value = "fuel.level", unit = "%")
+        val found = car.hears(0, first)
+        for (result in listOf(found, found.hears(0x20), found.hears(0x20, "7E8037F0112"))) {
+            val list = resolver.resolve(result, model)
+            assertFalse(list.any { it.measurement.id == "fuel.level" })
+            assertEquals(Source.VehicleFile, list.find("engine.checked").source)
+        }
+        val denied = found.hears(0x20, "7E806412000000000")
+        assertEquals(RequestItem(0x21, 1), resolver.resolve(denied, model).find("fuel.level").request)
+    }
 }

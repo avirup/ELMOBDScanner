@@ -135,4 +135,50 @@ class DiscoveryEngineTest {
         assertTrue(running.isCompleted)
         assertEquals(setOf("7E8"), discovery.result.value.ecus)
     }
+
+    @Test fun aRestartCanWithdrawThePageBeingRetried() = runTest {
+        val adapter = adapter("0120" to "ELM327 v1.5", "ATDPN" to "A6")
+        val discovery = discovery(adapter)
+        val running = async { discovery.finish() }
+        while ("0120" !in adapter.received) delay(1)
+        adapter.replies["0100"] = SimulatedAdapter.Answer("7E806410000100000")
+        running.await()
+        assertEquals(2, adapter.asked("0100"))
+        assertEquals(1, adapter.asked("0120"))
+        assertIs<Evidence.Unsupported>(discovery.result.value.support("7E8", 0x21))
+    }
+
+    @Test fun concurrentCallersShareOneRetryBudget() = runTest {
+        val adapter = adapter()
+        val discovery = discovery(adapter)
+        List(3) { async { discovery.finish() } }.awaitAll()
+        assertEquals(2, adapter.asked("0120"))
+    }
+
+    @Test fun cachedSearchDoesNotSpendANewPageZeroAttempt() = runTest {
+        val adapter = adapter("0100" to "7E806410000000000\r7E90641", "ATDPN" to "A6")
+        val discovery = discovery(adapter)
+        discovery.finish()
+        assertEquals(2, adapter.asked("0100"))
+        discovery.finish()
+        assertEquals(4, adapter.asked("0100"))
+    }
+
+    @Test fun aFreshSearchAfterSilenceReplacesTheCachedPage() = runTest {
+        val adapter = adapter(*pages)
+        val session = session(adapter)
+        val discovery = DiscoveryEngine(session, VehicleScope())
+        discovery.finish()
+        adapter.replies["0100"] = SimulatedAdapter.Answer("NO DATA")
+        repeat(3) { session.ask(ObdCommands.supportPage(0x60), Lane.Live) }
+        assertIs<CarState.Quiet>(session.car.value)
+        adapter.replies["0100"] = SimulatedAdapter.Answer("7E806410000100000")
+        discovery.finish()
+        val current = discovery.result.value
+        assertIs<Evidence.Unsupported>(current.support("7E8", 0x42))
+        adapter.taken()
+        discovery.finish()
+        assertSame(current, discovery.result.value)
+        assertTrue(adapter.received.isEmpty())
+    }
 }

@@ -81,4 +81,34 @@ class DiscoveryResultTest {
         assertEquals(setOf("18DAF110"), moved.ecus)
         assertEquals(Protocol.Can29Fast, assertIs<Evidence.Known<Protocol>>(moved.protocol).value)
     }
+
+    @Test fun aShorterChainWithdrawsOnlyThatEcusLaterPages() {
+        val old = first("7E806410000000001", "7E906410000000001")
+            .hears(0x20, "7E806412080000001", "7E906412080000000")
+            .hears(0x40, "7E806414040000000")
+        val shorter = old.hears(0, "7E806410000000000", at = 2)
+        assertIs<Evidence.Known<Boolean>>(old.support("7E8", 0x42))
+        assertIs<Evidence.Known<Boolean>>(shorter.support("7E9", 0x21))
+        assertEquals(2L, assertIs<Evidence.Unsupported>(shorter.support("7E8", 0x42)).origin.at)
+        assertIs<Evidence.Unsupported>(shorter.hears(0x20, "7E8037F0112").support("7E8", 0x21))
+        val reopened = shorter.hears(0, "7E806410000000001")
+        assertEquals(listOf(0x20), reopened.unresolved)
+        assertSame(Evidence.NotAsked, reopened.support("7E8", 0x21))
+    }
+
+    @Test fun aNewEcuCanAnnounceAPageBeforeItsFirstBitmapArrives() {
+        val result = first("7E806410000000001").hears(0x20, "7E806412000000000", "7E906412000000001")
+        assertEquals(listOf(0, 0x40), result.unresolved)
+        assertIs<Evidence.NotAnswered>(result.hears(0x40).page("7E9", 0x40))
+    }
+
+    @Test fun unrelatedDataAndDamageCannotConfirmOrChangeTheProtocol() {
+        val data = ObdDecoder.readings(can.decode(listOf("7E806412080000000")), mapOf(0x20 to 4))
+        val result = DiscoveryResult(car).with(can, 0, data, 1, null)
+        assertSame(Evidence.Invalid, result.page("7E8", 0))
+        assertTrue(result.ecus.isEmpty())
+        assertFailsWith<IllegalArgumentException> { result.with(can, 1, emptyList(), 2, null) }
+        val known = first("7E806410000100000")
+        assertSame(known, known.hears(0, "18DAF11006", protocol = Protocol.Can29Fast))
+    }
 }

@@ -1,17 +1,22 @@
 package com.avirup.elmobd.core
 
-// What the car has said about itself so far. The support pages are the facts, and whether one reading is
-// supported is worked out from them. A new reply gives a new result, so a reader never sees half of one.
+// Immutable snapshot. A damaged address may warrant a retry, but cannot qualify an ECU for file reads.
 class DiscoveryResult private constructor(
     val vehicle: VehicleScope, val protocol: Evidence<Protocol>,
-    // ECUs that sent a valid message. A damaged line can show a wrong address, so it does not count.
     val ecus: Set<String>,
     private val pages: Map<String, Map<Int, Evidence<SupportBitmap>>>
 ) {
     constructor(vehicle: VehicleScope) : this(vehicle, Evidence.NotAsked, emptySet(), emptyMap())
 
-    // Pages that an ECU has or announced, and that still lack a complete answer from it. Lowest first.
-    val unresolved: List<Int> get() = pages.keys.mapNotNull(::nextPage).distinct().sorted()
+    // An ECU can first be heard on a page requested for another ECU.
+    private val pending = pages.mapValues { (ecu, replies) ->
+        buildSet {
+            add(0)
+            for (reply in replies.values) if (reply is Evidence.Known) reply.value.nextPage?.let { add(it) }
+            removeAll { page(ecu, it).origin != null }
+        }
+    }
+    val unresolved: List<Int> = buildList { addAll(pending.values.flatten().toSortedSet()) }
 
     fun page(ecu: String, page: Int): Evidence<SupportBitmap> = pages[ecu]?.get(page) ?: Evidence.NotAsked
 
@@ -24,61 +29,62 @@ class DiscoveryResult private constructor(
             is Evidence.Unsupported -> Evidence.NotAnswered(page.refusal)
             is Evidence.NotAnswered -> page
             Evidence.Invalid -> Evidence.Invalid
-            Evidence.NotAsked -> lastPage(ecu)?.takeIf { it.value.page < number }
-                ?.let { Evidence.Unsupported(it.origin.copy(fact = fact)) } ?: Evidence.NotAsked
+            Evidence.NotAsked -> terminal(ecu, number)?.let { Evidence.Unsupported(it.copy(fact = fact)) }
+                ?: Evidence.NotAsked
         }
     }
 
-    // Adds the answers to one page request. An ECU that owed this page and stayed quiet is "not answered".
+    // Only the highest complete page can rule out all subsequent readings.
+    private val last = pages.mapValues { (_, replies) ->
+        replies.values.filterIsInstance<Evidence.Known<SupportBitmap>>().maxByOrNull { it.value.page }
+    }
+
+    private fun terminal(ecu: String, number: Int): Origin? =
+        last[ecu]?.takeIf { it.value.nextPage == null && it.value.page < number }?.origin
+
     fun with(protocol: Protocol, page: Int, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Long,
              adapter: Firmware?): DiscoveryResult {
-        val known = this.protocol
-        // Addresses belong to a protocol, so nothing carries over to another one.
-        if (known is Evidence.Known && known.value != protocol)
-            return DiscoveryResult(vehicle).with(protocol, page, answers, at, adapter)
+        require(SupportBitmap.isPage(page))
         fun origin(ecu: String?, id: String) = Origin(Fact.Discovery(vehicle, ecu, id), Source.Connection, at, adapter)
 
+        val request = RequestItem.standard(page)
         val news = linkedMapOf<String, Evidence<SupportBitmap>>()
-        for (ecu in pages.keys) if (nextPage(ecu) == page) news[ecu] = Evidence.NotAnswered()
-        for (answer in answers) news[answer.ecu] = evidence(answer, page, origin(answer.ecu, "support.%02X".format(page)))
+        val heard = mutableSetOf<String>()
+        for (answer in answers) {
+            val source = origin(answer.ecu, "support.%02X".format(page))
+            val evidence = when (answer) {
+                is EcuAnswer.Data -> {
+                    val bytes = answer.value[page]
+                    if (answer.request != request || bytes == null || bytes.size != SupportBitmap.WIDTH) Evidence.Invalid
+                    else Evidence.discovery(SupportBitmap(page, bytes), source)
+                }
+                is EcuAnswer.Refused -> if (answer.service == request.service && answer.singleItem == page)
+                    Evidence.of(answer, source, request) else Evidence.Invalid
+                is EcuAnswer.Waiting -> Evidence.of(answer, source, request)
+                is EcuAnswer.Damaged, is EcuAnswer.Mismatch -> Evidence.Invalid
+            }
+            if (answer.confirmsCar && evidence !== Evidence.Invalid) heard.add(answer.ecu)
+            news[answer.ecu] = evidence
+        }
+
+        // A damaged reply on a different bus cannot invalidate a confirmed protocol.
+        val changed = this.protocol is Evidence.Known && this.protocol.value != protocol
+        if (changed && heard.isEmpty()) return this
+        val prior = if (changed) DiscoveryResult(vehicle) else this
+        for ((ecu, missing) in prior.pending) if (page in missing) news.putIfAbsent(ecu, Evidence.NotAnswered())
         val merged = buildMap {
-            putAll(pages)
-            for ((ecu, evidence) in news) put(ecu, buildMap {
-                pages[ecu]?.let { putAll(it) }
-                put(page, evidence.over(page(ecu, page)))
-            })
-        }
-        val heard = answers.filter { it.confirmsCar }.map { it.ecu }
-        val named = if (heard.isNotEmpty()) Evidence.discovery(protocol, origin(null, "protocol")) else known
-        return DiscoveryResult(vehicle, named, buildSet { addAll(ecus); addAll(heard) }, merged)
-    }
-
-    private fun evidence(answer: EcuAnswer<Map<Int, List<Int>>>, page: Int, origin: Origin): Evidence<SupportBitmap> {
-        fun without(answer: EcuAnswer<Nothing>) = Evidence.of(answer, origin, RequestItem.standard(page))
-        return when (answer) {
-            is EcuAnswer.Data -> Evidence.discovery(SupportBitmap(page, answer.value.getValue(page)), origin)
-            is EcuAnswer.Refused -> without(answer)
-            is EcuAnswer.Waiting -> without(answer)
-            is EcuAnswer.Damaged -> without(answer)
-            is EcuAnswer.Mismatch -> without(answer)
-        }
-    }
-
-    // The page that announces no other, so the ECU has nothing after it.
-    private fun lastPage(ecu: String): Evidence.Known<SupportBitmap>? {
-        var known = page(ecu, 0) as? Evidence.Known ?: return null
-        while (true) known = page(ecu, known.value.nextPage ?: return known) as? Evidence.Known ?: return null
-    }
-
-    // Each page announces the next one, so the first gap ends the chain. A refused page ends it for good.
-    private fun nextPage(ecu: String): Int? {
-        var page = 0
-        while (true) {
-            when (val known = page(ecu, page)) {
-                is Evidence.Known -> page = known.value.nextPage ?: return null
-                is Evidence.Unsupported -> return null
-                else -> return page
+            putAll(prior.pages)
+            for ((ecu, evidence) in news) {
+                if (evidence !is Evidence.Known && prior.terminal(ecu, page) != null) continue
+                put(ecu, buildMap {
+                    prior.pages[ecu]?.let { putAll(it) }
+                    // A newer terminal bitmap withdraws all later pages for this ECU.
+                    if (evidence is Evidence.Known && evidence.value.nextPage == null) keys.removeAll { it > page }
+                    put(page, evidence.over(prior.page(ecu, page)))
+                })
             }
         }
+        val named = if (heard.isNotEmpty()) Evidence.discovery(protocol, origin(null, "protocol")) else prior.protocol
+        return DiscoveryResult(vehicle, named, buildSet { addAll(prior.ecus); addAll(heard) }, merged)
     }
 }

@@ -3,49 +3,60 @@ package com.avirup.elmobd.engine
 import com.avirup.elmobd.core.DiscoveryResult
 import com.avirup.elmobd.core.ObdCommands
 import com.avirup.elmobd.core.VehicleScope
-import kotlin.time.Duration
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
-// Finds out which standard readings each ECU supports. "now" is the wall clock, only for display.
+// The wall clock is only for display. The session owns the cached search reply.
 class DiscoveryEngine(private val session: ScannerSession, vehicle: VehicleScope,
                       private val now: () -> Long = System::currentTimeMillis) {
     private val found = MutableStateFlow(DiscoveryResult(vehicle))
-    private var firstHeard: Duration? = null
+    private val running = Mutex()
+    private var firstSeen: CarReply? = null
 
-    // Grows with every page, so readings can start after the first one.
     val result: StateFlow<DiscoveryResult> = found.asStateFlow()
 
-    // Returns when everything is known, the time is up, or the car or the link is gone. Running it again
-    // asks only for what is still missing.
+    // Concurrent callers join the active pass. A later pass retries only missing pages.
     suspend fun run() {
-        // Finding the car has its own time limit. Its first reply is already page 0.
-        val first = session.findCar()
-        val heard = (first as? ExchangeResult.Replied)?.exchange?.received
-        // The session keeps this reply. Adding it again would make an old answer look new.
-        if (heard == null || heard != firstHeard) {
-            if (!add(0, first)) return
-            firstHeard = heard
-        }
-        withTimeoutOrNull(Timing.DISCOVERY) {
-            val asked = mutableMapOf(0 to 1)
-            while (true) {
-                val page = found.value.unresolved.firstOrNull { asked.getOrDefault(it, 0) < TRIES } ?: break
-                asked.merge(page, 1, Int::plus)
-                if (!add(page, session.ask(ObdCommands.supportPage(page), Lane.Discovery))) break
+        if (!running.tryLock()) return running.withLock { }
+        try {
+            val asked = mutableMapOf<Int, Int>()
+            // The initial protocol search has its own timeout.
+            if (!search(asked)) return
+            withTimeoutOrNull(Timing.DISCOVERY) {
+                while (true) {
+                    val page = found.value.unresolved.firstOrNull { asked.getOrDefault(it, 0) < TRIES } ?: break
+                    asked.merge(page, 1, Int::plus)
+                    val reply = session.ask(ObdCommands.supportPage(page), Lane.Discovery)
+                    if (reply.restarted) {
+                        // Re-evaluate page zero before deciding which pages still exist.
+                        if (!search(asked)) break
+                        continue
+                    }
+                    val car = (reply as? ExchangeResult.Replied)?.exchange?.car ?: break
+                    add(page, car)
+                }
             }
+        } finally {
+            running.unlock()
         }
     }
 
-    // False when asking on is useless.
-    private fun add(page: Int, result: ExchangeResult<*>): Boolean {
-        // The next request sets the adapter up again.
-        if (result.restarted) return true
-        val car = (result as? ExchangeResult.Replied)?.exchange?.car ?: return false
+    private suspend fun search(asked: MutableMap<Int, Int>): Boolean {
+        val first = (session.findCar() as? ExchangeResult.Replied)?.exchange?.car ?: return false
+        if (first !== firstSeen) {
+            asked.merge(0, 1, Int::plus)
+            add(0, first)
+            firstSeen = first
+        }
+        return session.car.value is CarState.Answering
+    }
+
+    private fun add(page: Int, car: CarReply) {
         found.value = found.value.with(car.protocol, page, car.answers, now(), session.firmware)
-        return true
     }
 
     private companion object {

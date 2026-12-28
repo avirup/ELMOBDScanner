@@ -101,7 +101,9 @@ class ScannerSession internal constructor(
             if (it.restarted) resetSearch()
         }
         if (command === ObdCommands.firstSupportPage) {
-            if (state.value is CarState.Quiet) return askCar(ObdCommands.firstSupportPage)
+            if (state.value is CarState.Quiet) return askCar(ObdCommands.firstSupportPage).also {
+                if (it is ExchangeResult.Replied && state.value is CarState.Answering) found = it
+            }
             return found ?: search()
         }
         if (protocol == null) {
@@ -178,8 +180,9 @@ class ScannerSession internal constructor(
         }
         if (bus == null) return result
         val decoded = replies.finish(bus)
-        if (decoded.answers.isEmpty()) unheard++ else unheard = 0
-        if (decoded.answers.any { it.confirmsCar }) {
+        val heard = decoded.answers.any { it.confirmsCar }
+        unheard = if (heard) 0 else unheard + 1
+        if (heard) {
             lastProtocol = bus
             update(CarState.Answering(bus))
         } else if (before != null && bus != before) {

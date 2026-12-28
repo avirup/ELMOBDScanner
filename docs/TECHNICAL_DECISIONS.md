@@ -32,7 +32,7 @@ Useful parts of the old documentation:
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
 | 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Request matching and live sample selection tightened. It closes when `AdapterReportTest` reads a real report from step 1 |
 | 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Read commands, ECU deadlines and logging revised. Real adapter checks follow in step 7 |
-| 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A to 4C are done. 4D is next |
+| 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A to 4C are complete. Discovery retries and capability selection reviewed. 4D is next |
 | 5 | Vehicle identity and main ECU | Known, provisional and multi-ECU cars are handled | Not started |
 | 6 | Local vehicle copies, storage and reconnection | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Not started |
 | 7 | Finished screens | Checked on the phone and in the car | Not started |
@@ -44,7 +44,7 @@ About 31 production files are planned for connection and discovery. A file is ad
 | Module | Written | Planned |
 |---|---|---|
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult` and the data file `standard-measurements.json` | Step 5: `VehicleIdentity` |
-| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine`, `CapabilityResolver`, `AdapterCheck` (temporary) | `LiveMonitor`, `IdentityResolver`, `ScannerRepository` |
+| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass), `CapabilityResolver` (per-ECU sources), `AdapterCheck` (temporary) | `LiveMonitor`, `IdentityResolver`, `ScannerRepository` |
 | `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks). No production vehicle files yet | The files themselves, from 4G. Local copies are saved in step 6. A car without a file must still connect |
 
@@ -162,7 +162,7 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 - **`confirmed`** says whether a value was compared with a known one on a real car. Every value must say it. The others are shown as unconfirmed.
 - **`littleEndian`** and **`signed`** describe numbers with the lowest byte first and numbers below zero. Both are off unless given.
 - **`supports` and `reads` need a `protocol`.** Addresses are `7E8` to `7EF`, `18DAF1xx`, or two digits on protocols 1 to 5. Those older protocols can list `supports` only.
-- **Same ID, same meaning.** A shared ID keeps its unit, state codes and flag definitions across ECUs and the standard catalogue. The app then prefers the standard reading, and uses the file's only if the car lacks it.
+- **Same ID, same meaning.** A shared ID keeps its unit, state codes and flag definitions across ECUs and the standard catalogue. A manufacturer alternative for a standard ID is used only when the ECU confirms the standard reading is absent. Missing, refused and damaged pages leave that question open.
 - **Checked when read.** Unknown entries, wrong lengths, forbidden requests and repeated IDs refuse the whole file and name the entry. A file is at most 256 KiB in UTF-8. Calibration IDs have at most 16 characters. Duplicate JSON keys and ambiguous state codes are rejected. Validated collections are read-only. Tests check every bundled file and require distinct file IDs.
 - **Never in a file:** a VIN, plate, adapter command or program code. The reader refuses anything that looks like a VIN, and the identification requests `22F180` to `22F19F`, because their replies can hold one.
 - **Left out until a car needs it:** layouts that depend on another value, repeated items such as battery cells, text, and test plans. Each would raise `format`.
@@ -172,14 +172,14 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 1. The file is the starting point (R15). Without a file the list starts empty, and the car fills it.
 2. The driver chooses the file. Choosing it automatically by calibration comes in step 5.
 3. If the found protocol and ECU address agree with the file, its listed readings can be asked at once, before the support pages arrive. If they do not agree, the file supplies only its name and engine details, and the car's own answers are used.
-4. Each complete reply from the car replaces what the file said, and adds what the file did not list. The file itself never changes, and no conflict is recorded (R08). A list that announces no further page is such a reply: the ECU has none of the later readings.
+4. Each complete reply from the car replaces what the file said, and adds what the file did not list. The file itself never changes, and no conflict is recorded (R08). When a complete page announces no further page, it withdraws all later pages for that ECU. If the ECU announces them again, they must be read again.
 5. Until step 6 the result lives in memory. The local copy will save the same facts with their source and time. It is not an edited vehicle file.
 
 #### Limits
 
 | Subject | Proposed |
 |---|---|
-| Discovery | Target 5 s, end at 10 s after the protocol is known. A page still missing stays "not asked" or "not answered", never "unsupported". A page without an answer is asked once more. Running discovery again asks only for what is missing |
+| Discovery | Target 5 s, end at 10 s after the protocol is known. A page still missing stays "not asked" or "not answered", never "unsupported". A page without an answer is asked once more. Concurrent callers share one pass. A later pass retries only missing pages. Cached replies cost no attempts. After a restart, check the new page zero before retrying |
 | Taking turns | The queue already alternates discovery and live reads (R06). The first reading does not wait for discovery to end |
 | How often | The caller gives each wanted reading an interval. The monitor asks for the one that is most overdue for its interval, so a slow adapter slows everything evenly |
 | Stale | A value turns stale after 3 s or twice its interval, whichever is longer. It keeps its time. A lost link clears live values |
@@ -203,9 +203,9 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 
 | Check | Result |
 |---|---|
-| Automated tests, 27 December 2026 | 263 passed, 1 skipped, 0 failed. 107 passed in `obd-core`, 142 in `scanner-engine` and 14 in `vehicle-files`. The skipped replay needs a real adapter report. |
+| Automated tests, 27 December 2026 | 271 passed, 1 skipped, 0 failed. 110 passed in `obd-core`, 147 in `scanner-engine` and 14 in `vehicle-files`. The skipped replay needs a real adapter report. |
 | Simulated connection checks | Passed for late replies, independent ECU deadlines, false pending bytes, damaged frames, delayed Bluetooth release and failing log callbacks. |
-| Android | Debug Kotlin compilation passed after the 4A review with JDK 17 and SDK 35. Not compiled since. No APK built. |
+| Android | Debug Kotlin compilation passed after the 4B and 4C review with JDK 17 and SDK 35. No APK built. |
 | Pending checks | UI, sharing, Bluetooth socket behaviour and actual adapter timing still need phone checks. |
 | Protocol list and CAN replies (2A) | Fifteen tests written in `CanDecoderTest`, including damaged interleaved replies, address limits, padding and byte ownership. Pass |
 | Replies of protocols 1 to 5 (2B) | Twelve tests written in `SerialDecoderTest`, including header mismatches, length limits, split bytes, zero and ordered replies. Pass |
@@ -215,8 +215,8 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 | Whole path, adapter text to evidence (2F) | Five tests in `ReplayTest` and three in `AdapterReportTest`. The 23 readings in the real car's lists match the 23 that it answered. Pass, except the skipped one |
 | Connection (3A–3E) | Simulated transport, ordering, setup, protocol identification, pending replies, device replacement, timeouts and recovery. Shared helpers live in `EngineTestHelpers.kt`. |
 | Vehicle file format (4A) | Fourteen tests in `VehicleFileReaderTest` cover the example, duplicate and escaped keys, privacy, byte limits, immutable results and measurement definitions. There are no production vehicle files to test yet. |
-| Discovery (4B) | Six tests in `DiscoveryResultTest` and nine in `DiscoveryEngineTest` cover several ECUs, taking turns, missing, damaged and refused pages, the time limit, restarts and lost links. Pass, simulated only |
-| Combining file and car (4C) | Six tests in `CapabilityResolverTest` with an invented car. Pass, simulated only |
+| Discovery (4B) | Nine tests in `DiscoveryResultTest` and thirteen in `DiscoveryEngineTest` cover changed page chains, separate ECUs, concurrent callers, retries, time limits, restarts, silence and link loss. Pass, simulated only |
+| Combining file and car (4C) | Seven tests in `CapabilityResolverTest` include withholding manufacturer alternatives until standard support is known. Pass, simulated only |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
