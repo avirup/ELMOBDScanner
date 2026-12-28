@@ -37,7 +37,7 @@ Useful parts of the old documentation:
 | 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | 6A through 6D reviewed with step 7. Tests cover rejected matches, immediate disconnects and file failures. Real car checks pending |
 | 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | 7A through 7E compile and unit tests pass. Phone and car checks are pending. The adapter check is in Settings |
 | 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and verified reconnects. After a crash, committed samples can be reopened without mixing cars | Recording starts after discovery. Zero RPM or connection loss starts one five-minute countdown. Implemented. Compiles and simulated tests pass. Phone and car checks pending |
-| 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | Plan proposed. Polling, limits and gear decided by the owner. Nothing built |
+| 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | Plan written, and its open questions are decided. Nothing built |
 
 ### Files
 
@@ -721,7 +721,7 @@ Until 10I the gear tile keeps its place in the presets and shows a dash. The das
 - **A tile never moves or disappears by itself,** also when the car changes. It fills again when the value returns.
 - **The number is always the last reading.** Only needle and bar move smoothly. Moved positions never reach the history or a trip.
 - **States and flags,** such as the fuel system, are shown as words. Dial, bar and trend are offered for numbers only.
-- **Values not confirmed** in a vehicle file carry a small mark. The graph page explains it.
+- **A clean dashboard.** Tiles carry no marks for unconfirmed or calculated values. The owner decided this. A tap opens the graph page, which says where the value comes from and whether it is confirmed. Live data keeps its note.
 - **Main ECU.** Tiles ask for the main ECU unless the driver picked another one. While the app cannot tell which it is, the header offers the existing question.
 - **Each tile has its own spoken description,** and colour is never the only sign.
 
@@ -775,23 +775,24 @@ Decided by the owner (R21). The top of the scale and the red zone belong to a ca
 ```
 
 - **`gauges`** can name any value with a unit. `low`, `high` and `redFrom` are each optional. The red zone runs to the top of the scale. `gearing` is the engine speed for each km/h, from first gear up.
-- **Checked when read:** the value must exist, the limits must be in order, and the gearing must fall from gear to gear. The file's `source` must say where they come from.
+- **Checked when read:** the value must exist, the limits must be in order, and the gearing must fall from gear to gear. The author says in the file's `source` where they come from.
 - **In use:** the driver's own limit for this car, otherwise the vehicle file, otherwise the general scale of the old app without a red zone.
 - **A general scale grows.** If the engine turns faster than the top of a general scale, the top moves to the next 1,000 rpm. It never shrinks and never makes a red zone.
 - **Saved with the car:** the driver's own limits, a grown scale and learned gearing. This raises the car's record to format 2. What the vehicle file says is not copied, as in [step 6](#what-is-saved), so a corrected file reaches every car. A car that is not saved keeps them until it is disconnected.
 - **The driver need not enter anything.** Limits can be changed for this car in the tile settings.
 
-**The Eon.** Its file gets the gearing measured in the old app's recordings: 145.8, 88.8, 57.6, 40.6 and 34.5 rpm for each km/h. First to third rest on 53 to 108 samples, fourth on 18 and fifth on 6. No source was found for its red limit, and [one road test](https://www.autocarindia.com/car-reviews/hyundai-eon-review-test-drive-282257) says that the 0.8 has no rev counter. The red zone therefore waits for a [value from the owner](#questions-for-the-owner-3).
+**The Eon.** Its file gets the gearing measured in the old app's recordings: 145.8, 88.8, 57.6, 40.6 and 34.5 rpm for each km/h. First to third rest on 53 to 108 samples, fourth on 18 and fifth on 6. The scale ends at 7,000 rpm, as in the old app, and the red zone starts at 6,000 rpm. The owner chose this limit on 28 December 2026. No published figure was found, and the file's `source` says so. [One road test](https://www.autocarindia.com/car-reviews/hyundai-eon-review-test-drive-282257) says that the 0.8 has no rev counter to compare it with.
 
 #### Gear
 
 | Order | Source | Shown |
 |---|---|---|
-| 1 | A gear that the ECU reports, from the vehicle file, such as `2110` on the Eon | As reported. With the small mark while it is unconfirmed |
-| 2 | Calculated with the gearing of the vehicle file | Marked as calculated |
-| 3 | Calculated with learned gearing | Marked as calculated |
+| 1 | A gear that the ECU reports, from the vehicle file, such as `2110` on the Eon | As reported |
+| 2 | Calculated with the gearing of the vehicle file | The calculated gear |
+| 3 | Calculated with learned gearing | The calculated gear |
 | 4 | None of these, or unsure | Dash |
 
+- **The source is not shown on the tile,** only on the graph page.
 - **The ECU's gear** counts only if it is fresh and has a known meaning. The Eon sometimes sends 0 while moving. That is not a gear, so the calculated one takes over.
 - **Calculating** follows the old app: two recent pairs of engine and road speed from the same ECU must both fit the same gear within 6 %, above 10 km/h and 1,000 rpm. With the clutch pressed, while changing gear or standing still, the tile shows a dash. It never says neutral.
 - **Learning** needs no action by the driver. While engine and road speed are read, steady driving in one gear always gives the same ratio, so the gears appear as separate groups. The highest group that returns after most starts from standstill is taken as first gear. Until enough starts and gears were seen, the tile says "Learning gears".
@@ -835,13 +836,13 @@ Decided by the owner: fuel economy, fuel used, trip distance, averages and trip 
 
 Tests, compilation and an APK follow only when the owner asks for them.
 
-#### Questions for the owner
+#### Decided by the owner
 
-| Question | Proposed |
+| Question | Decision |
 |---|---|
-| Where does the red zone of your Eon start? The old app used 6,000 of 7,000 rpm for every car, without a source | Look in the owner's manual. If it does not say, choose: no red zone, or 6,000 saved as your own limit for this car. The file is for every Eon, so it gets only a value with a source |
-| May the Eon's unconfirmed gear (`2110`) come before the calculated one, with a small mark? | Yes. The drive then compares the two, and the mark can go |
-| Share the layouts between all cars? The limits stay with each car | Yes, as before |
+| Where does the red zone of the Eon start? | At 6,000 rpm |
+| May the Eon's unconfirmed gear (`2110`) come before the calculated one? | Yes, and without a mark. The dashboard stays clean |
+| Share the layouts between all cars? | Yes. The limits stay with each car |
 
 ### What has been checked
 
