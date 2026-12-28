@@ -33,7 +33,7 @@ Useful parts of the old documentation:
 | 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Request matching and live sample selection tightened. It closes when `AdapterReportTest` reads a real report from step 1 |
 | 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Read commands, ECU deadlines and logging revised. Real adapter checks follow in step 7 |
 | 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | All parts are built and pass on the simulated adapter. Real adapter checks follow in step 7 |
-| 5 | Vehicle identity and main ECU | Known, provisional and multi-ECU cars are handled | Not started |
+| 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | Planned, waiting for approval |
 | 6 | Local vehicle copies, storage and reconnection | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Not started |
 | 7 | Finished screens | Checked on the phone and in the car | Not started |
 
@@ -43,10 +43,10 @@ About 31 production files are planned for connection and discovery. A file is ad
 
 | Module | Written | Planned |
 |---|---|---|
-| `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult` and the data file `standard-measurements.json` | Step 5: `VehicleIdentity` |
+| `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult` and the data file `standard-measurements.json` | Step 5: `VehicleIdentity`, `MainEcu` |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass), `CapabilityResolver` (per-ECU sources), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (session-scoped discovery and polling, app integration pending), `AdapterCheck` (temporary) | `IdentityResolver` |
 | `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
-| `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks) and the data file `hyundai.eon-0.8-petrol.json` | More vehicle files. Local copies are saved in step 6. A car without a file must still connect |
+| `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks) and the data file `hyundai.eon-0.8-petrol.json` | Step 5: `BundledFiles`. More vehicle files. Local copies are saved in step 6. A car without a file must still connect |
 
 ### Step 2 plan
 
@@ -219,6 +219,80 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 | May the approved list grow by services `21` and `22` and the setting `ATSH`? | Yes. They read from one ECU. Session changes, security access and writes stay impossible |
 | When may a manufacturer read be sent? | Only if the driver chose the file **and** its protocol and ECU agree with the car. Never tried on an unknown car |
 | May the Eon data of the old app be moved to the new format? R01 says that no old data is carried over | Yes, for this one file, checked value by value. It keeps its CC BY-SA licence and credits. Values that matched a standard reading are marked confirmed. The Nexon file can follow with its name and engine size |
+
+### Step 5 plan
+
+**Proposed on 28 December 2026. Not approved yet, and nothing is built.** The result: the app knows whether this is the same car as before, which ECU runs the engine, and which vehicle file fits. First readings do not wait for any of it. Everything is plain Kotlin, tested on the simulated adapter. Saving a car comes in step 6, and screens in step 7.
+
+| Part | Files | What it does |
+|---|---|---|
+| 5A | `Commands`, `CommandExecutor`, `Exchange` | Two new reads, the VIN (`0902`) and the calibration ID (`0904`). Their replies are hidden in the log before the VIN can be asked at all |
+| 5B | `VehicleIdentity`, `MainEcu` in `obd-core` | Checks a VIN, compares two cars and finds the main ECU. Calculation only |
+| 5C | `DiscoveryEngine`, `IdentityResolver` | Asks after the support pages and works out who the car is, also after a reconnect |
+| 5D | `BundledFiles`, `ScannerRepository` | Finds the fitting vehicle file, keeps choices with their car, and lets a wish name the main ECU. Tests cover the whole path |
+
+Each part is one commit with its tests.
+
+#### Which car it is
+
+| State | When | What the app may do |
+|---|---|---|
+| Unknown | The identity has not been read yet | Read live values and discover, as today |
+| Known | A valid VIN was read on this connection | Bring back what the driver chose for this car |
+| Provisional | The car gives no usable VIN | Everything on this connection. Nothing is brought back from an earlier one |
+
+- **A valid VIN** has 17 allowed characters and is not filler, such as one repeated character. The check digit is not used, because many countries do not require it.
+- **Same VIN, same car. Different VIN, different car.** If one side has no VIN, the app does not guess.
+- **ECUs that disagree.** A used part can carry the VIN of another car. The VIN of the main ECU counts. Without a main ECU the car stays provisional.
+- **Calibration, protocol and address never prove that it is the same car.** Many cars share them. A difference in them does not prove another car either, because an ECU can get new software.
+- **A new connection** starts with a new vehicle scope, as now. If the VIN belongs to a car seen since the app started, the driver's choices for it return: the file and the main ECU. Support pages are read again until step 6 saves them.
+- **An automatic reconnect** keeps the scope and reads the identity again. A different VIN starts over with a new scope, and values, discoveries and choices of the first car are withdrawn. Without a VIN, a changed calibration or first support page does the same, because that is the safe side.
+- **A lost reply changes nothing.** The car keeps its identity from before the reconnect until a complete reply says otherwise (R08).
+
+#### Which ECU is the main one
+
+This applies R09. An ECU counts as an engine if its first support page lists fuel trim (`06`, `07`), manifold pressure (`0B`), ignition timing (`0E`) or air flow (`10`).
+
+| Found | Main ECU |
+|---|---|
+| Only one ECU answers | That one |
+| Exactly one of several is an engine | That one |
+| Several engines, or none | The driver is asked once. The screen comes in step 7, so step 5 only offers the list and accepts the answer |
+
+An ECU without a readable first page leaves the question open. A wish may name the main ECU instead of an address, so a dashboard works on any car. While the question is open, such a wish stays unread and other wishes work. The first ECU to reply is never assumed.
+
+#### Which vehicle file fits
+
+1. A file fits if its protocol, an ECU address and that ECU's calibration ID all agree with the replies of this connection.
+2. If exactly one file fits, the app chooses it. If several fit, or none, nothing is chosen.
+3. The driver's own choice always wins, also the choice of no file. It belongs to one car.
+4. Choosing a file sends nothing. Its requests go out only when one of its values is wanted, with the checks of part 4E.
+
+`BundledFiles` finds the files through a list kept as data, because Android cannot search a folder inside the app.
+
+#### Keeping the VIN private
+
+- The log shows that `0902` was asked and how much came back, never the text. This covers damaged and late replies too.
+- Printing an identity shows only its state. Errors never quote a reply.
+- The VIN stays in memory in this step. Step 6 saves it in private storage only. The adapter check never asks for it.
+- Tests use an invented VIN, built in parts so that no complete one stands in the code.
+
+#### Limits
+
+| Subject | Proposed |
+|---|---|
+| Order | Support pages first, then `0904`, then `0902`. They take turns with live readings (R06) |
+| Time | Within the 10 s that discovery already has. Each is asked at most twice on a connection. What is still missing is "not answered" |
+| Older cars | Protocols 1 to 5 use the same two reads. Their numbered replies are already decoded. `0900` is not used, so its open question can wait |
+| Not read | ECU name (`090A`), calibration check number (`0906`) and the manufacturers' own identification. Nothing here needs them |
+
+#### Questions for the owner
+
+| Question | Proposed |
+|---|---|
+| May the approved list grow by `0902` and `0904`? | Yes. Both only read |
+| May the app choose a vehicle file by itself? Step 4 allows manufacturer reads only if the driver chose the file | Yes, but only when protocol, address and calibration all agree with exactly one file. The driver can always change it |
+| What about a car without a VIN? | It works fully, but each new connection counts as a new car. From step 6 the driver can say once "this is my car", and the app then remembers it |
 
 ### What has been checked
 
