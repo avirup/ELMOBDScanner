@@ -280,7 +280,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             if (found.identity.complete && search != 0L && session.pageZero.value?.search == search &&
                 session.car.value is CarState.Answering && available.any { it.request.isStandard }) {
                 trip.ready(TripLink(session, search, found.vehicle, record?.id,
-                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car"))
+                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", mainEcuNow))
             } else trip.ready(null)
             if (found.identity.complete) {
                 if (record != null) mine.save(record, found)

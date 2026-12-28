@@ -3,7 +3,7 @@ package com.avirup.elmobd.engine
 import com.avirup.elmobd.core.MeasuredValue
 import com.avirup.elmobd.core.Measurement
 
-data class TripHeader(val id: String, val carId: String?, val name: String, val started: Long)
+data class TripHeader(val id: String, val carId: String?, val name: String, val started: Long, val mainEcu: String? = null)
 
 data class TripChannel(val ecu: String, val protocol: String, val request: String, val field: Measurement,
                        val confirmed: Boolean, val fileId: String?, val version: Int?, val source: String)
@@ -30,6 +30,7 @@ data class TripSummary(val name: String, val started: Long, val durationMs: Long
 // One background writer and one open trip. A successful append includes its durable checkpoint.
 interface TripStore {
     fun recover(): TripSummary?
+    fun edit(id: String, note: String?): TripSummary? // Null deletes a finished trip.
     fun freeBytes(): Long
     fun begin(header: TripHeader)
     fun append(batches: List<SampleBatch>)

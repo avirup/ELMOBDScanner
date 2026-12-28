@@ -6,7 +6,7 @@ Step 1 is implemented and awaits a real adapter. No later step waits for it, bec
 
 ## What this is
 
-ELMOBDScanner is being rebuilt from its requirements. Connection and discovery come first. Live polling and offline trip recording are implemented. Recording awaits validation. History, dashboards and diagnostics will build on that work.
+ELMOBDScanner is being rebuilt from its requirements. Connection and discovery come first. Live polling and offline trip recording are implemented. Recording, history and live dashboards await phone and car validation. Diagnostics will build on that work.
 
 The old app is a reference for requirements, observed behaviour and known faults. The new code does not depend on its implementation, databases or file formats, and does not read its data.
 
@@ -37,6 +37,7 @@ Useful parts of the old documentation:
 | 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | 6A through 6D reviewed with step 7. Tests cover rejected matches, immediate disconnects and file failures. Real car checks pending |
 | 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | 7A through 7E compile and unit tests pass. Phone and car checks are pending. The adapter check is in Settings |
 | 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and automatic reconnects. After a crash, committed samples can be reopened without mixing cars | Recording starts after discovery. Zero RPM or connection loss starts one five-minute countdown. R19 removes the confirmation prompt on recovery. Compiles and simulated tests pass. Phone and car checks pending |
+| 9 | [Trip history, review and export](#step-9-trip-history-review-and-export) | Reopen and compare saved trips, inspect gaps and save filtered files on the phone | Implemented. Runtime and phone checks pending |
 | 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
 
 ### Files
@@ -47,7 +48,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 |---|---|---|
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult`, `VehicleIdentity`, `MainEcu`, `SavedFacts` and the data file `standard-measurements.json` | |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (discovery and polling for the app, including a fresh vehicle scope after a rejected match), `AdapterCheck` (temporary), `PollingDemand`, `TripSession` (start eligibility and stop timer) and `TripStore` (includes `SampleBatch` and `TripSummary`), `LiveHistory` (the last five minutes for graphs), `ReadingPriority` (the one priority list), `CarGauges` (limits of a gauge from the driver or the vehicle file), `GearResolver`, `GearLearner` | |
-| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`), `CarScreen`, `SavedCar` and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen`. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls`. The package `dashboard` holds `DashGrid`, `Presets`, `TileValue`, `DashboardFile`, `DashboardStore`, `GaugeScale`, `TileState`, `FaceInk` (shared drawing), `DialFace`, `BarFace`, `NumberFace`, `TrendFace`, `InstrumentFace`, `DashTile`, `DashboardScreen`, `DashboardHeader`, `DashboardEditor`, `TileSettings` and `LimitsDialog`. `LiveWishes` (what a visible screen asks) and `GraphScreen` are in `ui` | |
+| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`), `CarScreen`, `SavedCar` and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen`. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls`. History uses `TripHistory`, `TripAnalysis`, `TripExport`, `TripFiles`, `HistoryScreen`, `TripReview` and `TripChart`. The package `dashboard` holds `DashGrid`, `Presets`, `TileValue`, `DashboardFile`, `DashboardStore`, `GaugeScale`, `TileState`, `FaceInk` (shared drawing), `DialFace`, `BarFace`, `NumberFace`, `TrendFace`, `InstrumentFace`, `DashTile`, `DashboardScreen`, `DashboardHeader`, `DashboardEditor`, `TileSettings` and `LimitsDialog`. `LiveWishes` (what a visible screen asks) and `GraphScreen` are in `ui` | |
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, `SafeFile` (writing for car records and dashboards), the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
 
 ### Step 2 plan
@@ -294,7 +295,7 @@ Only the owner uses the app and its logs, so nothing is hidden inside it. Privat
 
 - **Inside the app** these are handled like other data. Logs may hold them, screens may show them, and step 6 saves them. The owner may ask for more protection later.
 - **In every export or shared file** they are left out. For the VIN that means the car record, and everything received between `0902` and the next command. This does not depend on finding a VIN in the text, so damaged replies are covered too.
-- **The exports today** are the adapter check, which holds none of them, and the connection log of step 7, which leaves them out.
+- **Exports** include the adapter check, filtered connection log and the Step 9 readings and trip summary.
 - **Vehicle files, tests and documents** never hold them, because they are kept in the repository.
 
 #### Limits
@@ -503,7 +504,7 @@ Set up and check only while parked. Record each result with adapter, phone and d
 
 ### Step 8 plan
 
-**Offline trip recording is implemented and awaits validation.** The owner [decided](#decided-by-the-owner-1) polling, the end of a trip, the database, `WAKE_LOCK` and signing on 28 December 2026. The implementation uses SQLite schema 1 and the proposed batching limits. See [checks](#what-has-been-checked) for verification status.
+**Offline trip recording is implemented and awaits validation.** The owner [decided](#decided-by-the-owner-1) polling, the end of a trip, the database, `WAKE_LOCK` and signing on 28 December 2026. Recording started with SQLite schema 1 and the proposed batching limits. Step 9 upgrades the schema to 2. See [checks](#what-has-been-checked) for verification status.
 
 Assume the same car and ELM adapter throughout a trip (R19). Focus on ordinary stops, Bluetooth dropouts and reconnecting to that adapter. Keep the existing checks that prevent mixing cars.
 
@@ -643,12 +644,24 @@ The recorder adds no VIN or Bluetooth address to the database. The random car ID
 
 #### Suggested order after recording
 
-These are recommendations for later planning. Only recording is scheduled here.
+Steps 9 and 10 are implemented. Diagnostics and vehicle records remain suggestions.
 
 1. **Trip history and review.** Browse by car, inspect graphs with visible gaps and manage storage. Add privacy-checked exports so the owner can verify recordings outside the app. Proposed is a CSV file with one row for each value: time, ECU, ID, name, value, unit and state, without the car's name or ID. Work out distance from the main ECU's road speed, leave out gaps longer than 5 s, and say how much of the time is covered.
 2. **Live dashboards and graphs.** See the [step 10 plan](#step-10-plan). Reuse the shared polling schedule. Compare requested and actual rates on real adapters before tuning it.
 3. **Read-only diagnostics.** Start with supported fault codes, readiness and freeze frames. Keep exclusive tests separate from ongoing or recovering trips. Any new read needs review under R12.
 4. **Vehicle and fuel records.** Build on reliable trip history. Add service reminders and validate any derived figures against recorded evidence.
+
+### Step 9. Trip history, review and export
+
+Open **Trip history** on Home. Search by local date, recorded car name or note. The filter groups recordings by saved car ID. Trips without an ID appear under Unassigned. Only finished trips are listed, including recovered ones. Compare two summaries side by side.
+
+Schema 2 adds an optional main ECU captured at recording start, a private note and indexes for dates and channel samples. The migration runs in a transaction and leaves the recorded values alone. Readers use separate query-only snapshots with write-ahead logging. The recording writer handles note changes and confirmed deletion while idle, refreshing Last trip. Storage counts occupied database pages. SQLite reuses freed pages.
+
+Distance integrates consecutive confirmed road speeds by trapezoids, within trip duration. Use the main ECU, or a single unambiguous speed channel when no main ECU was saved. Never join across missing values, connection changes, recorded gaps or intervals over five seconds. Coverage is the summed duration of usable intervals divided by trip duration. Average speed uses only covered time. Without usable intervals these figures are unknown.
+
+Graphs retain the high and low points of each of 600 time bins. Zoom and pan read the original samples again. The interruption list shows loss and resumption times. CSV streams one row per result for all channels or the chosen channel. It includes elapsed milliseconds, ECU, measurement ID and name, value, unit, outcome, channel, confirmation, connection and a gap marker. ZIP adds a summary of duration, end reason and gap count. Neither includes raw data, car records, private notes, wall dates or trip identifiers.
+
+On the phone, check migration with a previous recording, recovery after interruption, browsing while recording, large graphs, rotation, document picker cancellation, filtered exports, low space, notes and deletion of the latest trip. Verify the distance and coverage against an exported drive.
 
 ### Step 10 plan
 
@@ -891,6 +904,7 @@ Tests, compilation and an APK follow only when the owner asks for them.
 | Screens (step 7) | Compiled with `:app:compileDebugKotlin` using JDK 17 and SDK 35. No APK built. Screens have not been run on a phone |
 | Review of steps 6 and 7 | 447 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 259 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `AdapterReportTest` still needs a real report |
 | Returning after a lost connection | One test in `ScannerRepositoryTest` covers when a connection counts as having worked, with Bluetooth off at the start and after a loss. Simulated only. After it, 429 module tests passed and 1 was skipped. The change in `PhoneConnection` was not compiled |
+| Step 9 | App debug Kotlin, app unit and Android test sources and scanner engine test sources compiled with JDK 17, Gradle 8.9 and SDK 35. Added checks for schema migration, finished trips, deletion, export privacy, gaps, distance, CSV quoting and long plots. Tests were not run. No APK built. Phone and car checks pending. |
 | Rev scale rule | After build 3. The scale ends 1,000 rpm above the red line instead of 2,000, and the Eon’s file (version 3) no longer stores a maximum. Tests updated. JSON and whitespace checks only. **No tests or compilation run.** No APK built |
 | Build 3 | 517 tests passed, 1 skipped, 0 failed. 141 passed in `obd-core`, 297 in `scanner-engine`, 31 in `vehicle-files` and 48 in `app`, with JDK 21 and SDK 35. This covers step 8 with R19, step 10 and its follow-up. The skipped `AdapterReportTest` still needs a real report. The phone tests compile but were not run. Fixed one fault: confirming a car without a VIN replaced its saved gear progress. A test showed it before the fix. Simulated only. **The APK was not run on a phone or in a car** |
 | Step 10 follow-up | Static review only. Added tests for several short drives, older saved cars, rev scale limits, recording messages and countdown rounding. No tests or compilation run. No APK built. Check both orientations, a recording interruption and learning over several drives on the phone. |

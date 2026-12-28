@@ -73,10 +73,18 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
                 }) damaged()
             throw failure
         }
-        check(version in 0L..1L) { "Recordings require a newer app" }
+        check(version in 0L..2L) { "Recordings require a newer app" }
         try {
             execute("PRAGMA foreign_keys=ON")
-            if (version == 0L) transaction(::create)
+            execute("PRAGMA journal_mode=WAL")
+            if (version < 2L) transaction {
+                if (version == 0L) create()
+                execute("ALTER TABLE trips ADD COLUMN main_ecu TEXT")
+                execute("ALTER TABLE trips ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+                execute("CREATE INDEX trip_dates ON trips(started DESC)")
+                execute("CREATE INDEX channel_samples ON samples(trip,channel,seq)")
+                execute("PRAGMA user_version=2")
+            }
             // The check reads every trip, so it runs only after an interrupted one.
             if (number("SELECT count(*) FROM trips WHERE reason IS NULL") > 0) {
                 if (!healthy()) damaged()
@@ -121,14 +129,13 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
         execute("""CREATE TABLE events(trip INTEGER REFERENCES trips(trip) ON DELETE CASCADE,
             seq INTEGER, at INTEGER, kind TEXT)""")
         execute("CREATE INDEX trip_events ON events(trip,seq)")
-        execute("PRAGMA user_version=1")
     }
 
     override fun begin(header: TripHeader) {
         channels.clear()
         sources.clear()
-        execute("INSERT INTO trips(id,car,name,started,build) VALUES(?,?,?,?,?)",
-            header.id, header.carId, header.name, header.started, build)
+        execute("INSERT INTO trips(id,car,name,started,build,main_ecu) VALUES(?,?,?,?,?,?)",
+            header.id, header.carId, header.name, header.started, build, header.mainEcu)
         trip = number("SELECT last_insert_rowid()")
     }
 
@@ -181,6 +188,17 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
                 elapsedMs, end.name, trip)
             execute("UPDATE trips SET duration=?,elapsed=?,reason=? WHERE trip=? AND reason IS NULL", durationMs, elapsedMs, end.name, trip)
         }
+    }
+
+    override fun edit(id: String, note: String?): TripSummary? {
+        var result: TripSummary? = null
+        transaction {
+            if (note == null) execute("DELETE FROM trips WHERE id=? AND reason IS NOT NULL", id)
+            else execute("UPDATE trips SET note=? WHERE id=? AND reason IS NOT NULL", note, id)
+            check(number("SELECT changes()") == 1L)
+            result = latest()
+        }
+        return result
     }
 
     override fun summary() = latest(trip)

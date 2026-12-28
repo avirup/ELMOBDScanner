@@ -87,12 +87,65 @@ class TripDatabaseTest {
         }
     }
 
+    @Test fun historyFiltersPrivateDataAndOnlyDeletesFinishedTrips() {
+        val history = TripHistory(file)
+        TripDatabase(file, 1).use { db ->
+            db.recover()
+            db.begin(trip.copy(mainEcu = "7E8"))
+            db.append(listOf(batch))
+            assertTrue(history.list().isEmpty())
+            assertTrue(runCatching { db.edit(trip.id, null) }.isFailure)
+            db.finish(TripEnd.Stopped, 20, 20)
+            db.edit(trip.id, "private note")
+            val item = history.list().single()
+            assertEquals("private note", item.note)
+            assertEquals("7E8", item.main)
+            val out = java.io.ByteArrayOutputStream()
+            history.export(item, 1L, true, out)
+            java.util.zip.ZipInputStream(out.toByteArray().inputStream()).use { zip ->
+                assertEquals("readings.csv", zip.nextEntry.name)
+                val text = zip.readBytes().decodeToString()
+                assertTrue(text.contains("engine.rpm"))
+                assertFalse(text.contains(item.name))
+                assertFalse(text.contains(item.note))
+                assertEquals("trip.csv", zip.nextEntry.name)
+            }
+            assertNull(db.edit(trip.id, null))
+            assertTrue(history.list().isEmpty())
+            assertTrue(runCatching { history.signals(item) }.isFailure)
+        }
+    }
+
+    @Test fun versionOneRecordingsSurviveMigration() {
+        TripDatabase(file, 1).use {
+            it.recover()
+            it.begin(trip)
+            it.append(listOf(batch))
+            it.finish(TripEnd.Stopped, 20, 20)
+        }
+        BundledSQLiteDriver().open(file.path).use { db ->
+            for (sql in listOf("DROP INDEX trip_dates", "DROP INDEX channel_samples",
+                "ALTER TABLE trips DROP COLUMN main_ecu", "ALTER TABLE trips DROP COLUMN note",
+                "PRAGMA user_version=1")) db.prepare(sql).use { it.step() }
+        }
+        TripDatabase(file, 2).use { db ->
+            assertEquals(trip.name, db.recover()?.name)
+            val history = TripHistory(file)
+            val item = history.list().single()
+            assertNull(item.main)
+            assertEquals("", item.note)
+            val rows = mutableListOf<ReadingRow>()
+            history.rows(item, null) { rows.add(it) }
+            assertEquals(0.0, rows.single().value)
+        }
+    }
+
     @Test fun newerSchemaIsLeftAlone() {
         val driver = BundledSQLiteDriver()
-        driver.open(file.path).use { db -> db.prepare("PRAGMA user_version=2").use { it.step() } }
+        driver.open(file.path).use { db -> db.prepare("PRAGMA user_version=3").use { it.step() } }
         TripDatabase(file, 1).use { db -> assertTrue(runCatching { db.recover() }.isFailure) }
         driver.open(file.path).use { db ->
-            db.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(2L, it.getLong(0)) }
+            db.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(3L, it.getLong(0)) }
         }
     }
 }

@@ -17,6 +17,7 @@ class TripSessionTest {
         var duration = 0L
         val rows = mutableListOf<SampleBatch>()
         override fun recover(): TripSummary? = null
+        override fun edit(id: String, note: String?) = summary()
         override fun freeBytes() = bytes
         override fun begin(header: TripHeader) { starts++ }
         override fun append(batches: List<SampleBatch>) {

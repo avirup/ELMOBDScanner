@@ -25,7 +25,7 @@ data class TripState(val phase: TripPhase = TripPhase.Idle, val opened: Boolean 
 }
 
 internal class TripLink(val session: ScannerSession, val search: Long, val vehicle: VehicleScope,
-                        val carId: String?, val name: String) {
+                        val carId: String?, val name: String, val mainEcu: String? = null) {
     fun current() = session.vehicle === vehicle && !session.lost.isCompleted && session.pageZero.value?.search == search
     fun live() = current() && session.car.value is CarState.Answering
 }
@@ -63,7 +63,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
     private var running: Run? = null
 
     private inner class Run(val first: TripLink) {
-        val header = TripHeader(UUID.randomUUID().toString(), first.carId, first.name, now())
+        val header = TripHeader(UUID.randomUUID().toString(), first.carId, first.name, now(), first.mainEcu)
         val start = time.markNow()
         val elapsed get() = start.elapsedNow().inWholeMilliseconds
         val timer = TripTimer()
@@ -129,9 +129,25 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
         event(run, "Resumed")
     }
 
+    private var editing = false
+
+    // Serialize history writes with recording without holding the scanner lock during disk I/O.
+    suspend fun editHistory(id: String, note: String?) = withContext(io) {
+        synchronized(this@TripSession) {
+            check(status.value.opened && running == null && !editing)
+            editing = true
+        }
+        try {
+            val latest = checkNotNull(store).edit(id, note)
+            synchronized(this@TripSession) { status.value = status.value.copy(last = latest) }
+        } finally {
+            synchronized(this@TripSession) { editing = false }
+        }
+    }
+
     @Synchronized fun reserve(): Boolean {
         val first = link ?: return false
-        if (!status.value.opened || running != null || !first.live()) return false
+        if (editing || !status.value.opened || running != null || !first.live()) return false
         running = Run(first)
         first.session.slot.recording.value = true
         status.value = TripState(TripPhase.Starting, opened = true, last = status.value.last)

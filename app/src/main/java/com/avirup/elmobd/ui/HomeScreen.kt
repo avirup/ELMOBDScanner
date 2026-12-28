@@ -79,6 +79,7 @@ internal fun HomeScreen(app: ScannerApp, files: List<VehicleFile>, refused: Bool
         }
         ConnectionCard(panel, phone.radioOn, connection is ScannerState.Connected, answering, adapterName, run)
         RecordingControls(app.scanner, pages.record, summary = true)
+        LinkRow("Trip history", "Review, compare and export") { open(Screen.History) }
         LinkRow("Adapter", chosen?.let { it.name ?: "Without a name" } ?: "None chosen") { open(Screen.Adapter) }
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
             Tile("Dashboard", R.drawable.ic_gauge, Modifier.weight(1f)) { open(Screen.Dashboard) }
