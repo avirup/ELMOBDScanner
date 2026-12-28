@@ -4,6 +4,9 @@ package com.avirup.elmobd.core
 data class RequestItem(val service: Int, val item: Int) {
     init { require(service in 1..255 && item in 0..(if (ObdDecoder.wide(service)) 0xFFFF else 0xFF)) }
 
+    val isStandard get() = service == ObdDecoder.READINGS
+    internal val headerBytes get() = if (ObdDecoder.wide(service)) 3 else 2
+
     companion object {
         fun standard(pid: Int) = RequestItem(ObdDecoder.READINGS, pid)
     }
@@ -48,33 +51,29 @@ object ObdDecoder {
             require(width in 1..(reply.protocol.maxMessageBytes - 2))
             require(SupportBitmap.isReading(pid) || (SupportBitmap.isPage(pid) && width == SupportBitmap.WIDTH))
         }
+        if (widths.size == 1) {
+            val (pid, width) = widths.entries.first()
+            return singleReading(reply, RequestItem.standard(pid), width)
+        }
         return answers(reply, READINGS, widths.keys) { bodies ->
-            if (widths.size == 1) {
-                val (pid, width) = widths.entries.first()
-                singlePayload(bodies, width)?.let { data -> buildMap<Int, List<Int>> { put(pid, data) } }
-            } else {
-                buildMap<Int, List<Int>> {
-                    // Commit a group only after every field fits.
-                    val group = mutableMapOf<Int, List<Int>>()
-                    for (body in bodies) {
-                        group.clear()
-                        if (split(body, widths, group)) putAll(group)
-                    }
-                }.takeIf { it.isNotEmpty() }
-            }
+            buildMap<Int, List<Int>> {
+                // Commit a group only after every field fits.
+                val group = mutableMapOf<Int, List<Int>>()
+                for (body in bodies) {
+                    group.clear()
+                    if (split(body, widths, group)) putAll(group)
+                }
+            }.takeIf { it.isNotEmpty() }
         }
     }
 
-    // One request of a vehicle file. The reply repeats the service and item, and must have exactly this length.
-    fun manufacturer(reply: BusReply, request: RequestItem, width: Int): List<EcuAnswer<Map<Int, List<Int>>>> {
-        require(width > 0)
-        return answers(reply, request.service, setOf(request.item)) { bodies ->
-            singlePayload(bodies, width, head(request.service))?.let { data -> buildMap { put(request.item, data) } }
+    // One standard or manufacturer item. Addressed requests accept only the selected ECU.
+    internal fun singleReading(reply: BusReply, request: RequestItem, width: Int, target: String? = null) =
+        answers<Map<Int, List<Int>>>(reply, request.service, setOf(request.item), target = target) { bodies ->
+            singlePayload(bodies, width, request.headerBytes)?.let { data -> buildMap { put(request.item, data) } }
         }
-    }
 
     internal fun wide(service: Int) = service == BY_WIDE_ITEM
-    private fun head(service: Int) = if (wide(service)) 3 else 2
 
     // Service 09 item 00 has a bitmap instead of a count or a part number.
     fun vehicleInfoSupport(reply: BusReply): List<EcuAnswer<SupportBitmap>> =
@@ -121,7 +120,7 @@ object ObdDecoder {
                 }
                 body.size < 2 -> damage()
                 body[0] != service + 0x40 -> mismatch = true
-                body.size < head(service) -> damage()
+                wide(service) && body.size < 3 -> damage()
                 (if (wide(service)) body[1] * 256 + body[2] else body[1]) !in items -> mismatch = true
                 numbered && (body.size != 3 + PART_DATA || body[2] != bodies.size + 1) -> damage()
                 else -> bodies.add(body)
@@ -141,13 +140,13 @@ object ObdDecoder {
     }
 
     private fun <T : Any> answers(reply: BusReply, service: Int, items: Set<Int>, numbered: Boolean = false,
-                                  read: (List<List<Int>>) -> T?): List<EcuAnswer<T>> {
+                                  target: String? = null, read: (List<List<Int>>) -> T?): List<EcuAnswer<T>> {
         val sources = linkedMapOf<String, Responses>()
         for (part in reply.parts) {
             val ecu = part.ecu
             if (ecu == null) {
                 if (numbered) sources.values.forEach { it.damage() }
-            } else {
+            } else if (target == null || target == ecu) {
                 sources.getOrPut(ecu) { Responses(ecu, service, items, numbered) }.accept(part)
             }
         }

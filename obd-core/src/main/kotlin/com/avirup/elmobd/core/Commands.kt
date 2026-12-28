@@ -33,11 +33,12 @@ open class Command<out T> internal constructor(
 // "ecu" is the reply address of the only ECU to ask. Null asks every ECU.
 class ReadCommand<out T> internal constructor(
     wire: String, timeout: Duration, widths: Map<Int, Int> = emptyMap(), val ecu: String? = null,
-    private val special: RequestItem? = null, interpret: (ElmReply) -> T
+    val protocol: Protocol? = null, private val special: RequestItem? = null, interpret: (ElmReply) -> T
 ) : Command<T>(wire, timeout, widths, interpret) {
     fun answers(reply: BusReply): List<EcuAnswer<Map<Int, List<Int>>>> =
         if (special == null) ObdDecoder.readings(reply, widths)
-        else ObdDecoder.manufacturer(reply, special, widths.getValue(special.item))
+        else if (reply.protocol != protocol) emptyList()
+        else ObdDecoder.singleReading(reply, special, widths.getValue(special.item), ecu)
 }
 
 // Keep one instance per read and time limit. Settings and resets always run separately.
@@ -101,21 +102,24 @@ object ObdCommands {
     const val GROUP = 3
 
     // Standard readings with their lengths. Several in one request need a CAN car.
-    fun readings(widths: Map<Int, Int>): ReadCommand<ElmReply> {
-        require(widths.size in 1..GROUP && widths.keys.all { SupportBitmap.isReading(it) }) { "Ask for one to $GROUP readings" }
-        val sorted = widths.toSortedMap()
-        return shared.getOrPut(listOf(sorted)) {
-            ReadCommand("01" + sorted.keys.joinToString("") { "%02X".format(it) }, limit, buildMap { putAll(sorted) }) { it }
+    fun readings(pids: Collection<Int>): ReadCommand<ElmReply> {
+        val sorted = pids.sorted()
+        require(sorted.size in 1..GROUP && sorted.distinct().size == sorted.size &&
+            sorted.all { it in MeasurementCatalogue.standard.pids }) { "Ask for one to $GROUP distinct standard readings" }
+        return shared.getOrPut(sorted) {
+            ReadCommand("01" + sorted.joinToString("") { "%02X".format(it) }, limit,
+                MeasurementCatalogue.standard.widths(sorted)) { it }
         }
     }
 
     // Only for a request from a vehicle file that fits this car. "bytes" counts the data after the item.
-    fun manufacturer(ecu: String, request: RequestItem, bytes: Int): ReadCommand<ElmReply> {
-        AdapterCommands.askOnly(ecu)
-        val wire = "%02X%0${if (request.service == 0x22) 4 else 2}X".format(request.service, request.item)
-        return shared.getOrPut(listOf(ecu, wire, bytes)) {
+    fun manufacturer(protocol: Protocol, ecu: String, request: RequestItem, bytes: Int): ReadCommand<ElmReply> {
+        require(protocol.isEcu(ecu)) { "Not a diagnostic address on this CAN protocol" }
+        ManufacturerReads.checkLength(protocol, request, bytes)
+        val wire = "%02X%0${if (ObdDecoder.wide(request.service)) 4 else 2}X".format(request.service, request.item)
+        return shared.getOrPut(listOf(protocol, ecu, wire, bytes)) {
             ManufacturerReads.parse(wire)
-            ReadCommand(wire, limit, mapOf(request.item to bytes), ecu, request) { it }
+            ReadCommand(wire, limit, mapOf(request.item to bytes), ecu, protocol, request) { it }
         }
     }
 }
@@ -126,6 +130,11 @@ object ManufacturerReads {
     private const val IDENTITY = "218[01]|22F1[89][0-9A-F]"
     private val identity = Regex(IDENTITY)
     internal val allowed = Regex("(?!$IDENTITY)(21[0-9A-F]{2}|22[0-9A-F]{4})")
+
+    fun checkLength(protocol: Protocol, request: RequestItem, bytes: Int) {
+        require(protocol.isCan) { "manufacturer reads need a CAN protocol" }
+        require(bytes in 1..(protocol.framing.maxMessageBytes - request.headerBytes)) { "impossible number of bytes" }
+    }
 
     fun parse(text: String): RequestItem {
         require(!identity.matches(text)) { "Identification cannot be read from a vehicle file" }

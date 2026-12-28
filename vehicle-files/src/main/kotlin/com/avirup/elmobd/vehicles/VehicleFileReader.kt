@@ -96,7 +96,6 @@ class VehicleFileReader(private val standard: MeasurementCatalogue = Measurement
                 require(add(standard.pid(text))) { "$text is listed twice" }
             }
         }
-        require(protocol.isCan || ecu.reads.isEmpty()) { "manufacturer reads need a CAN protocol" }
         val requests = mutableSetOf<String>()
         val ids = mutableSetOf<String>()
         val reads = buildList {
@@ -118,8 +117,7 @@ class VehicleFileReader(private val standard: MeasurementCatalogue = Measurement
 
     private fun read(protocol: Protocol, read: ReadJson): VehicleRead {
         val request = ManufacturerReads.parse(read.request)
-        // The reply repeats the service and the item before its data.
-        require(read.bytes in 1..(protocol.framing.maxMessageBytes - read.request.length / 2)) { "impossible number of bytes" }
+        ManufacturerReads.checkLength(protocol, request, read.bytes)
         val layout = Measurement.Layout(read.bytes) { read.values.mapTo(this) { it.resolve(emptyMap()) } }
         val confirmed = buildSet {
             for (field in read.values) {

@@ -7,9 +7,9 @@ import kotlinx.coroutines.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ManufacturerReadTest {
-    private val idle = ObdCommands.manufacturer("7E8", RequestItem(0x21, 1), 2)
-    private val wide = ObdCommands.manufacturer("7E8", RequestItem(0x22, 0x0102), 1)
-    private val rpm = ObdCommands.readings(mapOf(0x0C to 2))
+    private val idle = ObdCommands.manufacturer(Protocol.Can11Fast, "7E8", RequestItem(0x21, 1), 2)
+    private val wide = ObdCommands.manufacturer(Protocol.Can11Fast, "7E8", RequestItem(0x22, 0x0102), 1)
+    private val rpm = ObdCommands.readings(listOf(0x0C))
     private val replies = arrayOf("2101" to "7E80461011234", "010C" to "7E804410C1AF8", "220102" to "7E80462010255")
 
     private suspend fun TestScope.session(adapter: SimulatedAdapter) = ScannerSession(executor(adapter)).also {
@@ -36,7 +36,7 @@ class ManufacturerReadTest {
         val adapter = adapter("0100" to "18DAF110064100BE3EB813", "ATDPN" to "A7", "2101" to "18DAF1100461011234",
             "010C" to "18DAF11004410C1AF8")
         val session = session(adapter)
-        session.live(ObdCommands.manufacturer("18DAF110", RequestItem(0x21, 1), 2)).data()
+        session.live(ObdCommands.manufacturer(Protocol.Can29Fast, "18DAF110", RequestItem(0x21, 1), 2)).data()
         session.live(rpm).data()
         assertEquals(listOf("ATSHDA10F1", "2101", "ATSHDB33F1", "010C"), adapter.taken())
     }
@@ -44,11 +44,13 @@ class ManufacturerReadTest {
     @Test fun nothingIsSentToAnEcuOfAnotherProtocol() = runTest {
         val adapter = adapter(*replies)
         val session = session(adapter)
-        val other = ObdCommands.manufacturer("18DAF110", RequestItem(0x21, 1), 2)
+        val other = ObdCommands.manufacturer(Protocol.Can29Fast, "18DAF110", RequestItem(0x21, 1), 2)
         assertSame(ExchangeResult.Impossible, session.live(other))
         assertEquals(emptyList(), adapter.taken())
         val old = adapter("0100" to "48 6B 10 41 00 BE 3E B8 11 C9", "ATDPN" to "A3")
-        assertSame(ExchangeResult.Impossible, session(old).live(idle))
+        val serial = session(old)
+        assertSame(ExchangeResult.Impossible, serial.live(idle))
+        assertSame(ExchangeResult.Impossible, serial.live(ObdCommands.readings(listOf(4, 5))))
         assertEquals(emptyList(), old.taken())
     }
 
@@ -104,5 +106,32 @@ class ManufacturerReadTest {
         // The reply to another item means that requests and replies are out of step.
         adapter.replies["220102"] = SimulatedAdapter.Answer("7E80462010355")
         assertEquals(LinkLoss.Mismatch, reason(session.live(wide)))
+    }
+
+    @Test fun onlyAnObservedEcuOnTheExactBusCanBeAddressed() = runTest {
+        val adapter = adapter(*replies)
+        val session = session(adapter)
+        for ((protocol, ecu) in listOf(Protocol.Can11Slow to "7E8", Protocol.Can11Fast to "7E9")) {
+            val command = ObdCommands.manufacturer(protocol, ecu, RequestItem(0x21, 1), 2)
+            assertSame(ExchangeResult.Impossible, session.live(command))
+        }
+        assertTrue(adapter.received.isEmpty())
+    }
+
+    @Test fun aDifferentEcuCannotAnswerAnAddressedRequest() = runTest {
+        val adapter = adapter("2101" to "7E9037F2178\r7E80461011234")
+        val session = session(adapter)
+        val start = currentTime
+        assertEquals(listOf(0x12, 0x34), session.live(idle).data()[1])
+        assertTrue(currentTime - start < 5000)
+    }
+
+    @Test fun anUnconfirmedResetCannotEnableBroadcasts() = runTest {
+        val adapter = adapter(*replies, "ATSH7DF" to "?", "ATZ" to "?")
+        val session = session(adapter)
+        session.live(idle).data()
+        assertEquals(LinkLoss.Unstable, reason(session.live(rpm)))
+        assertEquals(LinkLoss.Unstable, reason(session.live(rpm)))
+        assertEquals("ATZ", adapter.received.last())
     }
 }

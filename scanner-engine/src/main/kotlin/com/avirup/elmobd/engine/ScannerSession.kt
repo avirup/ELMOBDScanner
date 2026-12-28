@@ -44,6 +44,7 @@ class ScannerSession internal constructor(
         is CarState.Quiet -> now.protocol
         else -> null
     }
+    private val responders = mutableSetOf<String>()
     // Car requests in a row without any ECU.
     private var unheard = 0
     private var found: ExchangeResult.Replied<ElmReply>? = null
@@ -58,7 +59,7 @@ class ScannerSession internal constructor(
     internal val canBlocked get() = adapter.canBlocked
     internal val lost get() = link.lost
 
-    suspend fun <T> ask(command: ReadCommand<T>, lane: Lane): ExchangeResult<T> {
+    internal suspend fun <T> ask(command: ReadCommand<T>, lane: Lane): ExchangeResult<T> {
         if (command === ObdCommands.firstSupportPage && !startup.isCompleted)
             return startup.await().forCommand(command)
         return queue.ask(command, lane)
@@ -92,6 +93,7 @@ class ScannerSession internal constructor(
     }
 
     private fun update(car: CarState) {
+        if (car !is CarState.Answering && car !is CarState.Quiet) responders.clear()
         state.value = car
         if (readyAt != null && !link.lost.isCompleted) publish(ScannerState.Connected(firmware, car, this))
     }
@@ -165,7 +167,9 @@ class ScannerSession internal constructor(
     private suspend fun <T> askCar(command: ReadCommand<T>): ExchangeResult<T> {
         val before = protocol
         val ecu = command.ecu
-        if (ecu != null && before?.isEcu(ecu) != true) return ExchangeResult.Impossible
+        // Recheck at dispatch. Setup or a queued search can change the bus after scheduling.
+        if (command.widths.size > 1 && before?.isCan != true) return ExchangeResult.Impossible
+        if (ecu != null && (before != command.protocol || ecu !in responders)) return ExchangeResult.Impossible
         adapter.address(ecu)?.let {
             if (it.restarted) resetSearch()
             return it
@@ -186,10 +190,18 @@ class ScannerSession internal constructor(
             bus = identify(before) { return it }
         }
         if (bus == null) return result
+        if (bus != before) {
+            responders.clear()
+            if (ecu != null) {
+                resetSearch()
+                return ExchangeResult.Impossible
+            }
+        }
         val decoded = replies.finish(bus)
         val heard = decoded.answers.any { it.confirmsCar }
         unheard = if (heard) 0 else unheard + 1
         if (heard) {
+            for (answer in decoded.answers) if (answer.confirmsCar) responders.add(answer.ecu)
             lastProtocol = bus
             update(CarState.Answering(bus))
         } else if (before != null && bus != before) {

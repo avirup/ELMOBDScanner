@@ -9,6 +9,7 @@ import com.avirup.elmobd.core.MeasuredValue
 import com.avirup.elmobd.core.Measurement
 import com.avirup.elmobd.core.ObdCommands
 import com.avirup.elmobd.core.Origin
+import com.avirup.elmobd.core.Protocol
 import com.avirup.elmobd.core.ReadCommand
 import com.avirup.elmobd.core.RequestItem
 import com.avirup.elmobd.core.Source
@@ -30,18 +31,22 @@ internal class LiveSchedule {
 
     // A reading that got nothing from a group is asked alone next. That tells a car that dislikes groups
     // from one that is silent.
-    enum class Doubt { Member, WholeGroup }
+    enum class Doubt { Member, WholeGroup, Retry }
 
     // One request to one ECU. It can hold several values, and they come together.
-    class Poll(val ecu: String, val request: RequestItem, val layout: Measurement.Layout) {
+    data class Target(val protocol: Protocol, val ecu: String, val request: RequestItem)
+
+    inner class Poll(val target: Target, val layout: Measurement.Layout) {
+        val ecu get() = target.ecu
+        val request get() = target.request
         var wishes = listOf<Wish>()
         var asked: Duration? = null
         var misses = 0
-        var stopped = false
+        val stopped get() = target in refused
         var doubt: Doubt? = null
         var groupMisses = 0
 
-        val standard get() = request == RequestItem.standard(request.item)
+        val standard get() = request.isStandard
         val groupable get() = standard && !stopped && doubt == null && misses == 0 && groupMisses < GROUP_TRIES
         val slow get() = misses >= MISSES
         val every get() = wishes.minOf { it.every }.let { if (slow) maxOf(it, Timing.SELDOM) else it }
@@ -53,13 +58,20 @@ internal class LiveSchedule {
 
     private var polls = listOf<Poll>()
     private var failedGroups = 0
+    private val refused = mutableSetOf<Target>()
 
     fun want(vehicle: VehicleScope, wanted: Map<Capability, Duration>) {
+        require(wanted.keys.all { it.vehicle === vehicle }) { "Capability belongs to another vehicle" }
         val facts = wanted.keys.associateWith { Fact.Live(vehicle, it.ecu, it.measurement.id) }
         require(facts.values.toSet().size == facts.size) { "A value is wanted twice" }
-        polls = wanted.keys.groupBy { Triple(it.ecu, it.request, it.layout) }.map { (key, members) ->
-            val (ecu, request, layout) = key
-            val poll = polls.find { it.ecu == ecu && it.request == request && it.layout === layout } ?: Poll(ecu, request, layout)
+        val targets = wanted.keys.groupBy { Target(it.protocol, it.ecu, it.request) }
+        require(targets.values.all { members -> members.all { it.layout === members.first().layout } }) {
+            "Conflicting layouts for one request"
+        }
+        val previous = polls.associateBy { it.target }
+        polls = targets.map { (target, members) ->
+            val layout = members.first().layout
+            val poll = previous[target]?.takeIf { it.layout === layout } ?: Poll(target, layout)
             poll.wishes = members.map { one ->
                 val fact = facts.getValue(one)
                 Wish(fact, one, wanted.getValue(one), poll.wishes.find { it.fact == fact })
@@ -74,7 +86,7 @@ internal class LiveSchedule {
         val first = order.firstOrNull()?.takeIf { it.overdue(now) >= 1 } ?: return null
         if (!first.standard) {
             first.asked = now
-            return Plan(ObdCommands.manufacturer(first.ecu, first.request, first.layout.bytes), listOf(first), false)
+            return Plan(ObdCommands.manufacturer(first.target.protocol, first.ecu, first.request, first.layout.bytes), listOf(first), false)
         }
         val groups = can && first.groupable && failedGroups < GROUP_TRIES && polls.none { it.doubt == Doubt.WholeGroup }
         // Without the nearly due ones, readings that got out of step would never share a request again.
@@ -84,7 +96,7 @@ internal class LiveSchedule {
         // Every ECU hears a standard request, so one reply can serve several of them.
         val served = polls.filter { poll -> !poll.stopped && chosen.any { it.request == poll.request } }
         for (poll in served) if (!group || poll.groupable) poll.asked = now
-        return Plan(ObdCommands.readings(chosen.associate { it.request.item to it.layout.bytes }), served, group)
+        return Plan(ObdCommands.readings(chosen.map { it.request.item }), served, group)
     }
 
     fun wait(now: Duration): Duration = polls.filter { !it.stopped }
@@ -96,18 +108,19 @@ internal class LiveSchedule {
             val answer = answers.find { it.ecu == poll.ecu }
             val data = (answer as? EcuAnswer.Data)?.value?.get(poll.request.item)
             if (data == null) {
-                missed += poll
+                if (plan.group) {
+                    missed += poll
+                    continue
+                }
                 val why = when (answer) {
                     is EcuAnswer.Refused -> Evidence.NotAnswered(answer.code)
                     is EcuAnswer.Damaged, is EcuAnswer.Mismatch -> Evidence.Invalid
                     else -> Evidence.NotAnswered()
                 }
                 for (wish in poll.wishes) wish.sample = why.over(wish.sample)
-                if (!plan.group) {
-                    poll.misses++
-                    poll.doubt = null
-                    if (answer is EcuAnswer.Refused && answer.permanent) poll.stopped = true
-                }
+                poll.misses++
+                poll.doubt = null
+                if (answer is EcuAnswer.Refused && answer.permanent) stop(poll)
                 continue
             }
             val values = poll.layout.values(data)
@@ -133,23 +146,38 @@ internal class LiveSchedule {
             Doubt.Member -> poll.groupMisses++
             Doubt.WholeGroup -> {
                 failedGroups++
-                for (other in polls) if (other.doubt == Doubt.WholeGroup) other.doubt = null
+                for (other in polls) if (other.doubt == Doubt.WholeGroup) other.doubt = Doubt.Retry
             }
-            null -> {}
+            Doubt.Retry, null -> {}
         }
         poll.doubt = null
     }
 
-    fun stop(plan: Plan) = plan.polls.forEach { it.stopped = true }
+    // An unsent group must be replanned individually if the bus changed.
+    fun impossible(plan: Plan) {
+        if (plan.group) retry(plan) else plan.polls.forEach(::stop)
+    }
+
+    fun retry(plan: Plan) {
+        for (poll in plan.polls) {
+            poll.asked = null
+            if (plan.group) poll.doubt = Doubt.Retry
+        }
+    }
+
+    private fun stop(poll: Poll) {
+        refused.add(poll.target)
+    }
 
     // Keeps the wishes and nothing else.
     fun forget() {
         polls = polls.map { old ->
-            Poll(old.ecu, old.request, old.layout).apply {
+            Poll(old.target, old.layout).apply {
                 wishes = old.wishes.map { Wish(it.fact, it.capability, it.every, null) }
             }
         }
         failedGroups = 0
+        refused.clear()
     }
 
     fun readings(now: Duration): Map<Fact.Live, Reading> = buildMap {

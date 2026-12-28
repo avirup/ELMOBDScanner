@@ -80,7 +80,11 @@ internal class AdapterConfigurator(private val link: CommandExecutor, canBlocked
             return ExchangeResult.Impossible
         }
         // Standard requests would still go to one ECU. Only a restart gets out of that.
-        return reset() as? ExchangeResult.Failure ?: ExchangeResult.Restarted
+        val result = reset()
+        if (result is ExchangeResult.Failure) return result
+        if (result.restarted) return ExchangeResult.Restarted
+        link.close(LinkLoss.Unstable)
+        return ExchangeResult.LinkLost(LinkLoss.Unstable, "Could not restore the broadcast address")
     }
 
     suspend fun prepare(hint: Protocol? = null): Setup {

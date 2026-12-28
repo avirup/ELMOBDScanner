@@ -273,4 +273,48 @@ class LiveMonitorTest {
         run.pass(6.seconds)
         assertEquals(1726.0, run.monitor.number("engine.rpm"))
     }
+
+    @Test fun aWideManufacturerItemIsPolledWithoutTreatingItAsAPid() = runTest {
+        val run = start("220102" to "7E80462010255")
+        val model = VehicleFileReader().read("""
+            {"format":3,"id":"test.wide","version":1,"name":"Test","source":"Test","licence":"Test",
+             "protocol":"6","ecus":[{"address":"7E8","reads":[{"request":"220102","bytes":1,"values":[
+             {"id":"test.wide","name":"Wide","width":8,"unit":"x","confirmed":false}]}]}]}
+        """)
+        val protocol = Protocol.Can11Fast
+        val page = ObdDecoder.readings(protocol.decode(listOf("7E806410000000000")), mapOf(0 to 4))
+        val found = DiscoveryResult(car).with(protocol, 0, page, 1, null)
+        val wide = CapabilityResolver().resolve(found, model).single()
+        run.monitor.want(mapOf(wide to 1.seconds))
+        run.pass(500.milliseconds)
+        assertEquals(85.0, run.monitor.number("test.wide"))
+        assertEquals(listOf("ATSH7E0", "220102"), run.adapter.taken())
+    }
+
+    @Test fun permanentRefusalsSurviveRemovingAndRestoringAWish() = runTest {
+        val run = start("010D" to "7E8037F0131")
+        run.monitor.want(1.seconds, "vehicle.speed")
+        run.pass(500.milliseconds)
+        run.monitor.want(emptyMap())
+        run.monitor.want(1.seconds, "vehicle.speed")
+        run.pass(2.seconds)
+        assertEquals(1, run.asked("010D"))
+        assertEquals(Pace.Stopped, run.monitor.reading("vehicle.speed").pace)
+    }
+
+    @Test fun aMonitorCannotBorrowAnotherVehiclesCapabilities() = runTest {
+        val run = start()
+        val other = LiveMonitor(run.session, VehicleScope(), testTimeSource)
+        assertFailsWith<IllegalArgumentException> { other.want(1.seconds, "engine.idleTarget") }
+        assertFailsWith<IllegalStateException> { run.monitor.run() }
+    }
+
+    @Test fun everyMemberOfAFailedGroupIsRetriedAlone() = runTest {
+        val run = start(*alone, "01040C0D" to "7E8037F0112")
+        run.monitor.want(1.seconds, "engine.load", "engine.rpm", "vehicle.speed")
+        run.pass(30.milliseconds)
+        assertTrue(run.monitor.readings.value.values.all { it.sample === Evidence.NotAsked })
+        run.pass(470.milliseconds)
+        assertEquals(listOf("01040C0D", "0104", "010C", "010D"), run.adapter.taken())
+    }
 }

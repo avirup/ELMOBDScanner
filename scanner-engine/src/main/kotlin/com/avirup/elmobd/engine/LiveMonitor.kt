@@ -4,6 +4,7 @@ import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.Fact
 import com.avirup.elmobd.core.MeasuredValue
 import com.avirup.elmobd.core.VehicleScope
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.TimeSource
 import kotlinx.coroutines.channels.Channel
@@ -12,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -19,13 +21,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 enum class Pace { Normal, Slow, Stopped }
 
 // One wanted value. "sample" is the last good value with its time and source, or why there never was one.
-class Reading internal constructor(
+@ConsistentCopyVisibility
+data class Reading internal constructor(
     val capability: Capability, val sample: Evidence<MeasuredValue>, val stale: Boolean, val pace: Pace
 )
 
 // Reads what is wanted over one connection. "time" measures ages, and "now" is only for display.
 class LiveMonitor(private val session: ScannerSession, private val vehicle: VehicleScope,
                   time: TimeSource = TimeSource.Monotonic, private val now: () -> Long = System::currentTimeMillis) {
+    private val started = AtomicBoolean()
     private val start = time.markNow()
     private val lock = Any()
     private val schedule = LiveSchedule()
@@ -43,6 +47,7 @@ class LiveMonitor(private val session: ScannerSession, private val vehicle: Vehi
 
     // Returns when the connection ends. Live values never outlive it.
     suspend fun run() {
+        check(started.compareAndSet(false, true)) { "This monitor already has a worker" }
         try {
             coroutineScope {
                 val work = listOf(launch { read() }, launch { while (true) { delay(Timing.AGING); update { } } })
@@ -66,11 +71,15 @@ class LiveMonitor(private val session: ScannerSession, private val vehicle: Vehi
             when (val result = session.ask(plan.command, Lane.Live)) {
                 is ExchangeResult.LinkLost, is ExchangeResult.TimedOut -> return
                 // Nothing was sent. The session sends again once the driver has searched for the car.
-                ExchangeResult.NoCar -> {}
-                ExchangeResult.Impossible -> update { schedule.stop(plan) }
-                ExchangeResult.Restarted -> update { schedule.take(plan, emptyList(), start.elapsedNow(), now(), null) }
+                ExchangeResult.NoCar -> {
+                    update { schedule.retry(plan) }
+                    session.car.first { it is CarState.Answering || it is CarState.Quiet }
+                }
+                ExchangeResult.Impossible -> update { schedule.impossible(plan) }
+                ExchangeResult.Restarted -> update { schedule.retry(plan) }
                 is ExchangeResult.Replied -> update {
-                    schedule.take(plan, result.exchange.car?.answers.orEmpty(), start.elapsedNow(), now(), session.firmware)
+                    if (result.restarted) schedule.retry(plan)
+                    else schedule.take(plan, result.exchange.car?.answers.orEmpty(), start.elapsedNow(), now(), session.firmware)
                 }
             }
         }
@@ -78,11 +87,6 @@ class LiveMonitor(private val session: ScannerSession, private val vehicle: Vehi
 
     private fun update(change: () -> Unit) = synchronized(lock) {
         change()
-        val next = schedule.readings(start.elapsedNow())
-        val same = next.size == shown.value.size && next.all { (fact, reading) -> shown.value[fact]?.sameAs(reading) == true }
-        if (!same) shown.value = next
+        shown.value = schedule.readings(start.elapsedNow())
     }
-
-    private fun Reading.sameAs(other: Reading) =
-        capability === other.capability && sample === other.sample && stale == other.stale && pace == other.pace
 }
