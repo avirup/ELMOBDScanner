@@ -39,6 +39,11 @@ class CarStoreTest {
         assertEquals(listOf(bare), store.load().cars)
     }
 
+    @Test fun versionTwoKeepsItsGearingAndLimits() {
+        val old = RecordJson.car("""{"format":2,"id":"old","rpmTop":8000,"gearing":[140,85]}""")
+        assertEquals(Tuning(rpmTop = 8000.0, gearing = listOf(140.0, 85.0)), old.tuning)
+    }
+
     @Test fun aRecordOfTheFirstFormatStillLoads() {
         File(folder, "saved").mkdirs()
         path("car-old.json").writeText("""{"format":1,"id":"old","name":"Mine","mainEcu":"7E8"}""")
@@ -95,7 +100,7 @@ class CarStoreTest {
 
     @Test fun aNewerRecordIsLeftAlone() {
         store.save(car)
-        val car = """{"format":3,"id":"one","new":true}"""
+        val car = """{"format":4,"id":"one","new":true}"""
         val list = """{"format":2,"adapters":{}}"""
         path("car-one.json").writeText(car)
         path("adapters.json").writeText(list)

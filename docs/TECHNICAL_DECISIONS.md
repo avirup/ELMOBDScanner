@@ -37,7 +37,7 @@ Useful parts of the old documentation:
 | 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | 6A through 6D reviewed with step 7. Tests cover rejected matches, immediate disconnects and file failures. Real car checks pending |
 | 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | 7A through 7E compile and unit tests pass. Phone and car checks are pending. The adapter check is in Settings |
 | 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and automatic reconnects. After a crash, committed samples can be reopened without mixing cars | Recording starts after discovery. Zero RPM or connection loss starts one five-minute countdown. R19 removes the confirmation prompt on recovery. The latest changes await compilation, tests and phone checks |
-| 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J are written with tests. **Nothing has been compiled or tested yet.** Phone and car checks pending |
+| 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. **Nothing has been compiled or tested yet.** Phone and car checks pending |
 
 ### Files
 
@@ -345,7 +345,7 @@ This changed R13, which asked for a database now. The rest of R13 stays: each fi
 
 | Record | Holds |
 |---|---|
-| Car, one file each | A random ID, VIN, calibration IDs, protocol, the support pages of each ECU, the driver's file and main ECU, whether the notice about an automatic selection was shown, a name, when it was last seen, and since format 2 the driver's gauge limits, a grown engine speed scale and learned gearing |
+| Car, one file each | A random ID, VIN, calibration IDs, protocol, the support pages of each ECU, the driver's file and main ECU, whether the notice about an automatic selection was shown, a name, when it was last seen, the driver's gauge limits, a grown engine speed scale, learned gearing and progress towards learning it |
 | Adapters, one file | Bluetooth address, name, firmware text, last protocol, and when it was last used |
 
 - **Every fact keeps its origin:** ECU, time and adapter, as R08 asks. The first observation time survives a reconnect.
@@ -725,6 +725,7 @@ Each part is one commit with its tests.
 - **States and flags,** such as the fuel system, are shown as words. Dial, bar and trend are offered for numbers only.
 - **A clean dashboard.** Tiles carry no marks for unconfirmed or calculated values. The owner decided this. Live data and its graph page say where a value comes from and whether it is confirmed.
 - **Tiles do not respond to touch** for now, except while editing. Graphs on the dashboard are the trend tiles. Large graphs open from Live data only.
+- **Recording.** The header shows the phase and elapsed time. During automatic stop it replaces the car name with the countdown. Recording results and errors appear below the header for eight seconds and remain available on Home. In landscape, Home and Live data put the action beside the status with at least a 48 dp touch target.
 - **Main ECU.** Tiles ask for the main ECU unless the driver picked another one. While the app cannot tell which it is, the header offers the existing question.
 - **Each tile has its own spoken description,** and colour is never the only sign.
 
@@ -782,8 +783,9 @@ Decided by the owner (R22). The top of the scale and the red zone belong to a ca
 - **Checked when read:** the value must exist, the limits must be in order, and the gearing must fall from gear to gear. The author says in the file's `source` where they come from.
 - **In use:** the driver's own limit for this car, otherwise the vehicle file, otherwise the general scale of the old app without a red zone.
 - **A general scale grows.** If two readings in a row are above the top of a general scale, the top moves to the next 1,000 rpm. It never shrinks and never makes a red zone.
+- **Rev scale.** When the driver sets only the red zone, the scale ends 2,000 rpm above its start. A red zone starting at 6,000 rpm gives an 8,000 rpm scale. The driver can enter a specific maximum or clear Highest to restore this calculation. An explicit maximum supplied by the vehicle file stays in effect until overridden.
 - **The driver's entry replaces the file's as a whole,** so a red zone can be removed too.
-- **Saved with the car:** the driver's own limits, a grown scale and learned gearing. This raises the car's record to format 2. What the vehicle file says is not copied, as in [step 6](#what-is-saved), so a corrected file reaches every car. A car that is not saved keeps them until it is disconnected.
+- **Saved with the car:** the driver's own limits, a grown scale and learned gearing. Format 3 adds partial gear learning and still reads formats 1 and 2. What the vehicle file says is not copied, as in [step 6](#what-is-saved), so a corrected file reaches every car. A car that is not saved keeps them until it is disconnected.
 - **The driver need not enter anything.** Limits can be changed for this car in the tile settings.
 
 **The Eon.** Its file gets the gearing measured in the old app's recordings: 145.8, 88.8, 57.6, 40.6 and 34.5 rpm for each km/h. First to third rest on 53 to 108 samples, fourth on 18 and fifth on 6. The scale ends at 7,000 rpm, as in the old app, and the red zone starts at 6,000 rpm. The owner chose this limit on 28 December 2026. No published figure was found, and the file's `source` says so. [One road test](https://www.autocarindia.com/car-reviews/hyundai-eon-review-test-drive-282257) says that the 0.8 has no rev counter to compare it with.
@@ -805,7 +807,7 @@ Decided by the owner (R22). The top of the scale and the red zone belong to a ca
 - **Limits of learning.** Clutch slip gives no steady group. A gearbox without fixed gears never gives one, so no gear is shown. If a higher group appears later, the numbers are worked out again. Learned gearing can be deleted on the Car page.
 - **When learning is certain.** At least three groups with four steady stretches each, first gear after more than half of the starts and at least five times, few stretches outside the groups, and steps that shrink from gear to gear. A skipped gear or a start in second breaks one of these rules, so nothing is learned.
 - **How long it takes.** In the model about 7 starts on a fast adapter. It needs engine and road speed about every 0.6 s or faster. On slower adapters first gear passes too quickly, so the tile keeps saying "Learning gears".
-- **What is kept.** Only the finished gearing is saved. What was seen before that is lost when the app closes.
+- **What is kept.** Until the ratios are known, a saved car keeps up to 400 completed steady stretches for its main ECU. Each stores the ratio and whether it followed a standstill. Short drives can add up. Once learned, only the ratios are saved. Learn the gears again clears both the ratios and partial progress.
 - **One known gap.** A car with very short gears that always starts in second gets numbers that are one too low, until first gear is used.
 - The calculated gear never enters a trip, because it can be worked out again from the recorded values. The gear from the ECU is recorded only while it is shown, like every value of a vehicle file.
 - The standard has its own reading for the gear, PID `A4`. It is not used yet, see [still open](#still-open).
@@ -889,6 +891,7 @@ Tests, compilation and an APK follow only when the owner asks for them.
 | Screens (step 7) | Compiled with `:app:compileDebugKotlin` using JDK 17 and SDK 35. No APK built. Screens have not been run on a phone |
 | Review of steps 6 and 7 | 447 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 259 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `AdapterReportTest` still needs a real report |
 | Returning after a lost connection | One test in `ScannerRepositoryTest` covers when a connection counts as having worked, with Bluetooth off at the start and after a loss. Simulated only. After it, 429 module tests passed and 1 was skipped. The change in `PhoneConnection` was not compiled |
+| Step 10 follow-up | Static review only. Added tests for several short drives, older saved cars, rev scale limits, recording messages and countdown rounding. No tests or compilation run. No APK built. Check both orientations, a recording interruption and learning over several drives on the phone. |
 | Step 10 merged with the R19 follow-up | Conflicts resolved by hand. The automatic recovery of R19 stays, so the dashboard has no question about the same car. The decisions of step 10 became R20 to R22. Static checks only. **No tests or Kotlin compilation run on the merged code.** No APK built |
 | R19 follow-up | Static review only. Updated tests for automatic recovery without a VIN, capability changes, saved choices, repeated finalisation and summary failure. No tests or compilation run. On the phone, check Stop while scrolling and recovery after a Bluetooth interruption. |
 | Step 8 review fixes | Fixed starved values on a slow adapter during a trip and live values that went blank during discovery. Made the trip tables smaller and removed duplicated logic. 459 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 271 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `app` and its phone tests compile with JDK 21 and SDK 35. The four tests in `TripDatabaseTest` also passed on a computer in a copy outside the project, with the same SQLite library. **Not run on a phone or in a car. No APK built.** A model of the polling order at 100 to 700 ms a request left no value unasked. The SQL statements passed on SQLite on a computer: duplicates and orphans refused, empty trips dropped, an interrupted trip recovered once. Added tests for the polling order and for stored refusals |
@@ -1035,7 +1038,9 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | The last five minutes of every number | [`LiveHistory.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/LiveHistory.kt) |
 | Which limits a gauge uses | [`CarGauges.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CarGauges.kt) |
 | The gear from the ECU or calculated | [`GearResolver.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/GearResolver.kt) |
-| Learning the gearing while driving | [`GearLearner.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/GearLearner.kt) |
+| Recording status, countdown and compact controls | [`RecordingControls.kt`](../app/src/main/java/com/avirup/elmobd/ui/RecordingControls.kt) |
+| Dashboard recording feedback | [`DashboardHeader.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/DashboardHeader.kt) |
+| Learning the gearing across drives | [`GearLearner.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/GearLearner.kt) |
 | Showing live values, their age and clearing them | [`LiveMonitor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/LiveMonitor.kt) |
 | Trip state, automatic recovery and writing batches | [`TripSession.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/TripSession.kt) |
 | Storage interface and trip outcomes | [`TripStore.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/TripStore.kt) |

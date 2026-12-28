@@ -1,7 +1,9 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.VehicleScope
+import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.CarStore
+import com.avirup.elmobd.vehicles.Tuning
 import java.nio.file.Files
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -70,6 +72,27 @@ class GearLearnerTest {
         assertTrue(believed.last().size >= 3)
     }
 
+    @Test fun shortDrivesTogetherTeachTheGears() {
+        // Each drive has one start and three steady stretches. No drive is sufficient alone.
+        val ratios = listOf(0.0, 140.0, 140.0, 140.0, 85.0, 85.0, 85.0, 58.0, 58.0, 58.0, 0.0)
+        fun points(scale: (Double) -> Double) = ratios.mapIndexed { i, ratio ->
+            HistoryPoint((1 + i * 500).milliseconds, scale(ratio), i > 0)
+        }
+        repeat(5) { drive ->
+            val store = CarStore(folder)
+            val previous = store.load().cars.singleOrNull()?.tuning?.progress
+            val learner = GearLearner()
+            learner.follow(VehicleScope(), "7E8", previous)
+            learner.read(points { it * 20 }, points { if (it == 0.0) 0.0 else 20.0 })
+            val progress = assertNotNull(learner.progress())
+            assertEquals((drive + 1) * 3, progress.runs.size)
+            store.save(CarRecord("one", tuning = Tuning(progress = progress)))
+            assertEquals(if (drive < 4) emptyList() else box.take(3), learner.gearing(emptyList()))
+            learner.follow(VehicleScope(), "7E9", progress)
+            assertNull(learner.progress())
+        }
+    }
+
     @Test fun anotherCarStartsAgain() {
         val learner = GearLearner()
         val car = VehicleScope()
@@ -124,6 +147,7 @@ class GearLearnerTest {
             scanner.forgetGearing()
             assertEquals(Gear(learning = true), scanner.gear())
             assertEquals(emptyList(), scanner.cars.value?.values?.single()?.tuning?.gearing)
+            assertNull(scanner.cars.value?.values?.single()?.tuning?.progress)
         }
     }
 }

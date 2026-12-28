@@ -89,7 +89,7 @@ private fun ConnectedCar(scanner: ScannerRepository, files: List<VehicleFile>, c
         }
         val gear = gearSources(capabilities, tuning, selected?.file)
         InfoRow("Gear", words(gear))
-        if (GearSource.Learned in gear) Action("Learn the gears again", Modifier.padding(top = 8.dp), secondary = true) { scanner.forgetGearing() }
+        if (GearSource.Learned in gear || tuning.progress != null) Action("Learn the gears again", Modifier.padding(top = 8.dp), secondary = true) { scanner.forgetGearing() }
         MainEcuQuestion(scanner)
 
         Section("Vehicle file")

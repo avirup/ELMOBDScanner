@@ -168,7 +168,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     // Learning starts again from nothing.
     fun forgetGearing() = synchronized(lock) {
         learner.clear()
-        mine.tune(mine.tuning.value.copy(gearing = emptyList()))
+        mine.tune(mine.tuning.value.copy(gearing = emptyList(), progress = null))
     }
 
     // The gear right now. It gets old within seconds, so a screen asks again and again. It needs the wish for GEAR,
@@ -236,12 +236,15 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         }
         fun learn() = publish {
             val main = mainEcuNow
-            learner.follow(known.value.vehicle, main)
+            if (!hasTarget || !known.value.identity.complete || !saved.loaded) return@publish
+            val now = mine.tuning.value
+            learner.follow(known.value.vehicle, main, now.progress)
             // The file knows better.
             if (main == null || !mine.inUse.value?.file?.gearing.isNullOrEmpty()) return@publish
             if (!learner.read(history.points(ValueKey(main, ENGINE_SPEED), 10.seconds), history.points(ValueKey(main, ROAD_SPEED), 10.seconds))) return@publish
-            val now = mine.tuning.value
-            mine.tune(now.copy(gearing = learner.gearing(now.gearing)))
+            val ratios = learner.gearing(now.gearing)
+            // Once confident, save ratios alone to avoid rewriting the car on every shift.
+            mine.tune(now.copy(gearing = ratios, progress = if (ratios.isEmpty()) learner.progress() else null))
         }
         // Reads the current state itself, so a late signal cannot bring back an older one.
         fun evaluate(files: List<VehicleFile>): Unit = synchronized(lock) {

@@ -7,12 +7,13 @@ import kotlin.math.ceil
 
 // The top of the engine speed scale of a car whose limits nobody knows. For display only.
 const val GENERAL_RPM_TOP = 7000.0
+const val RED_ZONE_RPM = 2000.0
 
 // The driver's own limits for this car, or those of its vehicle file. What is unknown stays null, and no red zone is
 // ever made up.
 fun gaugeLimits(id: String, tuning: Tuning, file: VehicleFile?): GaugeLimits {
     val known = tuning.limits[id] ?: file?.gauges?.get(id) ?: GaugeLimits()
-    return if (id == ENGINE_SPEED && known.high == null) known.copy(high = tuning.rpmTop) else known
+    return if (id == ENGINE_SPEED && known.high == null) known.copy(high = known.redFrom?.plus(RED_ZONE_RPM) ?: tuning.rpmTop) else known
 }
 
 // The next 1,000 above what the engine really reached, or null when the general scale is enough. Two readings must

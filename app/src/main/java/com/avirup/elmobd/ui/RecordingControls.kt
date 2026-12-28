@@ -1,6 +1,10 @@
 package com.avirup.elmobd.ui
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -12,15 +16,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.engine.CarState
 import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.TripPhase
 import com.avirup.elmobd.engine.TripSummary
+import com.avirup.elmobd.engine.TripState
 import java.text.DateFormat
 import java.util.Date
 
@@ -30,39 +35,58 @@ internal fun RecordingControls(scanner: ScannerRepository, record: () -> Unit, s
     val state by trip.state.collectAsStateWithLifecycle()
     val connection by scanner.connection.collectAsStateWithLifecycle()
     val discovery by scanner.discovered.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-        if (state.active) {
-            Text("${state.phase.label} · ${elapsed(state.elapsed)}", style = MaterialTheme.typography.titleMedium)
-            state.remaining?.takeIf { state.phase != TripPhase.Saving }?.let {
-                Note("Automatic stop in ${elapsed(it.coerceAtLeast(0L) + 999L)}")
+    val answering = connection.car is CarState.Answering
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val hint = recordingHint(state, answering, discovery.identity.complete)
+    Column(Modifier.fillMaxWidth().padding(vertical = if (landscape) 0.dp else 10.dp)) {
+        if (landscape && (state.active || answering)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    if (state.active) {
+                        Text(recordingStatus(state))
+                        countdown(state)?.let { Note(it) }
+                    } else hint?.let { Note(it) }
+                }
+                RecordButton(scanner, state, record)
             }
+        } else if (state.active) {
+            Text(recordingStatus(state), style = MaterialTheme.typography.titleMedium)
+            countdown(state)?.let { Note(it) }
             if (state.phase != TripPhase.Saving)
                 Action("Stop recording", Modifier.fillMaxWidth()) { trip.stop() }
         } else {
-            if (connection.car is CarState.Answering) {
-                Button(onClick = record, enabled = state.ready, modifier = Modifier.fillMaxWidth()) { Text("Record") }
-                when {
-                    state.ready -> {}
-                    !discovery.identity.complete -> Note("Discovering car…")
-                    state.opened -> Note("Waiting for standard readings")
-                    // Otherwise the message below gives the reason.
-                    state.message == null -> Note("Opening recordings…")
-                }
-            }
-            state.message?.let { Note(it) }
-            if (summary) state.last?.let { LastTrip(it) }
+            if (answering) Button(onClick = record, enabled = state.ready, modifier = Modifier.fillMaxWidth()) { Text("Record") }
+            hint?.let { Note(it) }
         }
+        if (!state.active && summary) state.last?.let { LastTrip(it) }
     }
 }
 
-// The short form for the header of the dashboard.
+internal fun recordingHint(state: TripState, answering: Boolean, discovered: Boolean): String? = when {
+    state.active -> null
+    state.message != null -> state.message
+    state.ready || !answering -> null
+    !discovered -> "Discovering car…"
+    state.opened -> "Waiting for standard readings"
+    else -> "Opening recordings…"
+}
+
+internal fun recordingStatus(state: TripState) = "${state.phase.label} · ${elapsed(state.elapsed)}"
+
+internal fun countdown(state: TripState): String? = state.remaining
+    ?.takeIf { state.active && state.phase != TripPhase.Saving }
+    ?.let { "Automatic stop in ${elapsed(it.coerceAtLeast(0L) + 999L)}" }
+
 @Composable
-internal fun RecordButton(scanner: ScannerRepository, record: () -> Unit) {
-    val state by scanner.trip.state.collectAsStateWithLifecycle()
-    if (state.active) Note(elapsed(state.elapsed), Modifier.semantics { contentDescription = "${state.phase.label} ${elapsed(state.elapsed)}" })
-    if (state.active) TextButton({ scanner.trip.stop() }, enabled = state.phase != TripPhase.Saving) {
-        Text("Stop", color = MaterialTheme.colorScheme.error)
-    } else TextButton(record, enabled = state.ready) { Text("Record") }
+internal fun RecordButton(scanner: ScannerRepository, state: TripState, record: () -> Unit) {
+    TextButton(
+        onClick = { if (state.active) scanner.trip.stop() else record() },
+        enabled = if (state.active) state.phase != TripPhase.Saving else state.ready,
+        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp)
+    ) {
+        if (state.active) Text("Stop", color = MaterialTheme.colorScheme.error) else Text("Record")
+    }
 }
 
 @Composable

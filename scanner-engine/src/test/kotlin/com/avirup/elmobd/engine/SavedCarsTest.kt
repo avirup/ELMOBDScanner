@@ -366,6 +366,15 @@ class SavedCarsTest {
         }
     }
 
+    @Test fun revScaleFollowsTheRedZoneUnlessTheTopIsExplicit() {
+        val id = "engine.rpm"
+        val red = GaugeLimits(redFrom = 6000.0)
+        fun top(limits: GaugeLimits) = gaugeLimits(id, Tuning(mapOf(id to limits), 9000.0), null).high
+        assertEquals(8000.0, top(red))
+        assertEquals(9500.0, top(red.copy(redFrom = 7500.0)))
+        assertEquals(7000.0, top(red.copy(high = 7000.0)))
+    }
+
     @Test fun aGeneralScaleGrowsOnce() = runTest {
         app {
             want(rpm)

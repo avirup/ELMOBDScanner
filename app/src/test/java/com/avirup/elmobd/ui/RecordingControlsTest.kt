@@ -1,0 +1,23 @@
+package com.avirup.elmobd.ui
+
+import com.avirup.elmobd.engine.TripPhase
+import com.avirup.elmobd.engine.TripState
+import kotlin.test.*
+
+class RecordingControlsTest {
+    @Test fun countdownRoundsUpAndDisappearsWhileSaving() {
+        val waiting = TripState(TripPhase.Waiting, remaining = 299_001)
+        assertEquals("Automatic stop in ${elapsed(300_000)}", countdown(waiting))
+        assertTrue(recordingStatus(waiting).contains(TripPhase.Waiting.label))
+        assertNull(countdown(waiting.copy(phase = TripPhase.Saving)))
+        assertNull(countdown(waiting.copy(phase = TripPhase.Recording, remaining = null)))
+    }
+
+    @Test fun recordingMessagesSurviveDisconnectAndTakePriorityOverReadiness() {
+        val state = TripState(message = "Low storage")
+        assertEquals(state.message, recordingHint(state, false, false))
+        assertEquals(state.message, recordingHint(state.copy(ready = true), true, true))
+        assertEquals("Discovering car…", recordingHint(TripState(), true, false))
+        assertNull(recordingHint(TripState(ready = true), true, true))
+    }
+}

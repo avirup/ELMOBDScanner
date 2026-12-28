@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,10 +39,14 @@ import com.avirup.elmobd.ui.Note
 import com.avirup.elmobd.ui.PhoneState
 import com.avirup.elmobd.ui.Picture
 import com.avirup.elmobd.ui.RecordButton
+import com.avirup.elmobd.ui.countdown
+import com.avirup.elmobd.ui.recordingHint
+import com.avirup.elmobd.ui.recordingStatus
 import com.avirup.elmobd.ui.car
 import com.avirup.elmobd.ui.carName
 import com.avirup.elmobd.ui.panel
 import com.avirup.elmobd.vehicles.VehicleFile
+import kotlinx.coroutines.delay
 
 // The car, the state of the connection and the only controls of the dashboard.
 @Composable
@@ -49,6 +54,10 @@ internal fun DashboardHeader(app: ScannerApp, dashboards: Dashboards, files: Lis
                              back: () -> Unit, record: () -> Unit, edit: () -> Unit) {
     val scanner = app.scanner
     val connection by scanner.connection.collectAsStateWithLifecycle()
+    val trip by scanner.trip.state.collectAsStateWithLifecycle()
+    val discovery by scanner.discovered.collectAsStateWithLifecycle()
+    val answering = connection.car is CarState.Answering
+    val countdownText = countdown(trip)
     val cars by scanner.cars.collectAsStateWithLifecycle()
     val current by scanner.currentCar.collectAsStateWithLifecycle()
     val selected by scanner.selectedFile.collectAsStateWithLifecycle()
@@ -58,16 +67,31 @@ internal fun DashboardHeader(app: ScannerApp, dashboards: Dashboards, files: Lis
         IconButton(back) { Picture(R.drawable.ic_arrow_left, "Back") }
         Box(Modifier.weight(1f)) {
             Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Dashboard options", role = Role.Button) { menu = true }) {
-                Text(if (connection.car is CarState.Answering) carName(current?.let { cars?.get(it) }, selected?.file, files) else "No car connected",
-                    style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${panel(PhoneState.Ready, connection, "", null).title} · ${dashboards.style.title}", color = accent,
-                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val name = if (answering) carName(current?.let { cars?.get(it) }, selected?.file, files) else "No car connected"
+                Text(countdownText ?: name, style = MaterialTheme.typography.titleMedium,
+                    maxLines = if (countdownText == null) 1 else 2, overflow = TextOverflow.Ellipsis)
+                val status = if (trip.active) recordingStatus(trip)
+                    else "${panel(PhoneState.Ready, connection, "", null).title} · ${dashboards.style.title}"
+                Text(status, color = accent, style = MaterialTheme.typography.bodySmall,
+                    maxLines = if (trip.active) 2 else 1, overflow = TextOverflow.Ellipsis)
             }
             Options(app.dashboards, dashboards, menu, mayEdit, { menu = false }, edit)
         }
         EcuButton(scanner)
-        RecordButton(scanner, record)
+        RecordButton(scanner, trip, record)
         IconButton({ menu = true }) { Picture(R.drawable.ic_sliders_horizontal, "Dashboard options", tint = accent) }
+    }
+    // Recover the tile space after a result. Home keeps the full message.
+    var dismissed by remember(trip.message) { mutableStateOf(false) }
+    LaunchedEffect(trip.message, trip.opened) {
+        if (trip.message != null && trip.opened) {
+            delay(8_000)
+            dismissed = true
+        }
+    }
+    val status = if (dismissed) trip.copy(message = null) else trip
+    recordingHint(status, answering, discovery.identity.complete)?.let {
+        Note(it, Modifier.fillMaxWidth().padding(bottom = 4.dp))
     }
 }
 

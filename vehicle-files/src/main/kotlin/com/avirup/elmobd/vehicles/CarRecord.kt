@@ -2,6 +2,16 @@ package com.avirup.elmobd.vehicles
 
 import com.avirup.elmobd.core.Protocol
 import com.avirup.elmobd.core.SavedFacts
+import kotlinx.serialization.Serializable
+
+// One steady stretch. "first" marks the first steady ratio after standing still.
+@Serializable
+data class GearRun(val ratio: Double, val first: Boolean)
+
+@Serializable
+data class GearProgress(val ecu: String, val runs: List<GearRun>) {
+    companion object { const val MAX_RUNS = 400 }
+}
 
 // One real car, as the app remembers it. The car's own answers win over all of this.
 data class CarRecord(
@@ -37,10 +47,12 @@ data class Tuning(
     // The top of the general engine speed scale, once the engine turned faster than that.
     val rpmTop: Double? = null,
     // Learned while driving, in the form of VehicleFile.gearing.
-    val gearing: List<Double> = emptyList()
+    val gearing: List<Double> = emptyList(),
+    val progress: GearProgress? = null
 ) {
     // What is known now wins over what was saved.
-    fun over(saved: Tuning) = Tuning(saved.limits + limits, listOfNotNull(rpmTop, saved.rpmTop).maxOrNull(), gearing.ifEmpty { saved.gearing })
+    fun over(saved: Tuning) = Tuning(saved.limits + limits, listOfNotNull(rpmTop, saved.rpmTop).maxOrNull(), gearing.ifEmpty { saved.gearing },
+        progress ?: saved.progress)
 }
 
 // The last protocol is only a hint, because the adapter may sit in another car.

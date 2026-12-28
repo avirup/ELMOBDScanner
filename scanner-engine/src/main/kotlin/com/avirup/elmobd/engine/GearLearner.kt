@@ -1,6 +1,8 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.VehicleScope
+import com.avirup.elmobd.vehicles.GearProgress
+import com.avirup.elmobd.vehicles.GearRun
 import com.avirup.elmobd.vehicles.isGearing
 import kotlin.math.abs
 import kotlin.time.Duration
@@ -10,23 +12,25 @@ import kotlin.time.Duration.Companion.seconds
 // Learns the gearing from ordinary driving. In one gear, engine speed for each km/h stays the same, so the gears
 // appear as separate groups. Not safe for several threads.
 internal class GearLearner {
-    // Steady driving in what looks like one gear. "first" means that nothing steady came between it and standing still.
-    private class Run(val ratio: Double, val first: Boolean)
     private class Matched(val at: Duration, val ratio: Double)
 
-    private val runs = ArrayDeque<Run>()
+    private val runs = ArrayDeque<GearRun>()
     private val current = mutableListOf<Matched>()
     private var stood = false
     private var done = Duration.ZERO
     private var car: VehicleScope? = null
     private var ecu: String? = null
 
-    // Another car, or another main ECU, starts empty.
-    fun follow(vehicle: VehicleScope, main: String?) {
-        if (vehicle !== car || main != ecu) clear()
+    // A new connection can continue a saved car's work, but never an unfinished stretch.
+    fun follow(vehicle: VehicleScope, main: String?, saved: GearProgress? = null) {
+        if (vehicle === car && main == ecu) return
+        clear()
         car = vehicle
         ecu = main
+        if (saved != null && saved.ecu == main) runs.addAll(saved.runs)
     }
+
+    fun progress(): GearProgress? = ecu?.takeIf { runs.isNotEmpty() }?.let { GearProgress(it, runs.toList()) }
 
     fun clear() {
         runs.clear()
@@ -75,8 +79,8 @@ internal class GearLearner {
     private fun end() {
         // A slipping clutch or a gear change is rarely steady for that long.
         if (current.size >= 3 && current.last().at - current.first().at >= STEADY) {
-            runs += Run(median(current.map { it.ratio }), stood)
-            if (runs.size > KEPT) runs.removeFirst()
+            runs += GearRun(median(current.map { it.ratio }), stood)
+            if (runs.size > GearProgress.MAX_RUNS) runs.removeFirst()
             stood = false
         }
         current.clear()
@@ -100,8 +104,8 @@ internal class GearLearner {
     }
 
     // From the lowest gear up. A gap in the ratios ends a group.
-    private fun groups(): List<List<Run>> {
-        val groups = mutableListOf<MutableList<Run>>()
+    private fun groups(): List<List<GearRun>> {
+        val groups = mutableListOf<MutableList<GearRun>>()
         for (run in runs.sortedByDescending { it.ratio }) {
             val last = groups.lastOrNull()
             if (last != null && run.ratio >= last.last().ratio * 0.96) last.add(run) else groups.add(mutableListOf(run))
@@ -109,7 +113,7 @@ internal class GearLearner {
         return groups
     }
 
-    private fun certain(groups: List<List<Run>>, gears: List<List<Run>>): Boolean {
+    private fun certain(groups: List<List<GearRun>>, gears: List<List<GearRun>>): Boolean {
         // A gearbox without fixed gears fills the space between the groups, or makes them wide.
         if (gears.sumOf { it.size } < groups.sumOf { it.size } * 0.8 || gears.any { it.first().ratio > it.last().ratio * 1.14 }) return false
         val starts = runs.count { it.first }
@@ -130,7 +134,6 @@ internal class GearLearner {
         val APART = 2.seconds
         val STEADY = 800.milliseconds
         const val LONGEST = 25
-        const val KEPT = 400
         const val ENOUGH = 4
         const val STARTS = 5
         const val SAME = 0.08
