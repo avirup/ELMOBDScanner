@@ -134,7 +134,9 @@ class TripDatabaseTest {
             val signals = history.signals(item)
             assertEquals(listOf(listOf(1L, 2L), listOf(3L)), signals.map { it.parts })
             assertEquals(2000L, checkNotNull(history.distance(item, signals)).covered)
-            assertEquals(5000L, history.longest(item, signals.first()))
+            val graph = TripGraphs(history, item)
+            val points = kotlinx.coroutines.runBlocking { graph.points(signals.first(), 0, 5000) }
+            assertEquals(listOf(1L, 1L, 2L, 2L), points.map { it.segment })
             val out = java.io.ByteArrayOutputStream()
             history.export(item, signals.first().key, false, out)
             val lines = out.toString("UTF-8").trim().lines()
@@ -152,7 +154,7 @@ class TripDatabaseTest {
             it.finish(TripEnd.Stopped, 20, 20)
         }
         BundledSQLiteDriver().open(file.path).use { db ->
-            for (sql in listOf("DROP INDEX trip_dates",
+            for (sql in listOf("DROP TABLE resumptions", "DROP INDEX trip_dates",
                 "ALTER TABLE trips DROP COLUMN main_ecu", "ALTER TABLE trips DROP COLUMN note",
                 "PRAGMA user_version=1")) db.prepare(sql).use { it.step() }
         }
@@ -168,12 +170,77 @@ class TripDatabaseTest {
         }
     }
 
+    @Test fun versionTwoDropsOnlyTheObsoleteIndex() {
+        TripDatabase(file, 1).use {
+            it.recover()
+            it.begin(trip)
+            it.append(listOf(batch))
+            it.finish(TripEnd.Stopped, 20, 20)
+            it.edit(trip.id, "keep")
+        }
+        BundledSQLiteDriver().open(file.path).use { db ->
+            for (sql in listOf("DROP TABLE resumptions", "CREATE INDEX channel_samples ON samples(trip,channel,seq)",
+                "PRAGMA user_version=2")) db.prepare(sql).use { it.step() }
+        }
+        TripDatabase(file, 2).use { assertEquals(trip.name, it.recover()?.name) }
+        assertEquals("keep", TripHistory(file).list().single().note)
+        BundledSQLiteDriver().open(file.path).use { db ->
+            db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='channel_samples'").use {
+                assertFalse(it.step())
+            }
+        }
+    }
+
+    @Test fun badCodeSnapshotKeepsRawCodeAndOtherChannelsReadable() {
+        val code = channel.copy(field = Measurement("test.light", "Light", width = 1, states = mapOf(1L to "On")))
+        TripDatabase(file, 1).use {
+            it.recover()
+            it.begin(trip)
+            it.append(listOf(batch.copy(samples = listOf(zero, zero.copy(channel = code, value = MeasuredValue.Code(1, "On"))))))
+            it.finish(TripEnd.Stopped, 20, 20)
+        }
+        BundledSQLiteDriver().open(file.path).use { db ->
+            db.prepare("UPDATE channels SET definition=x'00000001' WHERE channel=2").use { it.step() }
+        }
+        val history = TripHistory(file)
+        val out = java.io.ByteArrayOutputStream()
+        history.export(history.list().single(), null, false, out)
+        val text = out.toString("UTF-8")
+        assertTrue(text.contains("engine.rpm"))
+        assertTrue(text.contains(""","Light",1,"","",Value"""))
+    }
+
+    @Test fun resumedDemandBreaksOnlyItsOwnGraphAndZoomKeepsBoundaries() {
+        val extra = channel.copy(request = "2101", field = Measurement("test.extra", "Extra", width = 8, unit = "V"))
+        TripDatabase(file, 1).use {
+            it.recover()
+            it.begin(trip)
+            it.append((1L..6L).map { n ->
+                batch.copy(sequence = n, receivedMs = n * 1000,
+                    samples = listOf(zero, zero.copy(channel = extra, resumed = n == 1L || n == 4L)))
+            })
+            it.finish(TripEnd.Stopped, 6000, 6000)
+        }
+        val history = TripHistory(file)
+        val item = history.list().single()
+        val graphs = TripGraphs(history, item)
+        val signals = history.signals(item)
+        kotlinx.coroutines.runBlocking {
+            val signal = signals.single { !it.standard }
+            assertEquals(2, graphs.points(signal, 0, 6000).distinctBy { it.segment }.size)
+            val zoom = graphs.points(signal, 3000, 5000)
+            assertEquals(listOf(3000L, 4000L, 5000L), zoom.map { it.time })
+            assertEquals(listOf(1L, 2L, 2L), zoom.map { it.segment })
+            assertEquals(1, graphs.points(signals.single { it.standard }, 0, 6000).distinctBy { it.segment }.size)
+        }
+    }
+
     @Test fun newerSchemaIsLeftAlone() {
         val driver = BundledSQLiteDriver()
-        driver.open(file.path).use { db -> db.prepare("PRAGMA user_version=3").use { it.step() } }
+        driver.open(file.path).use { db -> db.prepare("PRAGMA user_version=4").use { it.step() } }
         TripDatabase(file, 1).use { db -> assertTrue(runCatching { db.recover() }.isFailure) }
         driver.open(file.path).use { db ->
-            db.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(3L, it.getLong(0)) }
+            db.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(4L, it.getLong(0)) }
         }
     }
 }

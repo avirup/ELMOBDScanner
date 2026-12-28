@@ -28,6 +28,15 @@ internal class LiveSchedule {
         var sample: Evidence<MeasuredValue> = before?.sample ?: Evidence.NotAsked
         var at: Duration? = before?.at
 
+        // A withdrawn wish loses its predecessor. A late reply for the old wish cannot
+        // mark a newly requested reading as continuous.
+        private var captured: Boolean = before?.captured ?: false
+        fun firstCapture(): Boolean {
+            if (captured || capability.request.isStandard) return false
+            captured = true
+            return true
+        }
+
         fun stale(now: Duration) = at?.let { now - it >= urgency.lasts } ?: false
     }
 
@@ -151,7 +160,7 @@ internal class LiveSchedule {
 
     fun take(plan: Plan, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Duration, wall: Long, adapter: Firmware?,
              keep: ((Wish, MeasuredValue?) -> Unit)? = null,
-             capture: ((Capability, MeasuredValue?, TripOutcome, List<Int>?) -> Unit)? = null) {
+             capture: ((Wish, MeasuredValue?, TripOutcome, List<Int>?) -> Unit)? = null) {
         val missed = mutableListOf<Poll>()
         for (poll in plan.polls) {
             val answer = answers.find { it.ecu == poll.ecu }
@@ -163,7 +172,7 @@ internal class LiveSchedule {
                     else -> TripOutcome.NoAnswer
                 }
                 val raw = (answer as? EcuAnswer.Refused)?.let { listOf(it.code) }
-                for (wish in poll.wishes) capture?.invoke(wish.capability, null, outcome, raw)
+                for (wish in poll.wishes) capture?.invoke(wish, null, outcome, raw)
                 if (plan.group) {
                     missed += poll
                     continue
@@ -182,7 +191,7 @@ internal class LiveSchedule {
             val values = poll.layout.values(data)
             for (wish in poll.wishes) {
                 val value = values[wish.capability.key.id]
-                capture?.invoke(wish.capability, value, if (value == MeasuredValue.NotAvailable) TripOutcome.Unavailable else TripOutcome.Value, data)
+                capture?.invoke(wish, value, if (value == MeasuredValue.NotAvailable) TripOutcome.Unavailable else TripOutcome.Value, data)
                 wish.sample = Evidence.live(values, Origin(wish.fact, Source.Connection, wall, adapter)).over(wish.sample)
                 wish.at = at
                 keep?.invoke(wish, value)

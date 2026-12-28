@@ -112,11 +112,12 @@ internal class LiveMonitor(private val session: ScannerSession,
                     update {
                         current.take(plan, answers, start.elapsedNow(), now(), session.firmware, { wish, value ->
                             if (arrived != null) remember(wish, value, arrived)
-                        }) { cap, value, outcome, raw ->
+                        }) { wish, value, outcome, raw ->
+                            val cap = wish.capability
                             if (cap.vehicle === token?.link?.vehicle) samples?.add(TripSample(
                                 TripChannel(cap.ecu, cap.protocol.code.toString(), cap.request.wire, cap.measurement,
                                     cap.confirmed, cap.file?.id, cap.file?.version, cap.source.name),
-                                value, outcome, raw))
+                                value, outcome, raw, resumed = wish.firstCapture()))
                         }
                     }
                     if (token != null && exchange != null && samples != null) {

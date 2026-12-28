@@ -30,6 +30,17 @@ class LiveMonitorTest {
     private fun LiveMonitor.reading(id: String, ecu: String = "7E8") = readings.value.getValue(ValueKey(ecu, id))
     private fun LiveMonitor.number(id: String, ecu: String = "7E8") =
         assertIs<MeasuredValue.Number>(assertIs<Evidence.Known<MeasuredValue>>(reading(id, ecu).sample).value).value
+    @Test fun onlyAResumedScreenReadingStartsANewSeries() {
+        val values = capabilities()
+        val extra = values.of("engine.idleTarget")
+        val first = LiveSchedule.Wish(extra, pace(1.seconds), null)
+        assertTrue(first.firstCapture())
+        assertFalse(first.firstCapture())
+        assertFalse(LiveSchedule.Wish(extra, pace(2.seconds), first).firstCapture())
+        assertTrue(LiveSchedule.Wish(extra, pace(1.seconds), null).firstCapture())
+        assertFalse(LiveSchedule.Wish(values.of("engine.rpm"), pace(1.seconds), null).firstCapture())
+    }
+
     // Equal urgency, so only the pace differs.
     private fun pace(every: Duration) = Urgency(3, every, every * 2)
     private fun LiveMonitor.want(every: Duration, vararg ids: String) = want(capabilities().let { all -> ids.associate { all.of(it) to pace(every) } })

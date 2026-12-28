@@ -58,4 +58,34 @@ class TripAnalysisTest {
         assertTrue(csvRow(sample(2, null), signal).contains(",,,\"km/h\",NoAnswer,"))
         assertTrue(csvRow(sample(3, null), signal.copy(name = "=1")).contains("\"'=1\""))
     }
+
+    @Test fun sparseReadingsAndMissesCannotStretchTheGraph() {
+        val signal = Signal(1, "7E8", "test.extra", "Extra", "V", true, true, standard = false)
+        val cadence = Cadence()
+        listOf(0L, 2000L, 122000L).forEach { cadence.add(sample(it, 1.0)) }
+        assertEquals(12000L, cadence.limit(signal))
+        repeat(20) { cadence.add(sample(150000L + it * 30000L, if (it % 2 == 0) null else 1.0)) }
+        assertEquals(12000L, cadence.limit(signal))
+        repeat(20) { cadence.add(sample(800000L + it * 30000L, 1.0)) }
+        assertEquals(24000L, cadence.limit(signal))
+    }
+
+    @Test fun malformedDefinitionsDoNotRequireLargeAllocations() {
+        val field = Measurement("test.light", "Light", width = 1, states = mapOf(1L to "On"))
+        val bytes = definition(TripChannel("7E8", "6", "0101", field, true, null, null, "Connection"))
+        for (length in bytes.indices) assertEquals("", labels(bytes.copyOf(length)).of(1))
+        val buffer = java.nio.ByteBuffer.wrap(bytes)
+        buffer.putInt(38, Int.MAX_VALUE)
+        assertEquals("", labels(bytes).of(1))
+        buffer.putInt(0, 2)
+        assertEquals("", labels(bytes).of(1))
+    }
+
+    @Test fun graphWindowFindsBoundariesInALongTrip() {
+        val index = GraphIndex(14400000)
+        for (i in 0L..144000L) index.add(i * 100, i)
+        val range = index.range(7000000, 7100000)
+        assertTrue(70000L in range && 71000L in range)
+        assertTrue(range.last - range.first < 1600)
+    }
 }

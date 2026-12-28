@@ -74,16 +74,21 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
                 }) damaged()
             throw failure
         }
-        check(version in 0L..2L) { "Recordings require a newer app" }
+        check(version in 0L..3L) { "Recordings require a newer app" }
         try {
             execute("PRAGMA foreign_keys=ON")
             execute("PRAGMA journal_mode=WAL")
-            if (version < 2L) transaction {
+            if (version < 3L) transaction {
                 if (version == 0L) create()
-                execute("ALTER TABLE trips ADD COLUMN main_ecu TEXT")
-                execute("ALTER TABLE trips ADD COLUMN note TEXT NOT NULL DEFAULT ''")
-                execute("CREATE INDEX trip_dates ON trips(started DESC)")
-                execute("PRAGMA user_version=2")
+                if (version < 2L) {
+                    execute("ALTER TABLE trips ADD COLUMN main_ecu TEXT")
+                    execute("ALTER TABLE trips ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+                    execute("CREATE INDEX trip_dates ON trips(started DESC)")
+                }
+                execute("DROP INDEX IF EXISTS channel_samples")
+                execute("""CREATE TABLE resumptions(trip INTEGER REFERENCES trips(trip) ON DELETE CASCADE,
+                    seq INTEGER, channel INTEGER, PRIMARY KEY(trip,seq,channel)) WITHOUT ROWID""")
+                execute("PRAGMA user_version=3")
             }
             // The check reads every trip, so it runs only after an interrupted one.
             if (number("SELECT count(*) FROM trips WHERE reason IS NULL") > 0) {
@@ -172,8 +177,12 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
                     MeasuredValue.NotAvailable, null -> null
                 }
                 if (value != null) count++
+                val known = sample.resumed && (sample.channel.ecu to sample.channel.field.id) in sources
+                val index = channel(sample.channel, batch)
+                if (known)
+                    execute("INSERT INTO resumptions VALUES(?,?,?)", trip, batch.sequence, index)
                 execute("INSERT INTO samples VALUES(?,?,?,?,?,?,?,?,?)", trip, batch.sequence,
-                    channel(sample.channel, batch), batch.connection, batch.sentMs, batch.receivedMs,
+                    index, batch.connection, batch.sentMs, batch.receivedMs,
                     value, sample.outcome.code, sample.raw?.map { it.toByte() }?.toByteArray())
             }
         }
@@ -193,8 +202,11 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
     override fun edit(id: String, note: String?): TripSummary? {
         var result: TripSummary? = null
         transaction {
-            if (note == null) execute("DELETE FROM trips WHERE id=? AND reason IS NOT NULL", id)
-            else execute("UPDATE trips SET note=? WHERE id=? AND reason IS NOT NULL", note, id)
+            if (note == null) {
+                // Delete the whole primary-key range once, before per-channel cascades.
+                execute("DELETE FROM samples WHERE trip=(SELECT trip FROM trips WHERE id=? AND reason IS NOT NULL)", id)
+                execute("DELETE FROM trips WHERE id=? AND reason IS NOT NULL", id)
+            } else execute("UPDATE trips SET note=? WHERE id=? AND reason IS NOT NULL", note, id)
             check(number("SELECT changes()") == 1L)
             result = latest()
         }
@@ -255,10 +267,27 @@ internal class Labels(private val states: Map<Long, String> = emptyMap(), privat
         flags.filterIndexed { i, _ -> value and (1L shl (flags.lastIndex - i)) != 0L }.joinToString("; ").ifEmpty { "None" }
 }
 
-internal fun labels(definition: ByteArray) = DataInputStream(definition.inputStream()).use { input ->
-    check(input.readInt() == 1) { "Unknown definition format" }
-    // The conversion is already applied to the saved values: two integers, two booleans and three doubles.
-    input.readFully(ByteArray(2 * 4 + 2 + 3 * 8))
-    val states = buildMap { repeat(input.readInt()) { put(input.readLong(), input.readUTF()) } }
-    Labels(states, List(input.readInt()) { input.readUTF() })
+// A bad snapshot loses its text only. Never allocate from an unchecked count.
+internal fun labels(definition: ByteArray): Labels {
+    val input = DataInputStream(definition.inputStream())
+    return try {
+        if (input.readInt() != 1) return Labels()
+        input.readInt()
+        val width = input.readInt()
+        if (width !in 1..32) return Labels()
+        input.readFully(ByteArray(2 + 3 * 8))
+        val count = input.readInt()
+        if (count !in 0..minOf(65536, input.available() / 10)) return Labels()
+        val states = buildMap {
+            repeat(count) { put(input.readLong(), input.readUTF()) }
+        }
+        val bits = input.readInt()
+        if (bits != 0 && (count != 0 || bits != width)) return Labels()
+        val flags = List(bits) { input.readUTF() }
+        val missing = input.readInt()
+        if (missing * 8L != input.available().toLong()) return Labels()
+        Labels(states, flags)
+    } catch (_: IOException) {
+        Labels()
+    }
 }

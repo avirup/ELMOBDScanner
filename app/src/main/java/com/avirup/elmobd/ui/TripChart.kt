@@ -14,24 +14,15 @@ import com.avirup.elmobd.recording.*
 import kotlinx.coroutines.*
 
 @Composable
-internal fun TripChart(history: TripHistory, trip: Journey, signal: Signal) {
+internal fun TripChart(graphs: TripGraphs, trip: Journey, signal: Signal) {
     val total = maxOf(1L, trip.elapsed, trip.duration)
     var width by rememberSaveable { mutableLongStateOf(total) }
     var start by rememberSaveable { mutableLongStateOf(0) }
     val end = start + width
-    var longest by remember { mutableStateOf<Long?>(null) }
     val data by produceState<Result<List<PlotPoint>>?>(null, start, end, signal.key) {
         value = null
         value = withContext(Dispatchers.IO) {
-            runCatching {
-                val limit = longest ?: history.longest(trip, signal).also { longest = it }
-                val plot = Plot(start, end, limit)
-                history.rows(trip, signal) {
-                    ensureActive()
-                    plot.add(it)
-                }
-                plot.points()
-            }
+            runCatching { graphs.points(signal, start, end) }
         }
     }
     val points = data?.getOrNull().orEmpty()

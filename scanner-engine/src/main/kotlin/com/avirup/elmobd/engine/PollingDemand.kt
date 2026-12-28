@@ -13,8 +13,11 @@ data class Wanted(val shown: Set<ValueKey> = emptySet(), val large: ValueKey? = 
 // "waits" are those of the trip itself, because a slow adapter cannot keep the wanted pace.
 fun tripBreak(id: String, standard: Boolean, waits: List<Duration>): Duration {
     val wanted = (if (standard) PollingDemand.background(id) else ReadingPriority.of(id)).lasts
-    val usual = waits.sorted().getOrNull(waits.size / 2) ?: Duration.ZERO
-    return maxOf(5.seconds, wanted, usual * 2.5)
+    val baseline = maxOf(5.seconds, wanted)
+    // A few isolated readings cannot establish a pace. Never let pauses set an unbounded limit.
+    if (waits.size < 3) return baseline
+    val usual = waits.sorted()[(waits.size - 1) / 2]
+    return (usual * 2.5).coerceIn(baseline, baseline * 2)
 }
 
 // What is asked: everything shown, and during a trip every standard reading.

@@ -12,7 +12,8 @@ data class TripChannel(val ecu: String, val protocol: String, val request: Strin
 enum class TripOutcome(val code: Int) { Value(0), Unavailable(1), NoAnswer(2), Refused(3), Invalid(4) }
 
 // "raw" holds the data bytes, or the ECU's reason when it refused.
-data class TripSample(val channel: TripChannel, val value: MeasuredValue?, val outcome: TripOutcome, val raw: List<Int>?)
+data class TripSample(val channel: TripChannel, val value: MeasuredValue?, val outcome: TripOutcome, val raw: List<Int>?,
+                      val resumed: Boolean = false)
 
 data class SampleBatch(val sequence: Long, val connection: Int, val sentMs: Long, val receivedMs: Long,
                        val samples: List<TripSample>, val event: String? = null)

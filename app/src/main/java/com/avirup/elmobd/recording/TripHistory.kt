@@ -5,10 +5,7 @@ import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.avirup.elmobd.engine.TripEnd
 import com.avirup.elmobd.engine.TripOutcome
-import com.avirup.elmobd.engine.tripBreak
 import java.io.File
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 
 internal data class Journey(
     val key: Long, val id: String, val car: String?, val name: String, val started: Long,
@@ -25,7 +22,7 @@ internal data class Signal(val key: Long, val ecu: String, val field: String, va
 }
 
 internal data class ReadingRow(val time: Long, val connection: Long, val channel: Long,
-                               val value: Double?, val outcome: TripOutcome, val gap: Boolean)
+                               val value: Double?, val outcome: TripOutcome, val gap: Boolean, val seq: Long = 0)
 
 // Every operation gets its own read snapshot. The recorder alone opens and migrates the database.
 internal class TripHistory(private val file: File) {
@@ -70,7 +67,8 @@ internal class TripHistory(private val file: File) {
     private fun SQLiteStatement.optional(index: Int) = if (isNull(index)) null else getText(index)
 
     private fun SQLiteConnection.channels(trip: Journey) =
-        prepare("""SELECT channel,ecu,field,channels.name,unit,type,confirmed,request,definition FROM channels JOIN trips USING(trip)
+        prepare("""SELECT channel,ecu,field,channels.name,unit,type,confirmed,request,
+            CASE WHEN length(definition) <= 1048576 THEN definition END FROM channels JOIN trips USING(trip)
             WHERE trip=? AND id=? AND reason IS NOT NULL ORDER BY channels.name,channel""").use { row ->
             row.bindLong(1, trip.key)
             row.bindText(2, trip.id)
@@ -78,12 +76,14 @@ internal class TripHistory(private val file: File) {
             val same = linkedMapOf<List<Any>, Signal>()
             while (row.step()) {
                 val request = row.getText(7)
-                val definition = row.getBlob(8)
+                val definition = if (row.isNull(8)) null else row.getBlob(8)
+                val numeric = row.getText(5) == "number"
                 val signal = Signal(row.getLong(0), row.getText(1), row.getText(2), row.getText(3),
-                    row.optional(4).orEmpty(), row.getText(5) == "number", row.getLong(6) == 1L,
+                    row.optional(4).orEmpty(), numeric, row.getLong(6) == 1L,
                     standard = request.startsWith("01"),
-                    labels = labels(definition))
-                val key = listOf(signal.ecu, request, signal.field, signal.name, signal.confirmed, signal.unit, definition.toList())
+                    labels = if (numeric || definition == null) Labels() else labels(definition))
+                val key = listOf(signal.ecu, request, signal.field, signal.name, signal.confirmed, signal.unit, numeric,
+                    definition?.let { java.nio.ByteBuffer.wrap(it) } ?: signal.key)
                 same[key] = same[key]?.let { it.copy(parts = it.parts + signal.key) } ?: signal
             }
             same.values.toList().also { check(it.isNotEmpty()) }
@@ -92,39 +92,39 @@ internal class TripHistory(private val file: File) {
     fun signals(trip: Journey) = read { it.channels(trip) }
 
     // Merge gap markers in sequence order, including short interruptions on the same connection.
-    fun rows(trip: Journey, signal: Signal?, accept: (ReadingRow) -> Unit) = read { db ->
-        val saved = db.channels(trip).flatMap { it.parts }
-        check(signal == null || saved.containsAll(signal.parts))
+    fun rows(trip: Journey, signal: Signal?, window: GraphWindow? = null, accept: (ReadingRow) -> Unit) = read { db ->
+        db.prepare("SELECT 1 FROM trips WHERE trip=? AND id=? AND reason IS NOT NULL").use {
+            it.bindLong(1, trip.key)
+            it.bindText(2, trip.id)
+            check(it.step())
+        }
+        val bounds = if (window == null) "" else " AND seq BETWEEN ? AND ? AND received BETWEEN ? AND ?"
         val filter = if (signal == null) "" else signal.parts.joinToString(",", " AND channel IN (", ")")
         db.prepare("SELECT seq FROM events WHERE trip=? AND kind='Gap' ORDER BY seq").use { gaps ->
             gaps.bindLong(1, trip.key)
             var more = gaps.step()
-            db.prepare("""SELECT seq,received,connection,channel,value,outcome FROM samples
-                WHERE trip=?$filter ORDER BY seq,channel""").use { row ->
+            db.prepare("""SELECT seq,received,connection,channel,value,outcome,
+                EXISTS(SELECT 1 FROM resumptions r WHERE r.trip=s.trip AND r.seq=s.seq AND r.channel=s.channel)
+                FROM samples s WHERE trip=?$filter$bounds ORDER BY seq,channel""").use { row ->
                 row.bindLong(1, trip.key)
+                if (window != null) {
+                    row.bindLong(2, window.sequence.first)
+                    row.bindLong(3, window.sequence.last)
+                    row.bindLong(4, window.start)
+                    row.bindLong(5, window.end)
+                }
                 while (row.step()) {
-                    var cut = false
+                    var cut = row.getLong(6) != 0L
                     while (more && gaps.getLong(0) <= row.getLong(0)) {
                         cut = true
                         more = gaps.step()
                     }
                     val state = TripOutcome.entries.first { it.code.toLong() == row.getLong(5) }
                     accept(ReadingRow(row.getLong(1), row.getLong(2), row.getLong(3),
-                        if (state == TripOutcome.Value && !row.isNull(4)) row.getDouble(4) else null, state, cut))
+                        if (state == TripOutcome.Value && !row.isNull(4)) row.getDouble(4) else null, state, cut, row.getLong(0)))
                 }
             }
         }
-    }
-
-    // How long this reading may be silent before its graph breaks.
-    fun longest(trip: Journey, signal: Signal): Long {
-        val waits = mutableListOf<Duration>()
-        var previous: ReadingRow? = null
-        rows(trip, signal) { row ->
-            previous?.let { if (!row.gap && it.connection == row.connection) waits.add((row.time - it.time).milliseconds) }
-            previous = row
-        }
-        return tripBreak(signal.field, signal.standard, waits).inWholeMilliseconds
     }
 
     fun distance(trip: Journey, signals: List<Signal>): Distance? {

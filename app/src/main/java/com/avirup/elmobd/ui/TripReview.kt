@@ -32,6 +32,7 @@ private fun review(history: TripHistory, trip: Journey): Result<Review>? {
 internal fun ReviewTrip(app: ScannerApp, trip: Journey, back: () -> Unit, compare: () -> Unit,
                         editable: Boolean, edit: (String?) -> Unit) {
     val result = review(app.history, trip)
+    val graphs = remember(trip.id) { TripGraphs(app.history, trip) }
     val signals = result?.getOrNull()?.signals.orEmpty()
     var channelId by rememberSaveable(trip.id) { mutableLongStateOf(0) }
     val signal = signals.find { it.key == channelId } ?: signals.firstOrNull { it.numeric } ?: signals.firstOrNull()
@@ -68,7 +69,7 @@ internal fun ReviewTrip(app: ScannerApp, trip: Journey, back: () -> Unit, compar
             item {
                 Section("Recorded readings")
                 LinkRow(signal.label, "Channel ${signal.key} · Choose measurement") { choosing = true }
-                if (signal.numeric) key(signal.key) { TripChart(app.history, trip, signal) }
+                if (signal.numeric) key(signal.key) { TripChart(graphs, trip, signal) }
                 else Note("Codes and flags are available in the export.")
             }
             item {
