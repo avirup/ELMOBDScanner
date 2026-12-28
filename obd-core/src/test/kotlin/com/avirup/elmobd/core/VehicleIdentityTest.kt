@@ -29,7 +29,7 @@ class VehicleIdentityTest {
         for (bad in listOf("0".repeat(17), "\u00FF".repeat(17), "\u0000".repeat(17), "TESTCAR000000000O", "TESTCAR 000000001", first.dropLast(1)))
             nobody.vins("7E8" to bad).let {
                 assertNull(it.carVin(null), bad)
-                assertTrue(it.lacks(ObdCommands.vin, "7E8"))
+                assertTrue(it.lacks(ObdCommands.vin))
             }
     }
 
@@ -53,38 +53,81 @@ class VehicleIdentityTest {
         val known = nobody.vins("7E8" to first).codes("7E8" to "EXAMPLE-001")
         for (bad in listOf(EcuAnswer.Damaged("7E8"), EcuAnswer.Waiting("7E8"), EcuAnswer.Refused("7E8", 0x12, 9, 2)))
             assertEquals(first, known.with(ObdCommands.vin, listOf(bad), 6, null).carVin(null))
-        val later = nobody.over(known.reopened())
-        assertEquals(first, later.carVin(null))
-        assertEquals(Source.LocalCopy, later.vin("7E8").origin?.source)
-        assertEquals(second, nobody.vins("7E8" to second).over(known.reopened()).carVin(null))
+        val saved = known.reopened()
+        assertEquals(first, saved.carVin(null))
+        assertEquals(Source.LocalCopy, saved.vin("7E8").origin?.source)
+        assertTrue(saved.lacks(ObdCommands.vin))
+        assertEquals(second, saved.vins("7E8" to second).carVin(null))
     }
 
-    @Test fun aFinalRefusalEndsTheQuestion() {
+    @Test fun whatIsStillWorthAsking() {
         val refused = nobody.with(ObdCommands.vin, listOf(EcuAnswer.Refused("7E8", 0x12, 9, 2)), 6, null)
-        assertFalse(refused.lacks(ObdCommands.vin, "7E8"))
-        assertTrue(refused.lacks(ObdCommands.calibration, "7E8"))
-        assertTrue(refused.lacks(ObdCommands.vin, "7E9"))
+        assertFalse(refused.lacks(ObdCommands.vin))
+        assertTrue(refused.lacks(ObdCommands.calibration))
+        assertTrue(nobody.with(ObdCommands.vin, emptyList(), 6, null).lacks(ObdCommands.vin))
+        val busy = listOf(reply(ObdCommands.vin, "7E8", first), EcuAnswer.Waiting("7E9"))
+        assertTrue(nobody.with(ObdCommands.vin, busy, 6, null).lacks(ObdCommands.vin))
     }
+
+    // What a reconnect finds, after the given first connection.
+    private fun DiscoveryResult.again(pages: DiscoveryResult.() -> DiscoveryResult = { this },
+                                      identity: VehicleIdentity.() -> VehicleIdentity = { this }): Boolean {
+        val now = reopened().pages()
+        return identity(now.identity).completed().isOtherCar(this.identity, null, now, this)
+    }
+    private fun seen(identity: VehicleIdentity.() -> VehicleIdentity): DiscoveryResult {
+        var found = pages("7E8" to engine)
+        val wanted = nobody.identity()
+        for ((ecu, vin) in listOf("7E8", "7E9").map { it to wanted.vin(it) }) if (vin is Evidence.Known)
+            found = found.with(ObdCommands.vin, listOf(reply(ObdCommands.vin, ecu, vin.value)), 5, null)
+        for ((ecu, codes) in wanted.calibrationsByEcu)
+            found = found.with(ObdCommands.calibration, listOf(reply(ObdCommands.calibration, ecu, codes.single())), 5, null)
+        return found
+    }
+    private val otherPage: DiscoveryResult.() -> DiscoveryResult = { pages("7E8" to gearbox, before = this) }
 
     @Test fun aVinSettlesWhetherItIsTheSameCar() {
-        val old = pages("7E8" to engine)
-        val changed = pages("7E8" to gearbox, before = old.reopened())
-        val before = nobody.vins("7E8" to first).codes("7E8" to "A")
-        assertTrue(nobody.vins("7E8" to second).codes("7E8" to "A").isOtherCar(before, null, old, old))
+        val car = seen { vins("7E8" to first).codes("7E8" to "A") }
+        assertTrue(car.again { vins("7E8" to second).codes("7E8" to "A") })
         // Only the software is new.
-        assertFalse(nobody.vins("7E8" to first).codes("7E8" to "B").isOtherCar(before, null, changed, old))
+        assertFalse(car.again(otherPage) { vins("7E8" to first).codes("7E8" to "B") })
     }
 
     @Test fun withoutAVinAnyKnownDifferenceStartsAfresh() {
-        val old = pages("7E8" to engine)
-        val before = nobody.vins("7E8" to first).codes("7E8" to "A").reopened()
-        val same = pages("7E8" to engine, before = old.reopened())
-        assertTrue(nobody.codes("7E8" to "B").isOtherCar(before, null, same, old))
-        assertTrue(nobody.isOtherCar(before, null, pages("7E8" to gearbox, before = old.reopened()), old))
+        val car = seen { vins("7E8" to first).codes("7E8" to "A") }
+        assertTrue(car.again { codes("7E8" to "B") })
+        assertTrue(car.again(otherPage))
         // Nothing to compare is no difference.
-        assertFalse(nobody.isOtherCar(before, null, same, old))
-        assertFalse(nobody.codes("7E8" to "A", "7E9" to "B").isOtherCar(before, null, same, old))
-        assertFalse(nobody.codes("7E8" to "B").isOtherCar(nobody, null, same, old))
-        assertFalse(nobody.isOtherCar(before, null, pages("7E9" to gearbox, before = old.reopened()), old))
+        assertFalse(car.again())
+        assertFalse(car.again { codes("7E8" to "A", "7E9" to "B") })
+        assertFalse(car.again({ pages("7E9" to gearbox, before = this) }))
+        assertFalse(seen { this }.again { codes("7E8" to "B") })
+        // Not before the app has stopped asking.
+        val now = car.reopened().otherPage()
+        assertFalse(now.isOtherCar(car, null))
+        assertTrue(now.identified().isOtherCar(car, null))
+    }
+
+    // Only the gearbox with a used part answers after the reconnect.
+    @Test fun aLostReplyOfTheMainEcuIsNotAnotherCar() {
+        val before = nobody.vins("7E8" to first, "7E9" to second)
+        val old = pages("7E8" to engine, "7E9" to gearbox)
+        assertFalse(before.reopened().vins("7E9" to second).isOtherCar(before, "7E8", old, old))
+        assertTrue(before.reopened().vins("7E8" to second, "7E9" to second).isOtherCar(before, "7E8", old, old))
+    }
+
+    @Test fun anotherCarKeepsOnlyWhatItSaid() {
+        val before = pages("7E8" to engine, "7E9" to gearbox).with(ObdCommands.calibration, listOf(reply(ObdCommands.calibration, "7E9", "A")), 5, null)
+        val now = pages("7E8" to gearbox, before = before.reopened()).with(ObdCommands.vin, listOf(reply(ObdCommands.vin, "7E8", second)), 5, null)
+        val other = VehicleScope()
+        val moved = now.movedTo(other)
+        assertSame(other, moved.identity.vehicle)
+        assertEquals(setOf("7E8"), moved.described)
+        assertEquals(second, moved.identity.carVin(null))
+        assertEquals(emptyMap(), moved.identity.calibrationsByEcu)
+        assertSame(other, moved.page("7E8", 0).origin?.fact?.vehicle)
+        assertSame(other, moved.protocol.origin?.fact?.vehicle)
+        // Later replies fit in.
+        assertIs<Evidence.Known<*>>(moved.with(Protocol.Can11Fast, 0, listOf(EcuAnswer.Data("7E8", mapOf(0 to engine), RequestItem.standard(0))), 6, null).page("7E8", 0))
     }
 }

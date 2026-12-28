@@ -1,75 +1,89 @@
 package com.avirup.elmobd.core
 
-// What the ECUs say about which car this is. An immutable snapshot, one answer for each ECU.
+// What the ECUs say about which car this is. An immutable snapshot, one answer for each ECU. "complete" means
+// that the app has stopped asking on this connection.
 class VehicleIdentity private constructor(
-    val vehicle: VehicleScope,
-    private val vins: Map<String, Evidence<String>>, private val codes: Map<String, Evidence<Set<String>>>
+    val vehicle: VehicleScope, private val vins: Map<String, Evidence<String>>,
+    private val codes: Map<String, Evidence<Set<String>>>, val complete: Boolean
 ) {
-    constructor(vehicle: VehicleScope) : this(vehicle, emptyMap(), emptyMap())
+    constructor(vehicle: VehicleScope) : this(vehicle, emptyMap(), emptyMap(), false)
 
     fun vin(ecu: String): Evidence<String> = vins[ecu] ?: Evidence.NotAsked
     fun calibrations(ecu: String): Evidence<Set<String>> = codes[ecu] ?: Evidence.NotAsked
 
     // A used part can carry the VIN of another car, so the main ECU decides when they disagree.
-    fun carVin(main: String?): String? {
-        val all = vins.values.mapNotNullTo(mutableSetOf()) { (it as? Evidence.Known)?.value }
-        return all.singleOrNull() ?: main?.let { (vin(it) as? Evidence.Known)?.value }
+    fun carVin(main: String?): String? = carVin(vins, main)
+
+    private fun carVin(from: Map<String, Evidence<String>>, main: String?): String? {
+        val all = buildSet { for (vin in from.values) if (vin is Evidence.Known) add(vin.value) }
+        return all.singleOrNull() ?: (from[main] as? Evidence.Known)?.value
     }
 
     // Only complete answers. An ECU without any is missing here.
     val calibrationsByEcu: Map<String, Set<String>> =
         buildMap { for ((ecu, code) in codes) if (code is Evidence.Known) put(ecu, code.value) }
 
-    // Whether asking again could still help.
-    fun lacks(command: ReadCommand<*>, ecu: String): Boolean =
-        (if (command === ObdCommands.vin) vin(ecu) else calibrations(ecu)).origin == null
+    // Whether asking could still help on this connection. An ECU that stayed silent beside others does not count.
+    fun lacks(command: ReadCommand<*>): Boolean {
+        val facts = if (command === ObdCommands.vin) vins else codes
+        return facts.isEmpty() || facts.values.any { it.origin?.source != Source.Connection }
+    }
 
-    fun with(command: ReadCommand<*>, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Long, adapter: Firmware?): VehicleIdentity {
+    internal fun with(command: ReadCommand<*>, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Long,
+                      adapter: Firmware?): VehicleIdentity {
         require(command.isIdentity)
         val item = command.widths.keys.single()
-        fun <T : Any> Map<String, Evidence<T>>.plus(id: String, read: (List<Int>) -> T?) = buildMap {
+        fun <T : Any> Map<String, Evidence<T>>.plus(id: String, read: (List<Int>) -> T?) = buildMap<String, Evidence<T>> {
             putAll(this@plus)
             for (answer in answers) {
                 val origin = Origin(Fact.Discovery(vehicle, answer.ecu, id), Source.Connection, at, adapter)
-                val evidence = when (answer) {
+                val evidence: Evidence<T> = when (answer) {
                     is EcuAnswer.Data -> answer.value[item]?.let(read)?.let { Evidence.Known(it, origin) } ?: Evidence.Invalid
-                    is EcuAnswer.Refused, is EcuAnswer.Waiting -> Evidence.of(answer, origin, RequestItem(ObdDecoder.VEHICLE_INFO, item))
+                    is EcuAnswer.Refused -> Evidence.of(answer, origin, RequestItem(ObdDecoder.VEHICLE_INFO, item))
+                    is EcuAnswer.Waiting -> Evidence.NotAnswered()
                     is EcuAnswer.Damaged, is EcuAnswer.Mismatch -> Evidence.Invalid
                 }
                 put(answer.ecu, evidence.over(this[answer.ecu] ?: Evidence.NotAsked))
             }
         }
-        return if (command === ObdCommands.vin) VehicleIdentity(vehicle, vins.plus("vin", ::vinOf), codes)
-        else VehicleIdentity(vehicle, vins, codes.plus("calibration", ::calibrationsOf))
+        return if (command === ObdCommands.vin) VehicleIdentity(vehicle, vins.plus("vin", ::vinOf), codes, complete)
+        else VehicleIdentity(vehicle, vins, codes.plus("calibration", ::calibrationsOf), complete)
     }
 
-    // Adds what an earlier connection to the same car found.
-    fun over(older: VehicleIdentity): VehicleIdentity {
-        require(vehicle === older.vehicle) { "Identity belongs to another vehicle" }
-        return VehicleIdentity(vehicle, merge(vins, older.vins), merge(codes, older.codes))
-    }
+    internal fun completed() = VehicleIdentity(vehicle, vins, codes, complete = true)
 
-    private fun <T> merge(newer: Map<String, Evidence<T>>, older: Map<String, Evidence<T>>) = buildMap {
-        putAll(older)
-        for ((ecu, value) in newer) put(ecu, value.over(older[ecu] ?: Evidence.NotAsked))
-    }
+    internal fun reopened() = VehicleIdentity(vehicle, known(vins) { it.reopened() }, known(codes) { it.reopened() }, false)
 
-    // Whether this connection reached another car than the earlier one did. Only what it said itself may be in
-    // here. A VIN settles it. Without one, a changed calibration or first page is reason enough to start afresh.
-    fun isOtherCar(before: VehicleIdentity, main: String?, pages: DiscoveryResult, pagesBefore: DiscoveryResult): Boolean {
-        val vin = carVin(main)
-        val vinBefore = before.carVin(main)
-        if (vin != null && vinBefore != null) return vin != vinBefore
+    // Only what this connection said, for a car that turned out to be another one.
+    internal fun movedTo(other: VehicleScope) =
+        VehicleIdentity(other, fresh(vins).mapValues { it.value.movedTo(other) },
+            fresh(codes).mapValues { it.value.movedTo(other) }, complete)
+
+    // Whether this connection reached another car than "before". A VIN settles it. Without one, a changed
+    // calibration or first page is reason enough to start afresh.
+    internal fun isOtherCar(before: VehicleIdentity, main: String?, pages: DiscoveryResult, pagesBefore: DiscoveryResult): Boolean {
+        val now = fresh(vins)
+        fun same(ecu: String?): Boolean? {
+            val vin = (now[ecu] as? Evidence.Known)?.value ?: return null
+            return (before.vins[ecu] as? Evidence.Known)?.let { it.value == vin }
+        }
+        same(main)?.let { return !it }
+        if (now.keys.any { same(it) == true }) return false
+        val vin = carVin(now, main)
+        val old = before.carVin(main)
+        if (vin != null && old != null) return vin != old
+        // A changed first page can arrive before the VIN that explains it.
+        if (!complete) return false
         fun <T, R> differs(now: Evidence<T>, old: Evidence<T>, part: (T) -> R) = now is Evidence.Known && old is Evidence.Known &&
             now.origin.source == Source.Connection && part(now.value) != part(old.value)
         return codes.any { (ecu, code) -> differs(code, before.calibrations(ecu)) { it } } ||
             pages.ecus.any { ecu -> differs(pages.page(ecu, 0), pagesBefore.page(ecu, 0)) { it.pids to it.nextPage } }
     }
 
-    fun reopened() = VehicleIdentity(vehicle, saved(vins), saved(codes))
+    private fun <T> known(facts: Map<String, Evidence<T>>, change: (Evidence<T>) -> Evidence<T>) =
+        facts.filterValues { it is Evidence.Known }.mapValues { change(it.value) }
 
-    private fun <T> saved(facts: Map<String, Evidence<T>>) =
-        facts.filterValues { it is Evidence.Known }.mapValues { it.value.reopened() }
+    private fun <T> fresh(facts: Map<String, Evidence<T>>) = facts.filterValues { it.origin?.source == Source.Connection }
 
     companion object {
         private val vinPattern = Regex("[A-HJ-NPR-Z0-9]{17}")

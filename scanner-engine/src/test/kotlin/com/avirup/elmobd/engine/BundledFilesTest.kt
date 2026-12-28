@@ -16,16 +16,6 @@ class BundledFilesTest {
     private val files = BundledTestData.files.filter { it.protocol?.isCan == true }
     private val standard = MeasurementCatalogue.standard
 
-    private fun hex(bytes: List<Int>) = bytes.joinToString("") { "%02X".format(it) }
-
-    // One reply as CAN frames, the way an adapter prints them.
-    private fun frames(ecu: String, message: List<Int>): String {
-        if (message.size <= 7) return ecu + hex(listOf(message.size) + message)
-        val rest = message.drop(6).chunked(7).mapIndexed { i, part -> listOf(0x20 + (i + 1) % 16) + part + List(7 - part.size) { 0 } }
-        return (listOf(listOf(0x10 + message.size / 256, message.size % 256) + message.take(6)) + rest).joinToString("\r") { ecu + hex(it) }
-    }
-
-
     private fun connect(file: VehicleFile, supports: (VehicleEcu) -> Set<Int>, check: (ScannerRepository) -> Unit) = runTest {
         val adapter = SimulatedAdapter(backgroundScope)
         fun reply(wire: String, text: String) { adapter.replies[wire] = SimulatedAdapter.Answer(text) }

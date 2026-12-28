@@ -4,9 +4,10 @@ package com.avirup.elmobd.core
 class DiscoveryResult private constructor(
     val vehicle: VehicleScope, val protocol: Evidence<Protocol>,
     val ecus: Set<String>,
-    private val pages: Map<String, Map<Int, Evidence<SupportBitmap>>>
+    private val pages: Map<String, Map<Int, Evidence<SupportBitmap>>>,
+    val identity: VehicleIdentity
 ) {
-    constructor(vehicle: VehicleScope) : this(vehicle, Evidence.NotAsked, emptySet(), emptyMap())
+    constructor(vehicle: VehicleScope) : this(vehicle, Evidence.NotAsked, emptySet(), emptyMap(), VehicleIdentity(vehicle))
 
     // An ECU can first be heard on a page requested for another ECU.
     private class Chain(val missing: Set<Int>, val last: Evidence.Known<SupportBitmap>?)
@@ -59,7 +60,24 @@ class DiscoveryResult private constructor(
             val saved = replies.filterValues { it is Evidence.Known }.mapValues { it.value.reopened() }
             if (saved.isNotEmpty()) put(ecu, saved)
         }
-    })
+    }, identity.reopened())
+
+    fun with(command: ReadCommand<*>, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Long, adapter: Firmware?) =
+        DiscoveryResult(vehicle, protocol, ecus, pages, identity.with(command, answers, at, adapter))
+
+    // The app has stopped asking who this is, so what is missing stays missing on this connection.
+    fun identified() = if (identity.complete) this else DiscoveryResult(vehicle, protocol, ecus, pages, identity.completed())
+
+    // "before" is what earlier connections of the same scope had found.
+    fun isOtherCar(before: DiscoveryResult, main: String?) = identity.isOtherCar(before.identity, main, this, before)
+
+    // Another car gets its own scope and only what this connection said.
+    fun movedTo(other: VehicleScope) = DiscoveryResult(other, protocol.movedTo(other), ecus, buildMap {
+        for ((ecu, replies) in pages) {
+            val own = replies.filterValues { it.origin?.source != Source.LocalCopy }.mapValues { it.value.movedTo(other) }
+            if (own.isNotEmpty()) put(ecu, own)
+        }
+    }, identity.movedTo(other))
 
     // The same ECU can have got new software, so a list from an earlier connection is worth only as much as
     // the one that announced it.
@@ -113,6 +131,6 @@ class DiscoveryResult private constructor(
             }
         }
         val named = if (heard.isNotEmpty()) Evidence.discovery(protocol, origin(null, "protocol")) else prior.protocol
-        return DiscoveryResult(vehicle, named, buildSet { addAll(prior.ecus); addAll(heard) }, merged)
+        return DiscoveryResult(vehicle, named, buildSet { addAll(prior.ecus); addAll(heard) }, merged, prior.identity)
     }
 }

@@ -33,7 +33,7 @@ Useful parts of the old documentation:
 | 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Request matching and live sample selection tightened. It closes when `AdapterReportTest` reads a real report from step 1 |
 | 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Read commands, ECU deadlines and logging revised. Real adapter checks follow in step 7 |
 | 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A through 4G are built and reviewed together. Simulated checks pass. Real adapter checks follow in step 7 |
-| 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A and 5B are built |
+| 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A, 5B and 5C are built |
 | 6 | Local vehicle copies, storage and reconnection | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Not started |
 | 7 | Finished screens | Checked on the phone and in the car | Not started |
 
@@ -222,7 +222,7 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 
 ### Step 5 plan
 
-Approved by the owner on 28 December 2026, with a notice when the app selects a car by itself. 5A and 5B are built. The result: the app knows whether this is the same car as before, which ECU runs the engine, and which vehicle file fits. First readings do not wait for any of it. Everything is plain Kotlin, tested on the simulated adapter. Saving a car comes in step 6, and screens in step 7.
+Approved by the owner on 28 December 2026, with a notice when the app selects a car by itself. 5A, 5B and 5C are built. The result: the app knows whether this is the same car as before, which ECU runs the engine, and which vehicle file fits. First readings do not wait for any of it. Everything is plain Kotlin, tested on the simulated adapter. Saving a car comes in step 6, and screens in step 7.
 
 | Part | Files | What it does |
 |---|---|---|

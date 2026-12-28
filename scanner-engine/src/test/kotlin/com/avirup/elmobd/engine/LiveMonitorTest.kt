@@ -38,7 +38,7 @@ class LiveMonitorTest {
     }
     private suspend fun TestScope.start(vararg replies: Pair<String, String>): Run {
         val adapter = adapter(*replies)
-        val session = ScannerSession(executor(adapter), vehicle = car).also { backgroundScope.launch { it.run() } }
+        val session = ScannerSession(executor(adapter), slot = VehicleSlot(car)).also { backgroundScope.launch { it.run() } }
         session.findCar()
         adapter.taken()
         val monitor = LiveMonitor(session, testTimeSource) { 77 }

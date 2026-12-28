@@ -29,15 +29,19 @@ sealed interface CarState {
     data class Quiet(val protocol: Protocol) : CarState
 }
 
+// The car at the end of one explicit connection. Automatic reconnects keep it, unless they reach another car.
+// Facts about one car never reach another.
+internal class VehicleSlot(@Volatile var scope: VehicleScope = VehicleScope())
+
 // Runs one open connection. The link must have been started. The hint is the protocol to try first.
 // "reset" restarts the adapter before anything else.
 internal class ScannerSession(
     private val link: CommandExecutor, private val hint: Protocol? = null,
     canBlocked: Boolean = false, private val reset: Boolean = false,
-    // Automatic reconnects keep it. Facts about one car never reach another.
-    internal val vehicle: VehicleScope = VehicleScope(),
+    internal val slot: VehicleSlot = VehicleSlot(),
     private val publish: (ScannerState.Connected) -> Unit = {}
 ) {
+    internal val vehicle get() = slot.scope
     private val adapter = AdapterConfigurator(link, canBlocked)
     private val queue = RequestQueue()
     private val startup = CompletableDeferred<ExchangeResult<ElmReply>>()

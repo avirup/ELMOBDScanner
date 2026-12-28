@@ -3,9 +3,13 @@ package com.avirup.elmobd.engine
 import com.avirup.elmobd.core.DiscoveryResult
 import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.ObdCommands
+import com.avirup.elmobd.core.Protocol
+import com.avirup.elmobd.core.ReadCommand
+import com.avirup.elmobd.core.VehicleScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -23,6 +27,17 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
 
     val result: StateFlow<DiscoveryResult> = found.asStateFlow()
 
+    // Counts for the whole connection. Another bus has other ECUs, so it starts again.
+    private val identityAsked = mutableMapOf<ReadCommand<*>, Int>()
+    private var identityBus: Protocol? = null
+
+    // The car is another one than before the reconnect. What this connection said stays.
+    fun startOver() {
+        val other = VehicleScope()
+        session.slot.scope = other
+        found.update { it.movedTo(other) }
+    }
+
     // Concurrent callers join the active pass. A later pass retries only missing pages.
     suspend fun run() {
         if (!running.tryLock()) return running.withLock { }
@@ -34,21 +49,35 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
                 if (!initial && !search(asked)) return@withTimeoutOrNull
                 while (true) {
                     acceptLatest(asked)
-                    val page = found.value.unresolved.firstOrNull { asked.getOrDefault(it, 0) < TRIES } ?: break
-                    asked.merge(page, 1, Int::plus)
-                    val reply = session.ask(ObdCommands.supportPage(page), Lane.Discovery)
+                    val page = found.value.unresolved.firstOrNull { asked.getOrDefault(it, 0) < TRIES }
+                    val command = if (page != null) ObdCommands.supportPage(page) else nextIdentity() ?: break
+                    if (page != null) asked.merge(page, 1, Int::plus) else identityAsked.merge(command, 1, Int::plus)
+                    val reply = session.ask(command, Lane.Discovery)
                     if (reply.restarted) {
                         // Re-evaluate page zero before deciding which pages still exist.
                         if (!search(asked)) break
                         continue
                     }
                     val car = (reply as? ExchangeResult.Replied)?.exchange?.car ?: break
-                    add(page, car)
+                    if (page != null) add(page, car)
+                    else found.update { it.with(command, car.answers, now(), session.firmware) }
                 }
             }
+            // A lost link or a silent car leaves the question open.
+            if (session.car.value is CarState.Answering && !session.lost.isCompleted) found.update { it.identified() }
         } finally {
             running.unlock()
         }
+    }
+
+    private fun nextIdentity(): ReadCommand<*>? {
+        val bus = (found.value.protocol as? Evidence.Known)?.value
+        if (bus != identityBus) identityAsked.clear()
+        identityBus = bus
+        // The calibration comes first. Turns let both be asked before either is repeated.
+        return listOf(ObdCommands.calibration, ObdCommands.vin)
+            .filter { found.value.identity.lacks(it) && identityAsked.getOrDefault(it, 0) < TRIES }
+            .minByOrNull { identityAsked.getOrDefault(it, 0) }
     }
 
     private suspend fun search(asked: MutableMap<Int, Int>): Boolean {
@@ -56,7 +85,7 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
         val bus = (session.car.value as? CarState.Answering)?.protocol
         val previous = found.value.protocol
         if (bus != null && previous is Evidence.Known && previous.value != bus) {
-            found.value = DiscoveryResult(found.value.vehicle)
+            found.update { DiscoveryResult(it.vehicle) }
         }
         if (bus == null || session.pageZero.value == null) session.findCar()
         acceptLatest(asked)
@@ -66,7 +95,7 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
     private fun acceptLatest(asked: MutableMap<Int, Int>) {
         val page = session.pageZero.value ?: return
         if (page.sequence == sequence) return
-        if (page.search != searchNumber && searchNumber != 0L) found.value = found.value.reopened()
+        if (page.search != searchNumber && searchNumber != 0L) found.update { it.reopened() }
         sequence = page.sequence
         searchNumber = page.search
         asked.merge(0, 1, Int::plus)
@@ -74,7 +103,7 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
     }
 
     private fun add(page: Int, car: CarReply) {
-        found.value = found.value.with(car.protocol, page, car.answers, now(), session.firmware)
+        found.update { it.with(car.protocol, page, car.answers, now(), session.firmware) }
     }
 
     private companion object {

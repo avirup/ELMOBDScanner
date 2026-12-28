@@ -1,6 +1,7 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.DiscoveryResult
+import com.avirup.elmobd.core.MainEcu
 import com.avirup.elmobd.core.Protocol
 import com.avirup.elmobd.core.VehicleScope
 import com.avirup.elmobd.vehicles.VehicleFile
@@ -33,6 +34,8 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     private val offered = MutableStateFlow<List<Capability>>(emptyList())
     private val shown = MutableStateFlow<Map<ValueKey, Reading>>(emptyMap())
     private val known = MutableStateFlow(DiscoveryResult(VehicleScope()))
+    private val car = MutableStateFlow<CarIdentity>(CarIdentity.Unknown)
+    private var slot = VehicleSlot()
     private var hasTarget = false
     private var selection = MutableStateFlow<VehicleFile?>(null)
     private val wishes = MutableStateFlow<Map<ValueKey, Duration>>(emptyMap())
@@ -40,6 +43,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     val connection: StateFlow<ScannerState> = engine.state
     // What this car has said so far, also after a reconnect.
     val discovered: StateFlow<DiscoveryResult> = known.asStateFlow()
+    val identity: StateFlow<CarIdentity> = car.asStateFlow()
     // Everything that can be read now.
     val capabilities: StateFlow<List<Capability>> = offered.asStateFlow()
     val readings: StateFlow<Map<ValueKey, Reading>> = shown.asStateFlow()
@@ -56,12 +60,13 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         // Each explicit target owns its choice, including one made while disconnected.
         if (hasTarget) selection = MutableStateFlow(null)
         hasTarget = true
-        val vehicle = VehicleScope()
+        slot = VehicleSlot()
         searchCurrent = null
+        car.value = CarIdentity.Unknown
         shown.value = emptyMap()
         offered.value = emptyList()
-        known.value = DiscoveryResult(vehicle)
-        engine.connect(transports, hint, vehicle)
+        known.value = DiscoveryResult(slot.scope)
+        engine.connect(transports, hint, slot)
     }
 
     fun disconnect() = synchronized(lock) {
@@ -83,39 +88,61 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         wishes.value = wanted.toMap()
     }
 
+    private class Offer(val vehicle: VehicleScope, val capabilities: List<Capability>)
+
     private suspend fun serve(session: ScannerSession) {
-        val vehicle = session.vehicle
         val (before, file) = synchronized(lock) {
-            if (!hasTarget || known.value.vehicle !== vehicle) return
+            if (!hasTarget || slot !== session.slot) return
             known.value to selection
         }
         val resolver = CapabilityResolver()
+        val identity = IdentityResolver(before)
         val discovery = DiscoveryEngine(session, before, now)
         val monitor = LiveMonitor(session, time, now)
+        val offer = MutableStateFlow(Offer(before.vehicle, emptyList()))
 
-        // Explicit connect can replace the vehicle before collectLatest cancels this session.
-        fun publish(change: () -> Unit) = synchronized(lock) {
-            if (known.value.vehicle === vehicle) change()
+        // Explicit connect can replace the car before collectLatest cancels this session.
+        fun publish(change: () -> Unit) = synchronized(lock) { if (slot === session.slot) change() }
+        fun show() = publish {
+            shown.value = monitor.readings.value.filterValues { it.capability.vehicle === known.value.vehicle }
+        }
+        // Reads the current state itself, so a late signal cannot bring back an older one. True for another car.
+        fun evaluate(): Boolean = synchronized(lock) {
+            if (slot !== session.slot) return false
+            var found = discovery.result.value
+            val other = identity.isOtherCar(found, MainEcu.of(found))
+            if (other) {
+                file.value = null
+                discovery.startOver()
+                found = discovery.result.value
+            }
+            val available = resolver.resolve(found, file.value)
+            known.value = found
+            car.value = identity.identity(found, MainEcu.of(found))
+            offered.value = available
+            offer.value = Offer(found.vehicle, available)
+            show()
+            other
         }
 
         try {
             coroutineScope {
                 publish { searchCurrent = { launch { discovery.run() } } }
                 launch { monitor.run() }
-                launch { monitor.readings.collect { samples -> publish { shown.value = samples } } }
+                launch { monitor.readings.collect { show() } }
                 launch {
-                    combine(discovery.result, file) { found, chosen ->
-                        val available = resolver.resolve(found, chosen)
-                        publish {
-                            known.value = found
-                            offered.value = available
+                    combine(discovery.result, file) { _, _ -> }.collect {
+                        // Pages that were known of the first car are missing now. The first call may only join
+                        // the pass that is ending.
+                        if (evaluate()) launch { repeat(2) { discovery.run() } }
+                    }
+                }
+                launch {
+                    combine(offer, wishes) { offer, wanted ->
+                        offer.vehicle to buildMap {
+                            for (one in offer.capabilities) wanted[one.key]?.let { put(one, it) }
                         }
-                        available
-                    }.distinctUntilChanged().combine(wishes) { available, wanted ->
-                        buildMap {
-                            for (one in available) wanted[one.key]?.let { put(one, it) }
-                        }
-                    }.distinctUntilChanged().collect { monitor.want(it) }
+                    }.distinctUntilChanged().collect { (vehicle, wanted) -> monitor.want(wanted, vehicle) }
                 }
                 combine(session.car, session.pageZero) { car, page ->
                     (car as? CarState.Answering)?.let { it.protocol to page?.sequence }
@@ -125,9 +152,9 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             // The monitor has cleared its samples, even when the application scope was cancelled.
             publish {
                 searchCurrent = null
-                shown.value = monitor.readings.value
                 offered.value = emptyList()
                 known.value = discovery.result.value.reopened()
+                show()
             }
         }
     }

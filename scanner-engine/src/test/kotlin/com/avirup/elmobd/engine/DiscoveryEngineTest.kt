@@ -59,7 +59,62 @@ class DiscoveryEngineTest {
         runCurrent()
         DiscoveryEngine(session).finish()
         waiting.joinAll()
-        assertEquals(listOf("0160", "0120", "0180", "0140", "01A0", "01C0"), adapter.received)
+        assertEquals(listOf("0160", "0120", "0180", "0140", "01A0", "0904", "01C0", "0902"), adapter.received.take(8))
+    }
+
+    private fun SimulatedAdapter.identity() = received.filter { it.startsWith("09") }
+
+    @Test fun asksWhoTheCarIsAfterThePages() = runTest {
+        val adapter = adapter(*pages, "0902" to vinReply("7E8", CAR_ONE), "0904" to calibrationReply("7E8", "EXAMPLE-001"))
+        val discovery = discovery(adapter)
+        discovery.finish()
+        assertEquals(listOf("0120", "0140", "0904", "0902"), adapter.received.takeLast(4))
+        val identity = discovery.result.value.identity
+        assertEquals(CAR_ONE, identity.carVin(null))
+        assertEquals(mapOf("7E8" to setOf("EXAMPLE-001")), identity.calibrationsByEcu)
+        assertTrue(identity.complete)
+        discovery.finish()
+        assertEquals(2, adapter.identity().size)
+    }
+
+    // Many cars have neither. That is no sign that the car went silent.
+    @Test fun aCarWithoutAnIdentityIsAskedTwicePerConnection() = runTest {
+        val adapter = adapter(*pages)
+        val session = session(adapter)
+        val discovery = DiscoveryEngine(session)
+        repeat(3) { discovery.finish() }
+        assertEquals(listOf("0904", "0902", "0904", "0902"), adapter.identity())
+        assertEquals(1, adapter.asked("0100"))
+        assertTrue(discovery.result.value.identity.complete)
+        assertIs<CarState.Answering>(session.car.value)
+    }
+
+    @Test fun onlyWhatIsMissingIsAskedAgain() = runTest {
+        val adapter = adapter(*pages, "0902" to "7E8037F0912", "0904" to "7E8037F0921")
+        discovery(adapter).finish()
+        assertEquals(listOf("0904", "0902", "0904"), adapter.identity())
+    }
+
+    @Test fun aLostLinkLeavesTheIdentityOpen() = runTest {
+        val adapter = adapter(*pages)
+        adapter.replies["0904"] = SimulatedAdapter.Answer("NO DATA", 5.seconds)
+        val discovery = discovery(adapter)
+        val running = async { discovery.finish() }
+        while ("0904" !in adapter.received) delay(1)
+        adapter.unplug()
+        running.await()
+        assertFalse(discovery.result.value.identity.complete)
+    }
+
+    @Test fun aRestartDuringTheIdentityIsSurvived() = runTest {
+        val adapter = adapter(*pages, "0904" to "ELM327 v1.5", "0902" to vinReply("7E8", CAR_ONE))
+        val discovery = discovery(adapter)
+        val running = async { discovery.finish() }
+        while ("0904" !in adapter.received) delay(1)
+        adapter.replies["0904"] = SimulatedAdapter.Answer(calibrationReply("7E8", "EXAMPLE-001"))
+        running.await()
+        assertEquals(CAR_ONE, discovery.result.value.identity.carVin(null))
+        assertEquals(setOf("7E8"), discovery.result.value.identity.calibrationsByEcu.keys)
     }
 
     @Test fun aMissingPageIsAskedOnceMore() = runTest {

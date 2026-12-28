@@ -2,6 +2,7 @@ package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.MeasuredValue
+import com.avirup.elmobd.core.VehicleScope
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -40,8 +41,8 @@ internal class LiveMonitor(private val session: ScannerSession,
     val readings: StateFlow<Map<ValueKey, Reading>> = shown.asStateFlow()
 
     // Replaces the previous wishes. Values that are still wanted stay.
-    fun want(wanted: Map<Capability, Duration>) {
-        update { schedule.want(session.vehicle, wanted) }
+    fun want(wanted: Map<Capability, Duration>, vehicle: VehicleScope = session.vehicle) {
+        update { schedule.want(vehicle, wanted) }
         changed.trySend(Unit)
     }
 
