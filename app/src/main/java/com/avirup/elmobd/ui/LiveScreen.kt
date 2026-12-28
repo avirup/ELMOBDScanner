@@ -22,6 +22,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.avirup.elmobd.core.MainEcu
 import com.avirup.elmobd.engine.Capability
 import com.avirup.elmobd.engine.CarState
@@ -41,7 +44,7 @@ private val Capability.interval get() = if (measurement.id in quick) 500.millise
 private val Capability.listKey get() = "$ecu ${measurement.id}"
 
 @Composable
-internal fun LiveScreen(scanner: ScannerRepository, back: () -> Unit) {
+internal fun LiveScreen(scanner: ScannerRepository, back: () -> Unit, record: () -> Unit) {
     val connection by scanner.connection.collectAsStateWithLifecycle()
     val capabilities by scanner.capabilities.collectAsStateWithLifecycle()
     val readings by scanner.readings.collectAsStateWithLifecycle()
@@ -54,11 +57,18 @@ internal fun LiveScreen(scanner: ScannerRepository, back: () -> Unit) {
     val list = rememberLazyListState()
 
     // Only what is on the screen is asked, once scrolling has settled.
-    LaunchedEffect(scanner, groups) {
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(scanner, groups, owner) {
         val byKey = groups.flatMap { it.second }.associateBy { it.listKey }
-        snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.key } }.distinctUntilChanged().collectLatest { visible ->
-            delay(300.milliseconds)
-            scanner.want(visible.mapNotNull { byKey[it] }.associate { it.key to it.interval })
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.key } }.distinctUntilChanged().collectLatest { visible ->
+                    delay(300.milliseconds)
+                    scanner.want(visible.mapNotNull { byKey[it] }.associate { it.key to it.interval })
+                }
+            } finally {
+                scanner.want(emptyMap())
+            }
         }
     }
     val view = LocalView.current
@@ -71,6 +81,7 @@ internal fun LiveScreen(scanner: ScannerRepository, back: () -> Unit) {
     }
 
     Page("Live data", back, list) {
+        item { RecordingControls(scanner, record) }
         item { MainEcuQuestion(scanner) }
         if (groups.isEmpty()) item {
             val panel = panel(PhoneState.Ready, connection, if (connection.active) "One moment." else "Connect on the Home screen first.", null)

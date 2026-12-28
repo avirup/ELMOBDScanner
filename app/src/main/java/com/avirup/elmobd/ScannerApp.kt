@@ -2,6 +2,7 @@ package com.avirup.elmobd
 
 import android.app.Application
 import com.avirup.elmobd.check.CheckRunner
+import com.avirup.elmobd.recording.TripDatabase
 import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.scanner.BluetoothEnvironment
 import com.avirup.elmobd.scanner.ConnectionLog
@@ -22,6 +23,7 @@ class ScannerApp : Application() {
     val check by lazy { CheckRunner(this, scope) }
     val log = ConnectionLog()
     internal val noticeTimer = NoticeTimer()
-    val scanner by lazy { ScannerRepository(scope, PhoneClock, log = log::add, store = CarStore(File(filesDir, "cars"))) }
+    val scanner by lazy { ScannerRepository(scope, PhoneClock, log = log::add, store = CarStore(File(filesDir, "cars")),
+        tripStore = TripDatabase(File(filesDir, "trips.db"), BuildConfig.VERSION_CODE)) }
     val connection by lazy { PhoneConnection(getSharedPreferences("connection", MODE_PRIVATE), scanner, log) }
 }

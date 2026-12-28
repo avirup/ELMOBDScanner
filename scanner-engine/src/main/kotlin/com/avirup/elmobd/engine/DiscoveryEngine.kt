@@ -27,6 +27,8 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
     private val found = MutableStateFlow(known)
     private val running = Mutex()
     private var sequence = 0L
+    @Volatile var completedSearch = 0L
+        private set
     private var searchNumber = 0L
 
     val result: StateFlow<DiscoveryResult> = found.asStateFlow()
@@ -88,7 +90,10 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
                 }
             }
             // A lost link or a silent car leaves the question open.
-            if (session.car.value is CarState.Answering && !session.lost.isCompleted) found.update { it.identified() }
+            if (session.car.value is CarState.Answering && !session.lost.isCompleted) {
+                completedSearch = searchNumber
+                found.update { it.identified() }
+            }
         } finally {
             running.unlock()
         }
@@ -120,7 +125,10 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
     private fun acceptLatest(asked: MutableMap<Int, Int>) {
         val page = session.pageZero.value ?: return
         if (page.sequence == sequence) return
-        if (page.search != searchNumber && searchNumber != 0L) found.update { it.reopened() }
+        if (page.search != searchNumber && searchNumber != 0L) {
+            if (session.slot.recording.value) identityAsked.clear()
+            found.update { it.reopened() }
+        }
         sequence = page.sequence
         searchNumber = page.search
         asked.merge(0, 1, Int::plus)

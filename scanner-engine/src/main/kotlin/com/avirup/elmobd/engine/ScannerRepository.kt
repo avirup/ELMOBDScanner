@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,7 +31,7 @@ import kotlinx.coroutines.launch
 class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = TimeSource.Monotonic,
                         logDispatcher: CoroutineDispatcher = Dispatchers.IO, log: ((WireEvent) -> Unit)? = null,
                         files: () -> List<VehicleFile> = { BundledFiles.all },
-                        store: CarStore? = null, private val now: () -> Long = System::currentTimeMillis) {
+                        store: CarStore? = null, tripStore: TripStore? = null, private val now: () -> Long = System::currentTimeMillis) {
     private val lock = Any()
     private var searchCurrent: (() -> Unit)? = null
     private var declineCurrent: (() -> Boolean)? = null
@@ -48,6 +49,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     private val catalogue by lazy { files().toList() }
     private val wishes = MutableStateFlow<Map<ValueKey, Duration>>(emptyMap())
 
+    val trip = TripSession(scope, logDispatcher, time, tripStore, now)
     val connection: StateFlow<ScannerState> = engine.state
     // What this car has said so far, also after a reconnect.
     val discovered: StateFlow<DiscoveryResult> = known.asStateFlow()
@@ -74,6 +76,8 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     // Always a new car until it is recognised. Then what is saved about it returns. The address lets the app
     // remember the adapter.
     fun connect(transports: TransportFactory, address: String? = null, name: String? = null) = synchronized(lock) {
+        if (trip.state.value.active) return@synchronized
+        trip.ready(null)
         // A choice made while disconnected belongs to this car.
         if (hasTarget) mine.clear() else mine.leave()
         hasTarget = true
@@ -90,6 +94,8 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     }
 
     fun disconnect() = synchronized(lock) {
+        trip.stop()
+        trip.ready(null)
         hasTarget = false
         mine.clear()
         searchCurrent = null
@@ -171,7 +177,9 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         val discovery = DiscoveryEngine(session, before, { saved.list.any { it.vin != null } }, { refresh() }, now)
         // The scope whose saved facts were added.
         var joined: VehicleScope? = null
-        val monitor = LiveMonitor(session, time, now)
+        var checkedSearch = 0L
+        var confirmedId: String? = null
+        val monitor = LiveMonitor(session, time, now).also { it.trip = trip }
         val offer = MutableStateFlow(Offer(before.vehicle, emptyList(), null))
 
         // Explicit connect can replace the car before collectLatest cancels this session.
@@ -191,6 +199,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             var ecu = MainEcu.of(found, mine.choices.value.mainEcu)
             var needsPages = false
             if (identity.isOtherCar(found, ecu)) {
+                trip.stop(TripEnd.Changed)
                 mine.moved()
                 needsPages = discovery.startOver()
                 found = discovery.result.value
@@ -211,13 +220,29 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             main.value = ecu
             car.value = identity.identity(found, ecu)
             mine.select(found, files)
+            // Standard readings can begin immediately. An inherited file must wait for the car check.
+            val checking = before.protocol is Evidence.Known && !found.identity.complete
+            val available = resolver.resolve(found, if (checking) null else mine.inUse.value?.file)
+            val search = discovery.completedSearch
+            if (found.identity.complete && search != 0L && session.pageZero.value?.search == search &&
+                session.car.value is CarState.Answering && available.any { it.request.isStandard }) {
+                val vin = found.identity.freshVin(mainEcuNow)
+                val address = slot.adapter?.address
+                // Compare with records from before this search updates the saved facts.
+                if (checkedSearch != search) {
+                    checkedSearch = search
+                    val fresh = found.movedTo(VehicleScope()).saved()
+                    confirmedId = saved.list.singleOrNull {
+                        address in it.confirmedWith && it.facts.looksLike(fresh)
+                    }?.id
+                }
+                trip.ready(TripLink(session, search, found, mainEcuNow, record?.id,
+                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", vin, confirmedId != null && confirmedId == record?.id))
+            } else trip.ready(null)
             if (found.identity.complete) {
                 if (record != null) mine.save(record, found)
                 rememberAdapter(found)
             }
-            // Standard readings can begin immediately. An inherited file must wait for the car check.
-            val checking = before.protocol is Evidence.Known && !found.identity.complete
-            val available = resolver.resolve(found, if (checking) null else mine.inUse.value?.file)
             offered.value = available
             offer.value = Offer(found.vehicle, available, (ecu as? MainEcu.Found)?.ecu)
             show()
@@ -232,6 +257,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                         val found = discovery.result.value
                         if (!found.identity.complete || !mine.decline(found, mainEcuNow)) false else {
                             // A new confirmation can follow immediately. Drop the old copy before returning.
+                            trip.stop(TripEnd.Changed)
                             val needsPages = discovery.startOver()
                             val fresh = discovery.result.value
                             known.value = fresh
@@ -250,12 +276,31 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                 refresh = { if (evaluate(filesFor(discovery.result.value))) launch { discovery.fillAfterMove() } }
                 launch { combine(discovery.result, mine.choices, mine.refused, saved.all) { _, _, _, _ -> }.collect { refresh() } }
                 launch {
-                    combine(offer, wishes) { offer, wanted ->
-                        val places = offer.capabilities.associateBy { it.key }
-                        offer.vehicle to buildMap {
-                            for ((key, every) in wanted) places[offer.locate(key)]?.let { merge(it, every, ::minOf) }
+                    combine(offer, wishes, trip.state.map { it.polling }.distinctUntilChanged()) { offer, wanted, recording ->
+                        offer.vehicle to PollingDemand.merge(offer.capabilities, offer.main, wanted, recording)
+                    }.distinctUntilChanged().collect { (vehicle, demand) ->
+                        monitor.want(demand.intervals, vehicle, demand.visible, demand.recording)
+                    }
+                }
+                launch {
+                    session.car.collect { state ->
+                        when (state) {
+                            is CarState.Answering -> refresh()
+                            is CarState.Quiet -> trip.lost(false)
+                            else -> trip.lost(true)
                         }
-                    }.distinctUntilChanged().collect { (vehicle, wanted) -> monitor.want(wanted, vehicle) }
+                    }
+                }
+                val workers = this
+                launch {
+                    session.car.collectLatest { state ->
+                        if (state is CarState.Silent || state is CarState.Searching || state is CarState.Unreadable) {
+                            while (session.slot.recording.value) {
+                                delay(15_000L)
+                                if (session.slot.recording.value) workers.launch { discovery.run() }
+                            }
+                        }
+                    }
                 }
                 combine(session.car, session.pageZero) { car, page ->
                     (car as? CarState.Answering)?.let { it.protocol to page?.sequence }
@@ -264,6 +309,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         } finally {
             // The monitor has cleared its samples, even when the application scope was cancelled.
             publish {
+                trip.lost(true)
                 searchCurrent = null
                 declineCurrent = null
                 offered.value = emptyList()

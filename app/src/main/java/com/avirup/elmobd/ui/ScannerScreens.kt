@@ -28,13 +28,17 @@ internal enum class Screen { Home, Adapter, Live, Car, File, Settings, Log, Lice
 }
 
 // What only the activity can do. "share" takes a file name and the text.
-class PhonePages(val allow: () -> Unit, val appSettings: () -> Unit, val bluetooth: () -> Unit, val share: (String, String) -> Unit)
+class PhonePages(val record: () -> Unit, val allow: () -> Unit, val appSettings: () -> Unit, val bluetooth: () -> Unit, val share: (String, String) -> Unit)
 
 @Composable
 fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
     var screen by rememberSaveable { mutableStateOf(Screen.Home) }
     val files by produceState(emptyList<VehicleFile>()) { value = withContext(Dispatchers.IO) { BundledFiles.all } }
-    val open: (Screen) -> Unit = { next ->
+    val open: (Screen) -> Unit = navigate@{ next ->
+        if ((next == Screen.Adapter || next == Screen.Check) && app.scanner.trip.state.value.active) {
+            android.widget.Toast.makeText(app, "Stop recording first", android.widget.Toast.LENGTH_SHORT).show()
+            return@navigate
+        }
         // Both use the adapter, and it serves only one at a time.
         if (next == Screen.Check) app.connection.disconnect()
         if (screen == Screen.Check) app.check.stop()
@@ -47,7 +51,7 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
             when (screen) {
                 Screen.Home -> HomeScreen(app, files, refused, pages, open)
                 Screen.Adapter -> AdapterPicker(app, pages, back)
-                Screen.Live -> LiveScreen(app.scanner, back)
+                Screen.Live -> LiveScreen(app.scanner, back, pages.record)
                 Screen.Car -> CarScreen(app.scanner, files, back) { open(Screen.File) }
                 Screen.File -> FileScreen(app.scanner, files, back)
                 Screen.Settings -> SettingsScreen(back, open)

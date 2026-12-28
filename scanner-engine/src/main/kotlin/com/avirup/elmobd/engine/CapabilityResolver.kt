@@ -12,14 +12,13 @@ import com.avirup.elmobd.core.VehicleScope
 import com.avirup.elmobd.core.Source
 import com.avirup.elmobd.core.over
 import com.avirup.elmobd.vehicles.VehicleFile
-import com.avirup.elmobd.vehicles.VehicleEcu
 
 // One value that can be read, and where. "source" says how the app knows that. "confirmed" is false for a
 // file's value that nobody has compared with a known one.
 class Capability internal constructor(
     internal val vehicle: VehicleScope, internal val protocol: Protocol,
     val ecu: String, val measurement: Measurement, val request: RequestItem, internal val layout: Measurement.Layout,
-    val source: Source, val confirmed: Boolean
+    val source: Source, val confirmed: Boolean, internal val file: VehicleFile? = null
 ) {
     val key = ValueKey(ecu, measurement.id)
     internal val fact = Fact.Live(vehicle, ecu, measurement.id)
@@ -39,14 +38,15 @@ internal class CapabilityResolver(private val standard: MeasurementCatalogue = M
         val before = previous?.takeIf { model === previousFile }
         byEcu = found.ecus.associateWith { ecu ->
             byEcu[ecu]?.takeIf { before != null && found.samePages(before, ecu) }
-                ?: resolveEcu(found, protocol, ecu, model?.ecus?.find { it.address == ecu })
+                ?: resolveEcu(found, protocol, ecu, model)
         }
         previous = found
         previousFile = model
         return buildList { byEcu.values.forEach { addAll(it) } }
     }
 
-    private fun resolveEcu(found: DiscoveryResult, protocol: Protocol, ecu: String, model: VehicleEcu?) = buildList {
+    private fun resolveEcu(found: DiscoveryResult, protocol: Protocol, ecu: String, file: VehicleFile?) = buildList {
+        val model = file?.ecus?.find { it.address == ecu }
         val unavailable = mutableSetOf<String>()
         for ((pid, layout) in standard.layouts) {
             val assumed = if (model != null && pid in model.supports)
@@ -55,13 +55,13 @@ internal class CapabilityResolver(private val standard: MeasurementCatalogue = M
             if (model != null && support is Evidence.Unsupported) layout.fields.mapTo(unavailable) { it.id }
             if (support !is Evidence.Known) continue
             val request = requests.getValue(pid)
-            for (field in layout.fields) add(Capability(found.vehicle, protocol, ecu, field, request, layout, support.origin.source, confirmed = true))
+            for (field in layout.fields) add(Capability(found.vehicle, protocol, ecu, field, request, layout, support.origin.source, confirmed = true, file = file?.takeIf { support.origin.source == Source.VehicleFile }))
         }
 
         // A missing page cannot establish that the standard reading is absent.
         for (read in model?.reads.orEmpty()) for (field in read.layout.fields) {
             if (standard.find(field.id) != null && field.id !in unavailable) continue
-            add(Capability(found.vehicle, protocol, ecu, field, read.request, read.layout, Source.VehicleFile, field.id in read.confirmed))
+            add(Capability(found.vehicle, protocol, ecu, field, read.request, read.layout, Source.VehicleFile, field.id in read.confirmed, file))
         }
     }
 }

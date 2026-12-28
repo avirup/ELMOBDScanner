@@ -78,6 +78,7 @@ internal fun HomeScreen(app: ScannerApp, files: List<VehicleFile>, refused: Bool
             IconButton({ open(Screen.Settings) }) { Picture(R.drawable.ic_sliders_horizontal, "Settings") }
         }
         ConnectionCard(panel, phone.radioOn, connection is ScannerState.Connected, answering, adapterName, run)
+        RecordingControls(app.scanner, pages.record, summary = true)
         LinkRow("Adapter", chosen?.let { it.name ?: "Without a name" } ?: "None chosen") { open(Screen.Adapter) }
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
             Tile("Live data", R.drawable.ic_activity, Modifier.weight(1f)) { open(Screen.Live) }

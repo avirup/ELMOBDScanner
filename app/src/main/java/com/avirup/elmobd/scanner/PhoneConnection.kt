@@ -17,15 +17,18 @@ class PhoneConnection(private val settings: SharedPreferences, private val scann
     private val current = MutableStateFlow(settings.getString("address", null)?.let { ChosenAdapter(it, settings.getString("name", null)) })
     val chosen: StateFlow<ChosenAdapter?> = current.asStateFlow()
     private var used: PairedAdapter? = null
+    private var background = false
     private var returning = false
 
     fun choose(adapter: PairedAdapter) {
+        if (scanner.trip.state.value.active) return
         if (adapter.address != current.value?.address) disconnect()
         current.value = ChosenAdapter(adapter.address, adapter.name)
         settings.edit().putString("address", adapter.address).putString("name", adapter.name).apply()
     }
 
     fun connect(adapter: PairedAdapter) {
+        if (scanner.trip.state.value.active) return
         used = adapter
         log.clear()
         scanner.connect({ BluetoothTransport(adapter) }, adapter.address, adapter.name)
@@ -38,8 +41,14 @@ class PhoneConnection(private val settings: SharedPreferences, private val scann
         scanner.disconnect()
     }
 
-    // The driver left the app, perhaps to turn Bluetooth on again. Not for a rotation or a theme change.
+    fun tripEnded() {
+        if (background) disconnect()
+    }
+
+    // Rotation and theme changes do not count as leaving the app.
     fun leave() {
+        background = true
+        if (scanner.trip.state.value.active) return
         val adapter = used?.takeIf { scanner.connection.value.established }
         disconnect()
         used = adapter
@@ -48,6 +57,7 @@ class PhoneConnection(private val settings: SharedPreferences, private val scann
 
     // Opening the app fresh never connects by itself.
     fun back() {
+        background = false
         if (returning) used?.let(::connect)
         returning = false
     }

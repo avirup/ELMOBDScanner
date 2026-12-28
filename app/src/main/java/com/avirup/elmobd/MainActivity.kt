@@ -4,6 +4,9 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
+import android.app.NotificationManager
+import android.content.pm.PackageManager
+import com.avirup.elmobd.recording.RecordingService
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -42,13 +45,38 @@ class MainActivity : ComponentActivity() {
                 refused = !granted
                 app.bluetooth.refresh()
             }
+            val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+                record()
+            }
             ScannerScreens(app, refused, PhonePages(
+                record = {
+                    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else record()
+                },
                 allow = { if (Build.VERSION.SDK_INT >= 31) permission.launch(Manifest.permission.BLUETOOTH_CONNECT) },
                 appSettings = {
                     openPage(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                 },
                 bluetooth = { openPage(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
                 share = { name, text -> share(name, text) }))
+        }
+    }
+
+    private fun record() {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        val trip = app.scanner.trip
+        if (!trip.reserve()) {
+            say("Wait for the car to finish connecting")
+            return
+        }
+        if (getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == false)
+            say("Notifications are off. Stop recording on Home or Live data.")
+        try {
+            startForegroundService(Intent(this, RecordingService::class.java))
+        } catch (_: RuntimeException) {
+            trip.stop()
+            say("Android could not start recording")
         }
     }
 

@@ -22,10 +22,12 @@ internal class Recovery(hint: Protocol?) {
         worked = true
     }
 
-    fun after(reason: LinkLoss): ScannerState {
+    val extended get() = worked && losses > RECONNECTS
+
+    fun after(reason: LinkLoss, recording: Boolean = false): ScannerState {
         losses++
         return when {
-            worked && losses <= RECONNECTS -> ScannerState.Reconnecting(reason)
+            worked && (losses <= RECONNECTS || recording) -> ScannerState.Reconnecting(reason)
             !worked && (losses < FIRST_TRIES || reset) -> ScannerState.Connecting
             else -> ScannerState.Failed(reason, worked)
         }

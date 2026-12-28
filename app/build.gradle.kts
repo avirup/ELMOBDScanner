@@ -20,6 +20,7 @@ android {
         applicationId = "com.avirup.elmobd"
         minSdk = 26
         targetSdk = 35
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = appBuild
         versionName = appVersion
         buildConfigField("String", "COMMIT", "\"${commit.get()}\"")
@@ -36,7 +37,10 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 
 dependencies {
     implementation(project(":scanner-engine"))
+    implementation("androidx.sqlite:sqlite-bundled:2.5.2")
     testImplementation(kotlin("test-junit"))
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.core:core:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.3")

@@ -80,14 +80,20 @@ internal class ConnectionEngine(scope: CoroutineScope, private val time: TimeSou
             val reason = connectOnce(target, recovery)
             if (releasing != null) return
             if (status.value is ScannerState.Failed) return
-            delay(if (reason == LinkLoss.Asleep) Timing.ASLEEP else Timing.RECONNECT)
+            if (recovery.extended) {
+                if (withTimeoutOrNull(15_000L) { target.slot.recording.first { !it } } != null ||
+                    !target.slot.recording.value) {
+                    status.value = ScannerState.Failed(reason, worked = true)
+                    return
+                }
+            } else delay(if (reason == LinkLoss.Asleep) Timing.ASLEEP else Timing.RECONNECT)
         }
     }
 
     private suspend fun connectOnce(target: Target, recovery: Recovery): LinkLoss {
         fun ended(reason: LinkLoss): LinkLoss {
             note("Connection ended: $reason")
-            status.value = recovery.after(reason)
+            status.value = recovery.after(reason, target.slot.recording.value)
             return reason
         }
         val transport = try {

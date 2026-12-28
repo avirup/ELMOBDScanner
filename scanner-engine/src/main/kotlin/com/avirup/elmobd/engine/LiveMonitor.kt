@@ -31,6 +31,7 @@ data class Reading internal constructor(
 // Reads what is wanted over one connection. "time" measures ages, and "now" is only for display.
 internal class LiveMonitor(private val session: ScannerSession,
                   time: TimeSource = TimeSource.Monotonic, private val now: () -> Long = System::currentTimeMillis) {
+    var trip: TripSession? = null
     private val started = AtomicBoolean()
     private val start = time.markNow()
     private val lock = Any()
@@ -42,14 +43,14 @@ internal class LiveMonitor(private val session: ScannerSession,
     val readings: StateFlow<Map<ValueKey, Reading>> = shown.asStateFlow()
 
     // Replaces the previous wishes. Values that are still wanted stay.
-    fun want(wanted: Map<Capability, Duration>, vehicle: VehicleScope = session.vehicle) {
+    fun want(wanted: Map<Capability, Duration>, vehicle: VehicleScope = session.vehicle, visible: Set<ValueKey> = emptySet(), recording: Boolean = false) {
         update {
             if (vehicle !== session.vehicle) return@update
             if (owner !== vehicle) {
                 owner = vehicle
                 schedule = LiveSchedule()
             }
-            schedule.want(vehicle, wanted)
+            schedule.want(vehicle, wanted, visible, recording, start.elapsedNow())
         }
         changed.trySend(Unit)
     }
@@ -88,6 +89,7 @@ internal class LiveMonitor(private val session: ScannerSession,
                     continue
                 }
             }
+            val token = trip?.capture(session)
             when (val result = ask(plan) ?: continue) {
                 is ExchangeResult.LinkLost, is ExchangeResult.TimedOut -> return
                 // Nothing was sent. The session sends again once the driver has searched for the car.
@@ -97,9 +99,25 @@ internal class LiveMonitor(private val session: ScannerSession,
                 }
                 ExchangeResult.Impossible -> update { current.impossible(plan) }
                 // A restart gives no answers. Use the usual group fallback and single-request backoff.
-                ExchangeResult.Unavailable, ExchangeResult.Restarted, is ExchangeResult.Replied -> update {
-                    val answers = (result as? ExchangeResult.Replied)?.takeUnless { it.restarted }?.exchange?.car?.answers
-                    current.take(plan, answers.orEmpty(), start.elapsedNow(), now(), session.firmware)
+                ExchangeResult.Unavailable, ExchangeResult.Restarted, is ExchangeResult.Replied -> {
+                    val exchange = (result as? ExchangeResult.Replied)?.takeUnless { it.restarted }?.exchange
+                    val answers = exchange?.car?.answers.orEmpty()
+                    val samples = if (token != null && exchange != null) mutableListOf<TripSample>() else null
+                    update {
+                        current.take(plan, answers, start.elapsedNow(), now(), session.firmware) { cap, value, outcome, raw ->
+                            if (cap.vehicle === token?.link?.vehicle) samples?.add(TripSample(
+                                TripChannel(cap.ecu, cap.protocol.code.toString(), cap.request.wire, cap.measurement,
+                                    cap.confirmed, cap.file?.id, cap.file?.version, cap.source.name),
+                                value, outcome, raw))
+                        }
+                    }
+                    if (token != null && exchange != null && samples != null) {
+                        // Exchange timestamps start at link open. Keep the wire order for the RPM source.
+                        val offset = token.start.elapsedNow() - session.elapsed
+                        trip?.accept(token, (offset + exchange.sent).inWholeMilliseconds,
+                            (offset + exchange.received).inWholeMilliseconds,
+                            samples.sortedBy { sample -> answers.indexOfFirst { it.ecu == sample.channel.ecu } })
+                    }
                 }
             }
         }

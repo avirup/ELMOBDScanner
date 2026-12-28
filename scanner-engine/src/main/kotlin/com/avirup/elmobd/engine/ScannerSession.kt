@@ -32,7 +32,9 @@ sealed interface CarState {
 
 // The car at the end of one explicit connection. Automatic reconnects keep it, unless they reach another car.
 // Facts about one car never reach another.
-internal class VehicleSlot(@Volatile var scope: VehicleScope = VehicleScope(), val adapter: AdapterScope? = null)
+internal class VehicleSlot(@Volatile var scope: VehicleScope = VehicleScope(), val adapter: AdapterScope? = null) {
+    val recording = MutableStateFlow(false)
+}
 
 // Runs one open connection. The link must have been started. The hint is the protocol to try first.
 // "reset" restarts the adapter before anything else.
@@ -42,6 +44,7 @@ internal class ScannerSession(
     internal val slot: VehicleSlot = VehicleSlot(),
     private val publish: (ScannerState.Connected) -> Unit = {}
 ) {
+    internal val elapsed get() = link.elapsed
     internal val vehicle get() = slot.scope
     private val adapter = AdapterConfigurator(link, canBlocked)
     private val queue = RequestQueue()

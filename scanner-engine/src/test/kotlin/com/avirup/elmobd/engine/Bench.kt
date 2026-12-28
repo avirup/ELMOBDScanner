@@ -25,10 +25,10 @@ internal fun file(protocol: String = "6", id: String = "example.car", calibratio
 
 // The app's side of a connection to a simulated car.
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class Bench(val test: TestScope, files: List<VehicleFile> = emptyList(), store: CarStore? = null) {
+internal class Bench(val test: TestScope, files: List<VehicleFile> = emptyList(), store: CarStore? = null, tripStore: TripStore? = null) {
     val adapter = SimulatedAdapter(test.backgroundScope).also { car(it, replies) }
     val transports = TransportFactory { adapter.transport() }
-    val scanner = ScannerRepository(test.backgroundScope, test.testTimeSource, StandardTestDispatcher(test.testScheduler), files = { files }, store = store) { 5 }
+    val scanner = ScannerRepository(test.backgroundScope, test.testTimeSource, StandardTestDispatcher(test.testScheduler), files = { files }, store = store, tripStore = tripStore) { 5 }
 
     fun car(adapter: SimulatedAdapter, replies: Map<String, String>) {
         adapter.replies.clear()
