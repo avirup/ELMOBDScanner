@@ -692,7 +692,7 @@ Each part is one commit with its tests.
 | 10E | `TileState`, `GaugeScale`, `DialFace`, `BarFace`, `NumberFace`, `TrendFace` | Turns a reading and the limits of the car into what a tile shows, then draws it | Every kind of evidence has a tested state. Missing never looks like zero. Drawing holds no decisions |
 | 10F | `DashboardScreen`, `ScannerScreens`, `HomeScreen`, `RecordingControls` | The screen, its polling, the header with Record and Stop, orientation, and a tile on Home | Opening, turning, leaving and returning ask for exactly the shown values |
 | 10G | `DashboardEditor`, `TileSettings` | Add, move, resize, change, remove, undo and reset. Limits for this car | Editing closes when the car moves. Each change survives a restart |
-| 10H | `GraphScreen`, `LiveScreen` | A large graph of one value, opened from a tile or a Live data row | The graph is there at once, with the points already received |
+| 10H | `GraphScreen`, `LiveScreen` | A large graph of one value, opened from a Live data row | The graph is there at once, with the points already received |
 | 10I | `GearResolver` in `scanner-engine` | The gear from the ECU, otherwise calculated from the gearing in the vehicle file | The ECU's gear comes first. The calculated one disappears with the clutch pressed and on old readings |
 | 10J | `GearLearner` in `scanner-engine`, `CarRecord` | Learns the gearing of a car whose file does not have it | On simulated drives with gear changes, clutch slip and an automatic without fixed gears, it never shows a wrong gear. Uncertain stays a dash |
 
@@ -721,7 +721,8 @@ Until 10I the gear tile keeps its place in the presets and shows a dash. The das
 - **A tile never moves or disappears by itself,** also when the car changes. It fills again when the value returns.
 - **The number is always the last reading.** Only needle and bar move smoothly. Moved positions never reach the history or a trip.
 - **States and flags,** such as the fuel system, are shown as words. Dial, bar and trend are offered for numbers only.
-- **A clean dashboard.** Tiles carry no marks for unconfirmed or calculated values. The owner decided this. A tap opens the graph page, which says where the value comes from and whether it is confirmed. Live data keeps its note.
+- **A clean dashboard.** Tiles carry no marks for unconfirmed or calculated values. The owner decided this. Live data and its graph page say where a value comes from and whether it is confirmed.
+- **Tiles do not respond to touch** for now, except while editing. Graphs on the dashboard are the trend tiles. Large graphs open from Live data only.
 - **Main ECU.** Tiles ask for the main ECU unless the driver picked another one. While the app cannot tell which it is, the header offers the existing question.
 - **Each tile has its own spoken description,** and colour is never the only sign.
 
@@ -792,7 +793,7 @@ Decided by the owner (R21). The top of the scale and the red zone belong to a ca
 | 3 | Calculated with learned gearing | The calculated gear |
 | 4 | None of these, or unsure | Dash |
 
-- **The source is not shown on the tile,** only on the graph page.
+- **The source is not shown on the tile.** The Car page says whether the gear comes from the ECU, the vehicle file or learning.
 - **The ECU's gear** counts only if it is fresh and has a known meaning. The Eon sometimes sends 0 while moving. That is not a gear, so the calculated one takes over.
 - **Calculating** follows the old app: two recent pairs of engine and road speed from the same ECU must both fit the same gear within 6 %, above 10 km/h and 1,000 rpm. With the clutch pressed, while changing gear or standing still, the tile shows a dash. It never says neutral.
 - **Learning** needs no action by the driver. While engine and road speed are read, steady driving in one gear always gives the same ratio, so the gears appear as separate groups. The highest group that returns after most starts from standstill is taken as first gear. Until enough starts and gears were seen, the tile says "Learning gears".
@@ -819,7 +820,7 @@ One file `dashboards.json` in the app's folder, format 1, with the chosen style,
 
 #### Graph page
 
-A tap on a tile, or on a row in Live data, opens the value in large: the last one or five minutes, lowest and highest, the current value, its ECU and source, whether it is confirmed, and the pace reached. No average is shown, because the points are not evenly spaced. The scale follows the visible points, with round numbers. Drawing uses Compose, without a chart library. Trip review can later use the same drawing.
+A tap on a row in Live data opens the value in large. Dashboard tiles do not open it. The page shows the last one or five minutes, lowest and highest, the current value, its ECU and source, whether it is confirmed, and the pace reached. No average is shown, because the points are not evenly spaced. The scale follows the visible points, with round numbers. Drawing uses Compose, without a chart library. Trip review can later use the same drawing.
 
 #### Not in this step
 
@@ -843,6 +844,7 @@ Tests, compilation and an APK follow only when the owner asks for them.
 | Where does the red zone of the Eon start? | At 6,000 rpm |
 | May the Eon's unconfirmed gear (`2110`) come before the calculated one? | Yes, and without a mark. The dashboard stays clean |
 | Share the layouts between all cars? | Yes. The limits stay with each car |
+| Does a dashboard tile open a graph? | No. Tiles do not respond to touch yet. Only Live data opens graphs |
 
 ### What has been checked
 
