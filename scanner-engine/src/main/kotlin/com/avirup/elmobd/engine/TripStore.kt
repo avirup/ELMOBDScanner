@@ -19,6 +19,7 @@ data class SampleBatch(val sequence: Long, val connection: Int, val sentMs: Long
 
 enum class TripEnd(val label: String, val complete: Boolean = false) {
     Stopped("Stopped by driver", true), EngineOff("Engine off", true), Lost("Connection lost"),
+    // Keep Unconfirmed readable for trips recorded by build 2.
     Changed("Different car"), Unconfirmed("Car not confirmed"), Space("Low storage"), Overflow("Writer fell behind"),
     Failed("Storage failure"), Interrupted("Interrupted"), Permission("Bluetooth access lost")
 }
@@ -32,5 +33,7 @@ interface TripStore {
     fun freeBytes(): Long
     fun begin(header: TripHeader)
     fun append(batches: List<SampleBatch>)
-    fun finish(end: TripEnd, durationMs: Long, elapsedMs: Long): TripSummary?
+    fun finish(end: TripEnd, durationMs: Long, elapsedMs: Long)
+    // Reads the just-finished trip. A read failure cannot change its saved outcome.
+    fun summary(): TripSummary?
 }

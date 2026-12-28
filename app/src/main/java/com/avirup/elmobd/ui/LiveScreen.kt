@@ -77,8 +77,7 @@ internal fun LiveScreen(scanner: ScannerRepository, back: () -> Unit, record: ()
         onDispose { view.keepScreenOn = false }
     }
 
-    Page("Live data", back, list) {
-        item { RecordingControls(scanner, record) }
+    Page("Live data", back, list, header = { RecordingControls(scanner, record) }) {
         item { MainEcuQuestion(scanner) }
         if (groups.isEmpty()) item {
             val panel = panel(PhoneState.Ready, connection, if (connection.active) "One moment." else "Connect on the Home screen first.", null)

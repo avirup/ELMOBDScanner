@@ -117,9 +117,6 @@ class DiscoveryResult private constructor(
     // The app has stopped asking who this is, so what is missing stays missing on this connection.
     fun identified() = if (identity.complete) this else DiscoveryResult(vehicle, protocol, ecus, pages, identity.completed())
 
-    // "before" is what earlier connections of the same scope had found.
-    fun isOtherCar(before: DiscoveryResult, main: String?) = identity.isOtherCar(before.identity, main, this, before)
-
     // Another car gets its own scope and only what this connection said.
     fun movedTo(other: VehicleScope) = DiscoveryResult(other, protocol.movedTo(other), ecus, buildMap {
         for ((ecu, replies) in pages) {

@@ -174,14 +174,11 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             known.value
         }
         val resolver = CapabilityResolver()
-        val identity = IdentityResolver(before)
         var refresh = {}
         // Asking for the VIN first can only help when a car with a VIN is saved.
         val discovery = DiscoveryEngine(session, before, { saved.list.any { it.vin != null } }, { refresh() }, now)
         // The scope whose saved facts were added.
         var joined: VehicleScope? = null
-        var checkedSearch = 0L
-        var confirmedId: String? = null
         val monitor = LiveMonitor(session, time, now).also { it.trip = trip }
         val offer = MutableStateFlow(Offer(before.vehicle, emptyList(), null))
 
@@ -194,18 +191,16 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                     ?.takeIf { it.capability.vehicle === known.value.vehicle }?.let { put(key, it) }
             }
         }
-        // Reads the current state itself, so a late signal cannot bring back an older one. True when the move uncovered missing pages.
-        fun evaluate(files: List<VehicleFile>): Boolean = synchronized(lock) {
+        // Reads the current state itself, so a late signal cannot bring back an older one.
+        fun evaluate(files: List<VehicleFile>): Unit = synchronized(lock) {
             // A closing session must not bring back the choices that disconnect() removed.
-            if (!hasTarget || slot !== session.slot) return false
+            if (!hasTarget || slot !== session.slot) return
             var found = discovery.result.value
             var ecu = MainEcu.of(found, mine.choices.value.mainEcu)
-            var needsPages = false
-            if (identity.isOtherCar(found, ecu)) {
+            if (IdentityResolver.isOtherCar(known.value, found, ecu)) {
                 trip.stop(TripEnd.Changed)
-                mine.moved()
-                needsPages = discovery.startOver()
-                found = discovery.result.value
+                mine.clear()
+                found = discovery.startOver()
                 ecu = MainEcu.of(found, mine.choices.value.mainEcu)
             }
             val record = mine.recognise(found, (ecu as? MainEcu.Found)?.ecu, slot.adapter?.address)
@@ -218,10 +213,9 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                 mine.restore(record, files)
                 ecu = MainEcu.of(found, mine.choices.value.mainEcu)
             }
-            if (found.identity.complete) mine.endCheck()
             known.value = found
             main.value = ecu
-            car.value = identity.identity(found, ecu)
+            car.value = IdentityResolver.identity(found, ecu)
             mine.select(found, files)
             // Standard readings can begin immediately. An inherited file must wait for the car check.
             val checking = before.protocol is Evidence.Known && !found.identity.complete
@@ -229,15 +223,8 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             val search = discovery.completedSearch
             if (found.identity.complete && search != 0L && session.pageZero.value?.search == search &&
                 session.car.value is CarState.Answering && available.any { it.request.isStandard }) {
-                val vin = found.identity.freshVin(mainEcuNow)
-                // Compare with records from before this search updates the saved facts. The move drops everything
-                // that this connection has not said itself.
-                if (checkedSearch != search) {
-                    checkedSearch = search
-                    confirmedId = mine.lookalike(found.movedTo(VehicleScope()), slot.adapter?.address)?.id
-                }
-                trip.ready(TripLink(session, search, found, mainEcuNow, record?.id,
-                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", vin, confirmedId != null && confirmedId == record?.id))
+                trip.ready(TripLink(session, search, found.vehicle, record?.id,
+                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car"))
             } else trip.ready(null)
             if (found.identity.complete) {
                 if (record != null) mine.save(record, found)
@@ -246,7 +233,6 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             offered.value = available
             offer.value = Offer(found.vehicle, available, (ecu as? MainEcu.Found)?.ecu)
             show()
-            needsPages
         }
 
         try {
@@ -258,23 +244,25 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                         if (!found.identity.complete || !mine.decline(found, mainEcuNow)) false else {
                             // A new confirmation can follow immediately. Drop the old copy before returning.
                             trip.stop(TripEnd.Changed)
-                            val needsPages = discovery.startOver()
-                            val fresh = discovery.result.value
+                            val fresh = discovery.startOver()
                             known.value = fresh
                             main.value = MainEcu.of(fresh)
-                            car.value = identity.identity(fresh, main.value)
+                            car.value = IdentityResolver.identity(fresh, main.value)
                             shown.value = emptyMap()
                             offered.value = emptyList()
                             monitor.want(emptyMap(), fresh.vehicle)
-                            if (needsPages) launch { discovery.fillAfterMove() }
+                            if (fresh.unresolved.isNotEmpty()) launch { discovery.run() }
                             true
                         }
                     }
                 }
                 launch { monitor.run() }
                 launch { combine(monitor.readings, wishes) { _, _ -> }.collect { show() } }
-                refresh = { if (evaluate(filesFor(discovery.result.value))) launch { discovery.fillAfterMove() } }
-                launch { combine(discovery.result, mine.choices, mine.refused, saved.all) { _, _, _, _ -> }.collect { refresh() } }
+                refresh = { evaluate(filesFor(discovery.result.value)) }
+                launch {
+                    combine(discovery.result, mine.choices, mine.refused, mine.id, saved.all) { _, _, _, _, _ -> }
+                        .collect { refresh() }
+                }
                 launch {
                     combine(offer, wishes, trip.state.map { it.polling }.distinctUntilChanged()) { offer, wanted, recording ->
                         offer.vehicle to PollingDemand.merge(offer.capabilities, offer.locate(wanted), recording)
@@ -313,7 +301,6 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                 searchCurrent = null
                 declineCurrent = null
                 offered.value = emptyList()
-                mine.endCheck()
                 known.value = discovery.result.value.reopened()
                 show()
             }

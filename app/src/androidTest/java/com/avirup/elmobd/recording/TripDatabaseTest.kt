@@ -44,13 +44,24 @@ class TripDatabaseTest {
             it.recover()
             it.begin(trip)
             it.append(listOf(batch, batch.copy(sequence = 2, samples = emptyList(), event = "Gap")))
-            checkNotNull(it.finish(TripEnd.EngineOff, 20, 300020))
+            it.finish(TripEnd.EngineOff, 20, 300020)
+            it.finish(TripEnd.Failed, 40, 300040)
+            checkNotNull(it.summary())
         }
+        assertEquals(TripEnd.EngineOff, saved.reason)
+        assertEquals(20L, saved.durationMs)
         assertEquals(1, saved.gaps)
+        BundledSQLiteDriver().open(file.path).use { db ->
+            db.prepare("SELECT count(*) FROM events WHERE kind != 'Gap'").use {
+                assertTrue(it.step())
+                assertEquals(1L, it.getLong(0))
+            }
+        }
         TripDatabase(file, 1).use {
             assertEquals(saved, it.recover())
             it.begin(trip.copy(id = "two"))
-            assertNull(it.finish(TripEnd.Stopped, 10, 10))
+            it.finish(TripEnd.Stopped, 10, 10)
+            assertNull(it.summary())
             it.begin(trip.copy(id = "three"))
         }
         TripDatabase(file, 1).use { assertEquals(saved, it.recover()) }
@@ -63,7 +74,8 @@ class TripDatabaseTest {
             it.recover()
             it.begin(long)
             it.append(listOf(batch, batch.copy(sequence = 2, samples = listOf(TripSample(channel, null, TripOutcome.Refused, listOf(0x22))))))
-            assertEquals(long.name, checkNotNull(it.finish(TripEnd.Stopped, 20, 20)).name)
+            it.finish(TripEnd.Stopped, 20, 20)
+            assertEquals(long.name, checkNotNull(it.summary()).name)
         }
         BundledSQLiteDriver().open(file.path).use { db ->
             db.prepare("SELECT outcome,raw,value FROM samples WHERE seq=2").use {

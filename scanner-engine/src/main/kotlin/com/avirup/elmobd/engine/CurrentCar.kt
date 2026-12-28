@@ -18,21 +18,11 @@ internal class CurrentCar(private val cars: SavedCars) {
     val inUse = MutableStateFlow<SelectedFile?>(null)
     // The driver forgot this car or said that it is another one. Lasts until the next car or connection.
     val refused = MutableStateFlow(false)
-    // Decisions made while it is not yet certain which car this is. They belong to the car in front of the driver.
-    private var pending = Choices()
 
     private val record get() = id.value?.let { cars.all.value?.get(it) }
 
     fun clear() {
         choices.value = Choices()
-        inUse.value = null
-        pending = Choices()
-        leave()
-    }
-
-    // The adapter reached another car. Only decisions about that one stay.
-    fun moved() {
-        choices.value = pending
         inUse.value = null
         leave()
     }
@@ -41,8 +31,6 @@ internal class CurrentCar(private val cars: SavedCars) {
         id.value = null
         refused.value = false
     }
-
-    fun endCheck() { pending = Choices() }
 
     // Null as long as this car is not certain, or not worth saving. A new record is not stored yet.
     fun recognise(found: DiscoveryResult, main: String?, adapter: String?): CarRecord? {
@@ -57,7 +45,7 @@ internal class CurrentCar(private val cars: SavedCars) {
     }
 
     // The only car confirmed with this adapter that gives the same facts.
-    fun lookalike(found: DiscoveryResult, adapter: String?): CarRecord? {
+    private fun lookalike(found: DiscoveryResult, adapter: String?): CarRecord? {
         val now = found.saved()
         return cars.list.singleOrNull { adapter in it.confirmedWith && it.facts.looksLike(now) }
     }
@@ -88,7 +76,7 @@ internal class CurrentCar(private val cars: SavedCars) {
         if (record != null) {
             id.value = record.id
             save(record, found)
-        } else if (!found.identity.complete) pending = change.or(pending)
+        }
     }
 
     fun select(found: DiscoveryResult, files: List<VehicleFile>) { inUse.value = fileFor(found, files) }

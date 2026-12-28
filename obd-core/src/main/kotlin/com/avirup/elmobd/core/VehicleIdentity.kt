@@ -73,9 +73,8 @@ class VehicleIdentity private constructor(
         VehicleIdentity(other, fresh(vins).mapValues { it.value.movedTo(other) },
             fresh(codes).mapValues { it.value.movedTo(other) }, complete)
 
-    // Whether this connection reached another car than "before". A VIN settles it. Without one, a changed
-    // calibration or first page is reason enough to start afresh.
-    internal fun isOtherCar(before: VehicleIdentity, main: String?, pages: DiscoveryResult, pagesBefore: DiscoveryResult): Boolean {
+    // Missing replies and changed software do not imply a vehicle change.
+    fun conflictsWith(before: VehicleIdentity, main: String?): Boolean {
         val now = fresh(vins)
         fun same(ecu: String?): Boolean? {
             val vin = (now[ecu] as? Evidence.Known)?.value ?: return null
@@ -85,13 +84,7 @@ class VehicleIdentity private constructor(
         if (now.keys.any { same(it) == true }) return false
         val vin = carVin(now, main)
         val old = before.carVin(main)
-        if (vin != null && old != null) return vin != old
-        // A changed first page can arrive before the VIN that explains it.
-        if (!complete) return false
-        fun <T, R> differs(now: Evidence<T>, old: Evidence<T>, part: (T) -> R) = now is Evidence.Known && old is Evidence.Known &&
-            now.origin.source == Source.Connection && part(now.value) != part(old.value)
-        return codes.any { (ecu, code) -> differs(code, before.calibrations(ecu)) { it } } ||
-            pages.ecus.any { ecu -> differs(pages.page(ecu, 0), pagesBefore.page(ecu, 0)) { it.pids to it.nextPage } }
+        return vin != null && old != null && vin != old
     }
 
     private fun <T> known(facts: Map<String, Evidence<T>>, change: (Evidence<T>) -> Evidence<T>) =

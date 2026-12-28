@@ -37,21 +37,11 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
     private val identityAsked = mutableMapOf<ReadCommand<*>, Int>()
     private var identityBus: Protocol? = null
 
-    // An active pass can already have picked up the new scope. Give missing pages one budget.
-    private var checked = known.vehicle
-    suspend fun fillAfterMove() {
-        val missing = running.withLock { checked !== found.value.vehicle && found.value.unresolved.isNotEmpty() }
-        if (missing) run()
-    }
-
-    // The car is another one than before the reconnect. What this connection said stays.
-    fun startOver(): Boolean {
-        val pending = found.value.unresolved
+    // A conflicting VIN or a rejected match invalidates inherited facts.
+    fun startOver(): DiscoveryResult {
         val other = VehicleScope()
         session.slot.scope = other
-        val moved = found.updateAndGet { it.movedTo(other) }
-        // A page already missing before the move has had its attempts on this connection.
-        return moved.unresolved.any { it !in pending }
+        return found.updateAndGet { it.movedTo(other) }
     }
 
     // The car was recognised.
@@ -69,7 +59,6 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
                 while (true) {
                     acceptLatest(asked)
                     val snapshot = found.value
-                    checked = snapshot.vehicle
                     val identity = nextIdentity()
                     val early = identity === ObdCommands.vin && vinFirst() && identityAsked.isEmpty()
                     val page = if (early) null else snapshot.unresolved.firstOrNull { asked.getOrDefault(it, 0) < TRIES }
@@ -126,7 +115,6 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
         val page = session.pageZero.value ?: return
         if (page.sequence == sequence) return
         if (page.search != searchNumber && searchNumber != 0L) {
-            if (session.slot.recording.value) identityAsked.clear()
             found.update { it.reopened() }
         }
         sequence = page.sequence

@@ -4,7 +4,6 @@ import com.avirup.elmobd.core.*
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.delay
 
 // Which vehicle file and which main ECU are used, and what returns for a known car.
 class ChoicesTest {
@@ -173,22 +172,6 @@ class ChoicesTest {
         assertEquals(own, selected()?.file)
     }
 
-    // The adapter already sits in the second car, but its VIN has not been read yet.
-    @Test fun aChoiceBeforeTheVinIsReadIsNotSavedForTheOldCar() = bench {
-        start(replies + identity(CAR_ONE))
-        car(adapter, replies + identity(CAR_TWO))
-        adapter.replies["0902"] = SimulatedAdapter.Answer(vinReply("7E8", CAR_TWO), 2.seconds)
-        adapter.unplug()
-        adapter.taken()
-        while ("0902" !in adapter.received) delay(1)
-        scanner.choose(model)
-        pass(5.seconds)
-        assertEquals(CarIdentity.Known(CAR_TWO), scanner.identity.value)
-        assertEquals(model, selected()?.file)
-        start(replies + identity(CAR_ONE))
-        assertNull(selected())
-    }
-
     // The gearbox answers first and reports the engine speed too.
     private val gearbox = "7E906410000100000"
     private val mainRpm = ValueKey(null, "engine.rpm")
@@ -202,21 +185,6 @@ class ChoicesTest {
         scanner.chooseMainEcu("7EA")
         pass(1.seconds)
         assertEquals(MainEcu.Found("7EA", true), scanner.mainEcu.value)
-    }
-
-    @Test fun aChangeOfCarGetsOneRetryBudgetForMissingPages() = bench {
-        start(replies + identity(CAR_ONE))
-        replug(replies + identity(CAR_TWO) + ("0120" to "NO DATA"))
-        assertEquals(2, asked("0120"))
-        assertEquals(1, asked("0902"))
-    }
-
-    @Test fun aPageMissingOnBothCarsDoesNotGetAnotherBudget() = bench {
-        val incomplete = replies - "0120"
-        start(incomplete + identity(CAR_ONE))
-        replug(incomplete + identity(CAR_TWO))
-        assertEquals(2, asked("0120"))
-        assertEquals(CarIdentity.Known(CAR_TWO), scanner.identity.value)
     }
 
     @Test fun aWishCanNameTheMainEcu() = bench {

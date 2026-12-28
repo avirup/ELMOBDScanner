@@ -1,7 +1,7 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.MeasuredValue
-import com.avirup.elmobd.core.DiscoveryResult
+import com.avirup.elmobd.core.VehicleScope
 import java.util.UUID
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class TripPhase(val label: String) {
     Idle("Not recording"), Starting("Starting recording"), Recording("Recording trip"), Waiting("Waiting for the car"),
-    Confirm("Confirm the car while parked"), Saving("Saving trip")
+    Saving("Saving trip")
 }
 
 // "opened" is false until the recordings can be used.
@@ -24,9 +24,8 @@ data class TripState(val phase: TripPhase = TripPhase.Idle, val opened: Boolean 
     val polling get() = phase == TripPhase.Recording
 }
 
-internal class TripLink(val session: ScannerSession, val search: Long, val facts: DiscoveryResult, val main: String?,
-                             val carId: String?, val name: String, val vin: String?, val confirmed: Boolean) {
-    val vehicle get() = facts.vehicle
+internal class TripLink(val session: ScannerSession, val search: Long, val vehicle: VehicleScope,
+                        val carId: String?, val name: String) {
     fun current() = session.vehicle === vehicle && !session.lost.isCompleted && session.pageZero.value?.search == search
     fun live() = current() && session.car.value is CarState.Answering
 }
@@ -104,7 +103,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
             return
         }
         if (run.end != null || next == null || !next.live()) return
-        if (next.vehicle !== run.first.vehicle || next.facts.isOtherCar(run.first.facts, next.main)) {
+        if (next.vehicle !== run.first.vehicle) {
             stop(TripEnd.Changed)
             return
         }
@@ -119,21 +118,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
             link = next
             if (run.end != null) return
         }
-        val starting = run.connection == 0 && next.session === run.first.session && next.search == run.first.search
-        if (starting ||
-            next.vin != null && next.vin == run.first.vin ||
-            next.confirmed && next.carId != null && next.carId == run.first.carId) {
-            resume(run, next)
-        } else status.value = status.value.copy(phase = TripPhase.Confirm)
-    }
-
-    @Synchronized fun confirm() {
-        val run = running ?: return
-        val next = link ?: return
-        if (status.value.phase == TripPhase.Confirm && next.live() && next.vehicle === run.first.vehicle) resume(run, next)
-    }
-
-    private fun resume(run: Run, next: TripLink) {
+        // An automatic retry belongs to this trip even when the VIN is unavailable.
         run.capture = Capture(next, run.start, ++run.connection)
         status.value = status.value.copy(phase = TripPhase.Recording)
         if (run.gap) closeGap(run)
@@ -225,8 +210,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
     @Synchronized fun stop(reason: TripEnd = TripEnd.Stopped) {
         val run = running ?: return
         if (run.end != null) return
-        run.end = if (reason == TripEnd.Stopped && status.value.phase == TripPhase.Confirm)
-            TripEnd.Unconfirmed else reason
+        run.end = reason
         run.capture = null
         run.first.session.slot.recording.value = false
         run.finished = run.elapsed
@@ -289,7 +273,14 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
                 if (db.freeBytes() <= 50_000_000L) stop(TripEnd.Space)
             }
             val end = synchronized(this) { checkNotNull(run.end) }
-            val result = db.finish(end, run.duration, run.finished)
+            db.finish(end, run.duration, run.finished)
+            val result = try {
+                db.summary()
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                done(run, null, "${end.label}. Trip summary unavailable")
+                return
+            }
             done(run, result, when {
                 end == TripEnd.Overflow -> "Writer fell behind. Last saved batch: $checkpoint"
                 result == null -> "No readings to save"
@@ -300,6 +291,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
             stop(TripEnd.Failed)
             val partial = if (opened) runCatching {
                 db.finish(TripEnd.Failed, run.duration, run.finished)
+                db.summary()
             }.getOrNull() else null
             done(run, partial, "Recording failed. Last saved batch: $checkpoint")
         }

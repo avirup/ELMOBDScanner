@@ -10,6 +10,8 @@ class TripSessionTest {
     private class Store : TripStore {
         var bytes = 200_000_000L
         var fail = false
+        var failSummary = false
+        var finishes = 0
         var starts = 0
         var end: TripEnd? = null
         var duration = 0L
@@ -21,11 +23,15 @@ class TripSessionTest {
             check(!fail)
             rows.addAll(batches)
         }
-        override fun finish(end: TripEnd, durationMs: Long, elapsedMs: Long): TripSummary {
+        override fun finish(end: TripEnd, durationMs: Long, elapsedMs: Long) {
+            finishes++
             check(this.end == null)
             this.end = end
             duration = durationMs
-            return TripSummary("Example", 5, durationMs, end, emptyMap(), rows.count { it.event == "Gap" })
+        }
+        override fun summary(): TripSummary {
+            check(!failSummary)
+            return TripSummary("Example", 5, duration, checkNotNull(end), emptyMap(), rows.count { it.event == "Gap" })
         }
     }
 
@@ -148,7 +154,7 @@ class TripSessionTest {
         }
     }
 
-    @Test fun retryBeyondThreeNeedsFreshEvidence() = runTest {
+    @Test fun retryBeyondThreeResumesEvenWhenVinIsMissing() = runTest {
         val store = Store()
         with(Bench(this, tripStore = store)) {
             start(engine + ("0902" to vinReply("7E8", CAR_ONE)))
@@ -156,10 +162,9 @@ class TripSessionTest {
             replug(engine)
             assertEquals(TripPhase.Waiting, scanner.trip.state.value.phase)
             pass(20.seconds)
-            assertEquals(TripPhase.Confirm, scanner.trip.state.value.phase)
-            assertFalse(store.rows.any { it.connection > 1 })
-            scanner.trip.confirm()
-            pass(3.seconds)
+            assertEquals(TripPhase.Recording, scanner.trip.state.value.phase)
+            assertEquals(1, store.starts)
+            assertEquals(listOf("Gap", "Resumed"), store.rows.mapNotNull { it.event })
             assertTrue(store.rows.any { it.connection == 2 && it.samples.isNotEmpty() })
             assertNull(scanner.trip.state.value.remaining)
             scanner.trip.stop()
@@ -192,6 +197,19 @@ class TripSessionTest {
             store.bytes = 50_000_000
             pass(2.seconds)
             assertEquals(TripEnd.Space, store.end)
+        }
+    }
+
+    @Test fun failedSummaryDoesNotFinishTwice() = runTest {
+        val store = Store().apply { failSummary = true }
+        with(Bench(this, tripStore = store)) {
+            start()
+            scanner.trip.stop()
+            pass(1.seconds)
+            assertEquals(1, store.finishes)
+            assertEquals(TripEnd.Stopped, store.end)
+            assertEquals(TripPhase.Idle, scanner.trip.state.value.phase)
+            assertTrue(scanner.trip.state.value.message.orEmpty().contains("summary unavailable"))
         }
     }
 

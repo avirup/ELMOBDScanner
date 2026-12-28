@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.engine.CarState
 import com.avirup.elmobd.engine.ScannerRepository
-import com.avirup.elmobd.engine.TripEnd
 import com.avirup.elmobd.engine.TripPhase
 import com.avirup.elmobd.engine.TripSummary
 import java.text.DateFormat
@@ -33,10 +32,6 @@ internal fun RecordingControls(scanner: ScannerRepository, record: () -> Unit, s
             Text("${state.phase.label} · ${elapsed(state.elapsed)}", style = MaterialTheme.typography.titleMedium)
             state.remaining?.takeIf { state.phase != TripPhase.Saving }?.let {
                 Note("Automatic stop in ${elapsed(it.coerceAtLeast(0L) + 999L)}")
-            }
-            if (state.phase == TripPhase.Confirm) {
-                Action("Same car, resume") { trip.confirm() }
-                Action("Different car", secondary = true) { trip.stop(TripEnd.Changed) }
             }
             if (state.phase != TripPhase.Saving)
                 Action("Stop recording", Modifier.fillMaxWidth()) { trip.stop() }

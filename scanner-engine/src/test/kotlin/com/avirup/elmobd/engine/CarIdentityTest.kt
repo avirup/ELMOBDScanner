@@ -79,29 +79,14 @@ class CarIdentityTest {
         assertNotSame(before, vehicle)
     }
 
-    @Test fun withoutAVinAnotherCalibrationStartsOver() = bench {
+    @Test fun updatedCapabilitiesKeepTheSameVehicleWithoutAVin() = bench {
         car(adapter, replies + identity(null))
-        want(fuel)
-        scanner.choose(file())
         scanner.connect(transports)
         pass(8.seconds)
         val before = vehicle
-        replug(replies + identity(null, "EXAMPLE-002") + ("0120" to "7E806412000000000"))
-        assertNotSame(before, vehicle)
-        // The first list is the same, but the second one had to be read again.
-        assertEquals(1, asked("0120"))
-        assertNull(source(fuel))
-        assertNull(source(idle))
-        assertEquals(CarIdentity.Provisional, scanner.identity.value)
-    }
-
-    @Test fun withoutAnyIdentityTheFirstListDecides() = bench {
-        scanner.connect(transports)
-        pass(8.seconds)
-        val before = vehicle
-        replug(replies)
+        replug(replies + identity(null, "EXAMPLE-002") + ("0100" to "7E806410008000001"))
         assertSame(before, vehicle)
-        replug(replies + ("0100" to "7E806410008000001"))
-        assertNotSame(before, vehicle)
+        assertEquals(CarIdentity.Provisional, scanner.identity.value)
+        assertEquals(setOf("EXAMPLE-002"), scanner.discovered.value.identity.calibrationsByEcu["7E8"])
     }
 }

@@ -69,51 +69,19 @@ class VehicleIdentityTest {
         assertTrue(nobody.with(ObdCommands.vin, busy, 6, null).lacks(ObdCommands.vin))
     }
 
-    // What a reconnect finds, after the given first connection.
-    private fun DiscoveryResult.again(pages: DiscoveryResult.() -> DiscoveryResult = { this },
-                                      identity: VehicleIdentity.() -> VehicleIdentity = { this }): Boolean {
-        val now = reopened().pages()
-        return identity(now.identity).completed().isOtherCar(this.identity, null, now, this)
-    }
-    private fun seen(identity: VehicleIdentity.() -> VehicleIdentity): DiscoveryResult {
-        var found = pages("7E8" to engine)
-        val wanted = nobody.identity()
-        for ((ecu, vin) in listOf("7E8", "7E9").map { it to wanted.vin(it) }) if (vin is Evidence.Known)
-            found = found.with(ObdCommands.vin, listOf(reply(ObdCommands.vin, ecu, vin.value)), 5, null)
-        for ((ecu, codes) in wanted.calibrationsByEcu)
-            found = found.with(ObdCommands.calibration, listOf(reply(ObdCommands.calibration, ecu, codes.single())), 5, null)
-        return found
-    }
-    private val otherPage: DiscoveryResult.() -> DiscoveryResult = { pages("7E8" to gearbox, before = this) }
-
-    @Test fun aVinSettlesWhetherItIsTheSameCar() {
-        val car = seen { vins("7E8" to first).codes("7E8" to "A") }
-        assertTrue(car.again { vins("7E8" to second).codes("7E8" to "A") })
-        // Only the software is new.
-        assertFalse(car.again(otherPage) { vins("7E8" to first).codes("7E8" to "B") })
-    }
-
-    @Test fun withoutAVinAnyKnownDifferenceStartsAfresh() {
-        val car = seen { vins("7E8" to first).codes("7E8" to "A") }
-        assertTrue(car.again { codes("7E8" to "B") })
-        assertTrue(car.again(otherPage))
-        // Nothing to compare is no difference.
-        assertFalse(car.again())
-        assertFalse(car.again { codes("7E8" to "A", "7E9" to "B") })
-        assertFalse(car.again({ pages("7E9" to gearbox, before = this) }))
-        assertFalse(seen { this }.again { codes("7E8" to "B") })
-        // Not before the app has stopped asking.
-        val now = car.reopened().otherPage()
-        assertFalse(now.isOtherCar(car, null))
-        assertTrue(now.identified().isOtherCar(car, null))
+    @Test fun onlyAConflictingVinChangesTheCar() {
+        val before = nobody.vins("7E8" to first).codes("7E8" to "A")
+        val now = before.reopened().codes("7E8" to "B")
+        assertFalse(now.conflictsWith(before, null))
+        assertFalse(now.vins("7E8" to first).conflictsWith(before, null))
+        assertTrue(now.vins("7E8" to second).conflictsWith(before, null))
     }
 
     // Only the gearbox with a used part answers after the reconnect.
     @Test fun aLostReplyOfTheMainEcuIsNotAnotherCar() {
         val before = nobody.vins("7E8" to first, "7E9" to second)
-        val old = pages("7E8" to engine, "7E9" to gearbox)
-        assertFalse(before.reopened().vins("7E9" to second).isOtherCar(before, "7E8", old, old))
-        assertTrue(before.reopened().vins("7E8" to second, "7E9" to second).isOtherCar(before, "7E8", old, old))
+        assertFalse(before.reopened().vins("7E9" to second).conflictsWith(before, "7E8"))
+        assertTrue(before.reopened().vins("7E8" to second, "7E9" to second).conflictsWith(before, "7E8"))
     }
 
     @Test fun anotherCarKeepsOnlyWhatItSaid() {

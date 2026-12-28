@@ -36,7 +36,7 @@ Useful parts of the old documentation:
 | 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A through 5D are built. The 5D review and simulated checks are complete. Real car checks follow in step 7 |
 | 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | 6A through 6D reviewed with step 7. Tests cover rejected matches, immediate disconnects and file failures. Real car checks pending |
 | 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | 7A through 7E compile and unit tests pass. Phone and car checks are pending. The adapter check is in Settings |
-| 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and verified reconnects. After a crash, committed samples can be reopened without mixing cars | Recording starts after discovery. Zero RPM or connection loss starts one five-minute countdown. Implemented. Compiles and simulated tests pass. Phone and car checks pending |
+| 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and automatic reconnects. After a crash, committed samples can be reopened without mixing cars | Recording starts after discovery. Zero RPM or connection loss starts one five-minute countdown. R19 removes the confirmation prompt on recovery. The latest changes await compilation, tests and phone checks |
 
 ### Files
 
@@ -247,7 +247,7 @@ Each part is one commit with its tests.
 - **ECUs that disagree.** A used part can carry the VIN of another car. The VIN of the main ECU counts. Without a main ECU the car stays provisional.
 - **Calibration, protocol and address never prove that it is the same car.** Many cars share them. A difference in them does not prove another car either, because an ECU can get new software.
 - **A new connection** starts with a new vehicle scope, as now. If the VIN belongs to a car seen since the app started, the driver's choices for it return: the file and the main ECU. Support pages are read again until step 6 saves them.
-- **An automatic reconnect** keeps the scope and reads the identity again. A different VIN starts over with a new scope, and values, discoveries and choices of the first car are withdrawn. Without a VIN, a changed calibration or first support page does the same, because that is the safe side.
+- **An automatic reconnect** keeps the same car (R19). Changed support pages and calibration IDs update capabilities. Only a conflicting VIN starts a new vehicle scope automatically.
 - **A lost reply changes nothing.** The car keeps its identity from before the reconnect until a complete reply says otherwise (R08).
 
 #### Which ECU is the main one
@@ -267,7 +267,7 @@ An ECU without a readable first page leaves the question open. One that refuses 
 1. A file fits if its protocol, an ECU address and that ECU's calibration ID all agree with the replies of this connection.
 2. If exactly one file fits, the app chooses it and [tells the driver](#telling-the-driver). If several fit, or none, nothing is chosen.
    After a reconnect the app's selection stays until a complete reply disagrees. Standard readings can start immediately. Automatic selection and reads based on an inherited file wait for the identity check so that a saved choice of no file takes effect before any manufacturer request.
-3. The driver's own choice always wins, also the choice of no file. It belongs to one car. Choices made during a reconnect follow the car being checked. Choices for a known car are recorded immediately, even if the driver disconnects straight away.
+3. The driver's own choice always wins, also the choice of no file. It belongs to one car. Choices stay with the current car during automatic retries. Choices for a known car are recorded immediately, even if the driver disconnects straight away.
 4. Choosing a file sends nothing. Its requests go out only when one of its values is wanted, with the checks of part 4E.
 
 `BundledFiles` finds the files through a list kept as data, because Android cannot search a folder inside the app. A new vehicle file must be added to [`index.txt`](../vehicle-files/src/main/resources/vehicles/index.txt), and a test checks this.
@@ -501,7 +501,7 @@ Set up and check only while parked. Record each result with adapter, phone and d
 
 **Offline trip recording is implemented and awaits validation.** The owner [decided](#decided-by-the-owner-1) polling, the end of a trip, the database, `WAKE_LOCK` and signing on 28 December 2026. The implementation uses SQLite schema 1 and the proposed batching limits. See [checks](#what-has-been-checked) for verification status.
 
-Design for one driver who normally uses the same car and adapter. Keep the existing protection against mixing cars. Focus on ordinary stops and reconnections.
+Assume the same car and ELM adapter throughout a trip (R19). Focus on ordinary stops, Bluetooth dropouts and reconnecting to that adapter. Keep the existing checks that prevent mixing cars.
 
 While parked, the driver connects, waits for discovery to finish and taps **Record**. The trip continues on Home, in another app and with the screen off. **Stop** saves it. After reopening the app the driver can check the last trip’s duration, recorded channels, sample counts, gaps and reason for ending.
 
@@ -554,8 +554,7 @@ Decided by the owner (R17). It follows the behaviour of the old app, which recor
 | A response is missing or the car goes quiet | Keep the trip open and let ordinary polling detect the car’s return. Mark a gap when communication stops. An individual missing reading does not end the trip |
 | The engine is off but the car answers | Keep recording. See the 5 minutes below |
 | The link is lost or the adapter restarts | Suspend recording demand and open one gap. After the usual three quick tries, retry 15 s after each failure in the same vehicle scope. If Bluetooth is connected but the car is silent, retry the car search. Bluetooth being off counts as a failed try. Reject samples during the identity check |
-| The same car answers again | Resume under the same trip ID after a fresh matching VIN, or a unique, previously confirmed match using the [step 6 checks](#when-a-car-returns) on fresh replies. A cached identity or a working Bluetooth connection alone cannot authorize resume |
-| The match is ambiguous or the car has no reliable identity | Keep the gap open. Offer confirmation while parked for the same scope with no conflicting identity. If the driver cannot confirm, save a partial trip. Never assign later readings to the first car by guesswork |
+| The car answers again | After discovery offers standard readings in the same vehicle scope, resume the same trip automatically, even without a VIN. Keep Stop visible above the scrolling Live data list. |
 | The vehicle scope changes, or a match is rejected | Close the original as partial with its reason. A different car needs a new **Record** action |
 | The driver stops, disconnects or wants to switch adapters | Stop accepting samples, remove recording demand and drain accepted batches before closing. Require the trip to finish before switching adapters or running the adapter check. Repeated Stop actions are harmless |
 
@@ -569,7 +568,7 @@ For the trip timer, use the first ECU to return a valid RPM reading during recor
 | Loss of the adapter link or confirmed loss of ECU communication | Start the same countdown if idle. A single missed poll never counts as zero |
 | Further zeroes, loss after zero, or a reconnect with zero RPM | Keep the original deadline |
 | Bluetooth reconnects, other readings arrive or RPM is stale or missing | Leave the timer alone |
-| Fresh positive RPM from the trip’s ECU before expiry, after verifying the car on reconnect | Cancel the countdown and continue the same trip. The next stop gets a full five minutes |
+| Fresh positive RPM from the trip’s ECU before expiry, after polling resumes | Cancel the countdown and continue the same trip. The next stop gets a full five minutes |
 | Five minutes expire | Stop automatically, drain and save the trip under the normal storage rules, and release the wake lock. Disconnect if the app is in the background |
 
 Use one deadline on `PhoneClock` in `TripSession`. It must expire even while no replies arrive or a reconnect is pending. Continue recording available readings during the countdown. Manual Stop, a different car and storage failures still end capture immediately.
@@ -681,6 +680,7 @@ These are recommendations for later planning. Only recording is scheduled here.
 | Screens (step 7) | Compiled with `:app:compileDebugKotlin` using JDK 17 and SDK 35. No APK built. Screens have not been run on a phone |
 | Review of steps 6 and 7 | 447 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 259 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `AdapterReportTest` still needs a real report |
 | Returning after a lost connection | One test in `ScannerRepositoryTest` covers when a connection counts as having worked, with Bluetooth off at the start and after a loss. Simulated only. After it, 429 module tests passed and 1 was skipped. The change in `PhoneConnection` was not compiled |
+| R19 follow-up | Static review only. Updated tests for automatic recovery without a VIN, capability changes, saved choices, repeated finalisation and summary failure. No tests or compilation run. On the phone, check Stop while scrolling and recovery after a Bluetooth interruption. |
 | Step 8 review fixes | Fixed starved values on a slow adapter during a trip and live values that went blank during discovery. Made the trip tables smaller and removed duplicated logic. 459 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 271 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `app` and its phone tests compile with JDK 21 and SDK 35. The four tests in `TripDatabaseTest` also passed on a computer in a copy outside the project, with the same SQLite library. **Not run on a phone or in a car. No APK built.** A model of the polling order at 100 to 700 ms a request left no value unasked. The SQL statements passed on SQLite on a computer: duplicates and orphans refused, empty trips dropped, an interrupted trip recovered once. Added tests for the polling order and for stored refusals |
 | Step 8 implementation | Static review, manifest XML and Git whitespace checks only at the owner’s request. Added simulated trip and Android SQLite recovery tests. No tests or Kotlin compilation run. Android library compatibility, phone behaviour and parked-car checks are unverified. No APK built |
 | Step 8 plan | Documentation only. Reviewed the discovery gate and countdown rules against the scanner design. Checked document links and tables. No project tests or Kotlin compilation run for this plan. The library trial ran outside the project. All recording checks remain pending |
@@ -797,7 +797,7 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | Which vehicle files are accepted, and why one is refused | [`VehicleFileReader.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/VehicleFileReader.kt) |
 | Finding bundled files and when one fits | [`BundledFiles.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/BundledFiles.kt) |
 | What is known about the Hyundai Eon | [`hyundai.eon-0.8-petrol.json`](../vehicle-files/src/main/resources/vehicles/hyundai.eon-0.8-petrol.json) |
-| Valid VINs, calibration IDs and whether it is another car | [`VehicleIdentity.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/VehicleIdentity.kt) |
+| Valid VINs, calibration IDs and VIN conflicts | [`VehicleIdentity.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/VehicleIdentity.kt) |
 | How the main ECU is found | [`MainEcu.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/MainEcu.kt) |
 | What the car has said about its support pages | [`DiscoveryResult.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/DiscoveryResult.kt) |
 | Vehicle and adapter scopes, fact ownership and evidence replacement | [`Evidence.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Evidence.kt) |
@@ -818,6 +818,9 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | Which values can be read, combining file and car | [`CapabilityResolver.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CapabilityResolver.kt) |
 | What is asked next, groups, misses and slow readings | [`LiveSchedule.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/LiveSchedule.kt) |
 | Showing live values, their age and clearing them | [`LiveMonitor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/LiveMonitor.kt) |
+| Trip state, automatic recovery and writing batches | [`TripSession.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/TripSession.kt) |
+| Storage interface and trip outcomes | [`TripStore.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/TripStore.kt) |
+| Finalise once, then read the summary separately | [`TripDatabase.kt`](../app/src/main/java/com/avirup/elmobd/recording/TripDatabase.kt) |
 | What the app can ask for and show, and what is kept between connections | [`ScannerRepository.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/ScannerRepository.kt) |
 | Exchange results, link losses and wire events | [`Exchange.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/Exchange.kt) |
 | Delivering wire events without holding up a command | [`EventLog.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/EventLog.kt) |
@@ -870,6 +873,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | R16 | Standard formulas live in their own data file, `standard-measurements.json`, apart from the code and from vehicle files. The app supplies it, and only an app update changes it | Asked for by the owner. A formula is the same for every car, so one correction fixes all of them |
 | R17 | Values on the screen are asked first and most often. During a trip all other standard values are read too, more slowly, so recording never depends on an open screen | Asked for by the owner, as in the old app. A slow adapter should serve what the driver looks at |
 | R18 | Zero RPM from the first ECU reporting RPM or loss of communication starts one five-minute countdown. Fresh positive RPM from that ECU cancels it. Otherwise the trip ends at expiry. During a loss, retry in the same vehicle scope every 15 s after the initial three tries. Outside a trip the limit of three stays | Asked for by the owner. A fuel stop or lost Bluetooth should not split a trip |
+| R19 | **Design for everyday use.** Do not optimise for hypothetical edge cases. In planning and code review, do not require extra logic, prompts or tests for a vehicle or adapter changing unexpectedly during a session. | The driver connects to the ELM adapter plugged into the vehicle they are in. A temporary loss of communication is an ordinary interruption in that same vehicle. |
 
 ### Vehicle data
 
@@ -927,7 +931,7 @@ The version has one source, [`gradle.properties`](../gradle.properties).
 
 | Part | Example | Rule |
 |---|---|---|
-| `appVersion` | `2.0.0-alpha01` | The alpha number rises when a step is finished |
+| `appVersion` | `2.0.0-alpha08` | The alpha number rises when a step is finished |
 | `appBuild` | `1` | Rises by one for every APK handed over. Android uses it to order updates |
 | Commit | `1a2b3c4` | Added by the build and shown in the app. `-dirty` means uncommitted changes |
 

@@ -156,6 +156,23 @@ class SavedCarsTest {
         }
     }
 
+    @Test fun confirmingAgainRestoresTheFileEvenWhenTheRecordIsUnchanged() = runTest {
+        app(model) {
+            start(plain)
+            assertTrue(scanner.confirmCar())
+            scanner.choose(model)
+            val id = assertNotNull(scanner.currentCar.value)
+            pass(1.seconds)
+            start(plain - "0904")
+            assertNull(record)
+            assertNull(selected)
+            assertTrue(scanner.confirmCar(id))
+            pass(1.seconds)
+            assertEquals(model, selected?.file)
+            assertEquals(false, selected?.byApp)
+        }
+    }
+
     @Test fun twoCarsThatLookTheSameAreAsked() = runTest {
         app(model) {
             start(plain)

@@ -174,15 +174,16 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
             batches.last().sequence, batches.maxOf { it.receivedMs }, count, trip)
     }
 
-    override fun finish(end: TripEnd, durationMs: Long, elapsedMs: Long): TripSummary? {
+    override fun finish(end: TripEnd, durationMs: Long, elapsedMs: Long) {
         transaction {
             execute("DELETE FROM trips WHERE trip=? AND values_saved=0", trip)
-            execute("""INSERT INTO events SELECT trip,checkpoint+1,?,? FROM trips WHERE trip=?""",
+            execute("""INSERT INTO events SELECT trip,checkpoint+1,?,? FROM trips WHERE trip=? AND reason IS NULL""",
                 elapsedMs, end.name, trip)
-            execute("UPDATE trips SET duration=?,elapsed=?,reason=? WHERE trip=?", durationMs, elapsedMs, end.name, trip)
+            execute("UPDATE trips SET duration=?,elapsed=?,reason=? WHERE trip=? AND reason IS NULL", durationMs, elapsedMs, end.name, trip)
         }
-        return latest(trip)
     }
+
+    override fun summary() = latest(trip)
 
     private fun latest(expected: Long? = null): TripSummary? =
         db.prepare("""SELECT trip,name,started,duration,reason,
