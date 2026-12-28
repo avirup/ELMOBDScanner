@@ -282,14 +282,14 @@ The app never selects a car silently.
 
 Step 5 supplies the facts: which file is selected, whether the app or the driver chose it, and whether the notice was shown. The popup itself is part of the screens in step 7.
 
-#### The VIN
+#### Privacy
 
-The owner uses this app on their own cars, so the VIN gets no special protection inside it. It is removed when data leaves the app.
+Only the owner uses the app and its logs, so nothing is hidden inside it. Private data is removed when it leaves the app. This covers the VIN, the adapter's Bluetooth address and locations.
 
-- **Inside the app** it is handled like other data. The log may hold it, a screen may show it, and step 6 saves it with the car.
-- **In every export or shared file** it is left out: the VIN of the car record, and everything received between `0902` and the next command. This does not depend on finding a VIN in the text, so damaged replies are covered too.
-- **The only export today** is the adapter check, which never asks for the VIN. The removal is therefore built with the first export that can hold one.
-- **Vehicle files, tests and documents** still never hold a VIN, because they are kept in the repository.
+- **Inside the app** these are handled like other data. Logs may hold them, screens may show them, and step 6 saves them. The owner may ask for more protection later.
+- **In every export or shared file** they are left out. For the VIN that means the car record, and everything received between `0902` and the next command. This does not depend on finding a VIN in the text, so damaged replies are covered too.
+- **The only export today** is the adapter check, which holds none of them. The removal is therefore built with the first export that can.
+- **Vehicle files, tests and documents** never hold them, because they are kept in the repository.
 
 #### Limits
 
@@ -306,7 +306,7 @@ The owner uses this app on their own cars, so the VIN gets no special protection
 |---|---|
 | May the approved list grow by `0902` and `0904`? | Yes. Both only read |
 | May the app choose a vehicle file by itself? Step 4 allows manufacturer reads only if the driver chose the file | Yes, when protocol, address and calibration all agree with exactly one file. A timed popup says so, and the driver can always change it. This extends the rule of step 4 |
-| How is the VIN protected? | Only in exports, where it is left out. Inside the app it needs no hiding |
+| What is private, and where? | The VIN, Bluetooth address and locations are left out of exports. Logs and storage inside the app need no hiding |
 | What about a car without a VIN? | It works fully, but each new connection counts as a new car. From step 6 the driver can say once "this is my car", and the app then remembers it |
 
 ### What has been checked
@@ -530,7 +530,7 @@ Found while reviewing the connection code. Each must be met in its step.
 | 6 | Map opaque scopes to private vehicle and adapter records. Preserve the original observation time and adapter across reconnects. Firmware alone cannot identify the adapter. Persist only durable discoveries and support. |
 | 6 | Saved adapter settings are matched on the Bluetooth address as well as the firmware, because many cheap adapters report the same text. The address stays in private storage |
 | 6 | Decide from the real adapter's reply whether to keep text after the ELM version. `ElmDecoder.firmware` drops it, and it may be all that tells two adapters apart |
-| First export after step 5 | Leave out the VIN, as described in [the VIN](#the-vin). Test it with whole, damaged and several replies |
+| First export after step 5 | Leave out the VIN, Bluetooth address and locations, as described in [privacy](#privacy). Test the VIN with whole, damaged and several replies |
 | 7 | Show the timed popup and the mark for an automatically selected car, as described in [telling the driver](#telling-the-driver) |
 | Diagnostics | Older cars send several lines of fault codes without numbers, and a damaged line can seem to come from the wrong ECU. So one damaged line makes the list of every ECU in that reply incomplete. An incomplete list is never shown as "no codes" |
 
