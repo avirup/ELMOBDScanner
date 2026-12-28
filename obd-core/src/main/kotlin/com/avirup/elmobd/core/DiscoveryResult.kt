@@ -26,6 +26,9 @@ class DiscoveryResult private constructor(
     }
     val unresolved: List<Int> = buildList { addAll(chains.values.flatMap { it.missing }.toSortedSet()) }
 
+    // Every ECU that has shown what it supports, also on an earlier connection.
+    val described: Set<String> = buildSet { for ((ecu, replies) in pages) if (replies[0] is Evidence.Known) add(ecu) }
+
     // Snapshots share the immutable pages of untouched ECUs.
     fun samePages(other: DiscoveryResult, ecu: String) =
         vehicle === other.vehicle && pages[ecu] === other.pages[ecu]
