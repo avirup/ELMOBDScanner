@@ -132,14 +132,6 @@ class VehicleFileReaderTest {
         assertTrue("emissions.mil" in refusal(flags))
     }
 
-    @Test fun bundledFilesAreValidAndHaveDistinctIds() {
-        val ids = mutableSetOf<String>()
-        java.io.File("src/main/resources").walkTopDown().filter { it.isFile && it.extension == "json" }.forEach {
-            val file = reader.read(it.readText())
-            assertTrue(ids.add(file.id), "Duplicate vehicle file id in ${it.name}")
-        }
-    }
-
     @Test fun nothingIsListedTwice() {
         val ecu = example.substring(example.indexOf("    { \"address\""), example.indexOf("\n  ]\n}"))
         assertTrue("ECU 7E8" in refusal(example.replace(ecu, "$ecu,\n$ecu")))

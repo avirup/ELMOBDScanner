@@ -1,0 +1,81 @@
+package com.avirup.elmobd.engine
+
+import com.avirup.elmobd.core.*
+import com.avirup.elmobd.vehicles.VehicleEcu
+import com.avirup.elmobd.vehicles.VehicleFile
+import com.avirup.elmobd.vehicles.VehicleFileReader
+import java.io.File
+import kotlin.test.*
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
+
+// Connects to an imitation of each car that comes with the app, built from its own file.
+@OptIn(ExperimentalCoroutinesApi::class)
+class BundledFilesTest {
+    private val files = File("../vehicle-files/src/main/resources/vehicles").listFiles().orEmpty()
+        .map { VehicleFileReader().read(it.readText()) }.filter { it.protocol?.isCan == true }
+    private val standard = MeasurementCatalogue.standard
+
+    private fun hex(bytes: List<Int>) = bytes.joinToString("") { "%02X".format(it) }
+
+    // One reply as CAN frames, the way an adapter prints them.
+    private fun frames(ecu: String, message: List<Int>): String {
+        if (message.size <= 7) return ecu + hex(listOf(message.size) + message)
+        val rest = message.drop(6).chunked(7).mapIndexed { i, part -> listOf(0x20 + (i + 1) % 16) + part + List(7 - part.size) { 0 } }
+        return (listOf(listOf(0x10 + message.size / 256, message.size % 256) + message.take(6)) + rest).joinToString("\r") { ecu + hex(it) }
+    }
+
+    private fun wire(request: RequestItem) = (if (request.service == 0x22) "%02X%04X" else "%02X%02X").format(request.service, request.item)
+    private fun payload(bytes: Int) = List(bytes) { (it * 7 + 1) % 256 }
+
+    private fun connect(file: VehicleFile, supports: (VehicleEcu) -> Set<Int>, check: (ScannerRepository) -> Unit) = runTest {
+        val adapter = SimulatedAdapter(backgroundScope)
+        fun reply(wire: String, text: String) { adapter.replies[wire] = SimulatedAdapter.Answer(text) }
+        reply("ATDPN", "A${file.protocol?.code}")
+        for (page in 0..0xE0 step 0x20) {
+            val answers = file.ecus.mapNotNull { ecu ->
+                val last = supports(ecu).maxOrNull() ?: 0
+                if (page > last) return@mapNotNull null
+                val bits = (1..32).map { if (page + it in supports(ecu) || it == 32 && last > page + 32) 1 else 0 }
+                frames(ecu.address, listOf(0x41, page) + bits.chunked(8).map { it.joinToString("").toInt(2) })
+            }
+            if (answers.isNotEmpty()) reply("01%02X".format(page), answers.joinToString("\r"))
+        }
+        for (ecu in file.ecus) for (read in ecu.reads)
+            reply(wire(read.request), frames(ecu.address, wire(read.request).chunked(2).map { it.toInt(16) }
+                .mapIndexed { i, byte -> if (i == 0) byte + 0x40 else byte } + payload(read.layout.bytes)))
+        val scanner = ScannerRepository(backgroundScope, testTimeSource, StandardTestDispatcher(testScheduler)) { 5 }
+        scanner.choose(file)
+        scanner.want(file.ecus.flatMap { ecu -> ecu.reads.flatMap { it.layout.fields }.map { ValueKey(ecu.address, it.id) } }.associateWith { 1.seconds })
+        scanner.connect(TransportFactory { adapter.transport() })
+        advanceTimeBy(15.seconds)
+        runCurrent()
+        check(scanner)
+    }
+
+    @Test fun theCarOffersItsStandardReadingsAndItsOwn() {
+        assertTrue(files.isNotEmpty())
+        for (file in files) connect(file, { it.supports }) { scanner ->
+            val expected = file.ecus.flatMap { ecu ->
+                val listed = ecu.supports.flatMap { standard.layouts.getValue(it).fields }.map { it.id }
+                val special = ecu.reads.flatMap { it.layout.fields }.map { it.id }
+                    // Such a copy stands aside for a standard reading that the car has.
+                    .filter { it !in listed }
+                (listed + special).map { ValueKey(ecu.address, it) }
+            }.toSet()
+            assertEquals(expected, scanner.capabilities.value.map { it.key }.toSet(), file.id)
+            assertEquals(expected.size, scanner.capabilities.value.size, file.id)
+        }
+    }
+
+    // Without standard readings the car's own copies take over, so every value of the file is read.
+    @Test fun everyValueOfTheFileArrives() {
+        for (file in files) connect(file, { emptySet() }) { scanner ->
+            for (ecu in file.ecus) for (read in ecu.reads) for ((id, value) in read.layout.values(payload(read.layout.bytes))) {
+                val sample = scanner.readings.value[ValueKey(ecu.address, id)]?.sample
+                assertEquals(value, assertIs<Evidence.Known<MeasuredValue>>(sample, "${file.id} $id").value, id)
+            }
+        }
+    }
+}

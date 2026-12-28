@@ -32,7 +32,7 @@ Useful parts of the old documentation:
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
 | 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Request matching and live sample selection tightened. It closes when `AdapterReportTest` reads a real report from step 1 |
 | 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Read commands, ECU deadlines and logging revised. Real adapter checks follow in step 7 |
-| 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A to 4F are built and reviewed. 4G, the Eon file, is next |
+| 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | All parts are built and pass on the simulated adapter. Real adapter checks follow in step 7 |
 | 5 | Vehicle identity and main ECU | Known, provisional and multi-ECU cars are handled | Not started |
 | 6 | Local vehicle copies, storage and reconnection | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Not started |
 | 7 | Finished screens | Checked on the phone and in the car | Not started |
@@ -46,7 +46,7 @@ About 31 production files are planned for connection and discovery. A file is ad
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult` and the data file `standard-measurements.json` | Step 5: `VehicleIdentity` |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass), `CapabilityResolver` (per-ECU sources), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (session-scoped discovery and polling, app integration pending), `AdapterCheck` (temporary) | `IdentityResolver` |
 | `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
-| `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks). No production vehicle files yet | The files themselves, from 4G. Local copies are saved in step 6. A car without a file must still connect |
+| `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks) and the data file `hyundai.eon-0.8-petrol.json` | More vehicle files. Local copies are saved in step 6. A car without a file must still connect |
 
 ### Step 2 plan
 
@@ -114,7 +114,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 
 ### Step 4 plan
 
-Approved by the owner on 27 December 2026. Parts 4A to 4F are built and tested. 4G is not started. The result: connect to any car and see live readings within seconds, while the app finds out what else the car offers. A vehicle file makes that faster and can add readings that are not standard. Everything is plain Kotlin, tested on the simulated adapter. Storage, identity and screens stay in steps 5 to 7.
+Approved by the owner on 27 December 2026. All parts are built and tested. The result: connect to any car and see live readings within seconds, while the app finds out what else the car offers. A vehicle file makes that faster and can add readings that are not standard. Everything is plain Kotlin, tested on the simulated adapter. Storage, identity and screens stay in steps 5 to 7.
 
 | Part | Files | What it does |
 |---|---|---|
@@ -171,6 +171,23 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 - **Never in a file:** a VIN, plate, adapter command or program code. The reader refuses anything that looks like a VIN, and the identification requests `22F180` to `22F19F`, `2180` and `2181`, because their replies can hold one.
 - **Left out until a car needs it:** layouts that depend on another value, repeated items such as battery cells, text, and test plans. Each would raise `format`.
 
+#### The Eon file
+
+[`hyundai.eon-0.8-petrol.json`](../vehicle-files/src/main/resources/vehicles/hyundai.eon-0.8-petrol.json) is the first real file. Each value was checked against the [block map](https://github.com/avirup/ELMOBDScanner/blob/9eb7e0fe03b51be000e2a2a4056b1443866c016e/docs/archive/EON_BLOCKS_AND_POLLING.md) and [catalogue](https://github.com/avirup/ELMOBDScanner/blob/9eb7e0fe03b51be000e2a2a4056b1443866c016e/docs/archive/EON_PARAMETER_CATALOGUE.md) of the old app. They come from one car, so another Eon may differ. The app cannot choose a file yet. That needs the screens of step 7.
+
+| Values | Evidence | Confirmed |
+|---|---|---|
+| Engine speed, manifold pressure, coolant, intake air, throttle (`2101`), vehicle speed (`2102`) | 550 to 1,770 pairs each with the standard reading. Median differences 12.75 rpm, 1.27 kPa, 0.25 °C, 0.25 °C, under 0.001 points and 0.5 km/h | Yes |
+| Supply voltage (`2101`) | 573 pairs, median difference 0.076 V, but up to 1.18 V | No |
+| Idle speed target and three sensor voltages (`2101`), oxygen sensor (`2102`) | Plausible values, never compared closely enough | No |
+| Injection count (`2102`) | Follows engine load. The time for each count is not known | No |
+| High beam, closed throttle (`2103`) | High beam only on night drives. Throttle median 7.84 % when closed, 15.29 % when not | No |
+| Air conditioning, cooling fan (`2104`) | Matches what the driver saw. Other codes stay unknown | No |
+| Gear (`2110`) | Follows five speed ratios, with few samples in fifth. Zero was seen while moving, so it is not called neutral | No |
+
+- A confirmed value has the ID of the standard reading and is used only if an ECU lacks that reading. An unconfirmed one has its own ID, so a guess never appears as the real thing.
+- **Left out of the old file:** purge command (only zero was ever seen), injection counts 2 and 3 (always equal to the first), the unknown or blank blocks `2105` and `2111` to `2114`, the services `18` and `1A` (not allowed here, and `1A` can hold the VIN), fuel mixture and density, test plans and the 0 and 255 filler rule.
+
 #### How file and car work together
 
 1. The file is the starting point (R15). Without a file the list starts empty, and the car fills it.
@@ -207,9 +224,9 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 
 | Check | Result |
 |---|---|
-| Automated tests after 4F review | 328 passed, 1 skipped, 0 failed. 115 passed in `obd-core`, 199 in `scanner-engine` and 14 in `vehicle-files`. The skipped replay needs a real adapter report. |
+| Automated tests, 28 December 2026 | 334 passed, 1 skipped, 0 failed. 115 passed in `obd-core`, 201 in `scanner-engine` and 18 in `vehicle-files`. The skipped replay needs a real adapter report. |
 | Simulated connection checks | Passed for late replies, independent ECU deadlines, false pending bytes, damaged frames, delayed Bluetooth release and failing log callbacks. |
-| Android | Debug Kotlin compilation passed after the 4F review with JDK 17 and SDK 35. No APK built. |
+| Android | Debug Kotlin compilation passed after the 4F review with JDK 17 and SDK 35. Not compiled since. No APK built. |
 | Pending checks | UI, sharing, Bluetooth socket behaviour and actual adapter timing still need phone checks. |
 | Protocol list and CAN replies (2A) | Fifteen tests written in `CanDecoderTest`, including damaged interleaved replies, address limits, padding and byte ownership. Pass |
 | Replies of protocols 1 to 5 (2B) | Twelve tests written in `SerialDecoderTest`, including header mismatches, length limits, split bytes, zero and ordered replies. Pass |
@@ -218,12 +235,13 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 | Facts and their sources (2E) | Twenty-one tests in `EvidenceTest`, including source precedence, separate support and live values, isolation and grouped refusals. Pass |
 | Whole path, adapter text to evidence (2F) | Five tests in `ReplayTest` and three in `AdapterReportTest`. The 23 readings in the real car's lists match the 23 that it answered. Pass, except the skipped one |
 | Connection (3A–3E) | Simulated transport, ordering, setup, protocol identification, pending replies, device replacement, timeouts and recovery. Shared helpers live in `EngineTestHelpers.kt`. |
-| Vehicle file format (4A) | Fourteen tests in `VehicleFileReaderTest` cover the example, duplicate and escaped keys, privacy, byte limits, immutable results and measurement definitions. There are no production vehicle files to test yet. |
+| Vehicle file format (4A) | Thirteen tests in `VehicleFileReaderTest` cover the example, duplicate and escaped keys, privacy, byte limits, immutable results and measurement definitions. Pass |
 | Discovery (4B) | Ten tests in `DiscoveryResultTest` and thirteen in `DiscoveryEngineTest` cover changed page chains, separate ECUs, concurrent callers, retries, time limits, restarts, silence and link loss. Pass, simulated only |
 | Combining file and car (4C) | Seven tests in `CapabilityResolverTest` include withholding manufacturer alternatives until standard support is known. Pass, simulated only |
 | Live readings (4D) | Twenty-four tests in `LiveMonitorTest` cover wide identifiers, vehicle scopes, pace, individual retries, silence, refusals, age, several ECUs, changed wishes, restarts and lost links. Pass, simulated only |
 | Manufacturer reads (4E) | Eleven tests in `ManufacturerReadTest` and four in `CommandsTest` cover exact bus and ECU matching, failed resets, refusals, wrong lengths and forbidden requests. Pass, simulated only. **Whether a real adapter keeps and restores the address is not known** |
 | Whole path (4F) | Seventeen tests in `ScannerRepositoryTest` cover slow discovery, file removal during queued reads, reconnects, missing ECUs, bus changes, ignition off, changed wishes and shutdown. Pass, simulated only |
+| First vehicle file (4G) | Five tests in the `BundledFilesTest` of `vehicle-files` compare the Eon file with the recorded evidence. Two in the one of `scanner-engine` connect to an imitation of every bundled car and read each value. Pass, simulated only. **The file has not been used on the car with this app** |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -322,6 +340,7 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | What a vehicle file holds | [`VehicleFile.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/VehicleFile.kt) |
 | UTF-8 size, duplicate keys and privacy checks | [`VehicleJson.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/VehicleJson.kt) |
 | Which vehicle files are accepted, and why one is refused | [`VehicleFileReader.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/VehicleFileReader.kt) |
+| What is known about the Hyundai Eon | [`hyundai.eon-0.8-petrol.json`](../vehicle-files/src/main/resources/vehicles/hyundai.eon-0.8-petrol.json) |
 | What the car has said about its support pages | [`DiscoveryResult.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/DiscoveryResult.kt) |
 | Vehicle and adapter scopes, fact ownership and evidence replacement | [`Evidence.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/Evidence.kt) |
 | Command writes, late reply waits, reply buffering, stray prompt limits and why a link was lost | [`CommandExecutor.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CommandExecutor.kt) |

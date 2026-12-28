@@ -25,4 +25,4 @@ Pair a Bluetooth Classic adapter in Android's settings first. Then follow [how t
 
 ## Licence
 
-[GPLv3](LICENSE)
+[GPLv3](LICENSE) for the app. Each vehicle file names its own source and licence. The [Hyundai Eon file](vehicle-files/src/main/resources/vehicles/hyundai.eon-0.8-petrol.json) is adapted from [OBDb Hyundai-i10](https://github.com/OBDb/Hyundai-i10) by OBDb contributors and is under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
