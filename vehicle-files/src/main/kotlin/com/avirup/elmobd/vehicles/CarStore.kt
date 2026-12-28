@@ -1,11 +1,8 @@
 package com.avirup.elmobd.vehicles
 
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 // Everything found in the folder. "damaged" counts files that could not be read.
 class SavedRecords(val cars: List<CarRecord> = emptyList(), val adapters: List<AdapterRecord> = emptyList(), val damaged: Int = 0)
@@ -18,7 +15,7 @@ class CarStore(private val folder: File) {
     fun load(): SavedRecords {
         var damaged = 0
         fun <T> File.readAs(read: (String) -> T): T? = try {
-            if (length() > MAX_BYTES) throw RecordError("The file is too large")
+            if (length() > MAX_SAVED_BYTES) throw RecordError("The file is too large")
             read(readText())
         } catch (_: NewerRecord) {
             // A newer version of the app made it. Leave it for that version.
@@ -31,8 +28,7 @@ class CarStore(private val folder: File) {
             null
         } catch (_: RecordError) {
             damaged++
-            // If this fails, the file is simply found again next time.
-            runCatching { Files.move(toPath(), File(folder, "$name.damaged").toPath(), REPLACE_EXISTING) }
+            setAside()
             null
         }
         val cars = folder.listFiles().orEmpty().filter { it.isFile && it.name.startsWith(CAR) && it.name.endsWith(".json") }.sortedBy { it.name }
@@ -55,26 +51,11 @@ class CarStore(private val folder: File) {
         return "$CAR$id.json"
     }
 
-    // The new text replaces the old only when it is complete on the disk.
     private fun write(name: String, text: String) {
-        if (name in lockedFiles) return
-        val bytes = text.encodeToByteArray()
-        if (bytes.size > MAX_BYTES) throw IOException("The record is too large")
-        if (!folder.isDirectory && !folder.mkdirs() && !folder.isDirectory) throw IOException("The folder cannot be made")
-        val part = File(folder, "$name.part")
-        try {
-            FileOutputStream(part).use {
-                it.write(bytes)
-                it.fd.sync()
-            }
-            Files.move(part.toPath(), File(folder, name).toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-        } finally {
-            part.delete()
-        }
+        if (name !in lockedFiles) File(folder, name).replaceSafely(text)
     }
 
     private companion object {
-        const val MAX_BYTES = 256 * 1024L
         const val CAR = "car-"
         const val ADAPTERS = "adapters.json"
         val plain = Regex("[A-Za-z0-9-]{1,64}")
