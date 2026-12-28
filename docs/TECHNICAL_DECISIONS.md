@@ -34,7 +34,7 @@ Useful parts of the old documentation:
 | 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Read commands, ECU deadlines and logging revised. Real adapter checks follow in step 7 |
 | 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A through 4G are built and reviewed together. Simulated checks pass. Real adapter checks follow in step 7 |
 | 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A through 5D are built. Simulated checks pass. Real car checks follow in step 7 |
-| 6 | Local vehicle copies, storage and reconnection | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Not started |
+| 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Plan written, waiting for approval |
 | 7 | Finished screens | Checked on the phone and in the car | Not started |
 
 ### Files
@@ -310,6 +310,88 @@ Only the owner uses the app and its logs, so nothing is hidden inside it. Privat
 | What is private, and where? | The VIN, Bluetooth address and locations are left out of exports. Logs and storage inside the app need no hiding |
 | What about a car without a VIN? | It works fully, but each new connection counts as a new car. From step 6 the driver can say once "this is my car", and the app then remembers it |
 
+### Step 6 plan
+
+Proposed on 28 December 2026. **Not approved and not built.** The result: the app remembers each car after it is closed. When the car returns, its support pages, vehicle file, main ECU and the driver's choices are back, and what the car says now still wins.
+
+| Part | Files | What it does |
+|---|---|---|
+| 6A | `SavedFacts` in `obd-core`, `DiscoveryResult` | Turns what a car has said into plain data and back, with its ECU, time and adapter. Calculation only |
+| 6B | `CarRecord`, `CarStore` in `vehicle-files` | The saved record of one car, its format and checks, and safe writing to a folder |
+| 6C | `ScannerRepository`, `DiscoveryEngine` | Recognises a saved car by its VIN, brings its facts and choices back, and saves changes |
+| 6D | `AdapterRecord`, `ScannerRepository` | Tries the adapter's last protocol first, lets the driver confirm a car without a VIN, and forgets a car on request. Tests cover the whole path, including an app restart |
+
+Each part is one commit with its tests. Everything is plain Kotlin, and the app will only name the folder. That happens in step 7, when the screens use `ScannerRepository`. Step 6 therefore changes nothing in `app`.
+
+#### How it is stored
+
+**Proposed: one JSON file for each car, and no database yet.** The database comes with trip recording.
+
+| | One file for each car | Room or SQLite now |
+|---|---|---|
+| Fits the data | Yes. A record is small, and is always read and written whole | Made for many rows and searches, which start with recordings |
+| Testing | Fully tested on a computer | Room and Android's SQLite need Android or extra libraries |
+| New libraries | None. The app already reads JSON | Room needs a library and a code generator |
+| Later transfer to another phone | One file is one car | Needs an export first |
+
+This changes R13, which asks for a database now. The rest of R13 stays: each file has a format number, and a newer app must be able to read every older format.
+
+#### What is saved
+
+| Record | Holds |
+|---|---|
+| Car, one file each | A random ID, VIN, calibration IDs, protocol, the support pages of each ECU, the driver's file and main ECU, whether the notice about an automatic selection was shown, a name, and when it was last seen |
+| Adapters, one file | Bluetooth address, name, firmware text, last protocol, and when it was last used |
+
+- **Every fact keeps its origin:** ECU, time and adapter, as R08 asks. The first observation time survives a reconnect.
+- **Not saved:** live values, failed or refused requests, and anything a screen can work out again.
+- **The vehicle file is not copied.** The record names it, and the app combines both when it reads them. The car's own answers win as R15 asks, and a corrected vehicle file reaches every car at once. If the named file no longer exists, the choice counts as undecided.
+- **Nothing is hidden**, as decided in [privacy](#privacy). The random ID is the file name, so the VIN does not appear in folder listings or error messages.
+
+#### When a car returns
+
+| What the car gives | What the app does |
+|---|---|
+| A VIN that is saved | Brings back its facts and choices |
+| A VIN that is new | Starts a new record |
+| No VIN, but the driver confirmed this car before | Brings it back if the adapter, protocol, every calibration ID and every first support page agree with exactly one confirmed car |
+| No VIN, otherwise | Stays provisional, as now. Nothing is saved until the driver says "this is my car" |
+
+- **Nothing is used too early.** Saved facts reach the connection only after the car is recognised. Until then it runs like a new car, so first readings never wait for storage.
+- **The VIN is asked earlier.** If any saved car has a VIN, `0902` follows directly after the first support page. For a returning car this spares the other pages. With no saved car, the order of step 5 stays.
+- **The car still decides.** The first support page is always read. If it or the calibration ID of an ECU changed, the other saved pages of that ECU are read again.
+- **Saved facts guide only ECUs that answer now**, as in step 4.
+- **The driver's confirmation** may also link a car whose VIN was lost this time. It is refused if the VIN that was read belongs to another car. If a car without a VIN gives one later, it is added to the record.
+- **The adapter's last protocol** is only a hint. The adapter may be in another car, so a wrong hint falls back to the normal search. This needs only the Bluetooth address. Nothing else about an adapter is reused, so the open question about its firmware text can wait.
+
+#### Writing safely
+
+- **When:** after discovery ends, when the driver decides something, and when a car is confirmed. Never for each reply.
+- **How:** one writer, away from the connection. The new text goes into a temporary file, which then replaces the old one. A crash leaves either the old or the new record, never half of one.
+- **A failed write** never disturbs the connection. The app reports it and tries again at the next change.
+- **A damaged file** is set aside, not deleted, and the app reports it. That car counts as new. Other cars are not affected.
+- **A file from a newer app version** is left alone and never overwritten.
+- **Forgetting a car** deletes its record. While it is connected, it stays forgotten until the next connection.
+
+#### Limits
+
+| Subject | Proposed |
+|---|---|
+| Reading the records | Once, at the start and in the background. A connection does not wait for it |
+| Size of one record | At most 256 KB, like a vehicle file. A normal one should be a few KB |
+| Number of cars | No limit |
+| Screens | None. The list of cars, the confirmation question, renaming and forgetting get their screens in step 7 |
+
+#### Questions for the owner
+
+| Question | Proposed |
+|---|---|
+| One file for each car now, and a database only with recording? This changes R13 | Yes |
+| After you confirm a car without a VIN once, may the app recognise it by adapter, protocol, calibration and first support pages? Two cars of the same model without a VIN could be mixed up if one adapter is used in both | Yes, and you can always say that it is another car. Without a calibration ID the app asks at every new connection |
+| May `0902` be asked before the other support pages when a car is saved? | Yes |
+| Should the popup about an automatic selection return at each new connection of a saved car? | No, once for each car and file. The mark "Selected automatically" stays until you confirm it |
+| When is the permanent signing key made? Without it, an app built on another computer cannot update the installed one. Uninstalling deletes the saved cars | Before recording. Until then a lost record costs only the driver's choices and confirmations. The app learns the rest again |
+
 ### What has been checked
 
 | Check | Result |
@@ -512,7 +594,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 |---|---|
 | **Pending** — derive whether a trip is active from the recording session for R11. Until then, leaving the app stops the adapter check | When recording is implemented |
 | Whether older cars put a part number in their reply to `0900`. `ObdDecoder.vehicleInfoSupport` expects none, and no free source settles it. If they do, the reply counts as damaged and never gives a wrong list | Before `0900` is used on protocols 1 to 5 |
-| Room or plain SQLite for the new database | Step 6 |
+| Room or plain SQLite for the new database. The [step 6 plan](#step-6-plan) proposes to wait for recording | Approval of the step 6 plan |
 | What to tell the user when Android refuses Bluetooth although the app has permission. The state is `Unknown`, and the temporary screen shows nothing for it | Step 7 |
 | A permanent signing key | Before anything in the app is worth keeping. See below |
 | What internet access is for, and how the offline rule changes. The owner plans to add it | Before the `INTERNET` permission is added |
