@@ -87,7 +87,9 @@ private fun ConnectedCar(scanner: ScannerRepository, files: List<VehicleFile>, c
             val software = found.identity.calibrationsByEcu[ecu]?.joinToString() ?: "Software not known"
             InfoRow(if (ecu == engine) "Main ECU $ecu" else "ECU $ecu", software)
         }
-        InfoRow("Gear", words(gearSources(capabilities, tuning, selected?.file)))
+        val gear = gearSources(capabilities, tuning, selected?.file)
+        InfoRow("Gear", words(gear))
+        if (GearSource.Learned in gear) Action("Learn the gears again", Modifier.padding(top = 8.dp), secondary = true) { scanner.forgetGearing() }
         MainEcuQuestion(scanner)
 
         Section("Vehicle file")

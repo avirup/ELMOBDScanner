@@ -70,6 +70,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     val capabilities: StateFlow<List<Capability>> = offered.asStateFlow()
     val readings: StateFlow<Map<ValueKey, Reading>> = shown.asStateFlow()
     val history = LiveHistory(time)
+    private val learner = GearLearner()
 
     init {
         scope.launch {
@@ -164,12 +165,22 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     fun want(wanted: Wanted) { wishes.value = wanted }
     fun want(shown: Set<ValueKey>) = want(Wanted(shown.toSet()))
 
+    // Learning starts again from nothing.
+    fun forgetGearing() = synchronized(lock) {
+        learner.clear()
+        mine.tune(mine.tuning.value.copy(gearing = emptyList()))
+    }
+
     // The gear right now. It gets old within seconds, so a screen asks again and again. It needs the wish for GEAR,
     // ENGINE_SPEED and ROAD_SPEED of the main ECU.
     fun gear(): Gear = synchronized(lock) {
         GearResolver.reported(shown.value[ValueKey(null, GEAR)])?.let { return Gear(it) }
         val ecu = mainEcuNow ?: return Gear()
         val ratios = gearing(mine.tuning.value, mine.inUse.value?.file)
+        val offers = offered.value
+        // Learning needs both speeds, and is not needed when the ECU knows the gear.
+        if (ratios.isEmpty()) return Gear(learning = offers.none { it.measurement.id == GEAR } &&
+            listOf(ENGINE_SPEED, ROAD_SPEED).all { id -> offers.any { it.key == ValueKey(ecu, id) } })
         Gear(GearResolver.calculated(history.points(ValueKey(ecu, ENGINE_SPEED), 5.seconds), history.points(ValueKey(ecu, ROAD_SPEED), 5.seconds),
             history.now, ratios)?.toString())
     }
@@ -225,6 +236,15 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             val now = mine.tuning.value
             if (gaugeLimits(ENGINE_SPEED, now.copy(rpmTop = null), mine.inUse.value?.file).high != null) return@publish
             grownTop(history.points(rpm, 5.seconds).map { it.value }, now.rpmTop)?.let { mine.tune(now.copy(rpmTop = it)) }
+        }
+        fun learn() = publish {
+            val main = mainEcuNow
+            learner.follow(known.value.vehicle, main)
+            // The file knows better.
+            if (main == null || !mine.inUse.value?.file?.gearing.isNullOrEmpty()) return@publish
+            if (!learner.read(history.points(ValueKey(main, ENGINE_SPEED), 10.seconds), history.points(ValueKey(main, ROAD_SPEED), 10.seconds))) return@publish
+            val now = mine.tuning.value
+            mine.tune(now.copy(gearing = learner.gearing(now.gearing)))
         }
         // Reads the current state itself, so a late signal cannot bring back an older one. True when the move uncovered missing pages.
         fun evaluate(files: List<VehicleFile>): Boolean = synchronized(lock) {
@@ -310,6 +330,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                     combine(monitor.readings, wishes) { _, _ -> }.collect {
                         show()
                         grow()
+                        learn()
                     }
                 }
                 refresh = { if (evaluate(filesFor(discovery.result.value))) launch { discovery.fillAfterMove() } }
