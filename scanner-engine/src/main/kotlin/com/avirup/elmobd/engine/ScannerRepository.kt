@@ -10,7 +10,6 @@ import com.avirup.elmobd.vehicles.AdapterRecord
 import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.CarStore
 import com.avirup.elmobd.vehicles.VehicleFile
-import kotlin.time.Duration
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -47,7 +46,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     private val mine = CurrentCar(saved)
     private var adapterName: String? = null
     private val catalogue by lazy { files().toList() }
-    private val wishes = MutableStateFlow<Map<ValueKey, Duration>>(emptyMap())
+    private val wishes = MutableStateFlow(Wanted())
 
     val trip = TripSession(scope, logDispatcher, time, tripStore, now)
     val connection: StateFlow<ScannerState> = engine.state
@@ -65,6 +64,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     // Everything that can be read now.
     val capabilities: StateFlow<List<Capability>> = offered.asStateFlow()
     val readings: StateFlow<Map<ValueKey, Reading>> = shown.asStateFlow()
+    val history = LiveHistory(time)
 
     init {
         scope.launch {
@@ -90,6 +90,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         shown.value = emptyMap()
         offered.value = emptyList()
         known.value = DiscoveryResult(slot.scope)
+        history.follow(slot.scope)
         engine.connect(transports, address?.let(saved::hint), slot)
     }
 
@@ -146,16 +147,13 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     fun forgetCar(id: String) = synchronized(lock) { mine.forget(id) }
 
     // Replaces the previous wishes. They stay when the car or the connection changes.
-    fun want(wanted: Map<ValueKey, Duration>) {
-        require(wanted.values.all { it.isPositive() && it.isFinite() }) { "An interval must be finite and positive" }
-        wishes.value = wanted.toMap()
-    }
+    // How often each value is asked follows from the priority list.
+    fun want(wanted: Wanted) { wishes.value = wanted }
+    fun want(shown: Set<ValueKey>) = want(Wanted(shown.toSet()))
 
     private class Offer(val vehicle: VehicleScope, val capabilities: List<Capability>, val main: String?) {
         fun locate(key: ValueKey) = if (key.ecu != null) key else main?.let { key.copy(ecu = it) }
-        fun locate(wanted: Map<ValueKey, Duration>): Map<ValueKey, Duration> = buildMap {
-            for ((key, every) in wanted) locate(key)?.let { put(it, minOf(every, get(it) ?: every)) }
-        }
+        fun locate(wanted: Wanted) = Wanted(wanted.shown.mapNotNull { locate(it) }.toSet(), wanted.large?.let { locate(it) })
     }
 
     // Loading the catalogue can read resources. Do it outside the lock, and only when it is needed.
@@ -182,7 +180,10 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         var joined: VehicleScope? = null
         var checkedSearch = 0L
         var confirmedId: String? = null
-        val monitor = LiveMonitor(session, time, now).also { it.trip = trip }
+        val monitor = LiveMonitor(session, time, now).also {
+            it.trip = trip
+            it.history = history
+        }
         val offer = MutableStateFlow(Offer(before.vehicle, emptyList(), null))
 
         // Explicit connect can replace the car before collectLatest cancels this session.
@@ -190,7 +191,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         fun show() = publish {
             val samples = monitor.readings.value
             shown.value = buildMap {
-                for (key in wishes.value.keys) samples[offer.value.locate(key)]
+                for (key in wishes.value.all) samples[offer.value.locate(key)]
                     ?.takeIf { it.capability.vehicle === known.value.vehicle }?.let { put(key, it) }
             }
         }
@@ -220,6 +221,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             }
             if (found.identity.complete) mine.endCheck()
             known.value = found
+            history.follow(found.vehicle)
             main.value = ecu
             car.value = identity.identity(found, ecu)
             mine.select(found, files)
@@ -261,6 +263,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                             val needsPages = discovery.startOver()
                             val fresh = discovery.result.value
                             known.value = fresh
+                            history.follow(fresh.vehicle)
                             main.value = MainEcu.of(fresh)
                             car.value = identity.identity(fresh, main.value)
                             shown.value = emptyMap()
@@ -277,9 +280,9 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                 launch { combine(discovery.result, mine.choices, mine.refused, saved.all) { _, _, _, _ -> }.collect { refresh() } }
                 launch {
                     combine(offer, wishes, trip.state.map { it.polling }.distinctUntilChanged()) { offer, wanted, recording ->
-                        offer.vehicle to PollingDemand.merge(offer.capabilities, offer.locate(wanted), recording)
+                        offer.vehicle to PollingDemand.of(offer.capabilities, offer.locate(wanted), recording)
                     }.distinctUntilChanged().collect { (vehicle, demand) ->
-                        monitor.want(demand.intervals, vehicle, demand.visible, demand.recording)
+                        monitor.want(demand, vehicle)
                     }
                 }
                 launch {

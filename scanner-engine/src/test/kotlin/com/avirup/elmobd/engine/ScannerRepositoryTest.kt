@@ -3,7 +3,6 @@ package com.avirup.elmobd.engine
 import com.avirup.elmobd.core.*
 import java.io.IOException
 import kotlin.test.*
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
@@ -282,8 +281,6 @@ class ScannerRepositoryTest {
     }
 
     @Test fun wishesCanChangeAtAnyTime() = bench {
-        for (interval in listOf(Duration.ZERO, Duration.INFINITE, (-1).seconds))
-            assertFailsWith<IllegalArgumentException> { scanner.want(mapOf(rpm to interval)) }
         scanner.connect(transports)
         pass(5.seconds)
         assertEquals(emptyMap(), scanner.readings.value)

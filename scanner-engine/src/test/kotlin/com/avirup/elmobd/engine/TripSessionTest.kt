@@ -107,13 +107,13 @@ class TripSessionTest {
     @Test fun displayAndRecorderSharePollsAndStopDrainsOnce() = runTest {
         val store = Store()
         with(Bench(this, tripStore = store)) {
-            scanner.want(mapOf(rpm.copy(ecu = null) to 500.milliseconds))
+            scanner.want(setOf(rpm.copy(ecu = null)))
             start()
-            val demand = PollingDemand.merge(scanner.capabilities.value, mapOf(rpm to 500.milliseconds), true)
-            assertEquals(500.milliseconds, demand.intervals.values.single())
-            assertEquals(setOf(rpm), demand.visible)
+            // The screen's pace wins over the slower one of the trip.
+            val demand = PollingDemand.of(scanner.capabilities.value, Wanted(setOf(rpm)), true)
+            assertEquals(400.milliseconds, demand.values.single().every)
             assertNotNull(number(rpm.copy(ecu = null)))
-            scanner.want(emptyMap())
+            scanner.want(emptySet())
             pass(2100.milliseconds)
             assertTrue(scanner.readings.value.isEmpty())
             scanner.trip.stop()
@@ -121,7 +121,7 @@ class TripSessionTest {
             pass(1.seconds)
             assertEquals(1, store.starts)
             assertEquals(TripEnd.Stopped, store.end)
-            assertTrue(store.rows.size in 5..7)
+            assertTrue(store.rows.size in 7..9)
             assertEquals((1L..store.rows.size.toLong()).toList(), store.rows.map { it.sequence })
             for (batch in store.rows) {
                 assertTrue(batch.sentMs >= 0 && batch.receivedMs >= batch.sentMs)

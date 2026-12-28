@@ -1,0 +1,90 @@
+package com.avirup.elmobd.engine
+
+import com.avirup.elmobd.core.*
+import kotlin.test.*
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+// The schedule alone, against adapters of different speed. A real one decides whether the numbers are right.
+class ReadingPriorityTest {
+    private val car = VehicleScope()
+    // Everything of the first page.
+    private val all = CapabilityResolver().resolve(DiscoveryResult(car).with(Protocol.Can11Fast, 0,
+        ObdDecoder.readings(Protocol.Can11Fast.decode(listOf("7E8064100FFFFFFFE")), mapOf(0 to 4)), 1, null))
+    private val dashboard = listOf("engine.rpm", "vehicle.speed", "intake.map", "intake.throttle", "engine.load", "engine.coolant")
+    private fun keys(ids: List<String>) = ids.map { ValueKey("7E8", it) }.toSet()
+
+    // When each request leaves, by PID.
+    private fun run(request: Duration, can: Boolean, recording: Boolean, shown: List<String> = dashboard): Map<String, List<Duration>> {
+        val schedule = LiveSchedule()
+        schedule.want(car, PollingDemand.of(all, Wanted(keys(shown)), recording))
+        val asked = mutableMapOf<String, MutableList<Duration>>()
+        var now = Duration.ZERO
+        while (now < 300.seconds) {
+            when (val next = schedule.next(now, can)) {
+                is LiveSchedule.Wait -> now += maxOf(next.duration, 1.milliseconds)
+                is LiveSchedule.Plan -> {
+                    for (poll in next.polls) for (wish in poll.wishes)
+                        asked.getOrPut(wish.capability.measurement.id) { mutableListOf() } += now
+                    now += request
+                }
+            }
+        }
+        return asked
+    }
+    private fun Map<String, List<Duration>>.gaps(id: String) = getValue(id).zipWithNext { a, b -> b - a }
+    private fun Map<String, List<Duration>>.pace(id: String) = gaps(id).let { list -> list.reduce(Duration::plus) / list.size }
+
+    @Test fun aGoodAdapterReachesEveryPace() {
+        val asked = run(180.milliseconds, can = true, recording = false)
+        for (id in dashboard) assertTrue(asked.pace(id) <= ReadingPriority.of(id).every * 1.3, "$id ${asked.pace(id)}")
+    }
+
+    @Test fun aSlowAdapterKeepsTheImportantValuesQuick() {
+        for (request in listOf(170.milliseconds, 400.milliseconds, 700.milliseconds)) for (recording in listOf(false, true)) {
+            val asked = run(request, can = false, recording)
+            val paces = listOf("engine.rpm", "intake.map", "engine.load", "engine.coolant").map { asked.pace(it) }
+            assertEquals(paces.sorted(), paces, "$request $recording")
+            assertTrue(paces[0] <= request * 5, "$request $recording $paces")
+            // Never the long stall that a first round of everything would cause.
+            for (id in listOf("engine.rpm", "vehicle.speed"))
+                assertTrue(asked.gaps(id).max() <= request * 8, "$request $recording ${asked.gaps(id).max()}")
+        }
+    }
+
+    // Shown or recorded, whatever the adapter.
+    @Test fun nothingIsLeftOut() {
+        for (request in listOf(180.milliseconds, 400.milliseconds, 700.milliseconds)) for (can in listOf(false, true)) {
+            val shown = run(request, can, recording = false)
+            assertEquals(dashboard.toSet(), shown.keys)
+            val recorded = run(request, can, recording = true)
+            assertEquals(all.map { it.measurement.id }.toSet(), recorded.keys)
+            assertTrue(recorded.values.all { it.first() < 90.seconds }, "$request $can")
+        }
+    }
+
+    // With the screen off, a trip still needs the two speeds first.
+    @Test fun aTripWithoutAScreenKeepsItsPace() {
+        val asked = run(180.milliseconds, can = true, recording = true, shown = emptyList())
+        assertTrue(asked.pace("engine.rpm") <= 1.2.seconds)
+        assertTrue(asked.pace("engine.coolant") in 5.seconds..12.seconds, "${asked.pace("engine.coolant")}")
+    }
+
+    @Test fun aLargeValueMovesUpOneLevel() {
+        assertEquals(4, ReadingPriority.of("engine.coolant").level)
+        assertEquals(ReadingPriority.of("engine.load"), ReadingPriority.of("engine.coolant", large = true))
+        assertEquals(ReadingPriority.of("engine.rpm"), ReadingPriority.of("engine.rpm", large = true))
+        // Nobody listed it, so it is an ordinary one.
+        assertEquals(ReadingPriority.of("engine.coolant"), ReadingPriority.of("test.unknown"))
+        val wanted = Wanted(large = ValueKey("7E8", "engine.coolant"))
+        assertEquals(1.seconds, PollingDemand.of(all, wanted, false).values.single().every)
+    }
+
+    // A value that is shown and recorded gets the quicker of both paces.
+    @Test fun aTripNeverSlowsDownBecauseAValueIsShown() {
+        val runtime = ValueKey("7E8", "engine.runtime")
+        val both = PollingDemand.of(all, Wanted(setOf(runtime)), true).entries.single { it.key.key == runtime }.value
+        assertEquals(Urgency(5, 10.seconds, 30.seconds), both)
+    }
+}

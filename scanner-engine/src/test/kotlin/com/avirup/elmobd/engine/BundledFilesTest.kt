@@ -41,7 +41,7 @@ class BundledFilesTest {
         val codes = file.ecus.mapNotNull { ecu -> ecu.calibrations.firstOrNull()?.let { calibrationReply(ecu.address, it) } }
         if (codes.isNotEmpty()) reply("0904", codes.joinToString("\r"))
         if (chosen) scanner.choose(file)
-        scanner.want(file.ecus.flatMap { ecu -> ecu.reads.flatMap { it.layout.fields }.map { ValueKey(ecu.address, it.id) } }.associateWith { 1.seconds })
+        scanner.want(file.ecus.flatMap { ecu -> ecu.reads.flatMap { it.layout.fields }.map { ValueKey(ecu.address, it.id) } }.toSet())
         scanner.connect(TransportFactory { adapter.transport() })
         advanceTimeBy(15.seconds)
         runCurrent()

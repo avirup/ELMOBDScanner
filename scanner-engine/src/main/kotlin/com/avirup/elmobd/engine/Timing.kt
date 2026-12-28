@@ -12,8 +12,10 @@ internal object Timing {
     val MORE_TIME = 5.seconds
     // Discovery gives up after this long. What is still missing stays unknown.
     val DISCOVERY = 10.seconds
-    // A value is old after this long, or after twice its interval if that is longer.
+    // A value is never called old sooner than this.
     val STALE = 3.seconds
+    // A trip reads every value for the first time within about this long.
+    val FIRST = 20.seconds
     // How often values are checked for age.
     val AGING = 500.milliseconds
     // How often a reading is tried that keeps failing.

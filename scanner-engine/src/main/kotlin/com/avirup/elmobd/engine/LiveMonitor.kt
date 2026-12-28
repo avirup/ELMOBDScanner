@@ -32,6 +32,7 @@ data class Reading internal constructor(
 internal class LiveMonitor(private val session: ScannerSession,
                   time: TimeSource = TimeSource.Monotonic, private val now: () -> Long = System::currentTimeMillis) {
     var trip: TripSession? = null
+    var history: LiveHistory? = null
     private val started = AtomicBoolean()
     private val start = time.markNow()
     private val lock = Any()
@@ -43,14 +44,14 @@ internal class LiveMonitor(private val session: ScannerSession,
     val readings: StateFlow<Map<ValueKey, Reading>> = shown.asStateFlow()
 
     // Replaces the previous wishes. Values that are still wanted stay.
-    fun want(wanted: Map<Capability, Duration>, vehicle: VehicleScope = session.vehicle, visible: Set<ValueKey> = emptySet(), recording: Boolean = false) {
+    fun want(wanted: Map<Capability, Urgency>, vehicle: VehicleScope = session.vehicle) {
         update {
             if (vehicle !== session.vehicle) return@update
             if (owner !== vehicle) {
                 owner = vehicle
                 schedule = LiveSchedule()
             }
-            schedule.want(vehicle, wanted, visible, recording, start.elapsedNow())
+            schedule.want(vehicle, wanted, start.elapsedNow())
         }
         changed.trySend(Unit)
     }
@@ -71,7 +72,10 @@ internal class LiveMonitor(private val session: ScannerSession,
                 work.forEach { it.cancel() }
             }
         } finally {
-            update { schedule.forget() }
+            update {
+                schedule.forget()
+                history?.cut(owner)
+            }
         }
     }
 
@@ -103,8 +107,12 @@ internal class LiveMonitor(private val session: ScannerSession,
                     val exchange = (result as? ExchangeResult.Replied)?.takeUnless { it.restarted }?.exchange
                     val answers = exchange?.car?.answers.orEmpty()
                     val samples = if (token != null && exchange != null) mutableListOf<TripSample>() else null
+                    // When the reply arrived, on the clock of the history.
+                    val arrived = history?.let { it.now - session.elapsed + (exchange?.received ?: session.elapsed) }
                     update {
-                        current.take(plan, answers, start.elapsedNow(), now(), session.firmware) { cap, value, outcome, raw ->
+                        current.take(plan, answers, start.elapsedNow(), now(), session.firmware, { wish, value ->
+                            if (arrived != null) remember(wish, value, arrived)
+                        }) { cap, value, outcome, raw ->
                             if (cap.vehicle === token?.link?.vehicle) samples?.add(TripSample(
                                 TripChannel(cap.ecu, cap.protocol.code.toString(), cap.request.wire, cap.measurement,
                                     cap.confirmed, cap.file?.id, cap.file?.version, cap.source.name),
@@ -120,6 +128,16 @@ internal class LiveMonitor(private val session: ScannerSession,
                     }
                 }
             }
+        }
+    }
+
+    // Codes and flags have no line. "Not available" ends one.
+    private fun remember(wish: LiveSchedule.Wish, value: MeasuredValue?, at: Duration) {
+        val cap = wish.capability
+        when (value) {
+            is MeasuredValue.Number -> history?.add(cap.vehicle, cap.key, value.value, at, wish.urgency.lasts)
+            MeasuredValue.NotAvailable -> history?.cut(cap.vehicle, cap.key)
+            else -> {}
         }
     }
 

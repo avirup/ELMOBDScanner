@@ -32,14 +32,11 @@ import com.avirup.elmobd.engine.CarState
 import com.avirup.elmobd.engine.Pace
 import com.avirup.elmobd.engine.Reading
 import com.avirup.elmobd.engine.ScannerRepository
-import com.avirup.elmobd.engine.quick
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-private val Capability.interval get() = if (quick) 500.milliseconds else 2.seconds
 // A list key must be something Android can save.
 private val Capability.listKey get() = "$ecu ${measurement.id}"
 
@@ -63,13 +60,13 @@ internal fun LiveScreen(scanner: ScannerRepository, back: () -> Unit, record: ()
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.key } }.distinctUntilChanged().collectLatest { visible ->
                 delay(300.milliseconds)
-                scanner.want(visible.mapNotNull { byKey[it] }.associate { it.key to it.interval })
+                scanner.want(visible.mapNotNull { byKey[it]?.key }.toSet())
             }
         }
     }
     // Not when the list above only grows, because that would blank the values already shown.
     LifecycleStartEffect(scanner, owner) {
-        onStopOrDispose { scanner.want(emptyMap()) }
+        onStopOrDispose { scanner.want(emptySet()) }
     }
     val view = LocalView.current
     DisposableEffect(view) {
