@@ -14,6 +14,9 @@ class VehicleIdentity private constructor(
     // A used part can carry the VIN of another car, so the main ECU decides when they disagree.
     fun carVin(main: String?): String? = carVin(vins, main)
 
+    // Only what this connection said.
+    fun freshVin(main: String?): String? = carVin(fresh(vins), main)
+
     private fun carVin(from: Map<String, Evidence<String>>, main: String?): String? {
         val all = buildSet { for (vin in from.values) if (vin is Evidence.Known) add(vin.value) }
         return all.singleOrNull() ?: (from[main] as? Evidence.Known)?.value

@@ -34,7 +34,7 @@ Useful parts of the old documentation:
 | 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Read commands, ECU deadlines and logging revised. Real adapter checks follow in step 7 |
 | 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A through 4G are built and reviewed together. Simulated checks pass. Real adapter checks follow in step 7 |
 | 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A through 5D are built. The 5D review and simulated checks are complete. Real car checks follow in step 7 |
-| 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Plan written, waiting for approval |
+| 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | 6A through 6D are built. Simulated checks pass. Real car checks follow in step 7 |
 | 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | Plan written, waiting for approval |
 
 ### Files
@@ -43,10 +43,10 @@ About 35 production files are planned for connection and discovery. A file is ad
 
 | Module | Written | Planned |
 |---|---|---|
-| `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult`, `VehicleIdentity`, `MainEcu` and the data file `standard-measurements.json` | |
-| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (session-scoped discovery and polling, app integration pending), `AdapterCheck` (temporary) | |
+| `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult`, `VehicleIdentity`, `MainEcu`, `SavedFacts` and the data file `standard-measurements.json` | |
+| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (session-scoped discovery and polling, app integration pending), `AdapterCheck` (temporary) | |
 | `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | See the [step 7 plan](#step-7-plan) |
-| `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. Local copies are saved in step 6. A car without a file must still connect |
+| `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
 
 ### Step 2 plan
 
@@ -312,20 +312,20 @@ Only the owner uses the app and its logs, so nothing is hidden inside it. Privat
 
 ### Step 6 plan
 
-Proposed on 28 December 2026. **Not approved and not built.** The result: the app remembers each car after it is closed. When the car returns, its support pages, vehicle file, main ECU and the driver's choices are back, and what the car says now still wins.
+Approved on 28 December 2026 with all proposals and built the same day. The result: the app remembers each car after it is closed. When the car returns, its support pages, vehicle file, main ECU and the driver's choices are back, and what the car says now still wins.
 
 | Part | Files | What it does |
 |---|---|---|
 | 6A | `SavedFacts` in `obd-core`, `DiscoveryResult` | Turns what a car has said into plain data and back, with its ECU, time and adapter. Calculation only |
-| 6B | `CarRecord`, `CarStore` in `vehicle-files` | The saved record of one car, its format and checks, and safe writing to a folder |
-| 6C | `ScannerRepository`, `DiscoveryEngine` | Recognises a saved car by its VIN, brings its facts and choices back, and saves changes |
-| 6D | `AdapterRecord`, `ScannerRepository` | Tries the adapter's last protocol first, lets the driver confirm a car without a VIN, and forgets a car on request. Tests cover the whole path, including an app restart |
+| 6B | `CarRecord`, `RecordJson`, `CarStore` in `vehicle-files` | The saved record of one car, its format and checks, and safe writing to a folder |
+| 6C | `CurrentCar`, `SavedCars`, `ScannerRepository`, `DiscoveryEngine` | Recognises a saved car by its VIN, brings its facts and choices back, and saves changes |
+| 6D | `AdapterRecord`, `CurrentCar`, `ScannerRepository` | Tries the adapter's last protocol first, lets the driver confirm a car without a VIN, and forgets a car on request. Tests cover the whole path, including an app restart |
 
 Each part is one commit with its tests. Everything is plain Kotlin, and the app will only name the folder. That happens in step 7, when the screens use `ScannerRepository`. Step 6 therefore changes nothing in `app`.
 
 #### How it is stored
 
-**Proposed: one JSON file for each car, and no database yet.** The database comes with trip recording.
+**One JSON file for each car, and no database yet.** The database comes with trip recording.
 
 | | One file for each car | Room or SQLite now |
 |---|---|---|
@@ -334,7 +334,7 @@ Each part is one commit with its tests. Everything is plain Kotlin, and the app 
 | New libraries | None. The app already reads JSON | Room needs a library and a code generator |
 | Later transfer to another phone | One file is one car | Needs an export first |
 
-This changes R13, which asks for a database now. The rest of R13 stays: each file has a format number, and a newer app must be able to read every older format.
+This changed R13, which asked for a database now. The rest of R13 stays: each file has a format number, and a newer app must be able to read every older format.
 
 #### What is saved
 
@@ -372,6 +372,15 @@ This changes R13, which asks for a database now. The rest of R13 stays: each fil
 - **A damaged file** is set aside, not deleted, and the app reports it. That car counts as new. Other cars are not affected.
 - **A file from a newer app version** is left alone and never overwritten.
 - **Forgetting a car** deletes its record. While it is connected, it stays forgotten until the next connection.
+
+#### As built
+
+- `connect` takes the adapter's Bluetooth address and name. Without an address, nothing about the adapter is saved and a car without a VIN cannot be confirmed.
+- `confirmCar(id)` is "this is my car". Without an ID it makes a new record. `declineCar()` is "this is another car", and works only for a car recognised without a VIN.
+- A record lists the adapters with which the driver confirmed the car. Two confirmed cars that look the same are never told apart, so the driver is asked each time.
+- "Last seen" is the time of the last protocol reply. It is not saved separately.
+- An automatic selection that no longer fits clears its notice, so a later fit is reported again.
+- After a failed write the app tries again at the next change. `storageProblem` tells the screens.
 
 #### Limits
 
@@ -513,6 +522,10 @@ Set up and check only while parked. Record each result with adapter, phone and d
 | Comparing cars and the main ECU (5B) | Nine tests in `VehicleIdentityTest` and six in `MainEcuTest` cover filler, disagreeing ECUs, lost replies, new software and ties. Pass |
 | Which car it is (5C) | Five tests in `DiscoveryEngineTest` and seven in `CarIdentityTest` cover order, repeats, restarts, the same car, another car and cars without a VIN. Pass, simulated only |
 | Files, main ECU and choices (5D) | Twenty tests in `ChoicesTest` cover driver choices, delayed identity replies, ECU candidates, notices and retry limits. Both bundled file suites use the production index. Pass, simulated only. **Whether the real Eon answers `0902` and `0904` in this app is not known** |
+| Saved facts (6A) | Eight tests in `SavedFactsTest` cover storage and return, changed software and first pages, other buses and cars, and impossible facts. Pass |
+| Saved files (6B) | Six tests in `CarStoreTest` cover damaged, newer, half-written and refused files, and keep the VIN out of names and messages. Pass |
+| Returning cars (6C, 6D) | Fourteen tests in `SavedCarsTest` restart the app and check pages, choices, notices, cars without a VIN, twins, forgetting, the protocol hint and storage trouble. Nine deliberate mistakes in the code were all noticed. Pass, simulated only |
+| Automated tests after step 6 | 421 passed, 1 skipped, 0 failed. 140 passed in `obd-core`, 256 in `scanner-engine` and 25 in `vehicle-files` |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -558,7 +571,7 @@ Run the check before anyone relies on the app in a car. Simulated tests cannot p
 | Does it accept settings before a car is found? | Try them first. Repeat any refused one after the car answers, then ask `0100` again | Open |
 | Does it accept a protocol hint, and is that faster? | Try the hint. If it is refused, search as usual. Always ask which protocol was found | Open |
 | Does it stay in step after an interrupted request? | Assume not. Never interrupt a request, and connect again after a lost prompt ([R07](#decisions)) | Open |
-| Does it give the same identity every time? | Never rely on the text alone. See the conditions for step 6 | Open |
+| Does it give the same identity every time? | Never rely on the text alone. See the [conditions](#conditions-for-later-steps) | Open |
 | How long do the search and a normal reply take? | Start with generous limits and measure during each connection | Open |
 
 **How to run it**
@@ -623,6 +636,12 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | Matching late replies, ECU deadlines and mismatches | [`ReadingReplies.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/ReadingReplies.kt) |
 | Finding the car and confirming its protocol | [`ScannerSession.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/ScannerSession.kt) |
 | Asking for support pages and the identity, the time limit and repeats | [`DiscoveryEngine.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/DiscoveryEngine.kt) |
+| Turning what a car said into saved facts and back | [`SavedFacts.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/SavedFacts.kt) |
+| What is saved about a car and an adapter | [`CarRecord.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/CarRecord.kt) |
+| The format of the saved files | [`RecordJson.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/RecordJson.kt) |
+| Safe writing, damaged and newer files | [`CarStore.kt`](../vehicle-files/src/main/kotlin/com/avirup/elmobd/vehicles/CarStore.kt) |
+| Recognising a saved car, confirming, declining and forgetting it, and choosing its file | [`CurrentCar.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CurrentCar.kt) |
+| Saved cars in memory, and when they are written | [`SavedCars.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/SavedCars.kt) |
 | Known, unknown and provisional cars | [`IdentityResolver.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/IdentityResolver.kt) |
 | The key of a value, the selected file and the driver's choices | [`Choices.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/Choices.kt) |
 | Which values can be read, combining file and car | [`CapabilityResolver.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/CapabilityResolver.kt) |
@@ -661,7 +680,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | R10 | Requests state the adapter settings they need. The configurator sends only the differences | No separate restore step can be forgotten |
 | R11 | Disconnect when the app goes to the background without an active trip. Rotation, theme and language changes keep the connection | Same product behaviour as before, without losing the link when the screen is recreated |
 | R12 | Read-only limits belong in `obd-core` | Every command is created there, including later ones from vehicle files |
-| R13 | A new database with its own schema. Migrations are required from the first version that stores data worth keeping | Nothing old is imported |
+| R13 | One JSON file for each car. A database comes only with recording. Every file and schema has a format number, and a newer app reads all older ones | Changed by the owner on 28 December 2026. Nothing old is imported |
 | R14 | Declare the background service and notification permissions now. The service itself, and the notification question to the user, come with recording | Asked for by the owner. Background behaviour stays as in R11 until then |
 | R15 | Each car's data starts as a local copy of its vehicle file, and discoveries are added to it. If the car disagrees with the file, the car's version overwrites that value in the local copy. The vehicle file itself never changes. See [vehicle data](#vehicle-data) | Asked for by the owner. The car is the best source about itself |
 | R16 | Standard formulas live in their own data file, `standard-measurements.json`, apart from the code and from vehicle files. The app supplies it, and only an app update changes it | Asked for by the owner. A formula is the same for every car, so one correction fixes all of them |
@@ -689,7 +708,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 |---|---|
 | **Pending** — derive whether a trip is active from the recording session for R11. Until then, leaving the app stops the adapter check | When recording is implemented |
 | Whether older cars put a part number in their reply to `0900`. `ObdDecoder.vehicleInfoSupport` expects none, and no free source settles it. If they do, the reply counts as damaged and never gives a wrong list | Before `0900` is used on protocols 1 to 5 |
-| Room or plain SQLite for the new database. The [step 6 plan](#step-6-plan) proposes to wait for recording | Approval of the step 6 plan |
+| Room or plain SQLite for the database of recordings | When recording is designed |
 | What to tell the user when Android refuses Bluetooth although the app has permission. The state is `Unknown`, and the temporary screen shows nothing for it | Step 7 |
 | A permanent signing key | Before anything in the app is worth keeping. See below |
 | What internet access is for, and how the offline rule changes. The owner plans to add it | Before the `INTERNET` permission is added |
@@ -713,10 +732,8 @@ Found while reviewing the connection code. Each must be met in its step.
 | After 1 | The code allows 35 s for the protocol search and the requirements 30 s. Keep 35 s until real adapters are measured, because a shorter limit could close the link during a slow search |
 | 4 | Before a vehicle file can read manufacturer data on protocols 1 and 2, `SerialDecoder` must accept its headers, such as `6C F1 10`. Now it refuses all but the standard ones |
 | 4 | Before a vehicle file can ask for more than seven bytes on protocols 1 to 5, decide whether to approve `ATAL`. Without it, the adapter cuts longer replies and they are refused |
-| 6 | Reuse a saved scope only for the same confirmed car. Until its VIN is read, a connection has a fresh one. The driver's choices, now kept by VIN until the app ends, move to storage |
-| 6 | Map opaque scopes to private vehicle and adapter records. Preserve the original observation time and adapter across reconnects. Firmware alone cannot identify the adapter. Persist only durable discoveries and support. |
-| 6 | Saved adapter settings are matched on the Bluetooth address as well as the firmware, because many cheap adapters report the same text. The address stays in private storage |
-| 6 | Decide from the real adapter's reply whether to keep text after the ELM version. `ElmDecoder.firmware` drops it, and it may be all that tells two adapters apart |
+| Before adapter settings are saved | Match them on the Bluetooth address as well as the firmware, because many cheap adapters report the same text. Only the last protocol is saved now, and only as a hint |
+| Before adapter settings are saved | Decide from the real adapter's reply whether to keep text after the ELM version. `ElmDecoder.firmware` drops it, and it may be all that tells two adapters apart |
 | First export after step 5 | Leave out the VIN, Bluetooth address and locations, as described in [privacy](#privacy). Test the VIN with whole, damaged and several replies |
 | 7 | Show the timed popup and the mark for an automatically selected car, as described in [telling the driver](#telling-the-driver) |
 | Diagnostics | Older cars send several lines of fault codes without numbers, and a damaged line can seem to come from the wrong ECU. So one damaged line makes the list of every ECU in that reply incomplete. An incomplete list is never shown as "no codes" |

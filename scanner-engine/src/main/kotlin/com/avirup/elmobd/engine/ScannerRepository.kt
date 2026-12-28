@@ -1,13 +1,15 @@
 package com.avirup.elmobd.engine
 
+import com.avirup.elmobd.core.AdapterScope
 import com.avirup.elmobd.core.DiscoveryResult
 import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.MainEcu
-import com.avirup.elmobd.core.Protocol
 import com.avirup.elmobd.core.VehicleScope
 import com.avirup.elmobd.vehicles.BundledFiles
+import com.avirup.elmobd.vehicles.AdapterRecord
+import com.avirup.elmobd.vehicles.CarRecord
+import com.avirup.elmobd.vehicles.CarStore
 import com.avirup.elmobd.vehicles.VehicleFile
-import com.avirup.elmobd.vehicles.fits
 import kotlin.time.Duration
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineDispatcher
@@ -28,7 +30,7 @@ import kotlinx.coroutines.launch
 class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = TimeSource.Monotonic,
                         logDispatcher: CoroutineDispatcher = Dispatchers.IO, log: ((WireEvent) -> Unit)? = null,
                         files: () -> List<VehicleFile> = { BundledFiles.all },
-                        private val now: () -> Long = System::currentTimeMillis) {
+                        store: CarStore? = null, private val now: () -> Long = System::currentTimeMillis) {
     private val lock = Any()
     private var searchCurrent: (() -> Unit)? = null
     private val engine = ConnectionEngine(scope, time, logDispatcher, log)
@@ -39,13 +41,10 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     private var slot = VehicleSlot()
     private var hasTarget = false
     private val main = MutableStateFlow<MainEcu>(MainEcu.Open(emptySet()))
-    private val choices = MutableStateFlow(Choices())
-    private val inUse = MutableStateFlow<SelectedFile?>(null)
+    private val saved = SavedCars(scope, logDispatcher, store)
+    private val mine = CurrentCar(saved)
+    private var adapterName: String? = null
     private val catalogue by lazy { files().toList() }
-    // Keep only decisions made during this identity check if the adapter moved to another car.
-    private var pending = Choices()
-    // By VIN, until the app ends.
-    private val remembered = mutableMapOf<String, Choices>()
     private val wishes = MutableStateFlow<Map<ValueKey, Duration>>(emptyMap())
 
     val connection: StateFlow<ScannerState> = engine.state
@@ -54,7 +53,12 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     val identity: StateFlow<CarIdentity> = car.asStateFlow()
     // Open with several candidates means that the driver has to choose.
     val mainEcu: StateFlow<MainEcu> = main.asStateFlow()
-    val selectedFile: StateFlow<SelectedFile?> = inUse.asStateFlow()
+    val selectedFile: StateFlow<SelectedFile?> = mine.inUse.asStateFlow()
+    // Null until they were read from the disk.
+    val cars: StateFlow<Map<String, CarRecord>?> = saved.all
+    // The record of the connected car. Null for a car that is not saved.
+    val currentCar: StateFlow<String?> = mine.id.asStateFlow()
+    val storageProblem: StateFlow<StorageProblem?> = saved.problem
     // Everything that can be read now.
     val capabilities: StateFlow<List<Capability>> = offered.asStateFlow()
     val readings: StateFlow<Map<ValueKey, Reading>> = shown.asStateFlow()
@@ -66,55 +70,42 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         }
     }
 
-    // Always a new car until its VIN is read. Then the driver's choices for it return.
-    fun connect(transports: TransportFactory, hint: Protocol? = null) = synchronized(lock) {
+    // Always a new car until it is recognised. Then what is saved about it returns. The address lets the app
+    // remember the adapter.
+    fun connect(transports: TransportFactory, address: String? = null, name: String? = null) = synchronized(lock) {
         // A choice made while disconnected belongs to this car.
-        if (hasTarget) forgetChoices()
+        if (hasTarget) mine.clear() else mine.leave()
         hasTarget = true
-        slot = VehicleSlot()
+        slot = VehicleSlot(adapter = address?.let(::AdapterScope))
+        adapterName = name
         searchCurrent = null
         car.value = CarIdentity.Unknown
         main.value = MainEcu.Open(emptySet())
         shown.value = emptyMap()
         offered.value = emptyList()
         known.value = DiscoveryResult(slot.scope)
-        engine.connect(transports, hint, slot)
+        engine.connect(transports, address?.let(saved::hint), slot)
     }
 
     fun disconnect() = synchronized(lock) {
         hasTarget = false
-        forgetChoices()
+        mine.clear()
         searchCurrent = null
         engine.disconnect()
-    }
-
-    private fun forgetChoices() {
-        choices.value = Choices()
-        inUse.value = null
-        pending = Choices()
     }
 
     // A search belongs to the session on which it was requested.
     fun search() { synchronized(lock) { searchCurrent?.invoke() } }
 
-    // Save a decision before returning, even when disconnect is the very next call.
     private fun decide(change: Choices) {
-        val updated = change.or(choices.value)
-        choices.value = updated
-        if (!hasTarget) return
-        val found = known.value
-        if (!found.identity.complete) {
-            pending = change.or(pending)
-            return
-        }
-        val ecu = MainEcu.of(found, updated.mainEcu)
-        found.identity.carVin((ecu as? MainEcu.Found)?.ecu)?.let { remembered[it] = updated.or(remembered[it]) }
+        if (hasTarget) mine.decide(change, known.value, slot.adapter?.address)
+        else mine.choices.value = change.or(mine.choices.value)
     }
 
     // Null explicitly declines a file. Choosing the automatic selection confirms it.
     fun choose(file: VehicleFile?) = synchronized(lock) {
+        mine.inUse.value = file?.let { SelectedFile(it, byApp = false, noticeDue = false) }
         decide(Choices(file = Choices.FileChoice(file)))
-        inUse.value = file?.let { SelectedFile(it, byApp = false, noticeDue = false) }
     }
 
     fun chooseMainEcu(ecu: String) = synchronized(lock) {
@@ -123,9 +114,27 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     }
 
     // A delayed acknowledgement cannot dismiss a newer selection.
-    fun noticeShown(selection: SelectedFile) = synchronized(lock) {
-        if (inUse.value === selection && selection.noticeDue) inUse.value = selection.copy(noticeDue = false)
+    fun noticeShown(selection: SelectedFile) = synchronized(lock) { mine.noticeShown(selection) }
+
+    private val mainEcuNow get() = (main.value as? MainEcu.Found)?.ecu
+
+    // "This is my car", for one without a VIN. It becomes a new saved car, or the existing one with this id.
+    // False when the VIN belongs to another car, or when the car has not been asked yet.
+    fun confirmCar(id: String? = null): Boolean = synchronized(lock) {
+        hasTarget && mine.confirm(known.value, mainEcuNow, slot.adapter?.address, id)
     }
+
+    // "This is another car", for one that was recognised without a VIN.
+    fun declineCar(): Boolean = synchronized(lock) { hasTarget && mine.decline(known.value, mainEcuNow) }
+
+    // A blank name removes it.
+    fun renameCar(id: String, name: String) = synchronized(lock) {
+        saved.all.value?.get(id)?.let { saved.put(it.copy(name = name.trim().ifEmpty { null })) }
+        Unit
+    }
+
+    // A connected car stays forgotten until the next connection.
+    fun forgetCar(id: String) = synchronized(lock) { mine.forget(id) }
 
     // Replaces the previous wishes. They stay when the car or the connection changes.
     fun want(wanted: Map<ValueKey, Duration>) {
@@ -137,16 +146,14 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         fun locate(key: ValueKey) = if (key.ecu != null) key else main?.let { key.copy(ecu = it) }
     }
 
-    private fun fileFor(found: DiscoveryResult, files: List<VehicleFile>): SelectedFile? {
-        choices.value.file?.let { choice -> return choice.file?.let { SelectedFile(it, byApp = false, noticeDue = false) } }
-        // Calibration can arrive before a remembered "no file" decision is restored.
-        if (!found.identity.complete) return inUse.value
-        val bus = (found.protocol as? Evidence.Known)?.value ?: return null
-        val codes = found.identity.calibrationsByEcu
-        if (codes.isEmpty()) return null
-        val match = files.singleOrNull { it.fits(bus, codes) } ?: return null
-        return inUse.value?.takeIf { it.byApp && it.file === match }
-            ?: SelectedFile(match, byApp = true, noticeDue = true)
+    // Loading the catalogue can read resources. Do it outside the lock, and only when it is needed.
+    private fun filesFor(found: DiscoveryResult) =
+        if (found.identity.calibrationsByEcu.isEmpty() && saved.list.none { it.file?.id != null }) emptyList() else catalogue
+
+    private fun rememberAdapter(found: DiscoveryResult) {
+        val address = slot.adapter?.address ?: return
+        val bus = found.protocol as? Evidence.Known ?: return
+        saved.put(AdapterRecord(address, adapterName, bus.origin.adapter?.text, bus.value, bus.origin.at ?: return))
     }
 
     private suspend fun serve(session: ScannerSession) {
@@ -156,7 +163,11 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         }
         val resolver = CapabilityResolver()
         val identity = IdentityResolver(before)
-        val discovery = DiscoveryEngine(session, before, now)
+        var refresh = {}
+        // Asking for the VIN first can only help when a car with a VIN is saved.
+        val discovery = DiscoveryEngine(session, before, { saved.list.any { it.vin != null } }, { refresh() }, now)
+        // The scope whose saved facts were added.
+        var joined: VehicleScope? = null
         val monitor = LiveMonitor(session, time, now)
         val offer = MutableStateFlow(Offer(before.vehicle, emptyList(), null))
 
@@ -174,32 +185,36 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             // A closing session must not bring back the choices that disconnect() removed.
             if (!hasTarget || slot !== session.slot) return false
             var found = discovery.result.value
-            var ecu = MainEcu.of(found, choices.value.mainEcu)
+            var ecu = MainEcu.of(found, mine.choices.value.mainEcu)
             var needsPages = false
             if (identity.isOtherCar(found, ecu)) {
-                choices.value = pending
-                inUse.value = null
+                mine.moved()
                 needsPages = discovery.startOver()
                 found = discovery.result.value
-                ecu = MainEcu.of(found, choices.value.mainEcu)
+                ecu = MainEcu.of(found, mine.choices.value.mainEcu)
             }
-            val resolved = identity.identity(found, ecu)
-            if (found.identity.complete) {
-                if (resolved is CarIdentity.Known) {
-                    val restored = choices.value.or(remembered[resolved.vin])
-                    if (restored.mainEcu != choices.value.mainEcu) ecu = MainEcu.of(found, restored.mainEcu)
-                    choices.value = restored
-                    remembered[resolved.vin] = restored
+            val record = mine.recognise(found, (ecu as? MainEcu.Found)?.ecu, slot.adapter?.address)
+            if (record != null) {
+                if (joined !== found.vehicle) {
+                    joined = found.vehicle
+                    discovery.join(record.facts)
+                    found = discovery.result.value
                 }
-                pending = Choices()
+                mine.restore(record, files)
+                ecu = MainEcu.of(found, mine.choices.value.mainEcu)
             }
+            if (found.identity.complete) mine.endCheck()
             known.value = found
             main.value = ecu
-            car.value = resolved
-            inUse.value = fileFor(found, files)
+            car.value = identity.identity(found, ecu)
+            mine.select(found, files)
+            if (found.identity.complete) {
+                if (record != null) mine.save(record, found)
+                rememberAdapter(found)
+            }
             // Standard readings can begin immediately. An inherited file must wait for the car check.
             val checking = before.protocol is Evidence.Known && !found.identity.complete
-            val available = resolver.resolve(found, if (checking) null else inUse.value?.file)
+            val available = resolver.resolve(found, if (checking) null else mine.inUse.value?.file)
             offered.value = available
             offer.value = Offer(found.vehicle, available, (ecu as? MainEcu.Found)?.ecu)
             show()
@@ -211,13 +226,8 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                 publish { searchCurrent = { launch { discovery.run() } } }
                 launch { monitor.run() }
                 launch { combine(monitor.readings, wishes) { _, _ -> }.collect { show() } }
-                launch {
-                    combine(discovery.result, choices) { found, _ -> found }.collect { snapshot ->
-                        // Loading the catalogue can read resources. Keep it outside the repository lock.
-                        val files = if (snapshot.identity.calibrationsByEcu.isEmpty()) emptyList() else catalogue
-                        if (evaluate(files)) launch { discovery.fillAfterMove() }
-                    }
-                }
+                refresh = { if (evaluate(filesFor(discovery.result.value))) launch { discovery.fillAfterMove() } }
+                launch { combine(discovery.result, mine.choices, mine.refused, saved.all) { _, _, _, _ -> }.collect { refresh() } }
                 launch {
                     combine(offer, wishes) { offer, wanted ->
                         val places = offer.capabilities.associateBy { it.key }
@@ -235,7 +245,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             publish {
                 searchCurrent = null
                 offered.value = emptyList()
-                pending = Choices()
+                mine.endCheck()
                 known.value = discovery.result.value.reopened()
                 show()
             }

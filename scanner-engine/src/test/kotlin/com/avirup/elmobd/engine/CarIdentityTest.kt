@@ -39,7 +39,8 @@ class CarIdentityTest {
         // New software: other calibration and another first page.
         replug(replies + identity(CAR_ONE, "EXAMPLE-002") + ("0100" to "7E806410008000001"))
         assertSame(before, vehicle)
-        assertEquals(listOf("0904", "0902"), adapter.received.filter { it.startsWith("09") })
+        // The car is saved by now, so its VIN is asked first.
+        assertEquals(listOf("0902", "0904"), adapter.received.filter { it.startsWith("09") })
     }
 
     @Test fun aLostVinKeepsTheCarToo() = bench {

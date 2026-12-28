@@ -5,6 +5,7 @@ import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.ObdCommands
 import com.avirup.elmobd.core.Protocol
 import com.avirup.elmobd.core.ReadCommand
+import com.avirup.elmobd.core.SavedFacts
 import com.avirup.elmobd.core.VehicleScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,8 +17,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 // The wall clock is only for display. The session owns the cached search reply.
-// "known" is what earlier connections to this car found.
+// "known" is what earlier connections to this car found. "identified" runs after each reply about the car's identity,
+// so that a saved car can spare the next page.
 internal class DiscoveryEngine(private val session: ScannerSession, known: DiscoveryResult = DiscoveryResult(session.vehicle),
+                      private val vinFirst: () -> Boolean = { false }, private val identified: () -> Unit = {},
                       private val now: () -> Long = System::currentTimeMillis) {
     init { require(known.vehicle === session.vehicle) { "Discovery belongs to another vehicle" } }
 
@@ -49,6 +52,9 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
         return moved.unresolved.any { it !in pending }
     }
 
+    // The car was recognised.
+    fun join(saved: SavedFacts) { found.update { it.joined(saved.restored(it.vehicle)) } }
+
     // Concurrent callers join the active pass. A later pass retries only missing pages.
     suspend fun run() {
         if (!running.tryLock()) return running.withLock { }
@@ -62,8 +68,10 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
                     acceptLatest(asked)
                     val snapshot = found.value
                     checked = snapshot.vehicle
-                    val page = snapshot.unresolved.firstOrNull { asked.getOrDefault(it, 0) < TRIES }
-                    val command = if (page != null) ObdCommands.supportPage(page) else nextIdentity() ?: break
+                    val identity = nextIdentity()
+                    val early = identity === ObdCommands.vin && vinFirst() && identityAsked.isEmpty()
+                    val page = if (early) null else snapshot.unresolved.firstOrNull { asked.getOrDefault(it, 0) < TRIES }
+                    val command = if (page != null) ObdCommands.supportPage(page) else identity ?: break
                     if (page != null) asked.merge(page, 1, Int::plus) else identityAsked.merge(command, 1, Int::plus)
                     val reply = session.ask(command, Lane.Discovery)
                     if (reply.restarted) {
@@ -73,7 +81,10 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
                     }
                     val car = (reply as? ExchangeResult.Replied)?.exchange?.car ?: break
                     if (page != null) add(page, car)
-                    else found.update { it.with(command, car.answers, now(), session.firmware) }
+                    else {
+                        found.update { it.with(command, car.answers, now(), session.firmware, session.slot.adapter) }
+                        identified()
+                    }
                 }
             }
             // A lost link or a silent car leaves the question open.
@@ -87,8 +98,9 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
         val bus = (found.value.protocol as? Evidence.Known)?.value
         if (bus != identityBus) identityAsked.clear()
         identityBus = bus
-        // The calibration comes first. Turns let both be asked before either is repeated.
-        return listOf(ObdCommands.calibration, ObdCommands.vin)
+        // The calibration comes first, unless a saved car can be recognised. Turns let both be asked before either is repeated.
+        val order = listOf(ObdCommands.calibration, ObdCommands.vin)
+        return (if (vinFirst()) order.asReversed() else order)
             .filter { found.value.identity.lacks(it) && identityAsked.getOrDefault(it, 0) < TRIES }
             .minByOrNull { identityAsked.getOrDefault(it, 0) }
     }
@@ -116,7 +128,7 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
     }
 
     private fun add(page: Int, car: CarReply) {
-        found.update { it.with(car.protocol, page, car.answers, now(), session.firmware) }
+        found.update { it.with(car.protocol, page, car.answers, now(), session.firmware, session.slot.adapter) }
     }
 
     private companion object {

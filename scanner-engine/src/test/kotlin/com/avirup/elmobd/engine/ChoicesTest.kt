@@ -132,8 +132,9 @@ class ChoicesTest {
         assertNull(selected())
     }
 
-    @Test fun choicesReturnForAKnownCarOnly() = bench(model) {
-        val own = file(id = "own.choice", calibration = "OTHER")
+    private val own = file(id = "own.choice", calibration = "OTHER")
+
+    @Test fun choicesReturnForAKnownCarOnly() = bench(model, own) {
         start(replies + identity(CAR_ONE))
         scanner.choose(own)
         pass(1.seconds)
@@ -162,14 +163,14 @@ class ChoicesTest {
         assertEquals(SelectedFile(model, byApp = false, noticeDue = false), selected())
     }
 
-    @Test fun choicesDoNotFollowToAnotherCar() = bench {
+    @Test fun choicesDoNotFollowToAnotherCar() = bench(own) {
         start(replies + identity(CAR_ONE))
-        scanner.choose(model)
+        scanner.choose(own)
         pass(1.seconds)
         replug(replies + identity(CAR_TWO))
         assertNull(selected())
         replug(replies + identity(CAR_ONE))
-        assertEquals(model, selected()?.file)
+        assertEquals(own, selected()?.file)
     }
 
     // The adapter already sits in the second car, but its VIN has not been read yet.

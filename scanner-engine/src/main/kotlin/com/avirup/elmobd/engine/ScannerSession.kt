@@ -2,6 +2,7 @@ package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.AdapterCommands
 import com.avirup.elmobd.core.AdapterError
+import com.avirup.elmobd.core.AdapterScope
 import com.avirup.elmobd.core.ReadCommand
 import com.avirup.elmobd.core.EcuAnswer
 import com.avirup.elmobd.core.ElmReply
@@ -31,7 +32,7 @@ sealed interface CarState {
 
 // The car at the end of one explicit connection. Automatic reconnects keep it, unless they reach another car.
 // Facts about one car never reach another.
-internal class VehicleSlot(@Volatile var scope: VehicleScope = VehicleScope())
+internal class VehicleSlot(@Volatile var scope: VehicleScope = VehicleScope(), val adapter: AdapterScope? = null)
 
 // Runs one open connection. The link must have been started. The hint is the protocol to try first.
 // "reset" restarts the adapter before anything else.
