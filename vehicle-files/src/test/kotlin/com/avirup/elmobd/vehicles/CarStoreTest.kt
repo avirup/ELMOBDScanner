@@ -1,0 +1,99 @@
+package com.avirup.elmobd.vehicles
+
+import com.avirup.elmobd.core.*
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import kotlin.test.*
+
+class CarStoreTest {
+    private val folder = Files.createTempDirectory("cars").toFile()
+    private val store = CarStore(File(folder, "saved"))
+    private fun path(name: String) = File(folder, "saved/$name")
+    @AfterTest fun clean() { folder.deleteRecursively() }
+
+    // Invented.
+    private val vin = "TESTCAR0000000001"
+    private val firmware = Firmware("ELM327 v1.5", "1.5")
+    private val adapter = AdapterScope("AA:BB")
+    private val car = CarRecord("one", vin, setOf("AA:BB"), "My car", CarRecord.FileDecision(null), "example.car", "7E8",
+        SavedFacts(Seen(Protocol.Can11Fast, 7, firmware, adapter), mapOf(
+            "7E8" to SavedEcu(Seen(vin, 8, firmware, adapter), Seen(setOf("A", "B"), 9), mapOf(0 to Seen(listOf(0, 255, 16, 1), 7), 0x20 to Seen(listOf(0, 0, 0, 0), 7))),
+            "7E9" to SavedEcu())))
+    private val adapters = listOf(AdapterRecord("AA:BB", "OBDII", "ELM327 v1.5", Protocol.Can11Fast, 7), AdapterRecord("CC:DD"))
+
+    @Test fun recordsComeBackAsTheyWere() {
+        assertEquals(emptyList(), store.load().cars)
+        val bare = CarRecord("two")
+        store.save(car)
+        store.save(bare)
+        store.save(adapters)
+        val back = CarStore(File(folder, "saved")).load()
+        assertEquals(listOf(car, bare), back.cars)
+        assertEquals(adapters, back.adapters)
+        assertEquals(0, back.damaged)
+        assertEquals(7, back.cars[0].lastSeen)
+        store.delete("one")
+        store.delete("one")
+        assertEquals(listOf(bare), store.load().cars)
+    }
+
+    // "Undecided" and "no file" are different decisions.
+    @Test fun undecidedIsNotNoFile() {
+        store.save(car.copy(file = null))
+        assertNull(store.load().cars.single().file)
+        store.save(car.copy(file = CarRecord.FileDecision("example.car")))
+        assertEquals("example.car", store.load().cars.single().file?.id)
+    }
+
+    @Test fun aDamagedRecordIsSetAsideAndTheOthersStay() {
+        store.save(car)
+        store.save(CarRecord("two"))
+        val whole = path("car-one.json").readText()
+        val bad = listOf(whole.dropLast(20), "", "[]", """{"id":"one"}""", """{"format":0,"id":"one"}""", """{"format":"x","id":"one"}""",
+            """{"format":1,"id":"other"}""", whole.replace("\"00\":", "\"0\":"), whole.replace("00FF1001", "00FF"), whole.replace("7E9", "XYZ"),
+            whole.replace(vin, "short"), " ".repeat(300_000) + whole)
+        for (text in bad) {
+            path("car-one.json").writeText(text)
+            val found = store.load()
+            assertEquals(listOf("two"), found.cars.map { it.id }, text.take(80))
+            assertEquals(1, found.damaged)
+            assertEquals(text, path("car-one.json.damaged").readText())
+            assertEquals(0, store.load().damaged)
+        }
+    }
+
+    @Test fun aNewerRecordIsLeftAlone() {
+        store.save(car)
+        val car = """{"format":2,"id":"one","new":true}"""
+        val list = """{"format":2,"adapters":{}}"""
+        path("car-one.json").writeText(car)
+        path("adapters.json").writeText(list)
+        val found = store.load()
+        assertEquals(0, found.cars.size + found.damaged)
+        store.save(adapters)
+        assertEquals(car, path("car-one.json").readText())
+        assertEquals(list, path("adapters.json").readText())
+    }
+
+    @Test fun aFailedWriteKeepsTheOldRecord() {
+        store.save(car)
+        // A folder in the way makes the write fail.
+        path("car-one.json.part").mkdir()
+        assertFailsWith<IOException> { store.save(car.copy(name = "New")) }
+        assertEquals(car, store.load().cars.single())
+        store.save(car.copy(name = "New"))
+        assertEquals("New", store.load().cars.single().name)
+        assertFailsWith<IOException> { CarStore(path("car-one.json")).save(car) }
+    }
+
+    @Test fun halfAWriteIsIgnoredAndPrivateDataStaysOutOfNamesAndMessages() {
+        store.save(car)
+        path("car-two.json.part").writeText("{")
+        assertEquals(1, store.load().cars.size)
+        assertFalse(folder.walk().any { vin in it.name })
+        assertFalse(vin in car.toString())
+        assertFalse("AA:BB" in adapters.toString())
+        assertFailsWith<IllegalArgumentException> { store.save(CarRecord("../out")) }
+    }
+}
