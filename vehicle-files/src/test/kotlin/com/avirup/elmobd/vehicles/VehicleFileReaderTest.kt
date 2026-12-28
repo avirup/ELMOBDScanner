@@ -83,7 +83,7 @@ class VehicleFileReaderTest {
     // Everything that could change the car, reach another module or show who owns it.
     @Test fun onlyHarmlessRequestsAreAccepted() {
         for (bad in listOf("04", "14FFFF", "2E0100", "2701", "1003", "3101", "0902", "010C", "21", "210", "21011", "2201",
-            "2101 ", "ATZ", "22F190", "22F18C")) assertTrue("request $bad" in refusal(changed("2101", bad)), bad)
+            "2101 ", "ATZ", "22F190", "22F18C", "2180", "2181")) assertTrue("request $bad" in refusal(changed("2101", bad)), bad)
         val two = reader.read(changed("2101", "220105")).ecus.single().reads.single().request
         assertEquals(RequestItem(0x22, 0x0105), two)
         assertTrue("CAN" in refusal(changed("\"protocol\": \"6\"", "\"protocol\": \"4\"").replace("7E8", "10")))

@@ -27,6 +27,8 @@ internal class AdapterConfigurator(private val link: CommandExecutor, canBlocked
     private val retried = mutableSetOf<String>()
     private var search: String? = null
     private var forgot = false
+    // The only ECU that requests go to, or null for every ECU. The adapter keeps this until it restarts.
+    private var target: String? = null
 
     suspend fun reset() = send(AdapterCommands.reset)
 
@@ -50,12 +52,36 @@ internal class AdapterConfigurator(private val link: CommandExecutor, canBlocked
         settled.clear()
         retried.clear()
         search = null
+        target = null
         firmware = null
     }
 
     // A fault from before this connection is unknown, and it hides CAN cars from the search. Tried once.
     suspend fun forgetUnseenFaults(): ExchangeResult<Boolean>? =
         if (forgot) null else send(AdapterCommands.forgetFaults)
+
+    // Null when requests now go to this ECU, or to every ECU.
+    suspend fun address(ecu: String?): ExchangeResult.Failure? {
+        val before = target
+        if (ecu == before) return null
+        val command = if (ecu != null) AdapterCommands.askOnly(ecu) else AdapterCommands.askEveryone(checkNotNull(before))
+        if (settled[command.wire] == false) return ExchangeResult.Impossible
+        repeat(2) {
+            val result = send(command)
+            if (result.restarted) return ExchangeResult.Restarted
+            if (result !is ExchangeResult.Replied) return result as ExchangeResult.Failure
+            if (result.exchange.value) {
+                target = ecu
+                return null
+            }
+        }
+        if (ecu != null) {
+            settled[command.wire] = false
+            return ExchangeResult.Impossible
+        }
+        // Standard requests would still go to one ECU. Only a restart gets out of that.
+        return reset() as? ExchangeResult.Failure ?: ExchangeResult.Restarted
+    }
 
     suspend fun prepare(hint: Protocol? = null): Setup {
         var restarts = 0

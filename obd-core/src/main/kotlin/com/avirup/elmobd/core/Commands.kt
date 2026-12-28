@@ -1,5 +1,6 @@
 package com.avirup.elmobd.core
 
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -21,14 +22,23 @@ open class Command<out T> internal constructor(
         val allowed = listOf(
             // ATSP is allowed only for automatic search. With a protocol it is saved in the adapter for good.
             Regex("ATZ|ATI|AT@1|STI|ATE0|ATL0|ATS0|ATH1|ATSP0|ATTPA[1-9]|ATM0|ATFE|ATDPN|ATRV|ATIGN"),
-            Regex("01[0-9A-F]{2}")
+            // Whom the next request goes to: every ECU, or one of the standard diagnostic addresses.
+            Regex("ATSH(7DF|7E[0-7]|DB33F1|DA(?!F1)[0-9A-F]{2}F1)"),
+            // One support page or reading, or up to three readings together.
+            Regex("01([0-9A-F]{2}){1,3}"), ManufacturerReads.allowed
         )
     }
 }
 
+// "ecu" is the reply address of the only ECU to ask. Null asks every ECU.
 class ReadCommand<out T> internal constructor(
-    wire: String, timeout: Duration, widths: Map<Int, Int> = emptyMap(), interpret: (ElmReply) -> T
-) : Command<T>(wire, timeout, widths, interpret)
+    wire: String, timeout: Duration, widths: Map<Int, Int> = emptyMap(), val ecu: String? = null,
+    private val special: RequestItem? = null, interpret: (ElmReply) -> T
+) : Command<T>(wire, timeout, widths, interpret) {
+    fun answers(reply: BusReply): List<EcuAnswer<Map<Int, List<Int>>>> =
+        if (special == null) ObdDecoder.readings(reply, widths)
+        else ObdDecoder.manufacturer(reply, special, widths.getValue(special.item))
+}
 
 // Keep one instance per read and time limit. Settings and resets always run separately.
 private fun <T> read(wire: String, timeout: Duration, interpret: (ElmReply) -> T) =
@@ -64,6 +74,14 @@ object AdapterCommands {
     val voltage = read("ATRV", timeout, ElmDecoder::voltage)
     val ignition = read("ATIGN", timeout, ElmDecoder::text)
 
+    // Works out where an ECU listens from where it answers. Its replies need no further setting.
+    fun askOnly(ecu: String): Command<Boolean> {
+        require(Protocol.entries.any { it.isCan && it.isEcu(ecu) }) { "Not a diagnostic address" }
+        return setting(if (ecu.length == 3) "ATSH%03X".format(ecu.toInt(16) - 8) else "ATSHDA${ecu.takeLast(2)}F1")
+    }
+    // The normal address again, for a bus with replies like this one.
+    fun askEveryone(ecu: String) = setting(if (ecu.length == 3) "ATSH7DF" else "ATSHDB33F1")
+
     private fun setting(wire: String) = Command(wire, timeout) { it.ok }
 }
 
@@ -72,20 +90,46 @@ object ObdCommands {
     val firstSupportPage = readPage(0, 35.seconds)
 
     // Only once the protocol is known. A car that is busy may ask for five more seconds, and older cars are slow.
-    private val pages = (0..255).filter { SupportBitmap.isPage(it) }.associateWith { readPage(it, 8.seconds) }
+    private val limit = 8.seconds
+    private val pages = (0..255).filter { SupportBitmap.isPage(it) }.associateWith { readPage(it, limit) }
 
     fun supportPage(page: Int): ReadCommand<ElmReply> = requireNotNull(pages[page])
+
+    // Equal requests must be the same object, or the queue could not share their reply.
+    private val shared = ConcurrentHashMap<List<Any?>, ReadCommand<ElmReply>>()
+
+    const val GROUP = 3
+
+    // Standard readings with their lengths. Several in one request need a CAN car.
+    fun readings(widths: Map<Int, Int>): ReadCommand<ElmReply> {
+        require(widths.size in 1..GROUP && widths.keys.all { SupportBitmap.isReading(it) }) { "Ask for one to $GROUP readings" }
+        val sorted = widths.toSortedMap()
+        return shared.getOrPut(listOf(sorted)) {
+            ReadCommand("01" + sorted.keys.joinToString("") { "%02X".format(it) }, limit, buildMap { putAll(sorted) }) { it }
+        }
+    }
+
+    // Only for a request from a vehicle file that fits this car. "bytes" counts the data after the item.
+    fun manufacturer(ecu: String, request: RequestItem, bytes: Int): ReadCommand<ElmReply> {
+        AdapterCommands.askOnly(ecu)
+        val wire = "%02X%0${if (request.service == 0x22) 4 else 2}X".format(request.service, request.item)
+        return shared.getOrPut(listOf(ecu, wire, bytes)) {
+            ManufacturerReads.parse(wire)
+            ReadCommand(wire, limit, mapOf(request.item to bytes), ecu, request) { it }
+        }
+    }
 }
 
 // The only requests a vehicle file may list. Both services just read, and no other service can be named.
 object ManufacturerReads {
-    private val allowed = Regex("21[0-9A-F]{2}|22[0-9A-F]{4}")
     // Can hold the VIN, which must not reach a log. See the conditions for step 5.
-    private val identity = Regex("22F1[89][0-9A-F]")
+    private const val IDENTITY = "218[01]|22F1[89][0-9A-F]"
+    private val identity = Regex(IDENTITY)
+    internal val allowed = Regex("(?!$IDENTITY)(21[0-9A-F]{2}|22[0-9A-F]{4})")
 
     fun parse(text: String): RequestItem {
-        require(allowed.matches(text)) { "Only services 21 and 22 can be read" }
         require(!identity.matches(text)) { "Identification cannot be read from a vehicle file" }
+        require(allowed.matches(text)) { "Only services 21 and 22 can be read" }
         return RequestItem(text.take(2).toInt(16), text.drop(2).toInt(16))
     }
 }

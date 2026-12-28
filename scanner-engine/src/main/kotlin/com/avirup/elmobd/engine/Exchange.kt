@@ -37,6 +37,9 @@ sealed interface ExchangeResult<out T> {
     data object Restarted : Failure
     // Nothing was sent, because the last search found no readable car. It waits until someone searches again.
     data object NoCar : Failure
+    // Nothing was sent, because this request does not fit the car or the adapter cannot address one ECU.
+    // Asking again on this connection is useless.
+    data object Impossible : Failure
 }
 
 internal val ExchangeResult<*>.restarted

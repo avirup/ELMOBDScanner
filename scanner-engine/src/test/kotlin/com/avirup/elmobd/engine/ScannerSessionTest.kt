@@ -373,12 +373,12 @@ class ScannerSessionTest {
             Protocol.KwpSlowStart to "83 F1 10 7F 01 78 7C",
             Protocol.KwpFastStart to "80 F1 10 03 7F 01 78 7C"
         )) {
-            val replies = ReadingReplies(null, ObdCommands.firstSupportPage.widths)
+            val replies = ReadingReplies(null, ObdCommands.firstSupportPage)
             assertEquals(6.seconds, replies.accept(ElmDecoder.decode("0100", pending), 1.seconds))
             assertIs<EcuAnswer.Waiting>(replies.finish(bus).answers.single())
         }
         for (line in listOf("7F0178", "7E8 02 7F 01 78", "48 6B 10 7F 01 78 BA")) {
-            val replies = ReadingReplies(null, ObdCommands.firstSupportPage.widths)
+            val replies = ReadingReplies(null, ObdCommands.firstSupportPage)
             assertNull(replies.accept(ElmDecoder.decode("0100", line), 1.seconds))
         }
     }

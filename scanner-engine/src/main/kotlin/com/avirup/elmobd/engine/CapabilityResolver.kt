@@ -14,7 +14,8 @@ import com.avirup.elmobd.vehicles.VehicleFile
 // One value that can be read, and where. "source" says how the app knows that. "confirmed" is false for a
 // file's value that nobody has compared with a known one.
 class Capability internal constructor(
-    val ecu: String, val measurement: Measurement, val request: RequestItem, val source: Source, val confirmed: Boolean
+    val ecu: String, val measurement: Measurement, val request: RequestItem, internal val layout: Measurement.Layout,
+    val source: Source, val confirmed: Boolean
 )
 
 // Combines the car's answers with the file that the driver chose. The car decides wherever it has answered.
@@ -33,13 +34,13 @@ class CapabilityResolver(private val standard: MeasurementCatalogue = Measuremen
                 if (model != null && support is Evidence.Unsupported) layout.fields.mapTo(unavailable) { it.id }
                 if (support !is Evidence.Known) continue
                 val request = RequestItem.standard(pid)
-                for (field in layout.fields) add(Capability(ecu, field, request, support.origin.source, confirmed = true))
+                for (field in layout.fields) add(Capability(ecu, field, request, layout, support.origin.source, confirmed = true))
             }
 
             // A missing page cannot establish that the standard reading is absent.
             for (read in model?.reads.orEmpty()) for (field in read.layout.fields) {
                 if (standard.find(field.id) != null && field.id !in unavailable) continue
-                add(Capability(ecu, field, read.request, Source.VehicleFile, field.id in read.confirmed))
+                add(Capability(ecu, field, read.request, read.layout, Source.VehicleFile, field.id in read.confirmed))
             }
         }
     }

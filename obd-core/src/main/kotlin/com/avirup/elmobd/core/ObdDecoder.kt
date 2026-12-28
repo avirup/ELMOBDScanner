@@ -2,7 +2,7 @@ package com.avirup.elmobd.core
 
 // Service 22 names its items with two bytes, every other service with one.
 data class RequestItem(val service: Int, val item: Int) {
-    init { require(service in 1..255 && item in 0..(if (service == 0x22) 0xFFFF else 0xFF)) }
+    init { require(service in 1..255 && item in 0..(if (ObdDecoder.wide(service)) 0xFFFF else 0xFF)) }
 
     companion object {
         fun standard(pid: Int) = RequestItem(ObdDecoder.READINGS, pid)
@@ -19,7 +19,11 @@ sealed interface EcuAnswer<out T> {
     class Data<T> internal constructor(override val ecu: String, val value: T, val request: RequestItem?) : EcuAnswer<T>
     // The ECU's own reason. Some refusals mean "never", others only "not now".
     // A null item means that the refusal covered a group.
-    class Refused(override val ecu: String, val code: Int, val service: Int, val singleItem: Int?) : EcuAnswer<Nothing>
+    class Refused(override val ecu: String, val code: Int, val service: Int, val singleItem: Int?) : EcuAnswer<Nothing> {
+        // This ECU will never answer it. Any other reason can pass.
+        val permanent get() = singleItem != null && code in NEVER
+        private companion object { val NEVER = setOf(0x11, 0x12, 0x31) }
+    }
     // It asked for more time, and nothing followed.
     class Waiting(override val ecu: String) : EcuAnswer<Nothing>
     // It answered, but a part is missing, unreadable or has the wrong length.
@@ -33,6 +37,7 @@ sealed interface EcuAnswer<out T> {
 object ObdDecoder {
     internal const val READINGS = 0x01
     private const val VEHICLE_INFO = 0x09
+    private const val BY_WIDE_ITEM = 0x22
     private const val REFUSED = 0x7F
     private const val MORE_TIME = 0x78
     private const val PART_DATA = 4
@@ -60,6 +65,17 @@ object ObdDecoder {
         }
     }
 
+    // One request of a vehicle file. The reply repeats the service and item, and must have exactly this length.
+    fun manufacturer(reply: BusReply, request: RequestItem, width: Int): List<EcuAnswer<Map<Int, List<Int>>>> {
+        require(width > 0)
+        return answers(reply, request.service, setOf(request.item)) { bodies ->
+            singlePayload(bodies, width, head(request.service))?.let { data -> buildMap { put(request.item, data) } }
+        }
+    }
+
+    internal fun wide(service: Int) = service == BY_WIDE_ITEM
+    private fun head(service: Int) = if (wide(service)) 3 else 2
+
     // Service 09 item 00 has a bitmap instead of a count or a part number.
     fun vehicleInfoSupport(reply: BusReply): List<EcuAnswer<SupportBitmap>> =
         answers(reply, VEHICLE_INFO, setOf(0)) { bodies ->
@@ -67,8 +83,8 @@ object ObdDecoder {
         }
 
     // The service and first item have already been matched by Responses.
-    private fun singlePayload(bodies: List<List<Int>>, width: Int): List<Int>? =
-        bodies.lastOrNull { it.size == width + 2 }?.subList(2, width + 2)
+    private fun singlePayload(bodies: List<List<Int>>, width: Int, head: Int = 2): List<Int>? =
+        bodies.lastOrNull { it.size == width + head }?.subList(head, width + head)
 
     fun vehicleInfo(reply: BusReply, item: Int, width: Int): List<EcuAnswer<List<List<Int>>>> {
         val can = reply.protocol.isCan
@@ -104,7 +120,9 @@ object ObdDecoder {
                     else -> refusal = body[2]
                 }
                 body.size < 2 -> damage()
-                body[0] != service + 0x40 || body[1] !in items -> mismatch = true
+                body[0] != service + 0x40 -> mismatch = true
+                body.size < head(service) -> damage()
+                (if (wide(service)) body[1] * 256 + body[2] else body[1]) !in items -> mismatch = true
                 numbered && (body.size != 3 + PART_DATA || body[2] != bodies.size + 1) -> damage()
                 else -> bodies.add(body)
             }

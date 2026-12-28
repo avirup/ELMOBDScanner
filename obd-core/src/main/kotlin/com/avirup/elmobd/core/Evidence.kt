@@ -57,8 +57,6 @@ sealed interface Evidence<out T> {
     }
 
     companion object {
-        private val permanent = setOf(0x11, 0x12, 0x31)
-
         private fun accepts(fact: Fact, value: Any?): Boolean = when (fact) {
             is Fact.Support -> value == true
             is Fact.Live -> value is MeasuredValue
@@ -102,7 +100,7 @@ sealed interface Evidence<out T> {
                 is EcuAnswer.Damaged, is EcuAnswer.Mismatch -> Invalid
                 is EcuAnswer.Refused -> {
                     if (request != null && answer.service == request.service &&
-                        answer.singleItem == request.item && answer.code in permanent)
+                        answer.singleItem == request.item && answer.permanent)
                         Unsupported(origin, answer.code)
                     else NotAnswered(answer.code)
                 }

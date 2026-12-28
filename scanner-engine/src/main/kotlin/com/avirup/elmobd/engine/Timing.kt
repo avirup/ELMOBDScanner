@@ -12,6 +12,12 @@ internal object Timing {
     val MORE_TIME = 5.seconds
     // Discovery gives up after this long. What is still missing stays unknown.
     val DISCOVERY = 10.seconds
+    // A value is old after this long, or after twice its interval if that is longer.
+    val STALE = 3.seconds
+    // How often values are checked for age.
+    val AGING = 500.milliseconds
+    // How often a reading is tried that keeps failing.
+    val SELDOM = 10.seconds
     // Includes waiting until the phone has freed the previous connection.
     val CONNECT = 15.seconds
     // Keep the socket reserved if Android fails to finish closing it.

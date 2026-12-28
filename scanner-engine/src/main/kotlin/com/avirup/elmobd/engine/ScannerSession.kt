@@ -56,6 +56,7 @@ class ScannerSession internal constructor(
         private set
     internal val firmware get() = adapter.firmware
     internal val canBlocked get() = adapter.canBlocked
+    internal val lost get() = link.lost
 
     suspend fun <T> ask(command: ReadCommand<T>, lane: Lane): ExchangeResult<T> {
         if (command === ObdCommands.firstSupportPage && !startup.isCompleted)
@@ -163,7 +164,13 @@ class ScannerSession internal constructor(
 
     private suspend fun <T> askCar(command: ReadCommand<T>): ExchangeResult<T> {
         val before = protocol
-        val replies = ReadingReplies(before, command.widths)
+        val ecu = command.ecu
+        if (ecu != null && before?.isEcu(ecu) != true) return ExchangeResult.Impossible
+        adapter.address(ecu)?.let {
+            if (it.restarted) resetSearch()
+            return it
+        }
+        val replies = ReadingReplies(before, command)
         val result = adapter.execute(command, replies::accept)
         if (result.restarted) return result.also { resetSearch() }
         if (result !is ExchangeResult.Replied) return result

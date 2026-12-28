@@ -2,14 +2,14 @@ package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.EcuAnswer
 import com.avirup.elmobd.core.ElmReply
-import com.avirup.elmobd.core.ObdDecoder
 import com.avirup.elmobd.core.Protocol
+import com.avirup.elmobd.core.ReadCommand
 import kotlin.time.Duration
 
 private typealias ReadingAnswer = EcuAnswer<Map<Int, List<Int>>>
 
 // A prompt ends a frame sequence. Never join broken fragments across prompts.
-internal class ReadingReplies(private var known: Protocol?, private val widths: Map<Int, Int>) {
+internal class ReadingReplies(private var known: Protocol?, private val command: ReadCommand<*>) {
     private class Prompt(val lines: List<String>, val at: Duration)
     private val prompts = mutableListOf<Prompt>()
     private val candidates = mutableMapOf<Protocol, Responses>()
@@ -34,7 +34,7 @@ internal class ReadingReplies(private var known: Protocol?, private val widths: 
         val result = candidates.getOrPut(bus) { Responses() }
         while (result.processed < prompts.size) {
             val prompt = prompts[result.processed++]
-            result.add(ObdDecoder.readings(bus.decode(prompt.lines), widths), prompt.at)
+            result.add(command.answers(bus.decode(prompt.lines)), prompt.at)
         }
         return result
     }
