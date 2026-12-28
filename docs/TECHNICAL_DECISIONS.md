@@ -33,7 +33,7 @@ Useful parts of the old documentation:
 | 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Request matching and live sample selection tightened. It closes when `AdapterReportTest` reads a real report from step 1 |
 | 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Read commands, ECU deadlines and logging revised. Real adapter checks follow in step 7 |
 | 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | All parts are built and pass on the simulated adapter. Real adapter checks follow in step 7 |
-| 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | Planned, waiting for approval |
+| 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | Plan approved, not started |
 | 6 | Local vehicle copies, storage and reconnection | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Not started |
 | 7 | Finished screens | Checked on the phone and in the car | Not started |
 
@@ -191,7 +191,7 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 #### How file and car work together
 
 1. The file is the starting point (R15). Without a file the list starts empty, and the car fills it.
-2. The driver chooses the file. Choosing it automatically by calibration comes in step 5.
+2. The driver chooses the file. Choosing it automatically by calibration, with a notice, comes in [step 5](#which-vehicle-file-fits).
 3. If the found protocol and ECU address agree with the file, its listed readings can be asked at once, before the support pages arrive. If they do not agree, the file supplies only its name and engine details, and the car's own answers are used.
 4. Each complete reply from the car replaces what the file said, and adds what the file did not list. The file itself never changes, and no conflict is recorded (R08). When a complete page announces no further page, it withdraws all later pages for that ECU. If the ECU announces them again, they must be read again.
 5. Until step 6 the result lives in memory. The local copy will save the same facts with their source and time. It is not an edited vehicle file.
@@ -217,19 +217,19 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 | Question | Decision |
 |---|---|
 | May the approved list grow by services `21` and `22` and the setting `ATSH`? | Yes. They read from one ECU. Session changes, security access and writes stay impossible |
-| When may a manufacturer read be sent? | Only if the driver chose the file **and** its protocol and ECU agree with the car. Never tried on an unknown car |
+| When may a manufacturer read be sent? | Only if the driver chose the file **and** its protocol and ECU agree with the car. Never tried on an unknown car. From step 5 the app may also choose it, see [telling the driver](#telling-the-driver) |
 | May the Eon data of the old app be moved to the new format? R01 says that no old data is carried over | Yes, for this one file, checked value by value. It keeps its CC BY-SA licence and credits. Values that matched a standard reading are marked confirmed. The Nexon file can follow with its name and engine size |
 
 ### Step 5 plan
 
-**Proposed on 28 December 2026. Not approved yet, and nothing is built.** The result: the app knows whether this is the same car as before, which ECU runs the engine, and which vehicle file fits. First readings do not wait for any of it. Everything is plain Kotlin, tested on the simulated adapter. Saving a car comes in step 6, and screens in step 7.
+Approved by the owner on 28 December 2026, with a notice when the app selects a car by itself. **Nothing is built yet.** The result: the app knows whether this is the same car as before, which ECU runs the engine, and which vehicle file fits. First readings do not wait for any of it. Everything is plain Kotlin, tested on the simulated adapter. Saving a car comes in step 6, and screens in step 7.
 
 | Part | Files | What it does |
 |---|---|---|
 | 5A | `Commands`, `CommandExecutor`, `Exchange` | Two new reads, the VIN (`0902`) and the calibration ID (`0904`). Their replies are hidden in the log before the VIN can be asked at all |
 | 5B | `VehicleIdentity`, `MainEcu` in `obd-core` | Checks a VIN, compares two cars and finds the main ECU. Calculation only |
 | 5C | `DiscoveryEngine`, `IdentityResolver` | Asks after the support pages and works out who the car is, also after a reconnect |
-| 5D | `BundledFiles`, `ScannerRepository` | Finds the fitting vehicle file, keeps choices with their car, and lets a wish name the main ECU. Tests cover the whole path |
+| 5D | `BundledFiles`, `ScannerRepository` | Finds the fitting vehicle file, reports when the app selected it, keeps choices with their car, and lets a wish name the main ECU. Tests cover the whole path |
 
 Each part is one commit with its tests.
 
@@ -264,11 +264,23 @@ An ECU without a readable first page leaves the question open. A wish may name t
 #### Which vehicle file fits
 
 1. A file fits if its protocol, an ECU address and that ECU's calibration ID all agree with the replies of this connection.
-2. If exactly one file fits, the app chooses it. If several fit, or none, nothing is chosen.
+2. If exactly one file fits, the app chooses it and [tells the driver](#telling-the-driver). If several fit, or none, nothing is chosen.
 3. The driver's own choice always wins, also the choice of no file. It belongs to one car.
 4. Choosing a file sends nothing. Its requests go out only when one of its values is wanted, with the checks of part 4E.
 
 `BundledFiles` finds the files through a list kept as data, because Android cannot search a folder inside the app.
+
+#### Telling the driver
+
+The app never selects a car silently.
+
+- **Popup.** It names the selected car, says that the app selected it automatically, and offers **Change**. For example: "Hyundai Eon 0.8 petrol was selected automatically. Check that this is your car."
+- **Timed.** It closes by itself after 8 s and needs no tap, so it does not distract while driving. The time starts when the popup is visible, so it is not missed while the screen is off.
+- **Afterwards** the car's name stays marked "Selected automatically" until the driver confirms or changes it. A missed popup therefore loses nothing.
+- **Once for each selection.** An automatic reconnect to the same car does not repeat it. Another car or another file does.
+- **Not for the driver's own choice**, also when that choice returns for a known car.
+
+Step 5 supplies the facts: which file is selected, whether the app or the driver chose it, and whether the notice was shown. The popup itself is part of the screens in step 7.
 
 #### Keeping the VIN private
 
@@ -286,12 +298,12 @@ An ECU without a readable first page leaves the question open. A wish may name t
 | Older cars | Protocols 1 to 5 use the same two reads. Their numbered replies are already decoded. `0900` is not used, so its open question can wait |
 | Not read | ECU name (`090A`), calibration check number (`0906`) and the manufacturers' own identification. Nothing here needs them |
 
-#### Questions for the owner
+#### Decided by the owner
 
-| Question | Proposed |
+| Question | Decision |
 |---|---|
 | May the approved list grow by `0902` and `0904`? | Yes. Both only read |
-| May the app choose a vehicle file by itself? Step 4 allows manufacturer reads only if the driver chose the file | Yes, but only when protocol, address and calibration all agree with exactly one file. The driver can always change it |
+| May the app choose a vehicle file by itself? Step 4 allows manufacturer reads only if the driver chose the file | Yes, when protocol, address and calibration all agree with exactly one file. A timed popup says so, and the driver can always change it. This extends the rule of step 4 |
 | What about a car without a VIN? | It works fully, but each new connection counts as a new car. From step 6 the driver can say once "this is my car", and the app then remembers it |
 
 ### What has been checked
@@ -488,6 +500,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | **Pending** — derive whether a trip is active from the recording session for R11. Until then, leaving the app stops the adapter check | When recording is implemented |
 | Whether older cars put a part number in their reply to `0900`. `ObdDecoder.vehicleInfoSupport` expects none, and no free source settles it. If they do, the reply counts as damaged and never gives a wrong list | Before `0900` is used on protocols 1 to 5 |
 | Room or plain SQLite for the new database | Step 6 |
+| The popup for an automatically selected car, as described in [telling the driver](#telling-the-driver) | Step 7 |
 | What to tell the user when Android refuses Bluetooth although the app has permission. The state is `Unknown`, and the temporary screen shows nothing for it | Step 7 |
 | A permanent signing key | Before anything in the app is worth keeping. See below |
 | What internet access is for, and how the offline rule changes. The owner plans to add it | Before the `INTERNET` permission is added |
