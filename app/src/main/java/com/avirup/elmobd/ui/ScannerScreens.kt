@@ -13,13 +13,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.check.CheckScreen
+import com.avirup.elmobd.dashboard.DashboardScreen
 import com.avirup.elmobd.vehicles.BundledFiles
 import com.avirup.elmobd.vehicles.VehicleFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // Back always leads to the parent.
-internal enum class Screen { Home, Adapter, Live, Car, File, Settings, Log, Licences, Check;
+internal enum class Screen { Home, Adapter, Dashboard, Live, Car, File, Settings, Log, Licences, Check;
     val parent get() = when (this) {
         File -> Car
         Log, Licences, Check -> Settings
@@ -51,6 +52,7 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
             when (screen) {
                 Screen.Home -> HomeScreen(app, files, refused, pages, open)
                 Screen.Adapter -> AdapterPicker(app, pages, back)
+                Screen.Dashboard -> DashboardScreen(app, files, back, pages.record)
                 Screen.Live -> LiveScreen(app.scanner, back, pages.record)
                 Screen.Car -> CarScreen(app.scanner, files, back) { open(Screen.File) }
                 Screen.File -> FileScreen(app.scanner, files, back)

@@ -1,0 +1,45 @@
+package com.avirup.elmobd.dashboard
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.avirup.elmobd.core.MeasurementCatalogue
+import com.avirup.elmobd.engine.LiveHistory
+import com.avirup.elmobd.engine.ScannerRepository
+import com.avirup.elmobd.engine.ValueKey
+import com.avirup.elmobd.engine.gaugeLimits
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
+
+// One live tile. It does not respond to touch.
+@Composable
+internal fun DashTile(scanner: ScannerRepository, tile: Tile, style: DashStyle) {
+    val readings by scanner.readings.collectAsStateWithLifecycle()
+    val tuning by scanner.tuning.collectAsStateWithLifecycle()
+    val selected by scanner.selectedFile.collectAsStateWithLifecycle()
+    val reading = readings[tile.key]
+    val measurement = reading?.capability?.measurement ?: MeasurementCatalogue.standard.find(tile.id)
+    val state = tileState(tile, measurement, reading?.let { Seen(it.sample, it.stale, it.pace) }, gaugeLimits(tile.id, tuning, selected?.file))
+    if (state.face == Face.Trend) {
+        val trace by liveTrace(scanner.history, reading?.capability?.key, TREND_SPAN)
+        InstrumentFace(state, style, accent(tile, style), Modifier.fillMaxSize()) { trace }
+    } else InstrumentFace(state, style, accent(tile, style), Modifier.fillMaxSize())
+}
+
+// The line moves on between two readings, but only while the screen is visible. A null key has no line.
+@Composable
+internal fun liveTrace(history: LiveHistory, key: ValueKey?, span: Duration): State<Trace> = produceState(Trace(), history, key, span) {
+    if (key == null) value = Trace()
+    while (key != null) {
+        // Frames stop when the app is left.
+        withFrameNanos { }
+        value = Trace(history.points(key, span), history.now)
+        delay(200.milliseconds)
+    }
+}
