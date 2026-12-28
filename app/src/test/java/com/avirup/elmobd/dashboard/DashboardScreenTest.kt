@@ -16,8 +16,8 @@ class DashboardScreenTest {
     // The screen treats every running connection alike.
     private val running = ScannerState.Reconnecting(LinkLoss.Disconnected)
 
-    @Test fun onlyTheRevScaleSuggestsTwoThousandAboveRed() {
-        assertEquals(8000.0, automaticHigh("engine.rpm", "6000"))
+    @Test fun onlyTheRevScaleSuggestsAnEndAboveRed() {
+        assertEquals(7000.0, automaticHigh("engine.rpm", "6000"))
         assertNull(automaticHigh("engine.rpm", ""))
         assertNull(automaticHigh("engine.coolant", "110"))
     }

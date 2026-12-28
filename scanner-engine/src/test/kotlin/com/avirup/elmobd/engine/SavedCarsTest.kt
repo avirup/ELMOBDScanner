@@ -370,9 +370,13 @@ class SavedCarsTest {
         val id = "engine.rpm"
         val red = GaugeLimits(redFrom = 6000.0)
         fun top(limits: GaugeLimits) = gaugeLimits(id, Tuning(mapOf(id to limits), 9000.0), null).high
-        assertEquals(8000.0, top(red))
-        assertEquals(9500.0, top(red.copy(redFrom = 7500.0)))
-        assertEquals(7000.0, top(red.copy(high = 7000.0)))
+        assertEquals(7000.0, top(red))
+        assertEquals(8500.0, top(red.copy(redFrom = 7500.0)))
+        assertEquals(8000.0, top(red.copy(high = 8000.0)))
+        // A vehicle file needs only the red line.
+        val file = VehicleFileReader().read("""{"format": 4, "id": "example.red", "version": 1, "name": "Example", "source": "Test",
+            "licence": "None", "gauges": {"engine.rpm": {"redFrom": 5800}}}""")
+        assertEquals(GaugeLimits(null, 6800.0, 5800.0), gaugeLimits(id, Tuning(rpmTop = 9000.0), file))
     }
 
     @Test fun aGeneralScaleGrowsOnce() = runTest {

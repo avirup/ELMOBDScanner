@@ -64,7 +64,7 @@ internal fun LimitsDialog(scanner: ScannerRepository, id: String, close: () -> U
             Field("Lowest", low, measurement?.unit) { low = it }
             Field("Highest", high, measurement?.unit) { editedHigh = it }
             Field("Red zone starts at", red, measurement?.unit) { red = it }
-            if (automatic) Note("Scale ends at ${words(suggested)} rpm, 2,000 above the red zone start. Enter a different maximum to override it.")
+            if (automatic) Note("Scale ends at ${words(suggested)} rpm, ${words(RED_ZONE_RPM)} above the red zone start. Enter a different maximum to override it.")
             Note(if (limits == null) "The red zone must lie between the lowest and the highest value." else "Leave the red zone empty if you do not know it. These limits belong to this car only.")
             if (id in tuning.limits) TextButton({
                 scanner.setLimits(id, null)

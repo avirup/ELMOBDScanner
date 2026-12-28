@@ -1,13 +1,13 @@
 {
   "format": 4,
   "id": "hyundai.eon-0.8-petrol",
-  "version": 2,
+  "version": 3,
   "name": "Hyundai Eon 0.8 petrol",
-  "source": "Recordings from one October 2012 Eon D-Lite+ BS IV, December 2026. Layouts of 2101 and 2102 adapted from OBDb Hyundai-i10, revision cb7ebfa, by OBDb contributors: https://github.com/OBDb/Hyundai-i10. Changes: only blocks that this car answered, fields renamed, rescaled or removed after comparison with standard readings, and fields added for 2103, 2104 and 2110. Gearing: median engine speed for each km/h by gear in the same recordings. First to third rest on 53 to 108 samples, fourth on 18, fifth on 6. Engine speed limits: the owner's choice, not a published figure.",
+  "source": "Recordings from one October 2012 Eon D-Lite+ BS IV, December 2026. Layouts of 2101 and 2102 adapted from OBDb Hyundai-i10, revision cb7ebfa, by OBDb contributors: https://github.com/OBDb/Hyundai-i10. Changes: only blocks that this car answered, fields renamed, rescaled or removed after comparison with standard readings, and fields added for 2103, 2104 and 2110. Gearing: median engine speed for each km/h by gear in the same recordings. First to third rest on 53 to 108 samples, fourth on 18, fifth on 6. Red line: the owner's choice, not a published figure.",
   "licence": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
   "covers": { "make": "Hyundai", "model": "Eon", "years": [2011, 2019], "engine": "0.8 petrol" },
   "vehicle": { "energy": "petrol", "engineCc": 814, "cylinders": 3 },
-  "gauges": { "engine.rpm": { "low": 0, "high": 7000, "redFrom": 6000 } },
+  "gauges": { "engine.rpm": { "redFrom": 6000 } },
   "gearing": [145.8, 88.8, 57.6, 40.6, 34.5],
   "protocol": "6",
   "ecus": [

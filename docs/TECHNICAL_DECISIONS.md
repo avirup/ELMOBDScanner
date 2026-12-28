@@ -148,7 +148,7 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
   "licence": "CC BY-SA 4.0",
   "covers": { "make": "Example", "model": "City", "years": [2012, 2018], "engine": "1.0 petrol" },
   "vehicle": { "energy": "petrol", "engineCc": 998, "cylinders": 3 },
-  "gauges": { "engine.rpm": { "high": 6500, "redFrom": 5800 } },
+  "gauges": { "engine.rpm": { "redFrom": 5800 } },
   "gearing": [140.0, 85.0, 58.0, 43.0, 35.0],
   "protocol": "6",
   "ecus": [
@@ -676,7 +676,7 @@ The old code is in commit `9eb7e0f`, under `app/src/main/java/com/avirup/elmobds
 | Fault | In the rebuild |
 |---|---|
 | One unreadable tile silently replaced the whole layout with the preset | The file is set aside, the presets are used and the app says so |
-| The red zone started at 6,000 rpm on every car | It comes from the vehicle file, like the top of the scale. Without a known limit there is no red zone |
+| The red zone started at 6,000 rpm on every car | It comes from the vehicle file. The top of the scale follows from it. Without a known limit there is no red zone |
 | An old value was blanked | The number stays, dimmed. The needle, bar and lit segments disappear, because they cannot show that they are old |
 | The trend stretched the smallest noise over its full height | The scale has a smallest span and shows its lowest and highest value |
 | Leaving the dashboard forced the upright position | The app follows the phone again, because the other screens can turn too |
@@ -775,20 +775,20 @@ The numbers will be tuned with real adapters.
 Decided by the owner (R22). The top of the scale and the red zone belong to a car, not to a tile, because all cars share the layouts. The vehicle file supplies them and the gauges adapt when the file or the car changes. This raises the vehicle file to format 4 with two optional entries. The numbers here are invented:
 
 ```json
-"gauges": { "engine.rpm": { "high": 6500, "redFrom": 5800 }, "engine.coolant": { "low": 40, "high": 120, "redFrom": 110 } },
+"gauges": { "engine.rpm": { "redFrom": 5800 }, "engine.coolant": { "low": 40, "high": 120, "redFrom": 110 } },
 "gearing": [140.0, 85.0, 58.0, 43.0, 35.0]
 ```
 
-- **`gauges`** can name any value with a unit. `low`, `high` and `redFrom` are each optional. The red zone runs to the top of the scale. `gearing` is the engine speed for each km/h, from first gear up.
+- **`gauges`** can name any value with a unit. `low`, `high` and `redFrom` are each optional. For the engine speed, the red line in `redFrom` is enough. The red zone runs to the top of the scale. `gearing` is the engine speed for each km/h, from first gear up.
 - **Checked when read:** the value must exist, the limits must be in order, and the gearing must fall from gear to gear. The author says in the file's `source` where they come from.
 - **In use:** the driver's own limit for this car, otherwise the vehicle file, otherwise the general scale of the old app without a red zone.
 - **A general scale grows.** If two readings in a row are above the top of a general scale, the top moves to the next 1,000 rpm. It never shrinks and never makes a red zone.
-- **Rev scale.** When the driver sets only the red zone, the scale ends 2,000 rpm above its start. A red zone starting at 6,000 rpm gives an 8,000 rpm scale. The driver can enter a specific maximum or clear Highest to restore this calculation. An explicit maximum supplied by the vehicle file stays in effect until overridden.
+- **Rev scale.** On every car the scale ends 1,000 rpm above the red line. A red line at 6,000 rpm gives a 7,000 rpm scale. The vehicle file stores only the red line. The driver can enter a specific maximum, or clear Highest to return to this rule. Without a red line, the general scale applies.
 - **The driver's entry replaces the file's as a whole,** so a red zone can be removed too.
 - **Saved with the car:** the driver's own limits, a grown scale and learned gearing. Format 3 adds partial gear learning and still reads formats 1 and 2. What the vehicle file says is not copied, as in [step 6](#what-is-saved), so a corrected file reaches every car. A car that is not saved keeps them until it is disconnected.
 - **The driver need not enter anything.** Limits can be changed for this car in the tile settings.
 
-**The Eon.** Its file gets the gearing measured in the old app's recordings: 145.8, 88.8, 57.6, 40.6 and 34.5 rpm for each km/h. First to third rest on 53 to 108 samples, fourth on 18 and fifth on 6. The scale ends at 7,000 rpm, as in the old app, and the red zone starts at 6,000 rpm. The owner chose this limit on 28 December 2026. No published figure was found, and the file's `source` says so. [One road test](https://www.autocarindia.com/car-reviews/hyundai-eon-review-test-drive-282257) says that the 0.8 has no rev counter to compare it with.
+**The Eon.** Its file gets the gearing measured in the old app's recordings: 145.8, 88.8, 57.6, 40.6 and 34.5 rpm for each km/h. First to third rest on 53 to 108 samples, fourth on 18 and fifth on 6. The red line is 6,000 rpm, so the scale ends at 7,000 rpm. The owner chose this limit on 28 December 2026. No published figure was found, and the file's `source` says so. [One road test](https://www.autocarindia.com/car-reviews/hyundai-eon-review-test-drive-282257) says that the 0.8 has no rev counter to compare it with.
 
 #### Gear
 
@@ -891,6 +891,7 @@ Tests, compilation and an APK follow only when the owner asks for them.
 | Screens (step 7) | Compiled with `:app:compileDebugKotlin` using JDK 17 and SDK 35. No APK built. Screens have not been run on a phone |
 | Review of steps 6 and 7 | 447 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 259 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `AdapterReportTest` still needs a real report |
 | Returning after a lost connection | One test in `ScannerRepositoryTest` covers when a connection counts as having worked, with Bluetooth off at the start and after a loss. Simulated only. After it, 429 module tests passed and 1 was skipped. The change in `PhoneConnection` was not compiled |
+| Rev scale rule | After build 3. The scale ends 1,000 rpm above the red line instead of 2,000, and the Eon’s file (version 3) no longer stores a maximum. Tests updated. JSON and whitespace checks only. **No tests or compilation run.** No APK built |
 | Build 3 | 517 tests passed, 1 skipped, 0 failed. 141 passed in `obd-core`, 297 in `scanner-engine`, 31 in `vehicle-files` and 48 in `app`, with JDK 21 and SDK 35. This covers step 8 with R19, step 10 and its follow-up. The skipped `AdapterReportTest` still needs a real report. The phone tests compile but were not run. Fixed one fault: confirming a car without a VIN replaced its saved gear progress. A test showed it before the fix. Simulated only. **The APK was not run on a phone or in a car** |
 | Step 10 follow-up | Static review only. Added tests for several short drives, older saved cars, rev scale limits, recording messages and countdown rounding. No tests or compilation run. No APK built. Check both orientations, a recording interruption and learning over several drives on the phone. |
 | Step 10 merged with the R19 follow-up | Conflicts resolved by hand. The automatic recovery of R19 stays, so the dashboard has no question about the same car. The decisions of step 10 became R20 to R22. Static checks only. **No tests or Kotlin compilation run on the merged code.** No APK built |
@@ -1114,7 +1115,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | R19 | **Design for everyday use.** Do not optimise for hypothetical edge cases. In planning and code review, do not require extra logic, prompts or tests for a vehicle or adapter changing unexpectedly during a session. | The driver connects to the ELM adapter plugged into the vehicle they are in. A temporary loss of communication is an ordinary interruption in that same vehicle. |
 | R20 | The dashboard is adapted from the old app: its three styles, layouts, grid rules, drawing and editing. Each piece is checked against the rules here before it is taken over. Polling, history, evidence and storage are new. This is an exception to R01 for the dashboard only | Asked for by the owner on 28 December 2026. The old dashboard more or less works |
 | R21 | Polling follows one [priority list](#what-is-asked-first-on-the-dashboard) for all screens and adjusts to the adapter before each request. Engine and road speed come first, and every reading has a longest wait. Refines R17 | Asked for by the owner on 28 December 2026. A slow adapter should still give a quick rev counter |
-| R22 | Gauge limits and gearing come from the vehicle file and adapt to the car. What the driver changes or the app learns is saved with the car. The gear comes from the ECU if it reports one, otherwise it is calculated. The driver never has to enter ratios | Asked for by the owner on 28 December 2026. Limits differ from engine to engine |
+| R22 | Gauge limits and gearing come from the vehicle file and adapt to the car. For the engine speed the file gives only the red line, and the scale ends 1,000 rpm above it. What the driver changes or the app learns is saved with the car. The gear comes from the ECU if it reports one, otherwise it is calculated. The driver never has to enter ratios | Asked for by the owner on 28 December 2026. Limits differ from engine to engine |
 
 ### Vehicle data
 

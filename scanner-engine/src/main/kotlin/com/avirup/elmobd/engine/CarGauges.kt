@@ -7,7 +7,8 @@ import kotlin.math.ceil
 
 // The top of the engine speed scale of a car whose limits nobody knows. For display only.
 const val GENERAL_RPM_TOP = 7000.0
-const val RED_ZONE_RPM = 2000.0
+// The scale of every car ends this far above its red line, unless a maximum is given.
+const val RED_ZONE_RPM = 1000.0
 
 // The driver's own limits for this car, or those of its vehicle file. What is unknown stays null, and no red zone is
 // ever made up.
