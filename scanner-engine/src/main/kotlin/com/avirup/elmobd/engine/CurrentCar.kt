@@ -56,7 +56,8 @@ internal class CurrentCar(private val cars: SavedCars) {
         return if (vin == null) here else here?.takeIf { it.vin == null }?.copy(vin = vin) ?: CarRecord(UUID.randomUUID().toString(), vin)
     }
 
-    private fun lookalike(found: DiscoveryResult, adapter: String?): CarRecord? {
+    // The only car confirmed with this adapter that gives the same facts.
+    fun lookalike(found: DiscoveryResult, adapter: String?): CarRecord? {
         val now = found.saved()
         return cars.list.singleOrNull { adapter in it.confirmedWith && it.facts.looksLike(now) }
     }

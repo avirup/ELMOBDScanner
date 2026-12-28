@@ -16,7 +16,7 @@ class TripDatabaseTest {
     private val trip = TripHeader("one", null, "Example", 5)
     private val field = Measurement("engine.rpm", "Engine speed", width = 16, unit = "rpm", divisor = 4.0)
     private val channel = TripChannel("7E8", "6", "010C", field, true, null, null, "Connection")
-    private val zero = TripSample(channel, MeasuredValue.Number(0.0), "Value", listOf(0, 0))
+    private val zero = TripSample(channel, MeasuredValue.Number(0.0), TripOutcome.Value, listOf(0, 0))
     private val batch = SampleBatch(1, 1, 0, 20, listOf(zero))
 
     @After fun clean() { file.delete() }
@@ -25,9 +25,9 @@ class TripDatabaseTest {
         TripDatabase(file, 1).use {
             assertNull(it.recover())
             it.begin(trip)
-            it.append(trip.id, listOf(batch))
+            it.append(listOf(batch))
             val second = batch.copy(sequence = 2, receivedMs = 500)
-            assertTrue(runCatching { it.append(trip.id, listOf(second, second)) }.isFailure)
+            assertTrue(runCatching { it.append(listOf(second, second)) }.isFailure)
         }
         repeat(2) {
             TripDatabase(file, 2).use { db ->
@@ -43,17 +43,36 @@ class TripDatabaseTest {
         val saved = TripDatabase(file, 1).use {
             it.recover()
             it.begin(trip)
-            it.append(trip.id, listOf(batch, batch.copy(sequence = 2, samples = emptyList(), event = "Gap")))
-            checkNotNull(it.finish(trip.id, TripEnd.EngineOff, 20, 300020))
+            it.append(listOf(batch, batch.copy(sequence = 2, samples = emptyList(), event = "Gap")))
+            checkNotNull(it.finish(TripEnd.EngineOff, 20, 300020))
         }
         assertEquals(1, saved.gaps)
         TripDatabase(file, 1).use {
             assertEquals(saved, it.recover())
             it.begin(trip.copy(id = "two"))
-            assertNull(it.finish("two", TripEnd.Stopped, 10, 10))
+            assertNull(it.finish(TripEnd.Stopped, 10, 10))
             it.begin(trip.copy(id = "three"))
         }
         TripDatabase(file, 1).use { assertEquals(saved, it.recover()) }
+    }
+
+    // The name is the driver's own text and stays as it is, however long.
+    @Test fun aRefusalKeepsItsReasonAndTheNameStays() {
+        val long = trip.copy(name = "Grandmotherscarblue")
+        TripDatabase(file, 1).use {
+            it.recover()
+            it.begin(long)
+            it.append(listOf(batch, batch.copy(sequence = 2, samples = listOf(TripSample(channel, null, TripOutcome.Refused, listOf(0x22))))))
+            assertEquals(long.name, checkNotNull(it.finish(TripEnd.Stopped, 20, 20)).name)
+        }
+        BundledSQLiteDriver().open(file.path).use { db ->
+            db.prepare("SELECT outcome,raw,value FROM samples WHERE seq=2").use {
+                assertTrue(it.step())
+                assertEquals(TripOutcome.Refused.code.toLong(), it.getLong(0))
+                assertArrayEquals(byteArrayOf(0x22), it.getBlob(1))
+                assertTrue(it.isNull(2))
+            }
+        }
     }
 
     @Test fun newerSchemaIsLeftAlone() {

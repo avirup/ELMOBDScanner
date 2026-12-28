@@ -13,6 +13,8 @@ import java.io.IOException
 internal class TripDatabase(private val file: File, private val build: Int) : TripStore, AutoCloseable {
     private lateinit var db: SQLiteConnection
     private var closed = false
+    // The open trip. A short number, because every sample repeats it.
+    private var trip = 0L
     private val channels = mutableMapOf<TripChannel, Long>()
     private val sources = mutableMapOf<Pair<String, String>, Long>()
 
@@ -39,6 +41,8 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
         }
     }
 
+    private fun number(sql: String) = db.prepare(sql).use { check(it.step()); it.getLong(0) }
+
     private fun transaction(action: () -> Unit) {
         execute("BEGIN IMMEDIATE")
         try {
@@ -60,7 +64,7 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
     private fun openAndRecover(): TripSummary? {
         db = BundledSQLiteDriver().open(file.absolutePath)
         val version = try {
-            db.prepare("PRAGMA user_version").use { check(it.step()); it.getLong(0) }
+            number("PRAGMA user_version")
         } catch (failure: Exception) {
             // A malformed SQLite header is distinct from a transient open or I/O failure.
             if (file.length() in 1L..15L || file.length() >= 16 && file.inputStream().use { input ->
@@ -70,22 +74,28 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
             throw failure
         }
         check(version in 0L..1L) { "Recordings require a newer app" }
-        val healthy = try {
-            db.prepare("PRAGMA quick_check").use { it.step() && it.getText(0) == "ok" }
+        try {
+            execute("PRAGMA foreign_keys=ON")
+            if (version == 0L) transaction(::create)
+            // The check reads every trip, so it runs only after an interrupted one.
+            if (number("SELECT count(*) FROM trips WHERE reason IS NULL") > 0) {
+                if (!healthy()) damaged()
+                interrupt()
+            }
+            return latest()
         } catch (failure: Exception) {
             if (failure.message.orEmpty().contains("malformed", ignoreCase = true)) damaged()
             throw failure
         }
-        if (!healthy) damaged()
-        execute("PRAGMA foreign_keys=ON")
-        transaction {
-            if (version == 0L) create()
-            execute("DELETE FROM trips WHERE reason IS NULL AND values_saved=0")
-            execute("""INSERT INTO events(trip,seq,at,kind)
-                SELECT id,checkpoint+1,elapsed,'Interrupted' FROM trips WHERE reason IS NULL""")
-            execute("UPDATE trips SET reason='Interrupted', duration=elapsed WHERE reason IS NULL")
-        }
-        return latest()
+    }
+
+    private fun healthy() = db.prepare("PRAGMA quick_check").use { it.step() && it.getText(0) == "ok" }
+
+    private fun interrupt() = transaction {
+        execute("DELETE FROM trips WHERE reason IS NULL AND values_saved=0")
+        execute("""INSERT INTO events(trip,seq,at,kind)
+            SELECT trip,checkpoint+1,elapsed,'Interrupted' FROM trips WHERE reason IS NULL""")
+        execute("UPDATE trips SET reason='Interrupted', duration=elapsed WHERE reason IS NULL")
     }
 
     private fun damaged(): Nothing {
@@ -99,16 +109,16 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
     }
 
     private fun create() {
-        execute("""CREATE TABLE trips(id TEXT PRIMARY KEY, car TEXT, name TEXT, started INTEGER, build INTEGER,
+        execute("""CREATE TABLE trips(trip INTEGER PRIMARY KEY, id TEXT UNIQUE, car TEXT, name TEXT, started INTEGER, build INTEGER,
             checkpoint INTEGER DEFAULT 0, elapsed INTEGER DEFAULT 0, duration INTEGER DEFAULT 0,
             values_saved INTEGER DEFAULT 0, reason TEXT)""")
-        execute("""CREATE TABLE channels(trip TEXT REFERENCES trips(id) ON DELETE CASCADE, channel INTEGER,
+        execute("""CREATE TABLE channels(trip INTEGER REFERENCES trips(trip) ON DELETE CASCADE, channel INTEGER,
             ecu TEXT, protocol TEXT, request TEXT, field TEXT, name TEXT, unit TEXT, type TEXT, source TEXT,
             confirmed INTEGER, file_id TEXT, version INTEGER, definition BLOB, PRIMARY KEY(trip,channel))""")
-        execute("""CREATE TABLE samples(trip TEXT, seq INTEGER, channel INTEGER, connection INTEGER,
-            sent INTEGER, received INTEGER, value NUMERIC, outcome TEXT, raw BLOB,
-            PRIMARY KEY(trip,seq,channel), FOREIGN KEY(trip,channel) REFERENCES channels(trip,channel) ON DELETE CASCADE)""")
-        execute("""CREATE TABLE events(trip TEXT REFERENCES trips(id) ON DELETE CASCADE,
+        execute("""CREATE TABLE samples(trip INTEGER, seq INTEGER, channel INTEGER, connection INTEGER,
+            sent INTEGER, received INTEGER, value NUMERIC, outcome INTEGER, raw BLOB,
+            PRIMARY KEY(trip,seq,channel), FOREIGN KEY(trip,channel) REFERENCES channels(trip,channel) ON DELETE CASCADE) WITHOUT ROWID""")
+        execute("""CREATE TABLE events(trip INTEGER REFERENCES trips(trip) ON DELETE CASCADE,
             seq INTEGER, at INTEGER, kind TEXT)""")
         execute("CREATE INDEX trip_events ON events(trip,seq)")
         execute("PRAGMA user_version=1")
@@ -118,15 +128,11 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
         channels.clear()
         sources.clear()
         execute("INSERT INTO trips(id,car,name,started,build) VALUES(?,?,?,?,?)",
-            header.id, header.carId, safeName(header.name), header.started, build)
+            header.id, header.carId, header.name, header.started, build)
+        trip = number("SELECT last_insert_rowid()")
     }
 
-    private fun safeName(text: String) =
-        if (privateName.containsMatchIn(text)) "Car" else text
-
-    private val privateName = Regex("(?i)[A-HJ-NPR-Z0-9]{17}|(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}")
-
-    private fun channel(id: String, item: TripChannel, batch: SampleBatch): Long {
+    private fun channel(item: TripChannel, batch: SampleBatch): Long {
         val field = item.field
         val index = channels.getOrPut(item) {
             val number = channels.size + 1L
@@ -136,21 +142,21 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
                 else -> "number"
             }
             execute("INSERT INTO channels VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                id, number, item.ecu, item.protocol, item.request, field.id, field.name, field.unit,
+                trip, number, item.ecu, item.protocol, item.request, field.id, field.name, field.unit,
                 type, item.source, if (item.confirmed) 1 else 0, item.fileId, item.version, definition(item))
             number
         }
         val old = sources.put(item.ecu to field.id, index)
         if (old != null && old != index)
-            execute("INSERT INTO events VALUES(?,?,?,?)", id, batch.sequence, batch.receivedMs, "Source $old to $index")
+            execute("INSERT INTO events VALUES(?,?,?,?)", trip, batch.sequence, batch.receivedMs, "Source $old to $index")
         return index
     }
 
-    override fun append(id: String, batches: List<SampleBatch>) = transaction {
+    override fun append(batches: List<SampleBatch>) = transaction {
         var count = 0
         for (batch in batches) {
             if (batch.event != null)
-                execute("INSERT INTO events VALUES(?,?,?,?)", id, batch.sequence, batch.receivedMs, batch.event)
+                execute("INSERT INTO events VALUES(?,?,?,?)", trip, batch.sequence, batch.receivedMs, batch.event)
             for (sample in batch.samples) {
                 val value = when (val v = sample.value) {
                     is MeasuredValue.Number -> v.value
@@ -159,36 +165,36 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
                     MeasuredValue.NotAvailable, null -> null
                 }
                 if (value != null) count++
-                execute("INSERT INTO samples VALUES(?,?,?,?,?,?,?,?,?)", id, batch.sequence,
-                    channel(id, sample.channel, batch), batch.connection, batch.sentMs, batch.receivedMs,
-                    value, sample.outcome, sample.raw?.map { it.toByte() }?.toByteArray())
+                execute("INSERT INTO samples VALUES(?,?,?,?,?,?,?,?,?)", trip, batch.sequence,
+                    channel(sample.channel, batch), batch.connection, batch.sentMs, batch.receivedMs,
+                    value, sample.outcome.code, sample.raw?.map { it.toByte() }?.toByteArray())
             }
         }
-        execute("UPDATE trips SET checkpoint=?,elapsed=max(elapsed,?),values_saved=values_saved+? WHERE id=?",
-            batches.last().sequence, batches.maxOf { it.receivedMs }, count, id)
+        execute("UPDATE trips SET checkpoint=?,elapsed=max(elapsed,?),values_saved=values_saved+? WHERE trip=?",
+            batches.last().sequence, batches.maxOf { it.receivedMs }, count, trip)
     }
 
-    override fun finish(id: String, end: TripEnd, durationMs: Long, elapsedMs: Long): TripSummary? {
+    override fun finish(end: TripEnd, durationMs: Long, elapsedMs: Long): TripSummary? {
         transaction {
-            execute("DELETE FROM trips WHERE id=? AND values_saved=0", id)
-            execute("""INSERT INTO events SELECT id,checkpoint+1,?,? FROM trips WHERE id=?""",
-                elapsedMs, end.name, id)
-            execute("UPDATE trips SET duration=?,elapsed=?,reason=? WHERE id=?", durationMs, elapsedMs, end.name, id)
+            execute("DELETE FROM trips WHERE trip=? AND values_saved=0", trip)
+            execute("""INSERT INTO events SELECT trip,checkpoint+1,?,? FROM trips WHERE trip=?""",
+                elapsedMs, end.name, trip)
+            execute("UPDATE trips SET duration=?,elapsed=?,reason=? WHERE trip=?", durationMs, elapsedMs, end.name, trip)
         }
-        return latest(id)
+        return latest(trip)
     }
 
-    private fun latest(expected: String? = null): TripSummary? =
-        db.prepare("""SELECT id,name,started,duration,reason,
-            (SELECT count(*) FROM events WHERE trip=trips.id AND kind='Gap')
-            FROM trips WHERE reason IS NOT NULL ORDER BY rowid DESC LIMIT 1""").use { row ->
+    private fun latest(expected: Long? = null): TripSummary? =
+        db.prepare("""SELECT trip,name,started,duration,reason,
+            (SELECT count(*) FROM events WHERE trip=trips.trip AND kind='Gap')
+            FROM trips WHERE reason IS NOT NULL ORDER BY trip DESC LIMIT 1""").use { row ->
             if (!row.step()) return@use null
-            val id = row.getText(0)
+            val id = row.getLong(0)
             if (expected != null && expected != id) return@use null
             val counts = mutableMapOf<String, Long>()
             db.prepare("""SELECT c.ecu,c.name,c.field,count(s.value) FROM channels c
                 JOIN samples s USING(trip,channel) WHERE c.trip=? GROUP BY c.ecu,c.name,c.field""").use { result ->
-                result.bindText(1, id)
+                result.bindLong(1, id)
                 while (result.step()) {
                     counts["${result.getText(0)} · ${result.getText(1)} (${result.getText(2)})"] = result.getLong(3)
                 }

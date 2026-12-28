@@ -153,6 +153,9 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
 
     private class Offer(val vehicle: VehicleScope, val capabilities: List<Capability>, val main: String?) {
         fun locate(key: ValueKey) = if (key.ecu != null) key else main?.let { key.copy(ecu = it) }
+        fun locate(wanted: Map<ValueKey, Duration>): Map<ValueKey, Duration> = buildMap {
+            for ((key, every) in wanted) locate(key)?.let { put(it, minOf(every, get(it) ?: every)) }
+        }
     }
 
     // Loading the catalogue can read resources. Do it outside the lock, and only when it is needed.
@@ -227,14 +230,11 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             if (found.identity.complete && search != 0L && session.pageZero.value?.search == search &&
                 session.car.value is CarState.Answering && available.any { it.request.isStandard }) {
                 val vin = found.identity.freshVin(mainEcuNow)
-                val address = slot.adapter?.address
-                // Compare with records from before this search updates the saved facts.
+                // Compare with records from before this search updates the saved facts. The move drops everything
+                // that this connection has not said itself.
                 if (checkedSearch != search) {
                     checkedSearch = search
-                    val fresh = found.movedTo(VehicleScope()).saved()
-                    confirmedId = saved.list.singleOrNull {
-                        address in it.confirmedWith && it.facts.looksLike(fresh)
-                    }?.id
+                    confirmedId = mine.lookalike(found.movedTo(VehicleScope()), slot.adapter?.address)?.id
                 }
                 trip.ready(TripLink(session, search, found, mainEcuNow, record?.id,
                     record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", vin, confirmedId != null && confirmedId == record?.id))
@@ -277,7 +277,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                 launch { combine(discovery.result, mine.choices, mine.refused, saved.all) { _, _, _, _ -> }.collect { refresh() } }
                 launch {
                     combine(offer, wishes, trip.state.map { it.polling }.distinctUntilChanged()) { offer, wanted, recording ->
-                        offer.vehicle to PollingDemand.merge(offer.capabilities, offer.main, wanted, recording)
+                        offer.vehicle to PollingDemand.merge(offer.capabilities, offer.locate(wanted), recording)
                     }.distinctUntilChanged().collect { (vehicle, demand) ->
                         monitor.want(demand.intervals, vehicle, demand.visible, demand.recording)
                     }
@@ -296,7 +296,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                     session.car.collectLatest { state ->
                         if (state is CarState.Silent || state is CarState.Searching || state is CarState.Unreadable) {
                             while (session.slot.recording.value) {
-                                delay(15_000L)
+                                delay(Timing.RETRY)
                                 if (session.slot.recording.value) workers.launch { discovery.run() }
                             }
                         }

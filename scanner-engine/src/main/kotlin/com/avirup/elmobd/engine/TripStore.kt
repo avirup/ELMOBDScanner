@@ -8,7 +8,11 @@ data class TripHeader(val id: String, val carId: String?, val name: String, val 
 data class TripChannel(val ecu: String, val protocol: String, val request: String, val field: Measurement,
                        val confirmed: Boolean, val fileId: String?, val version: Int?, val source: String)
 
-data class TripSample(val channel: TripChannel, val value: MeasuredValue?, val outcome: String, val raw: List<Int>?)
+// The database keeps the code, so a code never changes its meaning.
+enum class TripOutcome(val code: Int) { Value(0), Unavailable(1), NoAnswer(2), Refused(3), Invalid(4) }
+
+// "raw" holds the data bytes, or the ECU's reason when it refused.
+data class TripSample(val channel: TripChannel, val value: MeasuredValue?, val outcome: TripOutcome, val raw: List<Int>?)
 
 data class SampleBatch(val sequence: Long, val connection: Int, val sentMs: Long, val receivedMs: Long,
                        val samples: List<TripSample>, val event: String? = null)
@@ -22,11 +26,11 @@ enum class TripEnd(val label: String, val complete: Boolean = false) {
 data class TripSummary(val name: String, val started: Long, val durationMs: Long, val reason: TripEnd,
                        val channels: Map<String, Long>, val gaps: Int)
 
-// One background writer. A successful append includes its durable checkpoint.
+// One background writer and one open trip. A successful append includes its durable checkpoint.
 interface TripStore {
     fun recover(): TripSummary?
     fun freeBytes(): Long
     fun begin(header: TripHeader)
-    fun append(id: String, batches: List<SampleBatch>)
-    fun finish(id: String, end: TripEnd, durationMs: Long, elapsedMs: Long): TripSummary?
+    fun append(batches: List<SampleBatch>)
+    fun finish(end: TripEnd, durationMs: Long, elapsedMs: Long): TripSummary?
 }

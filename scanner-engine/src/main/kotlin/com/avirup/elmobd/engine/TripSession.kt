@@ -11,9 +11,13 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class TripPhase { Idle, Starting, Recording, Waiting, Confirm, Saving }
+enum class TripPhase(val label: String) {
+    Idle("Not recording"), Starting("Starting recording"), Recording("Recording trip"), Waiting("Waiting for the car"),
+    Confirm("Confirm the car while parked"), Saving("Saving trip")
+}
 
-data class TripState(val phase: TripPhase = TripPhase.Idle, val ready: Boolean = false,
+// "opened" is false until the recordings can be used.
+data class TripState(val phase: TripPhase = TripPhase.Idle, val opened: Boolean = false, val ready: Boolean = false,
                      val message: String? = null, val last: TripSummary? = null,
                      val elapsed: Long = 0, val remaining: Long? = null) {
     val active get() = phase != TripPhase.Idle
@@ -56,7 +60,6 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
                                        private val now: () -> Long) {
     private val status = MutableStateFlow(TripState())
     val state = status.asStateFlow()
-    private var loaded = false
     private var link: TripLink? = null
     private var running: Run? = null
 
@@ -83,8 +86,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
             try {
                 val last = store.recover()
                 synchronized(this@TripSession) {
-                    loaded = true
-                    status.value = TripState(ready = link?.live() == true, last = last)
+                    status.value = TripState(opened = true, ready = link?.live() == true, last = last)
                 }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
@@ -98,12 +100,11 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
         link = next
         val run = running
         if (run == null) {
-            status.value = status.value.copy(ready = loaded && next?.live() == true)
+            status.value = status.value.let { it.copy(ready = it.opened && next?.live() == true) }
             return
         }
         if (run.end != null || next == null || !next.live()) return
-        if (next.vehicle !== run.first.vehicle || next.facts.isOtherCar(run.first.facts, next.main) ||
-            next.vin != null && run.first.vin != null && next.vin != run.first.vin) {
+        if (next.vehicle !== run.first.vehicle || next.facts.isOtherCar(run.first.facts, next.main)) {
             stop(TripEnd.Changed)
             return
         }
@@ -145,10 +146,10 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
 
     @Synchronized fun reserve(): Boolean {
         val first = link ?: return false
-        if (!loaded || running != null || !first.live()) return false
+        if (!status.value.opened || running != null || !first.live()) return false
         running = Run(first)
         first.session.slot.recording.value = true
-        status.value = TripState(TripPhase.Starting, last = status.value.last)
+        status.value = TripState(TripPhase.Starting, opened = true, last = status.value.last)
         return true
     }
 
@@ -241,7 +242,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
     @Synchronized private fun done(run: Run, summary: TripSummary?, message: String?) {
         if (running !== run) return
         running = null
-        status.value = TripState(ready = loaded && link?.live() == true, last = summary ?: status.value.last, message = message)
+        status.value = TripState(opened = true, ready = link?.live() == true, last = summary ?: status.value.last, message = message)
     }
 
     private suspend fun write(run: Run, db: TripStore) {
@@ -280,7 +281,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
                     }
                 }
                 if (pending.isNotEmpty()) {
-                    db.append(run.header.id, pending.toList())
+                    db.append(pending.toList())
                     checkpoint = pending.last().sequence
                     pending.clear()
                 }
@@ -288,7 +289,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
                 if (db.freeBytes() <= 50_000_000L) stop(TripEnd.Space)
             }
             val end = synchronized(this) { checkNotNull(run.end) }
-            val result = db.finish(run.header.id, end, run.duration, run.finished)
+            val result = db.finish(end, run.duration, run.finished)
             done(run, result, when {
                 end == TripEnd.Overflow -> "Writer fell behind. Last saved batch: $checkpoint"
                 result == null -> "No readings to save"
@@ -298,7 +299,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
             if (failure is CancellationException) throw failure
             stop(TripEnd.Failed)
             val partial = if (opened) runCatching {
-                db.finish(run.header.id, TripEnd.Failed, run.duration, run.finished)
+                db.finish(TripEnd.Failed, run.duration, run.finished)
             }.getOrNull() else null
             done(run, partial, "Recording failed. Last saved batch: $checkpoint")
         }

@@ -48,11 +48,16 @@ internal class LiveSchedule {
             }
         private var interval = Duration.INFINITE
         var asked: Duration? = null
-        var priority = 2
+        var priority = SHOWN
         var waitingSince = Duration.ZERO
+
+        // Lower goes first. Engine and road speed lead only once their recording pace is reached. Every other
+        // value moves ahead once after a long wait. Otherwise a slow adapter would never get to the rest.
         fun rank(now: Duration): Int {
-            if (!promotedLast && priority == 3 && now - (asked ?: waitingSince) >= every * 3) return -1
-            return priority
+            if (!recording) return SHOWN
+            val waited = now - (asked ?: waitingSince)
+            if (priority < SHOWN) return if (asked == null || waited >= PollingDemand.QUICK) ENGINE_SPEED else SHOWN
+            return if (!promotedLast && waited >= every * 3) PROMOTED else priority
         }
         var misses = 0
         val stopped get() = target in refused
@@ -74,6 +79,7 @@ internal class LiveSchedule {
     }
 
     private var polls = listOf<Poll>()
+    private var recording = false
     private var promotedLast = false
     private var failedGroups = 0
     private val refused = mutableSetOf<Target>()
@@ -86,16 +92,17 @@ internal class LiveSchedule {
         require(targets.values.all { members -> members.all { it.layout === members.first().layout } }) {
             "Conflicting layouts for one request"
         }
+        this.recording = recording
         val previous = polls.associateBy { it.target }
         polls = targets.map { (target, members) ->
             val layout = members.first().layout
             val poll = previous[target]?.takeIf { it.layout === layout } ?: Poll(target, layout).also { it.waitingSince = now }
             poll.priority = when {
-                !recording -> 2
-                members.any { it.key.id == "engine.rpm" } -> 0
-                members.any { it.key.id == "vehicle.speed" } -> 1
-                members.any { it.key in visible } -> 2
-                else -> 3
+                !recording -> SHOWN
+                members.any { it.key.id == "engine.rpm" } -> ENGINE_SPEED
+                members.any { it.key.id == "vehicle.speed" } -> ROAD_SPEED
+                members.any { it.key in visible } -> SHOWN
+                else -> BACKGROUND
             }
             poll.wishes = members.map { one ->
                 Wish(one, wanted.getValue(one), poll.wishes.find { it.fact == one.fact })
@@ -108,7 +115,7 @@ internal class LiveSchedule {
     fun next(now: Duration, can: Boolean): Next {
         var wait = Duration.INFINITE
         var due: Poll? = null
-        val order = compareBy<Poll> { it.rank(now) }.thenByDescending { it.overdue(now) }
+        val order = compareBy<Poll> { it.rank(now) }.thenByDescending { it.overdue(now) }.thenBy { it.priority }
         var group = can && failedGroups < GROUP_TRIES
         for (poll in polls) {
             if (poll.stopped) continue
@@ -136,7 +143,7 @@ internal class LiveSchedule {
         }
         val grouped = chosen.size > 1
         val served = polls.filter { !it.stopped && it.standard && it.request.item in chosen }
-        val promoted = first.rank(now) < 0
+        val promoted = first.rank(now) == PROMOTED
         for (poll in served) if (!grouped || poll.groupable) poll.asked = now
         promotedLast = promoted
         return Plan(if (grouped) ObdCommands.readings(chosen) else first.single, served, grouped)
@@ -150,18 +157,19 @@ internal class LiveSchedule {
     }
 
     fun take(plan: Plan, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Duration, wall: Long, adapter: Firmware?,
-             capture: ((Capability, MeasuredValue?, String, List<Int>?) -> Unit)? = null) {
+             capture: ((Capability, MeasuredValue?, TripOutcome, List<Int>?) -> Unit)? = null) {
         val missed = mutableListOf<Poll>()
         for (poll in plan.polls) {
             val answer = answers.find { it.ecu == poll.ecu }
             val data = (answer as? EcuAnswer.Data)?.value?.get(poll.request.item)
             if (data == null) {
                 val outcome = when (answer) {
-                    is EcuAnswer.Refused -> "Refused ${answer.code}"
-                    is EcuAnswer.Damaged, is EcuAnswer.Mismatch -> "Invalid"
-                    else -> "No answer"
+                    is EcuAnswer.Refused -> TripOutcome.Refused
+                    is EcuAnswer.Damaged, is EcuAnswer.Mismatch -> TripOutcome.Invalid
+                    else -> TripOutcome.NoAnswer
                 }
-                for (wish in poll.wishes) capture?.invoke(wish.capability, null, outcome, null)
+                val raw = (answer as? EcuAnswer.Refused)?.let { listOf(it.code) }
+                for (wish in poll.wishes) capture?.invoke(wish.capability, null, outcome, raw)
                 if (plan.group) {
                     missed += poll
                     continue
@@ -180,7 +188,7 @@ internal class LiveSchedule {
             val values = poll.layout.values(data)
             for (wish in poll.wishes) {
                 val value = values[wish.capability.key.id]
-                capture?.invoke(wish.capability, value, if (value == MeasuredValue.NotAvailable) "Unavailable" else "Value", data)
+                capture?.invoke(wish.capability, value, if (value == MeasuredValue.NotAvailable) TripOutcome.Unavailable else TripOutcome.Value, data)
                 wish.sample = Evidence.live(values, Origin(wish.fact, Source.Connection, wall, adapter)).over(wish.sample)
                 wish.at = at
             }
@@ -245,5 +253,10 @@ internal class LiveSchedule {
         const val MISSES = 3
         const val GROUP_TRIES = 2
         const val NEARLY = 0.5
+        const val PROMOTED = -1
+        const val ENGINE_SPEED = 0
+        const val ROAD_SPEED = 1
+        const val SHOWN = 2
+        const val BACKGROUND = 3
     }
 }

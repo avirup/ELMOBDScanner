@@ -35,7 +35,7 @@ class RecordingService : Service() {
         try {
             val manager = getSystemService(NotificationManager::class.java)!!
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Trips", NotificationManager.IMPORTANCE_LOW))
-            startForeground(ID, notification("Starting recording"))
+            startForeground(ID, notification(TripPhase.Starting.label))
             if (!trip.state.value.active || !allowed()) {
                 trip.stop(TripEnd.Permission)
                 stopSelf(startId)
@@ -49,17 +49,9 @@ class RecordingService : Service() {
             scope.launch {
                 trip.state.map { it.phase }.distinctUntilChanged()
                     .takeWhile { it != TripPhase.Idle }.collect { phase ->
-                        val text = when (phase) {
-                            TripPhase.Starting -> "Starting recording"
-                            TripPhase.Recording -> "Recording trip"
-                            TripPhase.Waiting -> "Waiting for car"
-                            TripPhase.Confirm -> "Confirm car when parked"
-                            else -> "Saving trip"
-                        }
-                        if (manager.areNotificationsEnabled()) runCatching { manager.notify(ID, notification(text)) }
+                        if (manager.areNotificationsEnabled()) runCatching { manager.notify(ID, notification(phase.label)) }
                     }
                 watching = false
-                app.connection.tripEnded()
                 release()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -100,6 +92,7 @@ class RecordingService : Service() {
     override fun onDestroy() {
         scope.cancel()
         if (watching) app.scanner.trip.stop(TripEnd.Interrupted)
+        // Every way to end a recording comes through here.
         if (watching || !app.scanner.trip.state.value.active) app.connection.tripEnded()
         release()
         super.onDestroy()

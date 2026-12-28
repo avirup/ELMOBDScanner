@@ -30,14 +30,7 @@ internal fun RecordingControls(scanner: ScannerRepository, record: () -> Unit, s
     val discovery by scanner.discovered.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         if (state.active) {
-            val label = when (state.phase) {
-                TripPhase.Starting -> "Starting recording…"
-                TripPhase.Waiting -> "Waiting for the car"
-                TripPhase.Confirm -> "Confirm the car while parked"
-                TripPhase.Saving -> "Saving trip…"
-                else -> "Recording"
-            }
-            Text("$label · ${elapsed(state.elapsed)}", style = MaterialTheme.typography.titleMedium)
+            Text("${state.phase.label} · ${elapsed(state.elapsed)}", style = MaterialTheme.typography.titleMedium)
             state.remaining?.takeIf { state.phase != TripPhase.Saving }?.let {
                 Note("Automatic stop in ${elapsed(it.coerceAtLeast(0L) + 999L)}")
             }
@@ -50,7 +43,13 @@ internal fun RecordingControls(scanner: ScannerRepository, record: () -> Unit, s
         } else {
             if (connection.car is CarState.Answering) {
                 Button(onClick = record, enabled = state.ready, modifier = Modifier.fillMaxWidth()) { Text("Record") }
-                if (!state.ready) Note(if (!discovery.identity.complete) "Discovering car…" else "Waiting for standard readings")
+                when {
+                    state.ready -> {}
+                    !discovery.identity.complete -> Note("Discovering car…")
+                    state.opened -> Note("Waiting for standard readings")
+                    // Otherwise the message below gives the reason.
+                    state.message == null -> Note("Opening recordings…")
+                }
             }
             state.message?.let { Note(it) }
             if (summary) state.last?.let { LastTrip(it) }

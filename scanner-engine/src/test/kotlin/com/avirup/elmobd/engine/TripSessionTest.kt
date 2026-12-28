@@ -17,11 +17,11 @@ class TripSessionTest {
         override fun recover(): TripSummary? = null
         override fun freeBytes() = bytes
         override fun begin(header: TripHeader) { starts++ }
-        override fun append(id: String, batches: List<SampleBatch>) {
+        override fun append(batches: List<SampleBatch>) {
             check(!fail)
             rows.addAll(batches)
         }
-        override fun finish(id: String, end: TripEnd, durationMs: Long, elapsedMs: Long): TripSummary {
+        override fun finish(end: TripEnd, durationMs: Long, elapsedMs: Long): TripSummary {
             check(this.end == null)
             this.end = end
             duration = durationMs
@@ -109,10 +109,10 @@ class TripSessionTest {
         with(Bench(this, tripStore = store)) {
             scanner.want(mapOf(rpm.copy(ecu = null) to 500.milliseconds))
             start()
-            val demand = PollingDemand.merge(scanner.capabilities.value, rpm.ecu,
-                mapOf(rpm.copy(ecu = null) to 500.milliseconds), true)
+            val demand = PollingDemand.merge(scanner.capabilities.value, mapOf(rpm to 500.milliseconds), true)
             assertEquals(500.milliseconds, demand.intervals.values.single())
             assertEquals(setOf(rpm), demand.visible)
+            assertNotNull(number(rpm.copy(ecu = null)))
             scanner.want(emptyMap())
             pass(2100.milliseconds)
             assertTrue(scanner.readings.value.isEmpty())

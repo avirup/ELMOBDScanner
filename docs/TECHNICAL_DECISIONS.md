@@ -539,7 +539,9 @@ Decided by the owner (R17). It follows the behaviour of the old app, which recor
 | 2 | What the open screen shows: Live data now, dashboards later | As in [Live data](#live-data), 0.5 or 2 s |
 | 3 | Everything else that is recorded, during a trip only | Throttle and manifold pressure 1 s. Load, ignition timing, short-term trim, oxygen sensor, air flow and fuel rate 2 s. Values that hardly change, such as the warning light, distances and fuel type, 60 s. All others 10 s |
 
-- **A slow adapter** delays the third group first. Nothing in it is dropped: a value that has waited three times its pace moves ahead once. These numbers are proposed and will be tuned with real adapters.
+- **A slow adapter** delays the third group first. Nothing is dropped: a shown or recorded value that has waited three times its pace moves ahead once.
+- **Engine speed and road speed** lead only once they have waited 1 s, and then the one that is further behind goes first. Until then they count as shown values. Leading at their faster screen pace would leave no turn for anything else. If an adapter cannot manage both each second, they take turns.
+- These numbers are proposed and will be tuned with real adapters.
 - **With the screen off**, or on a screen without readings, only the first and third group remain. Without a trip nothing is asked then, as now.
 - For the Eon the background alone is about 7 readings a second. The old app measured 5.9 a second one at a time and 14.8 in groups.
 
@@ -587,16 +589,16 @@ Use a versioned local database for recordings (R13). Keep the step 6 car JSON fi
 
 Use one writer off the UI and scanner threads. Commit each batch and its checkpoint in one transaction. Start with a bounded queue and a proposed flush interval of one second or 100 samples, whichever comes first. Measure actual loss on process death, queue depth, write latency and storage per hour before tuning.
 
-If the queue fills or a write fails, stop capture and report the last durable checkpoint. Never silently drop rows or claim success. If the final status cannot be written, leave the unfinished trip recoverable. On the next launch, recover through the last committed batch as **Interrupted**. Reopening twice must give the same result. Never restart capture automatically. Leave newer schemas untouched and test each migration without destructive fallback. Set a damaged database aside and report it. Refuse to start with less than 100 MB free, and end and save a running trip at 50 MB.
+If the queue fills or a write fails, stop capture and report the last durable checkpoint. Never silently drop rows or claim success. If the final status cannot be written, leave the unfinished trip recoverable. On the next launch, recover through the last committed batch as **Interrupted**. Reopening twice must give the same result. Never restart capture automatically. Leave newer schemas untouched and test each migration without destructive fallback. Check the whole database only after an interrupted trip, because the check reads every trip. Set a damaged database aside and report it. Refuse to start with less than 100 MB free, and end and save a running trip at 50 MB.
 
-Keep the VIN and Bluetooth address out of the database. The random car ID leads to the car record. The channel's copied definition includes the scaling, so a later formula correction never changes an old trip silently and the raw number can still be worked out.
+The recorder adds no VIN or Bluetooth address to the database. The random car ID leads to the car record. The driver's name for the car is stored as it is, because [nothing is hidden inside the app](#privacy). The channel's copied definition includes the scaling, so a later formula correction never changes an old trip silently and the raw number can still be worked out.
 
 **Measured on a computer, outside the project.** SQLite was used directly through `androidx.sqlite` 2.5.2, which brings its own copy of SQLite and also runs without Android.
 
 | Subject | Result |
 |---|---|
 | Tooling | Compiles and runs with the project's Kotlin 2.0.21. Not tried on Android. Room was not tried |
-| Size | About 22 bytes for each value with one time and no outcome, so 0.6 MB an hour at 8 values a second. The table above holds more for each sample and will need more |
+| Size | About 22 bytes for each value with one time and no outcome, so 0.6 MB an hour at 8 values a second. The table above holds more for each sample. Schema 1 needs 35 bytes, or 1 MB an hour, with a short trip number and a code for the outcome |
 | Writing | A batch of 40 values took 0.2 ms on average and 1.1 ms at most. A phone is slower |
 | Process killed during a write | All 40,840 committed values were still there, and the integrity check passed |
 | APK | About 2 MB more for each processor type |
@@ -678,6 +680,7 @@ These are recommendations for later planning. Only recording is scheduled here.
 | Screens (step 7) | Compiled with `:app:compileDebugKotlin` using JDK 17 and SDK 35. No APK built. Screens have not been run on a phone |
 | Review of steps 6 and 7 | 447 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 259 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `AdapterReportTest` still needs a real report |
 | Returning after a lost connection | One test in `ScannerRepositoryTest` covers when a connection counts as having worked, with Bluetooth off at the start and after a loss. Simulated only. After it, 429 module tests passed and 1 was skipped. The change in `PhoneConnection` was not compiled |
+| Step 8 review fixes | Fixed starved values on a slow adapter during a trip and live values that went blank during discovery. Made the trip tables smaller and removed duplicated logic. **No tests or Kotlin compilation run.** A model of the polling order at 100 to 700 ms a request left no value unasked. The SQL statements passed on SQLite on a computer: duplicates and orphans refused, empty trips dropped, an interrupted trip recovered once. Added tests for the polling order and for stored refusals, not run |
 | Step 8 implementation | Static review, manifest XML and Git whitespace checks only at the owner’s request. Added simulated trip and Android SQLite recovery tests. No tests or Kotlin compilation run. Android library compatibility, phone behaviour and parked-car checks are unverified. No APK built |
 | Step 8 plan | Documentation only. Reviewed the discovery gate and countdown rules against the scanner design. Checked document links and tables. No project tests or Kotlin compilation run for this plan. The library trial ran outside the project. All recording checks remain pending |
 | Phone, real adapter and car | **Not done** |

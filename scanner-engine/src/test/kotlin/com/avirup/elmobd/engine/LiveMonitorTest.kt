@@ -188,6 +188,26 @@ class LiveMonitorTest {
         assertTrue(slow >= 6 && fast > slow * 1.5, "$fast $slow")
     }
 
+    // One at a time, as on an old car. The two speeds take turns first, and the rest still gets through.
+    @Test fun aSlowAdapterStarvesNothingDuringATrip() {
+        val all = capabilities()
+        val shown = listOf("engine.rpm", "vehicle.speed", "engine.load").map { all.of(it) }
+        for ((request, least) in listOf(250.milliseconds to 50, 500.milliseconds to 25)) {
+            val schedule = LiveSchedule()
+            schedule.want(car, shown.associateWith { 500.milliseconds } + (all.of("engine.coolant") to 2.seconds),
+                shown.map { it.key }.toSet(), recording = true)
+            val asked = mutableMapOf<String, Int>()
+            var now = Duration.ZERO
+            while (now < 60.seconds) {
+                val plan = schedule.next(now, can = false) as? LiveSchedule.Plan
+                for (poll in plan?.polls.orEmpty()) for (wish in poll.wishes) asked.merge(wish.capability.measurement.id, 1, Int::plus)
+                now += request
+            }
+            for (one in shown) assertTrue(asked.getValue(one.measurement.id) >= least, "$request: $asked")
+            assertTrue(asked.getValue("engine.coolant") >= 5, "$request: $asked")
+        }
+    }
+
     @Test fun oneReplyServesEveryEcuThatIsWanted() = runTest {
         val run = start("010C" to "7E804410C1AF8\r7E904410C0FA0")
         val all = capabilities()

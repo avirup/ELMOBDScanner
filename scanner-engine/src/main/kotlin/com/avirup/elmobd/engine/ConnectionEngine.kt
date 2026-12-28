@@ -81,7 +81,7 @@ internal class ConnectionEngine(scope: CoroutineScope, private val time: TimeSou
             if (releasing != null) return
             if (status.value is ScannerState.Failed) return
             if (recovery.extended) {
-                if (withTimeoutOrNull(15_000L) { target.slot.recording.first { !it } } != null ||
+                if (withTimeoutOrNull(Timing.RETRY) { target.slot.recording.first { !it } } != null ||
                     !target.slot.recording.value) {
                     status.value = ScannerState.Failed(reason, worked = true)
                     return

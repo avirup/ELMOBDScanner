@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -31,15 +32,14 @@ import com.avirup.elmobd.engine.CarState
 import com.avirup.elmobd.engine.Pace
 import com.avirup.elmobd.engine.Reading
 import com.avirup.elmobd.engine.ScannerRepository
+import com.avirup.elmobd.engine.quick
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-// Values that change quickly while driving.
-private val quick = setOf("engine.rpm", "vehicle.speed", "intake.throttle", "intake.map")
-private val Capability.interval get() = if (measurement.id in quick) 500.milliseconds else 2.seconds
+private val Capability.interval get() = if (quick) 500.milliseconds else 2.seconds
 // A list key must be something Android can save.
 private val Capability.listKey get() = "$ecu ${measurement.id}"
 
@@ -61,23 +61,20 @@ internal fun LiveScreen(scanner: ScannerRepository, back: () -> Unit, record: ()
     LaunchedEffect(scanner, groups, owner) {
         val byKey = groups.flatMap { it.second }.associateBy { it.listKey }
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            try {
-                snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.key } }.distinctUntilChanged().collectLatest { visible ->
-                    delay(300.milliseconds)
-                    scanner.want(visible.mapNotNull { byKey[it] }.associate { it.key to it.interval })
-                }
-            } finally {
-                scanner.want(emptyMap())
+            snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.key } }.distinctUntilChanged().collectLatest { visible ->
+                delay(300.milliseconds)
+                scanner.want(visible.mapNotNull { byKey[it] }.associate { it.key to it.interval })
             }
         }
     }
+    // Not when the list above only grows, because that would blank the values already shown.
+    LifecycleStartEffect(scanner, owner) {
+        onStopOrDispose { scanner.want(emptyMap()) }
+    }
     val view = LocalView.current
-    DisposableEffect(scanner, view) {
+    DisposableEffect(view) {
         view.keepScreenOn = true
-        onDispose {
-            view.keepScreenOn = false
-            scanner.want(emptyMap())
-        }
+        onDispose { view.keepScreenOn = false }
     }
 
     Page("Live data", back, list) {

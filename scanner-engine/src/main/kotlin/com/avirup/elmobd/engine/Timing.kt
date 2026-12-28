@@ -24,6 +24,8 @@ internal object Timing {
     val RELEASE = 5.seconds
     // Gives the adapter time to notice that the previous connection ended.
     val RECONNECT = 1.seconds
+    // During a trip, once the quick tries have failed.
+    val RETRY = 15.seconds
     // An adapter sleeps two seconds after its warning. Connecting earlier would reach it just before.
     val ASLEEP = 3.seconds
     // A connection that worked this long starts with a clean slate.
