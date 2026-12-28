@@ -41,15 +41,26 @@ class ManufacturerReadTest {
         assertEquals(listOf("ATSHDA10F1", "2101", "ATSHDB33F1", "010C"), adapter.taken())
     }
 
+    @Test fun twoEcusCanUseTheSameRequest() = runTest {
+        val adapter = adapter("0100" to "7E806410000100000\r7E906410000100000", "ATDPN" to "A6")
+        adapter.addressed["ATSH7E0" to "2101"] = SimulatedAdapter.Answer("7E80461011234")
+        adapter.addressed["ATSH7E1" to "2101"] = SimulatedAdapter.Answer("7E90461015678")
+        val session = session(adapter)
+        val other = ObdCommands.manufacturer(Protocol.Can11Fast, "7E9", RequestItem(0x21, 1), 2)
+        assertFalse(idle.sharesReply(other))
+        assertEquals(listOf(0x12, 0x34), session.live(idle).data()[1])
+        assertEquals(listOf(0x56, 0x78), session.live(other).data()[1])
+    }
+
     @Test fun nothingIsSentToAnEcuOfAnotherProtocol() = runTest {
         val adapter = adapter(*replies)
         val session = session(adapter)
         val other = ObdCommands.manufacturer(Protocol.Can29Fast, "18DAF110", RequestItem(0x21, 1), 2)
-        assertSame(ExchangeResult.Impossible, session.live(other))
+        assertSame(ExchangeResult.Unavailable, session.live(other))
         assertEquals(emptyList(), adapter.taken())
         val old = adapter("0100" to "48 6B 10 41 00 BE 3E B8 11 C9", "ATDPN" to "A3")
         val serial = session(old)
-        assertSame(ExchangeResult.Impossible, serial.live(idle))
+        assertSame(ExchangeResult.Unavailable, serial.live(idle))
         assertSame(ExchangeResult.Impossible, serial.live(ObdCommands.readings(listOf(4, 5))))
         assertEquals(emptyList(), old.taken())
     }
@@ -113,7 +124,7 @@ class ManufacturerReadTest {
         val session = session(adapter)
         for ((protocol, ecu) in listOf(Protocol.Can11Slow to "7E8", Protocol.Can11Fast to "7E9")) {
             val command = ObdCommands.manufacturer(protocol, ecu, RequestItem(0x21, 1), 2)
-            assertSame(ExchangeResult.Impossible, session.live(command))
+            assertSame(ExchangeResult.Unavailable, session.live(command))
         }
         assertTrue(adapter.received.isEmpty())
     }

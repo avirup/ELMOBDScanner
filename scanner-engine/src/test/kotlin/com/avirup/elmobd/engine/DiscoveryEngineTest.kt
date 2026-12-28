@@ -12,14 +12,14 @@ class DiscoveryEngineTest {
 
     private fun TestScope.session(adapter: SimulatedAdapter) =
         ScannerSession(executor(adapter)).also { backgroundScope.launch { it.run() } }
-    private fun TestScope.discovery(adapter: SimulatedAdapter) = DiscoveryEngine(session(adapter), DiscoveryResult(VehicleScope())) { 42 }
+    private fun TestScope.discovery(adapter: SimulatedAdapter) = DiscoveryEngine(session(adapter)) { 42 }
     private suspend fun DiscoveryEngine.finish() = withTimeout(120.seconds) { run() }
     private fun SimulatedAdapter.asked(page: String) = received.count { it == page }
 
     @Test fun readsEveryAnnouncedPageOnce() = runTest {
         val adapter = adapter(*pages)
         var clock = 42L
-        val discovery = DiscoveryEngine(session(adapter), DiscoveryResult(VehicleScope())) { clock }
+        val discovery = DiscoveryEngine(session(adapter)) { clock }
         discovery.finish()
         val result = discovery.result.value
         assertEquals(emptyList(), result.unresolved)
@@ -38,7 +38,7 @@ class DiscoveryEngineTest {
     @Test fun readingsCanStartAfterTheFirstPage() = runTest {
         val adapter = adapter(*pages)
         val session = session(adapter)
-        val discovery = DiscoveryEngine(session, DiscoveryResult(VehicleScope()))
+        val discovery = DiscoveryEngine(session)
         val running = async { discovery.finish() }
         while (discovery.result.value.ecus.isEmpty()) delay(10)
         assertIs<Evidence.Known<Boolean>>(discovery.result.value.support("7E8", 0x0C))
@@ -53,10 +53,13 @@ class DiscoveryEngineTest {
         val session = session(adapter)
         session.findCar()
         adapter.taken()
-        for (page in listOf(0x60, 0x80, 0xA0, 0xC0)) backgroundScope.launch { session.ask(ObdCommands.supportPage(page), Lane.Live) }
+        val waiting = listOf(0x60, 0x80, 0xA0, 0xC0).map { page ->
+            launch { session.ask(ObdCommands.supportPage(page), Lane.Live) }
+        }
         runCurrent()
-        DiscoveryEngine(session, DiscoveryResult(VehicleScope())).finish()
-        assertTrue(adapter.received.indexOf("0140") < adapter.received.indexOf("01C0"), "${adapter.received}")
+        DiscoveryEngine(session).finish()
+        waiting.joinAll()
+        assertEquals(listOf("0160", "0120", "0180", "0140", "01A0", "01C0"), adapter.received)
     }
 
     @Test fun aMissingPageIsAskedOnceMore() = runTest {
@@ -78,7 +81,7 @@ class DiscoveryEngineTest {
         val session = session(adapter)
         session.findCar()
         adapter.replies["0100"] = SimulatedAdapter.Answer("7E8064100BE3EB813\r7E906410000040000")
-        val discovery = DiscoveryEngine(session, DiscoveryResult(VehicleScope()))
+        val discovery = DiscoveryEngine(session)
         discovery.finish()
         assertEquals(setOf("7E8", "7E9"), discovery.result.value.ecus)
         assertEquals(2, adapter.asked("0100"))
@@ -90,7 +93,7 @@ class DiscoveryEngineTest {
         val session = session(adapter)
         session.findCar()
         val start = currentTime
-        val discovery = DiscoveryEngine(session, DiscoveryResult(VehicleScope()))
+        val discovery = DiscoveryEngine(session)
         discovery.finish()
         assertEquals(10_000, currentTime - start)
         assertIs<Evidence.Known<Boolean>>(discovery.result.value.support("7E8", 0x21))
@@ -127,13 +130,45 @@ class DiscoveryEngineTest {
         adapter.replies["0120"] = SimulatedAdapter.Answer("NO DATA", 5.seconds)
         val session = session(adapter)
         session.findCar()
-        val discovery = DiscoveryEngine(session, DiscoveryResult(VehicleScope()))
+        val discovery = DiscoveryEngine(session)
         val running = async { discovery.finish() }
         advanceTimeBy(1.seconds)
         adapter.unplug()
         runCurrent()
         assertTrue(running.isCompleted)
         assertEquals(setOf("7E8"), discovery.result.value.ecus)
+    }
+
+    @Test fun aDiscoveryCannotUseAnotherCarsHistory() = runTest {
+        assertFailsWith<IllegalArgumentException> {
+            DiscoveryEngine(session(adapter()), DiscoveryResult(VehicleScope()))
+        }
+    }
+
+    @Test fun aRestartRechecksTheResponders() = runTest {
+        val adapter = adapter("0100" to "7E806410000100001\r7E906410000100000",
+            "0120" to "ELM327 v1.5", "ATDPN" to "A6")
+        val discovery = discovery(adapter)
+        val running = async { discovery.finish() }
+        while ("0120" !in adapter.received) delay(1)
+        adapter.replies["0100"] = SimulatedAdapter.Answer("7E806410000100000")
+        running.await()
+        assertEquals(setOf("7E8"), discovery.result.value.ecus)
+        assertEquals(Source.LocalCopy, discovery.result.value.support("7E9", 12).origin?.source)
+    }
+
+    @Test fun aKnownBusIncludesQueueTimeInTheDeadline() = runTest {
+        val adapter = adapter()
+        val session = session(adapter)
+        session.findCar()
+        adapter.replies["010C"] = SimulatedAdapter.Answer("7E804410C1AF8", 6.seconds)
+        adapter.replies["0120"] = SimulatedAdapter.Answer("7E806412000000000", 6.seconds)
+        val live = launch { session.ask(ObdCommands.readings(listOf(12)), Lane.Live) }
+        runCurrent()
+        val start = currentTime
+        DiscoveryEngine(session).finish()
+        assertEquals(10_000, currentTime - start)
+        live.join()
     }
 
     @Test fun aRestartCanWithdrawThePageBeingRetried() = runTest {
@@ -167,7 +202,7 @@ class DiscoveryEngineTest {
     @Test fun aFreshSearchAfterSilenceReplacesTheCachedPage() = runTest {
         val adapter = adapter(*pages)
         val session = session(adapter)
-        val discovery = DiscoveryEngine(session, DiscoveryResult(VehicleScope()))
+        val discovery = DiscoveryEngine(session)
         discovery.finish()
         adapter.replies["0100"] = SimulatedAdapter.Answer("NO DATA")
         repeat(3) { session.ask(ObdCommands.supportPage(0x60), Lane.Live) }

@@ -50,12 +50,12 @@ class RequestQueueTest {
         results.forEach { assertSame(results.first(), it) }
         assertEquals(listOf("0120", "ATRV"), s.adapter.received)
         // Each caller gets its own command back.
-        val pair = listOf(page(2), page(2))
+        val pair = List(2) { ObdCommands.readings(listOf(12)) }
         val shared = pair.map { async { s.queue.ask(it, Lane.Live) } }.awaitAll()
         for (i in 0..1) assertSame(pair[i], assertIs<ExchangeResult.Replied<ElmReply>>(shared[i]).exchange.command)
         // A request that comes after the reply is a new one.
         s.queue.ask(AdapterCommands.voltage, Lane.Live)
-        assertEquals(listOf("0120", "ATRV", "0140", "ATRV"), s.adapter.received)
+        assertEquals(listOf("0120", "ATRV", "010C", "ATRV"), s.adapter.received)
     }
 
     @Test fun theProtocolSearchKeepsItsOwnTimeLimit() = runTest {

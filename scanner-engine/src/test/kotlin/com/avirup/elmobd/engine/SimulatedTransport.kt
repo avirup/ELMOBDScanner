@@ -19,6 +19,7 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
     var car = true
     // A fault from before the connection. Only ATFE ends it.
     var canBlocked = false
+    val addressed = mutableMapOf<Pair<String, String>, Answer>()
     var replies = mutableMapOf<String, Answer>()
     // Commands that never get a prompt.
     val silent = mutableSetOf<String>()
@@ -46,6 +47,7 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
 
     fun transport(): Transport = object : Transport {
         private val incoming = Channel<ByteArray>(Channel.UNLIMITED).also { wire = it }
+        private var header = ""
         private val line = StringBuilder()
         private var working: Job? = null
 
@@ -75,7 +77,9 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
                 working = scope.launch {
                     if (echo) send("$command\r")
                     if (command in silent) delay(1000.seconds)
-                    val answer = replies[command] ?: standard(command)
+                    val answer = addressed[header to command] ?: replies[command] ?: standard(command)
+                    if (command == "ATZ") header = ""
+                    if (command.startsWith("ATSH") && answer.text == "OK") header = command
                     delay(answer.after)
                     send("${answer.text}\r\r>")
                 }

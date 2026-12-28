@@ -9,16 +9,26 @@ class DiscoveryResult private constructor(
     constructor(vehicle: VehicleScope) : this(vehicle, Evidence.NotAsked, emptySet(), emptyMap())
 
     // An ECU can first be heard on a page requested for another ECU.
-    private val pending = pages.mapValues { (ecu, replies) ->
-        buildSet {
-            // A saved ECU cannot request more pages until we hear it on this connection.
-            if (ecu !in ecus && replies.values.all { it.origin?.source == Source.LocalCopy }) return@buildSet
+    private class Chain(val missing: Set<Int>, val last: Evidence.Known<SupportBitmap>?)
+
+    private val chains = pages.mapValues { (ecu, replies) ->
+        var last: Evidence.Known<SupportBitmap>? = null
+        val missing = buildSet {
             add(0)
-            for (reply in replies.values) if (reply is Evidence.Known) reply.value.nextPage?.let { add(it) }
-            removeAll { page(ecu, it).origin != null }
+            for (reply in replies.values) if (reply is Evidence.Known) {
+                if (reply.value.page > (last?.value?.page ?: -1)) last = reply
+                reply.value.nextPage?.let { add(it) }
+            }
+            if (ecu !in ecus && replies.values.all { it.origin?.source == Source.LocalCopy }) clear()
+            else removeAll { replies[it]?.origin != null }
         }
+        Chain(missing, last)
     }
-    val unresolved: List<Int> = buildList { addAll(pending.values.flatten().toSortedSet()) }
+    val unresolved: List<Int> = buildList { addAll(chains.values.flatMap { it.missing }.toSortedSet()) }
+
+    // Snapshots share the immutable pages of untouched ECUs.
+    fun samePages(other: DiscoveryResult, ecu: String) =
+        vehicle === other.vehicle && pages[ecu] === other.pages[ecu]
 
     fun page(ecu: String, page: Int): Evidence<SupportBitmap> = pages[ecu]?.get(page) ?: Evidence.NotAsked
 
@@ -37,17 +47,13 @@ class DiscoveryResult private constructor(
     }
 
     // Only the highest complete page can rule out all subsequent readings.
-    private val last = pages.mapValues { (_, replies) ->
-        replies.values.filterIsInstance<Evidence.Known<SupportBitmap>>().maxByOrNull { it.value.page }
-    }
-
     private fun terminal(ecu: String, number: Int): Origin? =
-        last[ecu]?.takeIf { it.value.nextPage == null && it.value.page < number }?.origin
+        chains[ecu]?.last?.takeIf { it.value.nextPage == null && it.value.page < number }?.origin
 
     // What a new connection to the same car starts with. Its own answers replace these.
     fun reopened() = DiscoveryResult(vehicle, protocol.reopened(), emptySet(), buildMap {
         for ((ecu, replies) in pages) {
-            val saved = replies.filterValues { it.origin != null }.mapValues { it.value.reopened() }
+            val saved = replies.filterValues { it is Evidence.Known }.mapValues { it.value.reopened() }
             if (saved.isNotEmpty()) put(ecu, saved)
         }
     })
@@ -86,7 +92,7 @@ class DiscoveryResult private constructor(
         val changed = this.protocol is Evidence.Known && this.protocol.value != protocol
         if (changed && heard.isEmpty()) return this
         val prior = if (changed) DiscoveryResult(vehicle) else this
-        for ((ecu, missing) in prior.pending) if (page in missing) news.putIfAbsent(ecu, Evidence.NotAnswered())
+        for ((ecu, chain) in prior.chains) if (page in chain.missing) news.putIfAbsent(ecu, Evidence.NotAnswered())
         val merged = buildMap {
             putAll(prior.pages)
             for ((ecu, evidence) in news) {

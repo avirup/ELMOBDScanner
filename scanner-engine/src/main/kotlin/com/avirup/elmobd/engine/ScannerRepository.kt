@@ -21,7 +21,6 @@ import kotlinx.coroutines.launch
 
 // One value of one ECU. It names no car, so a screen can keep its choice when the car changes.
 data class ValueKey(val ecu: String, val id: String)
-val Capability.key get() = ValueKey(ecu, measurement.id)
 
 // The one object the app talks to. Everything it shows is worked out from the connection, what the car said,
 // the chosen file and the wishes. Give it a scope off the UI thread, because the first use reads a data file.
@@ -34,10 +33,9 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     private val offered = MutableStateFlow<List<Capability>>(emptyList())
     private val shown = MutableStateFlow<Map<ValueKey, Reading>>(emptyMap())
     private val known = MutableStateFlow(DiscoveryResult(VehicleScope()))
-    private val file = MutableStateFlow<VehicleFile?>(null)
+    private var hasTarget = false
+    private var selection = MutableStateFlow<VehicleFile?>(null)
     private val wishes = MutableStateFlow<Map<ValueKey, Duration>>(emptyMap())
-
-    private val resolver by lazy { CapabilityResolver() }
 
     val connection: StateFlow<ScannerState> = engine.state
     // What this car has said so far, also after a reconnect.
@@ -55,6 +53,9 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
 
     // Always a new car, because nobody has recognised it yet.
     fun connect(transports: TransportFactory, hint: Protocol? = null) = synchronized(lock) {
+        // Each explicit target owns its choice, including one made while disconnected.
+        if (hasTarget) selection = MutableStateFlow(null)
+        hasTarget = true
         val vehicle = VehicleScope()
         searchCurrent = null
         shown.value = emptyMap()
@@ -63,39 +64,45 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         engine.connect(transports, hint, vehicle)
     }
 
-    fun disconnect() = engine.disconnect()
+    fun disconnect() = synchronized(lock) {
+        hasTarget = false
+        selection = MutableStateFlow(null)
+        searchCurrent = null
+        engine.disconnect()
+    }
 
     // A search belongs to the session on which it was requested.
     fun search() { synchronized(lock) { searchCurrent?.invoke() } }
 
     // The driver's choice. Null means that no file fits.
-    fun choose(file: VehicleFile?) { this.file.value = file }
+    fun choose(file: VehicleFile?) = synchronized(lock) { selection.value = file }
 
     // Replaces the previous wishes. They stay when the car or the connection changes.
     fun want(wanted: Map<ValueKey, Duration>) {
-        wanted.checkIntervals()
+        require(wanted.values.all { it.isPositive() && it.isFinite() }) { "An interval must be finite and positive" }
         wishes.value = wanted.toMap()
     }
 
     private suspend fun serve(session: ScannerSession) {
         val vehicle = session.vehicle
-        val before = known.value.takeIf { it.vehicle === vehicle } ?: return
+        val (before, file) = synchronized(lock) {
+            if (!hasTarget || known.value.vehicle !== vehicle) return
+            known.value to selection
+        }
+        val resolver = CapabilityResolver()
         val discovery = DiscoveryEngine(session, before, now)
-        val monitor = LiveMonitor(session, vehicle, time, now)
+        val monitor = LiveMonitor(session, time, now)
 
         // Explicit connect can replace the vehicle before collectLatest cancels this session.
         fun publish(change: () -> Unit) = synchronized(lock) {
             if (known.value.vehicle === vehicle) change()
-        }
-        fun samples() = buildMap {
-            for (reading in monitor.readings.value.values) put(reading.capability.key, reading)
         }
 
         try {
             coroutineScope {
                 publish { searchCurrent = { launch { discovery.run() } } }
                 launch { monitor.run() }
-                launch { monitor.readings.collect { publish { shown.value = samples() } } }
+                launch { monitor.readings.collect { samples -> publish { shown.value = samples } } }
                 launch {
                     combine(discovery.result, file) { found, chosen ->
                         val available = resolver.resolve(found, chosen)
@@ -104,20 +111,21 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                             offered.value = available
                         }
                         available
-                    }.combine(wishes) { available, wanted ->
+                    }.distinctUntilChanged().combine(wishes) { available, wanted ->
                         buildMap {
                             for (one in available) wanted[one.key]?.let { put(one, it) }
                         }
-                    }.collect { monitor.want(it) }
+                    }.distinctUntilChanged().collect { monitor.want(it) }
                 }
-                session.car.map { (it as? CarState.Answering)?.protocol }.distinctUntilChanged()
-                    .collect { if (it != null) discovery.run() }
+                combine(session.car, session.pageZero) { car, page ->
+                    (car as? CarState.Answering)?.let { it.protocol to page?.sequence }
+                }.distinctUntilChanged().collect { if (it != null) launch { discovery.run() } }
             }
         } finally {
             // The monitor has cleared its samples, even when the application scope was cancelled.
             publish {
                 searchCurrent = null
-                shown.value = samples()
+                shown.value = monitor.readings.value
                 offered.value = emptyList()
                 known.value = discovery.result.value.reopened()
             }

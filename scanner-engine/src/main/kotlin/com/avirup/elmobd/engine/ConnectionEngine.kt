@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 // One engine per app. A new target (even the same adapter) is an explicit retry.
-class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
+internal class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
                        logDispatcher: CoroutineDispatcher = Dispatchers.IO, log: ((WireEvent) -> Unit)? = null) {
     private class Target(val transports: TransportFactory, val hint: Protocol?, val vehicle: VehicleScope)
     private val events = log?.let { EventLog(scope, logDispatcher, it) }

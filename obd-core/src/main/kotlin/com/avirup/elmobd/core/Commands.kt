@@ -1,6 +1,5 @@
 package com.avirup.elmobd.core
 
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -35,6 +34,11 @@ class ReadCommand<out T> internal constructor(
     wire: String, timeout: Duration, widths: Map<Int, Int> = emptyMap(), val ecu: String? = null,
     val protocol: Protocol? = null, private val special: RequestItem? = null, interpret: (ElmReply) -> T
 ) : Command<T>(wire, timeout, widths, interpret) {
+    // Coalesce only identical reads. A different address, layout or timeout needs its own exchange.
+    fun sharesReply(other: ReadCommand<*>): Boolean = this === other ||
+        (widths.isNotEmpty() && wire == other.wire && timeout == other.timeout &&
+            ecu == other.ecu && protocol == other.protocol && widths == other.widths && special == other.special)
+
     fun answers(reply: BusReply): List<EcuAnswer<Map<Int, List<Int>>>> =
         if (special == null) ObdDecoder.readings(reply, widths)
         else if (reply.protocol != protocol) emptyList()
@@ -96,9 +100,6 @@ object ObdCommands {
 
     fun supportPage(page: Int): ReadCommand<ElmReply> = requireNotNull(pages[page])
 
-    // Equal requests must be the same object, or the queue could not share their reply.
-    private val shared = ConcurrentHashMap<List<Any?>, ReadCommand<ElmReply>>()
-
     const val GROUP = 3
 
     // Standard readings with their lengths. Several in one request need a CAN car.
@@ -106,21 +107,17 @@ object ObdCommands {
         val sorted = pids.sorted()
         require(sorted.size in 1..GROUP && sorted.distinct().size == sorted.size &&
             sorted.all { it in MeasurementCatalogue.standard.pids }) { "Ask for one to $GROUP distinct standard readings" }
-        return shared.getOrPut(sorted) {
-            ReadCommand("01" + sorted.joinToString("") { "%02X".format(it) }, limit,
-                MeasurementCatalogue.standard.widths(sorted)) { it }
-        }
+        return ReadCommand("01" + sorted.joinToString("") { "%02X".format(it) }, limit,
+            MeasurementCatalogue.standard.widths(sorted)) { it }
     }
 
     // Only for a request from a vehicle file that fits this car. "bytes" counts the data after the item.
     fun manufacturer(protocol: Protocol, ecu: String, request: RequestItem, bytes: Int): ReadCommand<ElmReply> {
         require(protocol.isEcu(ecu)) { "Not a diagnostic address on this CAN protocol" }
         ManufacturerReads.checkLength(protocol, request, bytes)
-        val wire = "%02X%0${if (ObdDecoder.wide(request.service)) 4 else 2}X".format(request.service, request.item)
-        return shared.getOrPut(listOf(protocol, ecu, wire, bytes)) {
-            ManufacturerReads.parse(wire)
-            ReadCommand(wire, limit, mapOf(request.item to bytes), ecu, protocol, request) { it }
-        }
+        val wire = request.wire
+        ManufacturerReads.parse(wire)
+        return ReadCommand(wire, limit, mapOf(request.item to bytes), ecu, protocol, request) { it }
     }
 }
 

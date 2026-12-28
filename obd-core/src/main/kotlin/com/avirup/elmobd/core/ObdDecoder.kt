@@ -4,6 +4,7 @@ package com.avirup.elmobd.core
 data class RequestItem(val service: Int, val item: Int) {
     init { require(service in 1..255 && item in 0..(if (ObdDecoder.wide(service)) 0xFFFF else 0xFF)) }
 
+    val wire get() = (if (ObdDecoder.wide(service)) "%02X%04X" else "%02X%02X").format(service, item)
     val isStandard get() = service == ObdDecoder.READINGS
     internal val headerBytes get() = if (ObdDecoder.wide(service)) 3 else 2
 

@@ -199,6 +199,41 @@ class ScannerRepositoryTest {
         assertNull(source(rpm))
     }
 
+    @Test fun aChoiceFollowsAutomaticReconnectsOnly() = bench {
+        scanner.choose(file())
+        want(idle)
+        scanner.connect(transports)
+        pass(5.seconds)
+        assertNotNull(number(idle))
+        adapter.unplug()
+        pass(6.seconds)
+        assertNotNull(number(idle))
+        val other = SimulatedAdapter(test.backgroundScope).also { car(it, replies) }
+        scanner.connect(TransportFactory { other.transport() })
+        pass(6.seconds)
+        assertNull(source(idle))
+        assertFalse("2101" in other.received)
+        scanner.disconnect()
+        pass(1.seconds)
+        scanner.choose(file())
+        scanner.connect(TransportFactory { other.transport() })
+        pass(5.seconds)
+        assertNotNull(number(idle))
+    }
+
+    @Test fun aSilenceProbeCanWithdrawAReading() = bench {
+        want(rpm)
+        scanner.connect(transports)
+        pass(5.seconds)
+        assertNotNull(number(rpm))
+        adapter.replies["0100"] = SimulatedAdapter.Answer("7E806410008000000")
+        adapter.replies["010C"] = SimulatedAdapter.Answer("NO DATA")
+        pass(6.seconds)
+        assertNull(source(rpm))
+        assertNull(number(rpm))
+        assertEquals(2, asked("0100"))
+    }
+
     @Test fun aNewConnectionIsANewCar() = bench {
         want(rpm)
         scanner.connect(transports)
@@ -279,7 +314,8 @@ class ScannerRepositoryTest {
     }
 
     @Test fun wishesCanChangeAtAnyTime() = bench {
-        assertFailsWith<IllegalArgumentException> { scanner.want(mapOf(rpm to Duration.ZERO)) }
+        for (interval in listOf(Duration.ZERO, Duration.INFINITE, (-1).seconds))
+            assertFailsWith<IllegalArgumentException> { scanner.want(mapOf(rpm to interval)) }
         scanner.connect(transports)
         pass(5.seconds)
         assertEquals(emptyMap(), scanner.readings.value)

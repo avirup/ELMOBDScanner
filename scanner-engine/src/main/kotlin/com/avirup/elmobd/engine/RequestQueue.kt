@@ -107,7 +107,7 @@ internal class RequestQueue {
             val active = waiting.asSequence().filter { it.answer.isActive }
             while (!lost.isCompleted) {
                 val first = active.firstOrNull { it.lane != last } ?: active.firstOrNull() ?: break
-                val batch = active.filter { it.command === first.command }.toList()
+                val batch = active.filter { it.command.sharesReply(first.command) }.toList()
                 if (!first.answer.isActive) continue
                 if (lost.isCompleted) break
                 last = first.lane

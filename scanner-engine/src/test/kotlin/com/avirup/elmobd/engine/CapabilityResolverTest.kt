@@ -19,7 +19,7 @@ class CapabilityResolverTest {
         {"format": 3, "id": "example.car", "version": 1, "name": "Example", "source": "Test", "licence": "None",
          "protocol": "$protocol", "ecus": [{"address": "$ecu", "supports": [$supports], "reads": [
            {"request": "2101", "bytes": 4, "values": [
-             {"id": "$value", "name": "Value", "width": 8, "unit": "$unit", "confirmed": false},
+             {"id": "$value", "name": "Value", "width": 8, "unit": "$unit", "confirmed": ${value != "engine.idleTarget"}},
              {"id": "engine.checked", "name": "Checked", "bit": 8, "width": 8, "unit": "x", "confirmed": true}]}]}]}""")
 
     private fun List<Capability>.sources() = associate { it.measurement.id to it.source }
@@ -77,6 +77,14 @@ class CapabilityResolverTest {
         val lacking = resolver.resolve(car.hears(0, "7E806410018000000"), rpm).find("engine.rpm")
         assertEquals(RequestItem(0x21, 1), lacking.request)
         assertEquals(Source.VehicleFile, lacking.source)
+    }
+
+    @Test fun anUnchangedEcuKeepsItsCapabilities() {
+        val initial = car.hears(0, first, "7E906410000100000")
+        val fromSecond = resolver.resolve(initial).single { it.ecu == "7E9" }
+        val updated = initial.hears(0x20, "7E806412000020000")
+        assertSame(fromSecond, resolver.resolve(updated).single { it.ecu == "7E9" })
+        assertEquals(Source.Connection, resolver.resolve(updated).find("fuel.level").source)
     }
 
     @Test fun ecusStayApart() {

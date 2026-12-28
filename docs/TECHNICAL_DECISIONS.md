@@ -32,7 +32,7 @@ Useful parts of the old documentation:
 | 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
 | 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Request matching and live sample selection tightened. It closes when `AdapterReportTest` reads a real report from step 1 |
 | 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Read commands, ECU deadlines and logging revised. Real adapter checks follow in step 7 |
-| 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | All parts are built and pass on the simulated adapter. Real adapter checks follow in step 7 |
+| 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A through 4G are built and reviewed together. Simulated checks pass. Real adapter checks follow in step 7 |
 | 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | Plan approved, not started |
 | 6 | Local vehicle copies, storage and reconnection | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Not started |
 | 7 | Finished screens | Checked on the phone and in the car | Not started |
@@ -44,9 +44,9 @@ About 31 production files are planned for connection and discovery. A file is ad
 | Module | Written | Planned |
 |---|---|---|
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult` and the data file `standard-measurements.json` | Step 5: `VehicleIdentity`, `MainEcu` |
-| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass), `CapabilityResolver` (per-ECU sources), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (session-scoped discovery and polling, app integration pending), `AdapterCheck` (temporary) | `IdentityResolver` |
+| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass), `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (session-scoped discovery and polling, app integration pending), `AdapterCheck` (temporary) | `IdentityResolver` |
 | `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
-| `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks) and the data file `hyundai.eon-0.8-petrol.json` | Step 5: `BundledFiles`. More vehicle files. Local copies are saved in step 6. A car without a file must still connect |
+| `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks) and the data file `hyundai.eon-0.8-petrol.json`. Tests share `BundledTestData` and `vehicle-examples.json` | Step 5: `BundledFiles`. More vehicle files. Local copies are saved in step 6. A car without a file must still connect |
 
 ### Step 2 plan
 
@@ -98,9 +98,9 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 | Part | Responsibility |
 |---|---|
 | 3A | One executor pairs each command with its prompt. A missing prompt or mismatched reply ends the link. The first loss reason wins. |
-| 3B | The worker resets if needed and searches before serving reads. Live and discovery take turns. Equal waiting reads share a decoded result. Cancellation removes a waiting caller and leaves a sent exchange to finish. |
+| 3B | The worker resets if needed and searches before serving reads. Live and discovery take turns. Equal waiting reads share a decoded result when command, address, protocol, layout and timeout match. Only active polls retain their single commands. Cancellation removes a waiting caller and leaves a sent exchange to finish. |
 | 3C | Each connection configures echo, identity, line feeds, spaces, headers, memory, fault clearing when needed and protocol selection in that order. Retry a refusal once. Require headers. Allow three restarts during setup. |
-| 3D | A connected adapter and an answering car are separate. Require data, refusal or a valid wait from an ECU. A damaged frame alone cannot establish the protocol. Never guess the protocol. Keep the first reply for discovery. Only an explicit search retries a silent car. |
+| 3D | A connected adapter and an answering car are separate. Require data, refusal or a valid wait from an ECU. A damaged frame alone cannot establish the protocol. Never guess the protocol. Publish the latest search and successful silence probe to discovery. Only an explicit search retries a silent car. |
 | 3E | A new target resets recovery. Retry an initial connection once. If either open succeeded, allow a third try with reset. After setup allow three replacements, refreshing the budget after a minute of operation. Never replay a failed request. |
 
 - The owner approved moving reset and initial search ahead of queued readings. Callers can join startup. A new session starts with an empty queue.
@@ -126,7 +126,7 @@ Approved by the owner on 27 December 2026. All parts are built and tested. The r
 | 4F | `ScannerRepository` | The one object the app talks to. Starts discovery and readings on each new session, and keeps discoveries across a reconnect. Tests cover the whole path |
 | 4G | The first real vehicle file | The owner's Eon, moved to the new format |
 
-`ScannerRepository` connects the parts. Each explicit connection gets a new vehicle scope, and automatic reconnects keep it. On reconnect, page 0 is read again. Saved pages can guide polling only for ECUs heard on the current connection. A changed page 0 withdraws later saved pages for that ECU. A protocol change triggers fresh discovery. Ending a session clears live samples and available capabilities. Wishes name an ECU and a value but no car, so they stay when the car changes. The app gives this object a scope off the UI thread.
+`ScannerRepository` connects the parts. Each explicit connection gets a new vehicle scope. A file chosen while disconnected belongs to the next connection. Switching cars clears the choice. Automatic reconnects keep the scope and choice. The session and its workers stay inside the engine module. On reconnect or a fresh search after an adapter restart, page 0 establishes the current responders. Previously refused pages may be asked again. Saved pages can guide polling only for ECUs heard on the current connection. A changed page 0 withdraws later saved pages for that ECU. A protocol change triggers fresh discovery. Ending a session clears live samples and available capabilities. Wishes name an ECU and a value but no car, so they stay when the car changes. The app gives this object a scope off the UI thread.
 
 The monitor accepts capabilities for its own vehicle scope. Withdrawing a reading cancels a queued request. An exchange already on the wire finishes. Restarts use the same retry and backoff rules as missing replies. The session checks grouped reads against the current CAN bus before sending. Manufacturer requests require the exact file protocol and a responding ECU from the current search. Only that ECU can supply data or ask for more time.
 
@@ -166,7 +166,7 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 - **`confirmed`** says whether a value was compared with a known one on a real car. Every value must say it. The others are shown as unconfirmed.
 - **`littleEndian`** and **`signed`** describe numbers with the lowest byte first and numbers below zero. Both are off unless given.
 - **`supports` and `reads` need a `protocol`.** Addresses are `7E8` to `7EF`, `18DAF1xx`, or two digits on protocols 1 to 5. Those older protocols can list `supports` only.
-- **Same ID, same meaning.** A shared ID keeps its unit, state codes and flag definitions across ECUs and the standard catalogue. A manufacturer alternative for a standard ID is used only when the ECU confirms the standard reading is absent. Missing, refused and damaged pages leave that question open.
+- **Same ID, same meaning.** A shared ID keeps its unit, state codes and flag definitions across ECUs and the standard catalogue. Only a confirmed manufacturer alternative may reuse a standard ID. It is used only when the ECU confirms the standard reading is absent. Missing, refused and damaged pages leave that question open.
 - **Checked when read.** Unknown entries, wrong lengths, forbidden requests and repeated IDs refuse the whole file and name the entry. A file is at most 256 KiB in UTF-8. Calibration IDs have at most 16 characters. Duplicate JSON keys and ambiguous state codes are rejected. Validated collections are read-only. Tests check every bundled file and require distinct file IDs.
 - **Never in a file:** a VIN, plate, adapter command or program code. The reader refuses anything that looks like a VIN, and the identification requests `22F180` to `22F19F`, `2180` and `2181`, because their replies can hold one.
 - **Left out until a car needs it:** layouts that depend on another value, repeated items such as battery cells, text, and test plans. Each would raise `format`.
@@ -200,11 +200,11 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 
 | Subject | Proposed |
 |---|---|
-| Discovery | Target 5 s, end at 10 s after the protocol is known. A page still missing stays "not asked" or "not answered", never "unsupported". A page without an answer is asked once more. Concurrent callers share one pass. A later pass retries only missing pages. Cached replies cost no attempts. After a restart, check the new page zero before retrying |
+| Discovery | Target 5 s, end at 10 s after the protocol is known, including queue time. A page still missing stays "not asked" or "not answered", never "unsupported". A page without an answer is asked once more. Concurrent callers share one pass. A later pass retries only missing pages. Cached replies cost no attempts. After a restart, check the new page zero before retrying |
 | Taking turns | The queue already alternates discovery and live reads (R06). The first reading does not wait for discovery to end |
 | How often | The caller gives each wanted reading an interval. The monitor asks for the one that is most overdue for its interval, so a slow adapter slows everything evenly |
 | Stale | A value turns stale after 3 s or twice its interval, whichever is longer. It keeps its time. A lost link clears live values |
-| No answer | After three misses in a row, a reading is asked only every 10 s. A permanent refusal stops it until the next connection, even if the reading is removed and selected again. An answer brings a slow reading back to its own interval. A restart of the adapter during a request counts as a miss, or as a failed group, so one bad request cannot block the others |
+| No answer | After three misses in a row, a reading is asked only every 10 s. A permanent refusal stops it until the next connection, even if the reading is removed and selected again. A temporarily absent ECU can be retried. An answer brings a slow reading back to its own interval. A restart of the adapter during a request counts as a miss, or as a failed group, so one bad request cannot block the others |
 | Groups | Up to three standard readings in one request, on CAN only. After two failed groups on a connection, each reading is asked alone. A refused group says nothing about its members, so each is then asked alone. Only a member that answers alone counts against the group, so a silent car does not end groups. Readings that are nearly due may join, or they would fall out of step for good |
 | Manufacturer reads | Services `21` and `22` only, on CAN only, from ECUs `7E8` to `7EF` and `18DAF1xx`. The app works out the sending address. Other modules need flow control settings, and protocols 1 to 5 have open [conditions](#conditions-for-later-steps) |
 
@@ -310,9 +310,9 @@ Step 5 supplies the facts: which file is selected, whether the app or the driver
 
 | Check | Result |
 |---|---|
-| Automated tests, 28 December 2026 | 334 passed, 1 skipped, 0 failed. 115 passed in `obd-core`, 201 in `scanner-engine` and 18 in `vehicle-files`. The skipped replay needs a real adapter report. |
+| Automated tests after the Phase 4 review | 341 passed, 1 skipped, 0 failed. 115 passed in `obd-core`, 209 in `scanner-engine` and 17 in `vehicle-files`. The skipped replay needs a real adapter report. |
 | Simulated connection checks | Passed for late replies, independent ECU deadlines, false pending bytes, damaged frames, delayed Bluetooth release and failing log callbacks. |
-| Android | Debug Kotlin compilation passed after the 4F review with JDK 17 and SDK 35. Not compiled since. No APK built. |
+| Android | Debug Kotlin compilation passed after the Phase 4 review with JDK 17 and SDK 35. No APK built. |
 | Pending checks | UI, sharing, Bluetooth socket behaviour and actual adapter timing still need phone checks. |
 | Protocol list and CAN replies (2A) | Fifteen tests written in `CanDecoderTest`, including damaged interleaved replies, address limits, padding and byte ownership. Pass |
 | Replies of protocols 1 to 5 (2B) | Twelve tests written in `SerialDecoderTest`, including header mismatches, length limits, split bytes, zero and ordered replies. Pass |
@@ -322,12 +322,12 @@ Step 5 supplies the facts: which file is selected, whether the app or the driver
 | Whole path, adapter text to evidence (2F) | Five tests in `ReplayTest` and three in `AdapterReportTest`. The 23 readings in the real car's lists match the 23 that it answered. Pass, except the skipped one |
 | Connection (3A–3E) | Simulated transport, ordering, setup, protocol identification, pending replies, device replacement, timeouts and recovery. Shared helpers live in `EngineTestHelpers.kt`. |
 | Vehicle file format (4A) | Thirteen tests in `VehicleFileReaderTest` cover the example, duplicate and escaped keys, privacy, byte limits, immutable results and measurement definitions. Pass |
-| Discovery (4B) | Ten tests in `DiscoveryResultTest` and thirteen in `DiscoveryEngineTest` cover changed page chains, separate ECUs, concurrent callers, retries, time limits, restarts, silence and link loss. Pass, simulated only |
-| Combining file and car (4C) | Seven tests in `CapabilityResolverTest` include withholding manufacturer alternatives until standard support is known. Pass, simulated only |
-| Live readings (4D) | Twenty-four tests in `LiveMonitorTest` cover wide identifiers, vehicle scopes, pace, individual retries, silence, refusals, age, several ECUs, changed wishes, restarts and lost links. Pass, simulated only |
-| Manufacturer reads (4E) | Eleven tests in `ManufacturerReadTest` and four in `CommandsTest` cover exact bus and ECU matching, failed resets, refusals, wrong lengths and forbidden requests. Pass, simulated only. **Whether a real adapter keeps and restores the address is not known** |
-| Whole path (4F) | Seventeen tests in `ScannerRepositoryTest` cover slow discovery, file removal during queued reads, reconnects, missing ECUs, bus changes, ignition off, changed wishes and shutdown. Pass, simulated only |
-| First vehicle file (4G) | Five tests in the `BundledFilesTest` of `vehicle-files` compare the Eon file with the recorded evidence. Two in the one of `scanner-engine` connect to an imitation of every bundled car and read each value. Pass, simulated only. **The file has not been used on the car with this app** |
+| Discovery (4B) | Ten tests in `DiscoveryResultTest` and sixteen in `DiscoveryEngineTest` cover changed page chains, separate ECUs, concurrent callers, retries, time limits, restarts, silence and link loss. Pass, simulated only |
+| Combining file and car (4C) | Eight tests in `CapabilityResolverTest` include withholding manufacturer alternatives until standard support is known. Pass, simulated only |
+| Live readings (4D) | Twenty-five tests in `LiveMonitorTest` cover wide identifiers, vehicle scopes, pace, individual retries, silence, refusals, age, several ECUs, changed wishes, restarts and lost links. Pass, simulated only |
+| Manufacturer reads (4E) | Twelve tests in `ManufacturerReadTest` and four in `CommandsTest` cover exact bus and ECU matching, failed resets, refusals, wrong lengths and forbidden requests. Pass, simulated only. **Whether a real adapter keeps and restores the address is not known** |
+| Whole path (4F) | Nineteen tests in `ScannerRepositoryTest` cover slow discovery, file removal during queued reads, reconnects, missing ECUs, bus changes, ignition off, changed wishes and shutdown. Pass, simulated only |
+| First vehicle file (4G) | Four vehicle file tests check support, names, verified fields and example values. Two engine tests exercise the bundled CAN files using the same independent [examples](../vehicle-files/src/testFixtures/resources/vehicle-examples.json). Pass, simulated only. **The file has not been used on the car with this app** |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)

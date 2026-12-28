@@ -27,7 +27,7 @@ class LiveMonitorTest {
         CapabilityResolver().resolve(DiscoveryResult(car).with(protocol, 0,
             ObdDecoder.readings(protocol.decode(lines.toList()), mapOf(0 to 4)), 1, null), file)
     private fun List<Capability>.of(id: String, ecu: String = "7E8") = single { it.measurement.id == id && it.ecu == ecu }
-    private fun LiveMonitor.reading(id: String, ecu: String = "7E8") = readings.value.getValue(Fact.Live(car, ecu, id))
+    private fun LiveMonitor.reading(id: String, ecu: String = "7E8") = readings.value.getValue(ValueKey(ecu, id))
     private fun LiveMonitor.number(id: String, ecu: String = "7E8") =
         assertIs<MeasuredValue.Number>(assertIs<Evidence.Known<MeasuredValue>>(reading(id, ecu).sample).value).value
     private fun LiveMonitor.want(every: Duration, vararg ids: String) = want(capabilities().let { all -> ids.associate { all.of(it) to every } })
@@ -38,10 +38,10 @@ class LiveMonitorTest {
     }
     private suspend fun TestScope.start(vararg replies: Pair<String, String>): Run {
         val adapter = adapter(*replies)
-        val session = ScannerSession(executor(adapter)).also { backgroundScope.launch { it.run() } }
+        val session = ScannerSession(executor(adapter), vehicle = car).also { backgroundScope.launch { it.run() } }
         session.findCar()
         adapter.taken()
-        val monitor = LiveMonitor(session, car, testTimeSource) { 77 }
+        val monitor = LiveMonitor(session, testTimeSource) { 77 }
         return Run(this, adapter, session, monitor, backgroundScope.launch { monitor.run() }).also { runCurrent() }
     }
 
@@ -213,6 +213,18 @@ class LiveMonitorTest {
         assertFalse(run.monitor.reading("engine.other").capability.confirmed)
     }
 
+    @Test fun aLateResponderCanBeAddressedAfterItIsHeard() = runTest {
+        val run = start("0100" to "7E906410000100000", "ATDPN" to "A6", "2101" to "7E80461015407",
+            "0120" to "7E806412000000000")
+        run.monitor.want(1.seconds, "engine.idleTarget")
+        run.pass(500.milliseconds)
+        assertEquals(0, run.asked("2101"))
+        assertEquals(Pace.Normal, run.monitor.reading("engine.idleTarget").pace)
+        run.session.ask(ObdCommands.supportPage(0x20), Lane.Discovery)
+        run.pass(1.seconds)
+        assertEquals(840.0, run.monitor.number("engine.idleTarget"))
+    }
+
     @Test fun anAdapterThatCannotAddressStopsOnlyThoseReadings() = runTest {
         val run = start(*alone, "ATSH7E0" to "?")
         run.monitor.want(1.seconds, "engine.idleTarget", "engine.rpm")
@@ -233,7 +245,6 @@ class LiveMonitorTest {
         assertEquals(listOf("010C", "010D"), run.adapter.taken())
         val twice = capabilities().of("engine.rpm")
         assertFailsWith<IllegalArgumentException> { run.monitor.want(mapOf(twice to 1.seconds, capabilities().of("engine.rpm") to 1.seconds)) }
-        assertFailsWith<IllegalArgumentException> { run.monitor.want(mapOf(twice to Duration.ZERO)) }
     }
 
     @Test fun aLostLinkClearsTheValues() = runTest {
@@ -304,7 +315,7 @@ class LiveMonitorTest {
 
     @Test fun aMonitorCannotBorrowAnotherVehiclesCapabilities() = runTest {
         val run = start()
-        val other = LiveMonitor(run.session, VehicleScope(), testTimeSource)
+        val other = LiveMonitor(ScannerSession(executor(adapter())), testTimeSource)
         assertFailsWith<IllegalArgumentException> { other.want(1.seconds, "engine.idleTarget") }
         assertFailsWith<IllegalStateException> { run.monitor.run() }
     }

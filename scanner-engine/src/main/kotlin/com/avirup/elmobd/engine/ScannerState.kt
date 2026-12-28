@@ -10,7 +10,8 @@ sealed interface ScannerState {
     data object Closing : ScannerState
     // Until the adapter has accepted its settings.
     data object Connecting : ScannerState
-    data class Connected(val firmware: Firmware?, val car: CarState, val session: ScannerSession) : ScannerState
+    @ConsistentCopyVisibility
+    data class Connected internal constructor(val firmware: Firmware?, val car: CarState, internal val session: ScannerSession) : ScannerState
     data class Reconnecting(val after: LinkLoss) : ScannerState
     // Nothing more happens by itself. Connecting again is the retry.
     data class Failed(val reason: LinkLoss) : ScannerState

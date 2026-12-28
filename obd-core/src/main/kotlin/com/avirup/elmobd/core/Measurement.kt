@@ -87,15 +87,22 @@ class Measurement(
         }
     }
 
+    // Shared by the layouts of one ECU or one catalogue.
+    class FieldIds {
+        private val seen = mutableSetOf<String>()
+        internal fun add(id: String) {
+            require(seen.add(id)) { "$id is listed twice" }
+        }
+    }
+
     // Bind checked fields to their exact payload length once when loading a file.
-    class Layout(val bytes: Int, define: MutableList<Measurement>.() -> Unit) {
+    class Layout(val bytes: Int, ids: FieldIds = FieldIds(), define: MutableList<Measurement>.() -> Unit) {
         val fields: List<Measurement> = buildList(define)
         init {
             require(bytes > 0 && fields.isNotEmpty()) { "A layout needs data bytes and values" }
-            val ids = mutableSetOf<String>()
             for (field in fields) {
                 field.requireFits(bytes)
-                require(ids.add(field.id)) { "${field.id} is listed twice" }
+                ids.add(field.id)
             }
         }
 

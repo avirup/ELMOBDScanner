@@ -8,7 +8,7 @@ class CommandsTest {
     @Test fun readingsAreGroupedUpToThreeAndShared() {
         val group = ObdCommands.readings(listOf(0x0D, 0x0C, 5))
         assertEquals("01050C0D", group.wire)
-        assertSame(group, ObdCommands.readings(listOf(5, 0x0C, 0x0D)))
+        assertTrue(group.sharesReply(ObdCommands.readings(listOf(5, 0x0C, 0x0D))))
         refused { ObdCommands.readings(listOf(5, 5)) }
         refused { ObdCommands.readings(emptyList()) }
         refused { ObdCommands.readings((4..7).toList()) }

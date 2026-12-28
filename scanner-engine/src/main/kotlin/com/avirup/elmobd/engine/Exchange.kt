@@ -5,6 +5,7 @@ import com.avirup.elmobd.core.Command
 import com.avirup.elmobd.core.EcuAnswer
 import com.avirup.elmobd.core.ElmReply
 import com.avirup.elmobd.core.Protocol
+import com.avirup.elmobd.core.ReadCommand
 import com.avirup.elmobd.core.ObdCommands
 import java.io.IOException
 import kotlin.time.Duration
@@ -19,8 +20,10 @@ class Exchange<T> internal constructor(val command: Command<T>, val reply: ElmRe
                       val car: CarReply? = null) {
     val value: T by lazy { command.value(reply) }
     val latency get() = received - sent
-    internal fun with(car: CarReply, target: Command<T> = command): Exchange<T> {
-        check(target === command || (command === ObdCommands.firstSupportPage && target === ObdCommands.supportPage(0)))
+    internal fun with(car: CarReply?, target: Command<T> = command): Exchange<T> {
+        check(target === command ||
+            (command === ObdCommands.firstSupportPage && target === ObdCommands.supportPage(0)) ||
+            (command === ObdCommands.supportPage(0) && target === ObdCommands.firstSupportPage))
         return Exchange(target, reply, sent, received, interrupted, car)
     }
 }
@@ -37,8 +40,9 @@ sealed interface ExchangeResult<out T> {
     data object Restarted : Failure
     // Nothing was sent, because the last search found no readable car. It waits until someone searches again.
     data object NoCar : Failure
-    // Nothing was sent, because this request does not fit the car or the adapter cannot address one ECU.
-    // Asking again on this connection is useless.
+    // A later search may find this ECU on the required protocol.
+    data object Unavailable : Failure
+    // The adapter cannot address an ECU, or the bus cannot carry a group.
     data object Impossible : Failure
 }
 
@@ -76,9 +80,13 @@ class WireEvent(val at: Duration, val kind: Kind, val text: String) {
     enum class Kind { Sent, Received, Interrupt, Stray, Note }
 }
 
-internal fun <T> ExchangeResult<*>.forCommand(command: Command<T>): ExchangeResult<T> {
-    // Exchange derives its value from this exact command. All other outcomes carry no value.
-    if (this is ExchangeResult.Replied) check(exchange.command === command)
+internal fun <T> ExchangeResult<*>.forCommand(command: ReadCommand<T>): ExchangeResult<T> {
+    if (this is ExchangeResult.Replied && exchange.command !== command) {
+        val sent = exchange.command
+        check(sent is ReadCommand && sent.sharesReply(command))
+        return ExchangeResult.Replied(Exchange(command, exchange.reply, exchange.sent, exchange.received,
+            exchange.interrupted, exchange.car))
+    }
     @Suppress("UNCHECKED_CAST")
     return this as ExchangeResult<T>
 }

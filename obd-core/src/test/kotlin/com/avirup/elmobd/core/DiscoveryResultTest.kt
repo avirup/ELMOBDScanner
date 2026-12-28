@@ -64,6 +64,9 @@ class DiscoveryResultTest {
         val refused = one.hears(0x20, "7E8037F0112")
         assertEquals(0x12, assertIs<Evidence.NotAnswered>(refused.support("7E8", 0x21)).refusal)
         assertEquals(emptyList(), refused.unresolved)
+        val retry = refused.reopened().hears(0, "7E8064100BE3EB813")
+        assertEquals(listOf(0x20), retry.unresolved)
+        assertSame(Evidence.NotAsked, retry.page("7E8", 0x20))
     }
 
     @Test fun aQuietEcuIsAskedAgainAndAFailureErasesNothing() {

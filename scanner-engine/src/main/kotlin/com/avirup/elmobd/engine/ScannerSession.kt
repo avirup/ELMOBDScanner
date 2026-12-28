@@ -31,7 +31,7 @@ sealed interface CarState {
 
 // Runs one open connection. The link must have been started. The hint is the protocol to try first.
 // "reset" restarts the adapter before anything else.
-class ScannerSession internal constructor(
+internal class ScannerSession(
     private val link: CommandExecutor, private val hint: Protocol? = null,
     canBlocked: Boolean = false, private val reset: Boolean = false,
     // Automatic reconnects keep it. Facts about one car never reach another.
@@ -50,9 +50,22 @@ class ScannerSession internal constructor(
     private val responders = mutableSetOf<String>()
     // Car requests in a row without any ECU.
     private var unheard = 0
-    private var found: ExchangeResult.Replied<ElmReply>? = null
+    // Discovery consumes each new search or silence probe once, including on the same protocol.
+    class PageZero(val sequence: Long, val search: Long, val reply: ExchangeResult.Replied<ElmReply>)
+    private var sequence = 0L
+    private var searches = 0L
+    private val latest = MutableStateFlow<PageZero?>(null)
+    val pageZero = latest.asStateFlow()
 
-    // Screens read both of these from ScannerState.Connected.
+    private fun remember(result: ExchangeResult<ElmReply>, fresh: Boolean) {
+        val exchange = (result as? ExchangeResult.Replied)?.exchange ?: return
+        val car = exchange.car ?: return
+        if (state.value !is CarState.Answering || car.answers.none { it.confirmsCar }) return
+        if (fresh) searches++
+        latest.value = PageZero(++sequence, searches, result)
+    }
+
+    // The repository exposes car state without exposing the session.
     internal val car: StateFlow<CarState> = state.asStateFlow()
     internal var readyAt: Duration? = null
         private set
@@ -107,16 +120,14 @@ class ScannerSession internal constructor(
             if (it.restarted) resetSearch()
         }
         if (command === ObdCommands.firstSupportPage) {
-            if (state.value is CarState.Quiet) return askCar(ObdCommands.firstSupportPage).also {
-                if (it is ExchangeResult.Replied && state.value is CarState.Answering) found = it
-            }
-            return found ?: search()
+            if (state.value is CarState.Quiet) return probe()
+            return latest.value?.reply ?: search()
         }
         if (protocol == null) {
             if (state.value != CarState.Searching) return ExchangeResult.NoCar
             val result = search()
             if (result is ExchangeResult.Failure) return result
-            val first = found?.exchange ?: return ExchangeResult.NoCar
+            val first = latest.value?.reply?.exchange ?: return ExchangeResult.NoCar
             if (command === ObdCommands.supportPage(0) && first.car?.answers?.any { it is EcuAnswer.Data } == true) {
                 // The search just obtained this page for the queued request.
                 return ExchangeResult.Replied(first.with(first.car, ObdCommands.supportPage(0)))
@@ -125,16 +136,25 @@ class ScannerSession internal constructor(
         return askCar(command).also { noticeSilence() }
     }
 
+    private suspend fun probe(): ExchangeResult<ElmReply> {
+        val result = askCar(ObdCommands.supportPage(0))
+        if (result !is ExchangeResult.Replied) return result
+        val exchange = result.exchange
+        val probe = ExchangeResult.Replied(exchange.with(exchange.car, ObdCommands.firstSupportPage))
+        remember(probe, fresh = false)
+        return probe
+    }
+
     // A single reading can be missing on a car that answers, so page 0 decides.
     private suspend fun noticeSilence() {
         if (unheard < UNHEARD || state.value !is CarState.Answering) return
-        askCar(ObdCommands.supportPage(0))
+        probe()
         val known = protocol ?: return
         if (unheard > 0 && !link.lost.isCompleted) update(CarState.Quiet(known))
     }
 
     private fun resetSearch() {
-        found = null
+        latest.value = null
         update(CarState.Searching)
     }
 
@@ -142,7 +162,7 @@ class ScannerSession internal constructor(
         is Setup.Ready -> {
             if (readyAt == null) readyAt = link.elapsed
             if (setup.newSearch) {
-                found = null
+                latest.value = null
                 // After a failed search, only findCar may start another one.
                 update(if (state.value is CarState.Silent) state.value else CarState.Searching)
             }
@@ -162,8 +182,8 @@ class ScannerSession internal constructor(
                 result = askCar(ObdCommands.firstSupportPage)
             }
         }
-        if (result is ExchangeResult.Replied && protocol != null) found = result
-        else if (state.value == CarState.Searching && !link.lost.isCompleted) update(CarState.Silent(result.error))
+        remember(result, fresh = true)
+        if (state.value == CarState.Searching && !link.lost.isCompleted) update(CarState.Silent(result.error))
         return result
     }
 
@@ -172,7 +192,7 @@ class ScannerSession internal constructor(
         val ecu = command.ecu
         // Recheck at dispatch. Setup or a queued search can change the bus after scheduling.
         if (command.widths.size > 1 && before?.isCan != true) return ExchangeResult.Impossible
-        if (ecu != null && (before != command.protocol || ecu !in responders)) return ExchangeResult.Impossible
+        if (ecu != null && (before != command.protocol || ecu !in responders)) return ExchangeResult.Unavailable
         adapter.address(ecu)?.let {
             if (it.restarted) resetSearch()
             return it
@@ -184,7 +204,7 @@ class ScannerSession internal constructor(
         val exchange = result.exchange
         val reply = exchange.reply
         if (reply.error in gone) {
-            found = null
+            latest.value = null
             if (before != null) update(CarState.Silent(reply.error))
             return result
         }
@@ -197,7 +217,7 @@ class ScannerSession internal constructor(
             responders.clear()
             if (ecu != null) {
                 resetSearch()
-                return ExchangeResult.Impossible
+                return ExchangeResult.Unavailable
             }
         }
         val decoded = replies.finish(bus)
@@ -223,7 +243,7 @@ class ScannerSession internal constructor(
         if (id !is ExchangeResult.Replied) failed(id as ExchangeResult.Failure)
         val code = id.exchange.value
         val now = code?.let { Protocol.of(it) }
-        if (now != before) found = null
+        if (now != before) latest.value = null
         if (now == null) update(CarState.Unreadable(code))
         return now
     }

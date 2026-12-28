@@ -97,16 +97,19 @@ class VehicleFileReader(private val standard: MeasurementCatalogue = Measurement
             }
         }
         val requests = mutableSetOf<String>()
-        val ids = mutableSetOf<String>()
+        val ids = Measurement.FieldIds()
         val reads = buildList {
             for (entry in ecu.reads) at("request ${entry.request}") {
                 require(requests.add(entry.request)) { "listed twice" }
-                val parsed = read(protocol, entry)
+                val parsed = read(protocol, entry, ids)
                 for (field in parsed.layout.fields) {
-                    require(ids.add(field.id)) { "${field.id} is listed twice" }
-                    val known = standard.find(field.id) ?: definitions.getOrPut(field.id) { field }
+                    val original = standard.find(field.id)
+                    val known = original ?: definitions.getOrPut(field.id) { field }
                     require(known.unit == field.unit && known.states == field.states && known.flags == field.flags) {
                         "${field.id} must keep its unit or codes (${known.unit ?: "states or flags"})"
+                    }
+                    require(original == null || field.id in parsed.confirmed) {
+                        "${field.id} is a standard ID and needs a confirmed alternative"
                     }
                 }
                 add(parsed)
@@ -115,10 +118,10 @@ class VehicleFileReader(private val standard: MeasurementCatalogue = Measurement
         return VehicleEcu(ecu.address, ecu.name, calibrations, supports, reads)
     }
 
-    private fun read(protocol: Protocol, read: ReadJson): VehicleRead {
+    private fun read(protocol: Protocol, read: ReadJson, ids: Measurement.FieldIds): VehicleRead {
         val request = ManufacturerReads.parse(read.request)
         ManufacturerReads.checkLength(protocol, request, read.bytes)
-        val layout = Measurement.Layout(read.bytes) { read.values.mapTo(this) { it.resolve(emptyMap()) } }
+        val layout = Measurement.Layout(read.bytes, ids) { read.values.mapTo(this) { it.resolve(emptyMap()) } }
         val confirmed = buildSet {
             for (field in read.values) {
                 if (requireNotNull(field.confirmed) { "${field.id} does not say whether it is confirmed" }) add(field.id)

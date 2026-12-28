@@ -3,7 +3,6 @@ package com.avirup.elmobd.engine
 import com.avirup.elmobd.core.EcuAnswer
 import com.avirup.elmobd.core.ElmReply
 import com.avirup.elmobd.core.Evidence
-import com.avirup.elmobd.core.Fact
 import com.avirup.elmobd.core.Firmware
 import com.avirup.elmobd.core.MeasuredValue
 import com.avirup.elmobd.core.Measurement
@@ -19,10 +18,13 @@ import kotlin.time.Duration
 
 // Decides what LiveMonitor asks next and keeps what came back. It never waits. The caller holds the lock.
 internal class LiveSchedule {
-    class Plan(val command: ReadCommand<ElmReply>, val polls: List<Poll>, val group: Boolean)
+    sealed interface Next
+    class Wait(val duration: Duration) : Next
+    class Plan(val command: ReadCommand<ElmReply>, val polls: List<Poll>, val group: Boolean) : Next
 
     // One value on a screen.
-    class Wish(val fact: Fact.Live, val capability: Capability, val every: Duration, before: Wish?) {
+    class Wish(val capability: Capability, val every: Duration, before: Wish?) {
+        val fact get() = capability.fact
         var sample: Evidence<MeasuredValue> = before?.sample ?: Evidence.NotAsked
         var at: Duration? = before?.at
 
@@ -40,6 +42,11 @@ internal class LiveSchedule {
         val ecu get() = target.ecu
         val request get() = target.request
         var wishes = listOf<Wish>()
+            set(value) {
+                field = value
+                interval = value.minOf { it.every }
+            }
+        private var interval = Duration.INFINITE
         var asked: Duration? = null
         var misses = 0
         val stopped get() = target in refused
@@ -47,9 +54,13 @@ internal class LiveSchedule {
         var groupMisses = 0
 
         val standard get() = request.isStandard
+        val single by lazy {
+            if (standard) ObdCommands.readings(listOf(request.item))
+            else ObdCommands.manufacturer(target.protocol, ecu, request, layout.bytes)
+        }
         val groupable get() = standard && !stopped && doubt == null && misses == 0 && groupMisses < GROUP_TRIES
         val slow get() = misses >= MISSES
-        val every get() = wishes.minOf { it.every }.let { if (slow) maxOf(it, Timing.SELDOM) else it }
+        val every get() = if (slow) maxOf(interval, Timing.SELDOM) else interval
         val pace get() = if (stopped) Pace.Stopped else if (slow) Pace.Slow else Pace.Normal
 
         // One means that it is due now, two that it is a whole interval late.
@@ -62,8 +73,7 @@ internal class LiveSchedule {
 
     fun want(vehicle: VehicleScope, wanted: Map<Capability, Duration>) {
         require(wanted.keys.all { it.vehicle === vehicle }) { "Capability belongs to another vehicle" }
-        val facts = wanted.keys.associateWith { Fact.Live(vehicle, it.ecu, it.measurement.id) }
-        require(facts.values.toSet().size == facts.size) { "A value is wanted twice" }
+        require(wanted.keys.map { it.key }.toSet().size == wanted.size) { "A value is wanted twice" }
         val targets = wanted.keys.groupBy { Target(it.protocol, it.ecu, it.request) }
         require(targets.values.all { members -> members.all { it.layout === members.first().layout } }) {
             "Conflicting layouts for one request"
@@ -73,30 +83,47 @@ internal class LiveSchedule {
             val layout = members.first().layout
             val poll = previous[target]?.takeIf { it.layout === layout } ?: Poll(target, layout)
             poll.wishes = members.map { one ->
-                val fact = facts.getValue(one)
-                Wish(fact, one, wanted.getValue(one), poll.wishes.find { it.fact == fact })
+                Wish(one, wanted.getValue(one), poll.wishes.find { it.fact == one.fact })
             }
             poll
         }
     }
 
-    // The most overdue one, with others that are nearly due if the car takes groups. Null when nothing is due.
-    fun next(now: Duration, can: Boolean): Plan? {
-        val order = polls.filter { !it.stopped }.sortedByDescending { it.overdue(now) }
-        val first = order.firstOrNull()?.takeIf { it.overdue(now) >= 1 } ?: return null
+    // Keep at most three distinct candidates. A standard request reaches every ECU.
+    fun next(now: Duration, can: Boolean): Next {
+        var wait = Duration.INFINITE
+        var due: Poll? = null
+        var latest = 1.0
+        var group = can && failedGroups < GROUP_TRIES
+        for (poll in polls) {
+            if (poll.stopped) continue
+            if (poll.doubt == Doubt.WholeGroup) group = false
+            val overdue = poll.overdue(now)
+            if (overdue >= 1 && (due == null || overdue > latest)) {
+                due = poll
+                latest = overdue
+            } else if (due == null) {
+                wait = minOf(wait, checkNotNull(poll.asked) + poll.every - now)
+            }
+        }
+        val first = due ?: return Wait(wait)
         if (!first.standard) {
             first.asked = now
-            return Plan(ObdCommands.manufacturer(first.target.protocol, first.ecu, first.request, first.layout.bytes), listOf(first), false)
+            return Plan(first.single, listOf(first), false)
         }
-        val groups = can && first.groupable && failedGroups < GROUP_TRIES && polls.none { it.doubt == Doubt.WholeGroup }
-        // Without the nearly due ones, readings that got out of step would never share a request again.
-        val chosen = if (groups) order.filter { it.groupable && it.overdue(now) >= NEARLY }
-            .distinctBy { it.request }.take(ObdCommands.GROUP) else listOf(first)
-        val group = chosen.size > 1
-        // Every ECU hears a standard request, so one reply can serve several of them.
-        val served = polls.filter { poll -> !poll.stopped && chosen.any { it.request == poll.request } }
-        for (poll in served) if (!group || poll.groupable) poll.asked = now
-        return Plan(ObdCommands.readings(chosen.map { it.request.item }), served, group)
+        val chosen = mutableSetOf(first.request.item)
+        if (group && first.groupable) {
+            while (chosen.size < ObdCommands.GROUP) {
+                val next = polls.asSequence().filter { it.groupable && it.request.item !in chosen }
+                    .maxByOrNull { it.overdue(now) } ?: break
+                if (next.overdue(now) < NEARLY) break
+                chosen.add(next.request.item)
+            }
+        }
+        val grouped = chosen.size > 1
+        val served = polls.filter { !it.stopped && it.standard && it.request.item in chosen }
+        for (poll in served) if (!grouped || poll.groupable) poll.asked = now
+        return Plan(if (grouped) ObdCommands.readings(chosen) else first.single, served, grouped)
     }
 
     // If a request was withdrawn while queued, replan any remaining members immediately.
@@ -105,9 +132,6 @@ internal class LiveSchedule {
         for (poll in plan.polls) if (poll in polls) poll.asked = null
         return false
     }
-
-    fun wait(now: Duration): Duration = polls.filter { !it.stopped }
-        .minOfOrNull { poll -> poll.asked?.let { it + poll.every - now } ?: Duration.ZERO } ?: Duration.INFINITE
 
     fun take(plan: Plan, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Duration, wall: Long, adapter: Firmware?) {
         val missed = mutableListOf<Poll>()
@@ -180,16 +204,16 @@ internal class LiveSchedule {
     fun forget() {
         polls = polls.map { old ->
             Poll(old.target, old.layout).apply {
-                wishes = old.wishes.map { Wish(it.fact, it.capability, it.every, null) }
+                wishes = old.wishes.map { Wish(it.capability, it.every, null) }
             }
         }
         failedGroups = 0
         refused.clear()
     }
 
-    fun readings(now: Duration): Map<Fact.Live, Reading> = buildMap {
+    fun readings(now: Duration): Map<ValueKey, Reading> = buildMap {
         for (poll in polls) for (wish in poll.wishes)
-            put(wish.fact, Reading(wish.capability, wish.sample, wish.stale(now), poll.pace))
+            put(wish.capability.key, Reading(wish.capability, wish.sample, wish.stale(now), poll.pace))
     }
 
     private companion object {

@@ -1,0 +1,163 @@
+{
+  "hyundai.eon-0.8-petrol": {
+    "protocol": "6",
+    "ecus": {
+      "7E8": {
+        "pages": {
+          "00": "BC3EB013",
+          "20": "8005A001",
+          "40": "68000000"
+        },
+        "confirmed": [
+          "engine.rpm",
+          "intake.map",
+          "engine.coolant",
+          "intake.temperature",
+          "intake.throttle",
+          "vehicle.speed"
+        ],
+        "reads": {
+          "2101": [
+            {
+              "bytes": "00000000C20000700D54000000000001001F00001400000002B4000000000000036800000000",
+              "values": {
+                "engine.rpm": 860,
+                "intake.map": 31,
+                "engine.coolant": 87,
+                "intake.temperature": 30,
+                "intake.throttle": 7.843,
+                "engine.idleTarget": 840,
+                "electrical.supplyVoltage": 13.215,
+                "intake.mapSensorVoltage": 1.25,
+                "engine.coolantSensorVoltage": 2.5,
+                "intake.temperatureSensorVoltage": 3.75
+              }
+            }
+          ],
+          "2102": [
+            {
+              "bytes": "000000007D000000000000002800000000000000000003010000000000000000000000000000",
+              "values": {
+                "vehicle.speed": 50,
+                "emissions.upstreamOxygen": 0.451,
+                "fuel.injectionCount": 259
+              }
+            }
+          ],
+          "2103": [
+            {
+              "bytes": "0000000000020000",
+              "values": {
+                "lights.highBeam": "Off",
+                "intake.closedThrottle": "No"
+              }
+            },
+            {
+              "bytes": "0000000000060000",
+              "values": {
+                "lights.highBeam": "Off",
+                "intake.closedThrottle": "Yes"
+              }
+            },
+            {
+              "bytes": "0000000000120000",
+              "values": {
+                "lights.highBeam": "On",
+                "intake.closedThrottle": "No"
+              }
+            },
+            {
+              "bytes": "0000000000160000",
+              "values": {
+                "lights.highBeam": "On",
+                "intake.closedThrottle": "Yes"
+              }
+            }
+          ],
+          "2104": [
+            {
+              "bytes": "0000000000000000",
+              "values": {
+                "climate.airConditioning": "Off",
+                "engine.fan": "Off"
+              }
+            },
+            {
+              "bytes": "0000000020000000",
+              "values": {
+                "climate.airConditioning": "Off",
+                "engine.fan": "On"
+              }
+            },
+            {
+              "bytes": "0000000027000000",
+              "values": {
+                "climate.airConditioning": "On",
+                "engine.fan": "On"
+              }
+            },
+            {
+              "bytes": "0000000003000000",
+              "values": {
+                "climate.airConditioning": null,
+                "engine.fan": null
+              }
+            },
+            {
+              "bytes": "0000000007000000",
+              "values": {
+                "climate.airConditioning": null,
+                "engine.fan": null
+              }
+            },
+            {
+              "bytes": "0000000024000000",
+              "values": {
+                "climate.airConditioning": null,
+                "engine.fan": null
+              }
+            }
+          ],
+          "2110": [
+            {
+              "bytes": "00000000000000000000000000000000000100000000000000",
+              "values": {
+                "transmission.gear": "1"
+              }
+            },
+            {
+              "bytes": "00000000000000000000000000000000000200000000000000",
+              "values": {
+                "transmission.gear": "2"
+              }
+            },
+            {
+              "bytes": "00000000000000000000000000000000000300000000000000",
+              "values": {
+                "transmission.gear": "3"
+              }
+            },
+            {
+              "bytes": "00000000000000000000000000000000000400000000000000",
+              "values": {
+                "transmission.gear": "4"
+              }
+            },
+            {
+              "bytes": "00000000000000000000000000000000000500000000000000",
+              "values": {
+                "transmission.gear": "5"
+              }
+            },
+            {
+              "bytes": "00000000000000000000000000000000000000000000000000",
+              "values": {
+                "transmission.gear": null
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

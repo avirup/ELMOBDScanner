@@ -1,9 +1,7 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.Evidence
-import com.avirup.elmobd.core.Fact
 import com.avirup.elmobd.core.MeasuredValue
-import com.avirup.elmobd.core.VehicleScope
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -20,10 +18,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal fun Map<*, Duration>.checkIntervals() {
-    require(values.all { it.isPositive() && it.isFinite() }) { "An interval must be finite and positive" }
-}
-
 // How often a reading is asked. Slow after several misses. Stopped when the ECU refused it for good.
 enum class Pace { Normal, Slow, Stopped }
 
@@ -34,21 +28,20 @@ data class Reading internal constructor(
 )
 
 // Reads what is wanted over one connection. "time" measures ages, and "now" is only for display.
-class LiveMonitor(private val session: ScannerSession, private val vehicle: VehicleScope,
+internal class LiveMonitor(private val session: ScannerSession,
                   time: TimeSource = TimeSource.Monotonic, private val now: () -> Long = System::currentTimeMillis) {
     private val started = AtomicBoolean()
     private val start = time.markNow()
     private val lock = Any()
     private val schedule = LiveSchedule()
-    private val shown = MutableStateFlow<Map<Fact.Live, Reading>>(emptyMap())
+    private val shown = MutableStateFlow<Map<ValueKey, Reading>>(emptyMap())
     private val changed = Channel<Unit>(Channel.CONFLATED)
 
-    val readings: StateFlow<Map<Fact.Live, Reading>> = shown.asStateFlow()
+    val readings: StateFlow<Map<ValueKey, Reading>> = shown.asStateFlow()
 
     // Replaces the previous wishes. Values that are still wanted stay.
     fun want(wanted: Map<Capability, Duration>) {
-        wanted.checkIntervals()
-        update { schedule.want(vehicle, wanted) }
+        update { schedule.want(session.vehicle, wanted) }
         changed.trySend(Unit)
     }
 
@@ -57,7 +50,13 @@ class LiveMonitor(private val session: ScannerSession, private val vehicle: Vehi
         check(started.compareAndSet(false, true)) { "This monitor already has a worker" }
         try {
             coroutineScope {
-                val work = listOf(launch { read() }, launch { while (true) { delay(Timing.AGING); update { } } })
+                val work = listOf(launch { read() }, launch {
+                    while (true) {
+                        readings.first { values -> values.values.any { !it.stale && it.sample is Evidence.Known } }
+                        delay(Timing.AGING)
+                        update { }
+                    }
+                })
                 session.lost.await()
                 work.forEach { it.cancel() }
             }
@@ -69,11 +68,12 @@ class LiveMonitor(private val session: ScannerSession, private val vehicle: Vehi
     private suspend fun read() {
         while (true) {
             val can = (session.car.value as? CarState.Answering)?.protocol?.isCan == true
-            val plan = synchronized(lock) { schedule.next(start.elapsedNow(), can) }
-            if (plan == null) {
-                val wait = synchronized(lock) { schedule.wait(start.elapsedNow()) }
-                withTimeoutOrNull(wait) { changed.receive() }
-                continue
+            val plan = when (val next = synchronized(lock) { schedule.next(start.elapsedNow(), can) }) {
+                is LiveSchedule.Plan -> next
+                is LiveSchedule.Wait -> {
+                    withTimeoutOrNull(next.duration) { changed.receive() }
+                    continue
+                }
             }
             when (val result = ask(plan) ?: continue) {
                 is ExchangeResult.LinkLost, is ExchangeResult.TimedOut -> return
@@ -84,7 +84,7 @@ class LiveMonitor(private val session: ScannerSession, private val vehicle: Vehi
                 }
                 ExchangeResult.Impossible -> update { schedule.impossible(plan) }
                 // A restart gives no answers. Use the usual group fallback and single-request backoff.
-                ExchangeResult.Restarted, is ExchangeResult.Replied -> update {
+                ExchangeResult.Unavailable, ExchangeResult.Restarted, is ExchangeResult.Replied -> update {
                     val answers = (result as? ExchangeResult.Replied)?.takeUnless { it.restarted }?.exchange?.car?.answers
                     schedule.take(plan, answers.orEmpty(), start.elapsedNow(), now(), session.firmware)
                 }

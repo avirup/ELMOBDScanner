@@ -145,6 +145,7 @@ class VehicleFileReaderTest {
 
     // A manufacturer's copy of a standard reading keeps the standard unit.
     @Test fun aStandardIdMayBeUsedWithItsOwnUnit() {
+        assertTrue("confirmed" in refusal(changed("engine.idleTarget", "engine.rpm")))
         val read = reader.read(changed("engine.idleTarget", "engine.rpm").replace("false", "true")).ecus.single().reads.single()
         assertEquals(setOf("engine.rpm"), read.confirmed)
     }

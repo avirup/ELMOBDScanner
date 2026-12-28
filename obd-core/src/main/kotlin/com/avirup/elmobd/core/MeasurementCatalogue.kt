@@ -21,6 +21,7 @@ class MeasurementCatalogue private constructor(file: MeasurementFile) {
         require(file.format == FORMAT) { "Format ${file.format} is not known" }
         require(file.source.isNotBlank()) { "Missing measurement source" }
         require(file.measurements.isNotEmpty()) { "Empty measurement catalogue" }
+        val fields = Measurement.FieldIds()
         val ids = mutableMapOf<String, Measurement>()
         val unused = file.stateTables.keys.toMutableSet()
         byPid = buildMap {
@@ -29,12 +30,12 @@ class MeasurementCatalogue private constructor(file: MeasurementFile) {
                 require(number !in this) { "PID $pid is listed twice" }
                 require(SupportBitmap.isReading(number)) { "PID $pid is a support page" }
                 require(bytes in 1..MAX_PID_BYTES) { "PID $pid has invalid length" }
-                put(number, Measurement.Layout(bytes) {
+                put(number, Measurement.Layout(bytes, fields) {
                     for (field in values) {
                         field.stateTable?.let { unused.remove(it) }
                         require(field.confirmed == null) { "${field.id}: \"confirmed\" belongs in vehicle files" }
                         val value = field.resolve(file.stateTables)
-                        require(ids.put(value.id, value) == null) { "${value.id} is listed twice" }
+                        ids[value.id] = value
                         add(value)
                     }
                 })
