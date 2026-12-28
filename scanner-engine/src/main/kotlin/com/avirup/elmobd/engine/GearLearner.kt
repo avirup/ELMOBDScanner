@@ -104,7 +104,7 @@ internal class GearLearner {
         val groups = mutableListOf<MutableList<Run>>()
         for (run in runs.sortedByDescending { it.ratio }) {
             val last = groups.lastOrNull()
-            if (last != null && run.ratio >= last.last().ratio * 0.96) last += run else groups += mutableListOf(run)
+            if (last != null && run.ratio >= last.last().ratio * 0.96) last.add(run) else groups.add(mutableListOf(run))
         }
         return groups
     }
