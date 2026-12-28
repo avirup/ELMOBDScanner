@@ -2,7 +2,7 @@ package com.avirup.elmobd.scanner
 
 import android.content.SharedPreferences
 import com.avirup.elmobd.engine.ScannerRepository
-import com.avirup.elmobd.ui.active
+import com.avirup.elmobd.engine.ScannerState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,7 +40,7 @@ class PhoneConnection(private val settings: SharedPreferences, private val scann
 
     // The driver left the app. Not for a rotation or a theme change.
     fun leave() {
-        val adapter = used?.takeIf { scanner.connection.value.active }
+        val adapter = used?.takeIf { scanner.connection.value is ScannerState.Connected }
         disconnect()
         used = adapter
         returning = adapter != null

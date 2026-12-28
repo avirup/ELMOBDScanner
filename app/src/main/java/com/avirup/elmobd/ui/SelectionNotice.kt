@@ -24,14 +24,34 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.SelectedFile
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+
+// The same selection can survive a pause or rotation. Another car can select the same file.
+internal class NoticeTimer {
+    private var current: SelectedFile? = null
+    private var left = Duration.ZERO
+
+    fun remaining(selection: SelectedFile): Duration {
+        if (selection !== current) {
+            current = selection
+            left = 8.seconds
+        }
+        return left
+    }
+
+    fun elapsed(selection: SelectedFile, visible: Duration) {
+        if (selection === current) left = (left - visible).coerceAtLeast(Duration.ZERO)
+    }
+}
 
 // Tells the driver that the app selected a car by itself. It closes without a tap, and the time counts only
 // while the app is in front.
 @Composable
-internal fun SelectionNotice(scanner: ScannerRepository, modifier: Modifier, change: () -> Unit) {
+internal fun SelectionNotice(scanner: ScannerRepository, timer: NoticeTimer, modifier: Modifier, change: () -> Unit) {
     var notice by remember { mutableStateOf<SelectedFile?>(null) }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(scanner, owner) {
@@ -39,7 +59,12 @@ internal fun SelectionNotice(scanner: ScannerRepository, modifier: Modifier, cha
             scanner.selectedFile.collectLatest { selection ->
                 notice = selection?.takeIf { it.noticeDue }
                 if (selection != null && selection.noticeDue) {
-                    delay(8.seconds)
+                    val started = TimeSource.Monotonic.markNow()
+                    try {
+                        delay(timer.remaining(selection))
+                    } finally {
+                        timer.elapsed(selection, started.elapsedNow())
+                    }
                     scanner.noticeShown(selection)
                 }
             }

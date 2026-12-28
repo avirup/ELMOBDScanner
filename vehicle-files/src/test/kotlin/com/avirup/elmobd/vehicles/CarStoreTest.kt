@@ -63,6 +63,21 @@ class CarStoreTest {
         }
     }
 
+    @Test fun aBadIdOrTopLevelVinAffectsOnlyThatFile() {
+        store.save(car)
+        path("car-two.json").writeText("""{"format":1,"id":"../two"}""")
+        path("car-three.json").writeText("""{"format":1,"id":"three","vin":"short"}""")
+        val found = store.load()
+        assertEquals(2, found.damaged)
+        assertEquals(listOf(car), found.cars)
+    }
+
+    @Test fun anOversizedWriteKeepsThePreviousRecord() {
+        store.save(car)
+        assertFailsWith<IOException> { store.save(car.copy(name = "é".repeat(140_000))) }
+        assertEquals(listOf(car), store.load().cars)
+    }
+
     @Test fun aNewerRecordIsLeftAlone() {
         store.save(car)
         val car = """{"format":2,"id":"one","new":true}"""
@@ -72,6 +87,8 @@ class CarStoreTest {
         val found = store.load()
         assertEquals(0, found.cars.size + found.damaged)
         store.save(adapters)
+        store.save(CarRecord("one"))
+        store.delete("one")
         assertEquals(car, path("car-one.json").readText())
         assertEquals(list, path("adapters.json").readText())
     }

@@ -55,10 +55,7 @@ internal fun HomeScreen(app: ScannerApp, files: List<VehicleFile>, refused: Bool
     val answering = connection.car is CarState.Answering
     val name = carName(current?.let { cars?.get(it) }, selected?.file, files)
     val phone = phoneState(bluetooth, adapter != null)
-    val panel = panel(phone, connection, adapterName, name).let {
-        // After a refusal Android may no longer ask.
-        if (refused && it.action == PanelAction.Allow) it.copy(second = PanelAction.AppSettings) else it
-    }
+    val panel = panel(phone, connection, adapterName, name, refused)
     val run: (PanelAction) -> Unit = { action ->
         when (action) {
             PanelAction.Allow -> pages.allow()

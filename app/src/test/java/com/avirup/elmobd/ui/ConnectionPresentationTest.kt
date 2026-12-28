@@ -4,11 +4,12 @@ import com.avirup.elmobd.core.Protocol
 import com.avirup.elmobd.engine.CarState
 import com.avirup.elmobd.engine.LinkLoss
 import com.avirup.elmobd.engine.ScannerState
+import com.avirup.elmobd.engine.SelectedFile
+import kotlin.time.Duration.Companion.seconds
 import com.avirup.elmobd.vehicles.BundledFiles
 import com.avirup.elmobd.vehicles.CarRecord
 import kotlin.test.*
 
-// ScannerState.Connected can only be made by the engine, so its wording is checked on the phone.
 class ConnectionPresentationTest {
     private fun shown(phone: PhoneState, scanner: ScannerState) = panel(phone, scanner, "OBDII", null)
 
@@ -38,9 +39,38 @@ class ConnectionPresentationTest {
         assertEquals(PanelAction.OpenBluetooth, shown(PhoneState.Off, ScannerState.Failed(LinkLoss.Unreachable)).action)
     }
 
-    @Test fun onlyAWantedConnectionReturns() {
+    @Test fun appSettingsCannotReplaceCancelDuringRecovery() {
+        fun denied(state: ScannerState) = panel(PhoneState.NeedsPermission, state, "OBDII", null, refused = true)
+        assertEquals(PanelAction.AppSettings, denied(ScannerState.Disconnected).second)
+        assertEquals(PanelAction.Cancel, denied(ScannerState.Reconnecting(LinkLoss.Disconnected)).second)
+    }
+
+    @Test fun connectedStatesDistinguishSilenceFromTemporaryLoss() {
+        val bus = Protocol.Can11Fast
+        assertEquals(PanelAction.Cancel, connected(CarState.Searching, null).action)
+        val silent = connected(CarState.Silent(null), null)
+        assertEquals(PanelAction.Search, silent.action)
+        assertEquals(PanelAction.Disconnect, silent.second)
+        assertEquals(PanelAction.Disconnect, connected(CarState.Quiet(bus), null).action)
+        assertEquals(PanelAction.Disconnect, connected(CarState.Unreadable(null), null).action)
+        assertEquals("Mine", connected(CarState.Answering(bus), "Mine").note)
+    }
+
+    @Test fun liveScreenKnowsWhenAConnectionIsActive() {
         assertTrue(ScannerState.Connecting.active && ScannerState.Reconnecting(LinkLoss.Asleep).active)
         assertFalse(ScannerState.Failed(LinkLoss.Unstable).active || ScannerState.Disconnected.active || ScannerState.Closing.active)
+    }
+
+    @Test fun aPausePreservesTheRemainingTimeOnlyForThatSelection() {
+        val timer = NoticeTimer()
+        val first = SelectedFile(BundledFiles.all.first(), byApp = true, noticeDue = true)
+        assertEquals(8.seconds, timer.remaining(first))
+        timer.elapsed(first, 3.seconds)
+        assertEquals(5.seconds, timer.remaining(first))
+        val next = first.copy()
+        assertEquals(8.seconds, timer.remaining(next))
+        timer.elapsed(first, 4.seconds)
+        assertEquals(8.seconds, timer.remaining(next))
     }
 
     @Test fun theDriversNameWins() {

@@ -34,6 +34,14 @@ class ConnectionLogTest {
         assertHidden(shared(Kind.Note to "Write unconfirmed: 0902", Kind.Received to second))
     }
 
+    @Test fun aContinuationCanArriveAsTheNextCommandsReply() {
+        assertHidden(shared(Kind.Sent to "0902", Kind.Sent to "0904", Kind.Received to second))
+        val fragment = third.replace("7E8", "18 DA F1 10").replace(" ", "")
+        val text = shared(Kind.Sent to "0902", Kind.Note to "gap", Kind.Sent to "010C", Kind.Received to fragment)
+        assertFalse(fragment in text)
+        assertHidden(shared(Kind.Sent to "010C", Kind.Note to "gap", Kind.Received to second))
+    }
+
     // The request can be missing, because the log is short or an event was lost.
     @Test fun aReplyWithoutItsRequestIsLeftOut() {
         assertHidden(shared(Kind.Received to second, Kind.Sent to "0100"))

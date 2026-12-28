@@ -96,6 +96,24 @@ class SavedFactsTest {
         assertFalse(bare.looksLike(bare))
     }
 
+    @Test fun onlyCompletePageChainsAreSavedForLateResponders() {
+        val facts = complete().page("7E9", 0x20, last)
+            .says(ObdCommands.calibration, "7E9", "EXAMPLE-002").saved()
+        val late = facts.ecus.getValue("7E9")
+        assertEquals(setOf("EXAMPLE-002"), late.calibrations?.value)
+        assertTrue(late.pages.isEmpty())
+        assertEquals(facts, facts.restored(car).saved())
+        val alone = DiscoveryResult(car).page("7E9", 0x20, last)
+            .says(ObdCommands.calibration, "7E9", "EXAMPLE-002").saved()
+        assertFalse(alone.looksLike(alone))
+    }
+
+    @Test fun aReplyAddressNeedNotBeAnAllowedManufacturerTarget() {
+        val found = DiscoveryResult(car).page("712", 0, last)
+        assertFalse(bus.isEcu("712"))
+        assertEquals(setOf("712"), found.saved().restored(car).described)
+    }
+
     @Test fun impossibleFactsAreRefused() {
         fun refused(ecu: String, saved: SavedEcu) = assertFailsWith<IllegalArgumentException> { SavedFacts(Seen(bus, 1), mapOf(ecu to saved)) }
         refused("10", SavedEcu())

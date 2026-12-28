@@ -1,6 +1,7 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.*
+import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.CarStore
 import com.avirup.elmobd.vehicles.VehicleFile
 import java.io.File
@@ -173,6 +174,42 @@ class SavedCarsTest {
         app(model) { start(plain); assertNull(record) }
     }
 
+    @Test fun rejectingALookalikeDropsItsVinAndPagesBeforeConfirmation() = runTest {
+        app {
+            start(one)
+            val original = assertNotNull(record).id
+            start(plain)
+            assertTrue(scanner.confirmCar(original))
+            pass(1.seconds)
+            start(plain - "0120")
+            assertEquals(original, record?.id)
+            assertEquals(Source.LocalCopy, source(fuel))
+            val old = vehicle
+            assertTrue(scanner.declineCar())
+            assertNotSame(old, vehicle)
+            assertEquals(CarIdentity.Provisional, scanner.identity.value)
+            assertTrue(scanner.confirmCar())
+            pass(1.seconds)
+            assertNotEquals(original, record?.id)
+            assertNull(assertNotNull(record).vin)
+            assertNull(source(fuel))
+            assertEquals(CAR_ONE, scanner.cars.value?.get(original)?.vin)
+        }
+    }
+
+    @Test fun confirmingBeforeDisconnectKeepsAnEarlierDecision() = runTest {
+        app(model) {
+            start(plain)
+            scanner.choose(null)
+            assertTrue(scanner.confirmCar())
+        }
+        app(model) {
+            start(plain)
+            assertNotNull(record)
+            assertNull(selected)
+        }
+    }
+
     @Test fun aVinCannotBeConfirmedAway() = runTest {
         app {
             assertFalse(scanner.confirmCar())
@@ -223,6 +260,23 @@ class SavedCarsTest {
     @Test fun aDecisionJustBeforeTheAppEndsIsKept() = runTest {
         app(model) { start(one); scanner.choose(null) }
         app(model) { start(one); assertNull(selected) }
+    }
+
+    @Test fun aFailedWriteDoesNotBlockForgettingAnotherCar() = runTest {
+        val store = CarStore(folder)
+        store.save(CarRecord("one"))
+        store.save(CarRecord("two"))
+        app {
+            scanner.renameCar("one", "A".repeat(300_000))
+            scanner.forgetCar("two")
+            pass(1.seconds)
+            assertEquals(StorageProblem.NotSaved, scanner.storageProblem.value)
+            assertEquals(listOf(CarRecord("one")), store.load().cars)
+            scanner.renameCar("one", "Mine")
+            pass(1.seconds)
+            assertNull(scanner.storageProblem.value)
+            assertEquals("Mine", store.load().cars.single().name)
+        }
     }
 
     @Test fun storageTroubleNeverStopsReading() = runTest {

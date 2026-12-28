@@ -49,7 +49,7 @@ internal fun CarScreen(scanner: ScannerRepository, files: List<VehicleFile>, bac
 }
 
 private fun words(problem: StorageProblem) = when (problem) {
-    StorageProblem.Damaged -> "A saved car could not be read. Its file was set aside, and the car counts as new."
+    StorageProblem.Damaged -> "A saved file could not be read. Its data is unavailable."
     StorageProblem.NotSaved -> "The last change could not be saved. The phone may be out of space. The app tries again at the next change."
 }
 

@@ -62,24 +62,31 @@ internal class SavedCars(scope: CoroutineScope, dispatcher: CoroutineDispatcher,
         val saved = found.cars.associateByTo(mutableMapOf()) { it.id }
         adapters.update { savedAdapters + it }
         cars.value = saved.toMap()
-        for (signal in changed) trouble.value = try {
+        for (signal in changed) {
+            var result = problem
+            // One failed file must not block the others, including a request to forget a car.
+            fun write(action: () -> Unit) {
+                try {
+                    action()
+                } catch (_: IOException) {
+                    result = StorageProblem.NotSaved
+                }
+            }
             val now = cars.value.orEmpty()
-            for ((id, car) in now) if (saved[id] != car) {
+            for ((id, car) in now) if (saved[id] != car) write {
                 store.save(car)
                 saved[id] = car
             }
-            for (id in saved.keys - now.keys) {
+            for (id in saved.keys - now.keys) write {
                 store.delete(id)
                 saved -= id
             }
             val known = adapters.value
-            if (known != savedAdapters) {
+            if (known != savedAdapters) write {
                 store.save(known.values.toList())
                 savedAdapters = known
             }
-            problem
-        } catch (_: IOException) {
-            StorageProblem.NotSaved
+            trouble.value = result
         }
     }
 }

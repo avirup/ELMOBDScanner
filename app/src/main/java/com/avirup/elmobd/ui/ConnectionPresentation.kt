@@ -24,8 +24,8 @@ internal val ScannerState.active
 internal val ScannerState.car get() = (this as? ScannerState.Connected)?.car
 
 // The one place that turns states into words. "car" is null until the car answers.
-fun panel(phone: PhoneState, scanner: ScannerState, adapter: String, car: String?): Panel {
-    val blocked = blocked(phone)
+fun panel(phone: PhoneState, scanner: ScannerState, adapter: String, car: String?, refused: Boolean = false): Panel {
+    val blocked = blocked(phone, refused)
     return when (scanner) {
         is ScannerState.Connected -> connected(scanner.car, car)
         ScannerState.Connecting -> Panel("Connecting", adapter, PanelAction.Cancel)
@@ -38,19 +38,20 @@ fun panel(phone: PhoneState, scanner: ScannerState, adapter: String, car: String
     }
 }
 
-private fun blocked(phone: PhoneState): Panel? = when (phone) {
+private fun blocked(phone: PhoneState, refused: Boolean): Panel? = when (phone) {
     PhoneState.Ready -> null
     PhoneState.Checking -> Panel("Checking Bluetooth", "One moment", null)
     PhoneState.Refused -> Panel("Bluetooth cannot be used right now", "Android refused, although the app has permission. Switching Bluetooth off and on can help.",
         PanelAction.CheckAgain, PanelAction.OpenBluetooth)
     PhoneState.NoBluetooth -> Panel("No Bluetooth", "This phone has none that the app can use.", null)
-    PhoneState.NeedsPermission -> Panel("Access needed", "The app needs access to nearby devices.", PanelAction.Allow)
+    PhoneState.NeedsPermission -> Panel("Access needed", "The app needs access to nearby devices.", PanelAction.Allow,
+        if (refused) PanelAction.AppSettings else null)
     PhoneState.Off -> Panel("Bluetooth is off", "Turn it on to connect.", PanelAction.OpenBluetooth)
     PhoneState.NothingPaired -> Panel("No paired adapter", "Pair the adapter with the phone first.", PanelAction.Pair)
     PhoneState.NothingChosen -> Panel("Choose the adapter", "Bluetooth is on.", PanelAction.Choose)
 }
 
-private fun connected(state: CarState, car: String?) = when (state) {
+internal fun connected(state: CarState, car: String?) = when (state) {
     CarState.Searching -> Panel("Looking for the car", "This can take half a minute.", PanelAction.Cancel)
     is CarState.Silent -> Panel("The car does not answer", "Is the ignition on?", PanelAction.Search, PanelAction.Disconnect)
     is CarState.Quiet -> Panel("The car stopped answering", "Readings return by themselves.", PanelAction.Disconnect)

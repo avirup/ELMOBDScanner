@@ -106,7 +106,10 @@ class DiscoveryResult private constructor(
         val codes = identity.knownCalibrations()
         return SavedFacts(protocol.seen { it }, buildMap {
             for (ecu in described + vins.keys + codes.keys) put(ecu, SavedEcu(vins[ecu]?.seen { it }, codes[ecu]?.seen { it }, buildMap {
-                for ((number, page) in pages[ecu].orEmpty()) page.seen { it.bytes }?.let { put(number, it) }
+                // An ECU may answer a later page and the identity request but never page zero.
+                if (ecu in described) for ((number, page) in pages[ecu].orEmpty()) {
+                    page.seen { it.bytes }?.let { put(number, it) }
+                }
             }))
         })
     }

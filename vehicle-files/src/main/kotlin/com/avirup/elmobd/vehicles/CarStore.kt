@@ -7,13 +7,13 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
-// Everything found in the folder. "damaged" counts files that were set aside.
+// Everything found in the folder. "damaged" counts files that could not be read.
 class SavedRecords(val cars: List<CarRecord> = emptyList(), val adapters: List<AdapterRecord> = emptyList(), val damaged: Int = 0)
 
 // One file for each car and one for all adapters. Not safe for several threads, so it needs one owner.
 // Writing throws IOException.
 class CarStore(private val folder: File) {
-    private var adaptersLocked = false
+    private val lockedFiles = mutableSetOf<String>()
 
     fun load(): SavedRecords {
         var damaged = 0
@@ -22,7 +22,12 @@ class CarStore(private val folder: File) {
             read(readText())
         } catch (_: NewerRecord) {
             // A newer version of the app made it. Leave it for that version.
-            if (name == ADAPTERS) adaptersLocked = true
+            lockedFiles += name
+            null
+        } catch (_: IOException) {
+            // A read failure is not proof of damage. Leave the original in place.
+            lockedFiles += name
+            damaged++
             null
         } catch (_: RecordError) {
             damaged++
@@ -32,15 +37,18 @@ class CarStore(private val folder: File) {
         }
         val cars = folder.listFiles().orEmpty().filter { it.isFile && it.name.startsWith(CAR) && it.name.endsWith(".json") }.sortedBy { it.name }
             .mapNotNull { file -> file.readAs { text ->
-                RecordJson.car(text).also { if (nameOf(it.id) != file.name) throw RecordError("The name does not match") }
+                RecordJson.car(text).also { if (!plain.matches(it.id) || nameOf(it.id) != file.name) throw RecordError("The name does not match") }
             } }
         val adapters = File(folder, ADAPTERS).takeIf { it.isFile }?.readAs(RecordJson::adapters).orEmpty()
         return SavedRecords(cars, adapters, damaged)
     }
 
     fun save(car: CarRecord) = write(nameOf(car.id), RecordJson.text(car))
-    fun save(adapters: List<AdapterRecord>) { if (!adaptersLocked) write(ADAPTERS, RecordJson.text(adapters)) }
-    fun delete(id: String) { Files.deleteIfExists(File(folder, nameOf(id)).toPath()) }
+    fun save(adapters: List<AdapterRecord>) = write(ADAPTERS, RecordJson.text(adapters))
+    fun delete(id: String) {
+        val name = nameOf(id)
+        if (name !in lockedFiles) Files.deleteIfExists(File(folder, name).toPath())
+    }
 
     private fun nameOf(id: String): String {
         require(plain.matches(id)) { "Not a record id" }
@@ -49,11 +57,14 @@ class CarStore(private val folder: File) {
 
     // The new text replaces the old only when it is complete on the disk.
     private fun write(name: String, text: String) {
+        if (name in lockedFiles) return
+        val bytes = text.encodeToByteArray()
+        if (bytes.size > MAX_BYTES) throw IOException("The record is too large")
         if (!folder.isDirectory && !folder.mkdirs() && !folder.isDirectory) throw IOException("The folder cannot be made")
         val part = File(folder, "$name.part")
         try {
             FileOutputStream(part).use {
-                it.write(text.encodeToByteArray())
+                it.write(bytes)
                 it.fd.sync()
             }
             Files.move(part.toPath(), File(folder, name).toPath(), ATOMIC_MOVE, REPLACE_EXISTING)

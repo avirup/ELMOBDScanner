@@ -12,17 +12,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.avirup.elmobd.BuildConfig
+import com.avirup.elmobd.engine.WireEvent
 import com.avirup.elmobd.scanner.ConnectionLog
 import com.avirup.elmobd.scanner.line
 import com.avirup.elmobd.scanner.shareable
 import com.avirup.elmobd.vehicles.VehicleFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -38,12 +41,19 @@ private val version = "${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSIO
 @Composable
 internal fun LogScreen(log: ConnectionLog, back: () -> Unit, share: (String, String) -> Unit) {
     var events by remember { mutableStateOf(log.all()) }
+    val scope = rememberCoroutineScope()
     val small = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace)
     Page("Connection log", back) {
         item {
             Note("The newest line comes first. The log is gone when the app closes or connects again.", Modifier.padding(top = 16.dp))
             Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (events.isNotEmpty()) Action("Share") { share("connection-log.txt", report(log)) }
+                if (events.isNotEmpty()) Action("Share") {
+                    val snapshot = events
+                    scope.launch {
+                        val text = withContext(Dispatchers.Default) { report(snapshot) }
+                        share("connection-log.txt", text)
+                    }
+                }
                 Action("Refresh", secondary = true) { events = log.all() }
             }
             Note("The shared file leaves out the VIN and the Bluetooth address. On this screen the VIN stays visible.", Modifier.padding(bottom = 10.dp))
@@ -54,11 +64,11 @@ internal fun LogScreen(log: ConnectionLog, back: () -> Unit, share: (String, Str
 }
 
 // The adapter's address and the saved car are never part of it.
-private fun report(log: ConnectionLog) = buildString {
+private fun report(events: List<WireEvent>) = buildString {
     appendLine("Connection log · $version")
     appendLine("Phone ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}")
     appendLine("Milliseconds since the app started")
-    for (line in shareable(log.all())) appendLine(line)
+    for (line in shareable(events)) appendLine(line)
 }
 
 @Composable

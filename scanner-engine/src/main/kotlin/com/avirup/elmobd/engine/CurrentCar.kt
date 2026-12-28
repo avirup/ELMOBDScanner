@@ -114,11 +114,17 @@ internal class CurrentCar(private val cars: SavedCars) {
     // "This is my car". False when the VIN belongs to another one.
     fun confirm(found: DiscoveryResult, main: String?, adapter: String?, with: String?): Boolean {
         if (adapter == null || !cars.loaded || !found.identity.complete) return false
+        if (id.value != null && id.value != with) return false
         val old = with?.let { cars.all.value?.get(it) ?: return false }
         val vin = found.identity.carVin(main)
         if (vin != null && ((old?.vin ?: vin) != vin || cars.byVin(vin).let { it != null && it.id != with })) return false
         val record = old ?: CarRecord(UUID.randomUUID().toString(), facts = found.saved())
-        cars.put(record.copy(vin = vin ?: record.vin, confirmedWith = record.confirmedWith + adapter))
+        // A disconnect can beat the repository's next evaluation.
+        val chosen = choices.value
+        cars.put(record.copy(vin = vin ?: record.vin, confirmedWith = record.confirmedWith + adapter,
+            file = chosen.file?.let { CarRecord.FileDecision(it.file?.id) } ?: record.file,
+            mainEcu = chosen.mainEcu ?: record.mainEcu,
+            noticeShownFor = inUse.value?.takeIf { it.byApp && !it.noticeDue }?.file?.id ?: record.noticeShownFor))
         refused.value = false
         id.value = record.id
         return true

@@ -34,8 +34,8 @@ Useful parts of the old documentation:
 | 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Read commands, ECU deadlines and logging revised. Real adapter checks follow in step 7 |
 | 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A through 4G are built and reviewed together. Simulated checks pass. Real adapter checks follow in step 7 |
 | 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A through 5D are built. The 5D review and simulated checks are complete. Real car checks follow in step 7 |
-| 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | 6A through 6D are built. Simulated checks pass. Real car checks follow in step 7 |
-| 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | The code of 7A through 7E is written. **Not compiled and not tried on a phone.** The adapter check is still in Settings |
+| 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | 6A through 6D reviewed with step 7. Tests cover rejected matches, immediate disconnects and file failures. Real car checks pending |
+| 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | 7A through 7E compile and unit tests pass. Phone and car checks are pending. The adapter check is in Settings |
 
 ### Files
 
@@ -44,8 +44,8 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Module | Written | Planned |
 |---|---|---|
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult`, `VehicleIdentity`, `MainEcu`, `SavedFacts` and the data file `standard-measurements.json` | |
-| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (session-scoped discovery and polling, app integration pending), `AdapterCheck` (temporary) | |
-| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice`, `CarScreen`, `SavedCar` and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen` | |
+| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (discovery and polling for the app, including a fresh vehicle scope after a rejected match), `AdapterCheck` (temporary) | |
+| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`), `CarScreen`, `SavedCar` and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen` | |
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
 
 ### Step 2 plan
@@ -173,7 +173,7 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 
 #### The Eon file
 
-[`hyundai.eon-0.8-petrol.json`](../vehicle-files/src/main/resources/vehicles/hyundai.eon-0.8-petrol.json) is the first real file. Each value was checked against the [block map](https://github.com/avirup/ELMOBDScanner/blob/9eb7e0fe03b51be000e2a2a4056b1443866c016e/docs/archive/EON_BLOCKS_AND_POLLING.md) and [catalogue](https://github.com/avirup/ELMOBDScanner/blob/9eb7e0fe03b51be000e2a2a4056b1443866c016e/docs/archive/EON_PARAMETER_CATALOGUE.md) of the old app. They come from one car, so another Eon may differ. The app cannot choose a file yet. That needs the screens of step 7.
+[`hyundai.eon-0.8-petrol.json`](../vehicle-files/src/main/resources/vehicles/hyundai.eon-0.8-petrol.json) is the first real file. Each value was checked against the [block map](https://github.com/avirup/ELMOBDScanner/blob/9eb7e0fe03b51be000e2a2a4056b1443866c016e/docs/archive/EON_BLOCKS_AND_POLLING.md) and [catalogue](https://github.com/avirup/ELMOBDScanner/blob/9eb7e0fe03b51be000e2a2a4056b1443866c016e/docs/archive/EON_PARAMETER_CATALOGUE.md) of the old app. They come from one car, so another Eon may differ. The Car screen lets the driver check and change the selected file.
 
 | Values | Evidence | Confirmed |
 |---|---|---|
@@ -403,7 +403,7 @@ This changed R13, which asked for a database now. The rest of R13 stays: each fi
 
 ### Step 7 plan
 
-Approved on 28 December 2026 with all proposals. The code is written, but **it has never been compiled or run**, because the owner asked not to build the app here. The result: the app is usable for the first time. The driver picks the adapter, taps **Connect**, sees live readings and knows which car the app believes it is. Then it is tried on the phone and in the car.
+Approved on 28 December 2026 with all proposals. Kotlin compilation and unit tests passed during the review. The screens still need a phone check. The driver picks the adapter, taps **Connect**, sees live readings and knows which car the app believes it is. Then it is tried on the phone and in the car.
 
 | Part | Files in `app` | What it does |
 |---|---|---|
@@ -477,7 +477,7 @@ The last connection's commands and replies stay in memory, up to 2,000 lines, so
 
 | Where | What |
 |---|---|
-| On a computer | `ConnectionPresentation`, `ReadingText` and the log's removal of private data are plain Kotlin with tests. They cover every state, and whole, damaged and several VIN replies |
+| On a computer | `ConnectionPresentation`, `ReadingText` and the log's removal of private data are plain Kotlin with tests. They cover the connection states, localized digits, notice timing, and whole, damaged and late VIN replies |
 | On the phone, without a car | Permission refused and granted, Bluetooth off during a connection, rotation, leaving and returning, large text, and the pending [phone](#phone-regression-checks-pending) and [Bluetooth](#bluetooth-regression-checks-pending) checks |
 | In the parked car | Connect, first reading, car name and popup, `0902` and `0904` on the Eon, ignition off and on, adapter unplugged and back, second connection to the saved car |
 
@@ -493,8 +493,8 @@ Set up and check only while parked. Record each result with adapter, phone and d
 | Only a simple list of live values now, with graphs and dashboards as their own steps later? | Yes. The car check then comes much sooner |
 | Connect again by itself when you return to the app? | Yes, if it was connected when you left |
 | A log of the last connection that you can share, with private data removed? | Yes. Without it, a fault in the car is hard to find |
-| May the Android SDK be installed in the cloud environment, to compile step 7 there? | Changed by the owner on 28 December 2026: the app is not built there |
-| One APK at the end, or one after 7C as well? | Changed by the owner on 28 December 2026: no APK and no app build for now |
+| May the Android SDK be installed in the cloud environment, to compile step 7 there? | The owner requested Kotlin compilation and unit tests for the review. The existing SDK was used |
+| One APK at the end, or one after 7C as well? | No APK requested for the review |
 
 ### What has been checked
 
@@ -526,8 +526,9 @@ Set up and check only while parked. Record each result with adapter, phone and d
 | Saved files (6B) | Six tests in `CarStoreTest` cover damaged, newer, half-written and refused files, and keep the VIN out of names and messages. Pass |
 | Returning cars (6C, 6D) | Fourteen tests in `SavedCarsTest` restart the app and check pages, choices, notices, cars without a VIN, twins, forgetting, the protocol hint and storage trouble. Nine deliberate mistakes in the code were all noticed. Pass, simulated only |
 | Automated tests after step 6 | 421 passed, 1 skipped, 0 failed. 140 passed in `obd-core`, 256 in `scanner-engine` and 25 in `vehicle-files` |
-| Words, values and the shared log (step 7) | Thirteen tests in `ConnectionPresentationTest`, `ReadingTextTest` and `ConnectionLogTest`. They ran on a computer without building the app. The wording of a connected state is not covered. Pass |
-| Screens (step 7) | Parsed without syntax errors, and imports checked by a script. **Not compiled, and no screen has been seen** |
+| Words, values and the shared log (step 7) | Tests in `ConnectionPresentationTest`, `ReadingTextTest` and `ConnectionLogTest` include connected states, permission refusal during recovery, localized digits, notice timing and delayed CAN fragments. Pass |
+| Screens (step 7) | Compiled with `:app:compileDebugKotlin` using JDK 17 and SDK 35. No APK built. Screens have not been run on a phone |
+| Review of steps 6 and 7 | 447 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 259 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `AdapterReportTest` still needs a real report |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -555,15 +556,16 @@ The 32-frame queue and 16-stray limit are defensive defaults pending validation 
 
 ### Step 7 checks on the phone and in the car (pending)
 
-Compile first with `:app:compileDebugKotlin`. Set up and check only while parked.
+Kotlin compilation passed. Set up and check only while parked.
 
 - Without a car: refuse and grant the permission, turn Bluetooth off during a connection, rotate every screen, and use large text.
-- Leave the app while connected and return. It should connect again. After **Disconnect** or a fresh start it should not.
+- Leave the app while connected and return. It should connect again. After **Disconnect**, an unfinished initial connection or a fresh start it should stay disconnected.
 - Choose an adapter, close the app and open it. The adapter should still be chosen.
 - In the car: note the time to the first reading. Check that the popup names the right car, closes after 8 s and does not return at the next connection.
 - Open **Car**. Note whether `0902` and `0904` are answered. Rename the car, close the app, connect again and check the name.
 - Switch the ignition off and on, then unplug the adapter and plug it in again. Readings should return by themselves, and old values should be dimmed or gone.
-- Share the connection log and search it for the VIN. It must not be there.
+- Rotate during the selection popup and check that it closes after eight visible seconds in total.
+- Share the connection log and check that it contains no VIN fragments or Bluetooth address.
 
 ### Phone regression checks (pending)
 

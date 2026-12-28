@@ -57,7 +57,7 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
                     pages.share("adapter-check.txt", it)
                 }
             }
-            SelectionNotice(app.scanner, Modifier.align(Alignment.BottomCenter)) { open(Screen.File) }
+            SelectionNotice(app.scanner, app.noticeTimer, Modifier.align(Alignment.BottomCenter)) { open(Screen.File) }
         }
     }
 }

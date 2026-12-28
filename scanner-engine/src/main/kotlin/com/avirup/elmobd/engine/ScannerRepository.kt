@@ -33,6 +33,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                         store: CarStore? = null, private val now: () -> Long = System::currentTimeMillis) {
     private val lock = Any()
     private var searchCurrent: (() -> Unit)? = null
+    private var declineCurrent: (() -> Boolean)? = null
     private val engine = ConnectionEngine(scope, time, logDispatcher, log)
     private val offered = MutableStateFlow<List<Capability>>(emptyList())
     private val shown = MutableStateFlow<Map<ValueKey, Reading>>(emptyMap())
@@ -79,6 +80,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         slot = VehicleSlot(adapter = address?.let(::AdapterScope))
         adapterName = name
         searchCurrent = null
+        declineCurrent = null
         car.value = CarIdentity.Unknown
         main.value = MainEcu.Open(emptySet())
         shown.value = emptyMap()
@@ -91,6 +93,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         hasTarget = false
         mine.clear()
         searchCurrent = null
+        declineCurrent = null
         engine.disconnect()
     }
 
@@ -125,7 +128,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     }
 
     // "This is another car", for one that was recognised without a VIN.
-    fun declineCar(): Boolean = synchronized(lock) { hasTarget && mine.decline(known.value, mainEcuNow) }
+    fun declineCar(): Boolean = synchronized(lock) { hasTarget && declineCurrent?.invoke() == true }
 
     // A blank name removes it.
     fun renameCar(id: String, name: String) = synchronized(lock) {
@@ -223,7 +226,25 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
 
         try {
             coroutineScope {
-                publish { searchCurrent = { launch { discovery.run() } } }
+                publish {
+                    searchCurrent = { launch { discovery.run() } }
+                    declineCurrent = {
+                        val found = discovery.result.value
+                        if (!found.identity.complete || !mine.decline(found, mainEcuNow)) false else {
+                            // A new confirmation can follow immediately. Drop the old copy before returning.
+                            val needsPages = discovery.startOver()
+                            val fresh = discovery.result.value
+                            known.value = fresh
+                            main.value = MainEcu.of(fresh)
+                            car.value = identity.identity(fresh, main.value)
+                            shown.value = emptyMap()
+                            offered.value = emptyList()
+                            monitor.want(emptyMap(), fresh.vehicle)
+                            if (needsPages) launch { discovery.fillAfterMove() }
+                            true
+                        }
+                    }
+                }
                 launch { monitor.run() }
                 launch { combine(monitor.readings, wishes) { _, _ -> }.collect { show() } }
                 refresh = { if (evaluate(filesFor(discovery.result.value))) launch { discovery.fillAfterMove() } }
@@ -244,6 +265,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             // The monitor has cleared its samples, even when the application scope was cancelled.
             publish {
                 searchCurrent = null
+                declineCurrent = null
                 offered.value = emptyList()
                 mine.endCheck()
                 known.value = discovery.result.value.reopened()

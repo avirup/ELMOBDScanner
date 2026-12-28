@@ -6,6 +6,7 @@ import com.avirup.elmobd.core.Protocol
 import com.avirup.elmobd.core.SavedEcu
 import com.avirup.elmobd.core.SavedFacts
 import com.avirup.elmobd.core.Seen
+import com.avirup.elmobd.core.VehicleIdentity
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -54,6 +55,7 @@ internal object RecordJson {
         }))
 
     fun car(text: String): CarRecord = read<CarJson, CarRecord>(text) { json ->
+        require(json.vin == null || VehicleIdentity.isVin(json.vin))
         CarRecord(json.id, json.vin, json.confirmedWith.toSet(), json.name, json.file?.let { CarRecord.FileDecision(it.id) },
             json.noticeShownFor, json.mainEcu, SavedFacts(json.protocol?.seen(::protocol), json.ecus.mapValues { (_, ecu) ->
                 SavedEcu(ecu.vin?.seen { it }, ecu.calibrations?.seen { it.toSet() }, buildMap {

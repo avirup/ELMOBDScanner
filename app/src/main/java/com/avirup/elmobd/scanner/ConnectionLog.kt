@@ -17,32 +17,37 @@ class ConnectionLog {
     companion object { const val LIMIT = 2_000 }
 }
 
-private const val VIN_REQUEST = "0902"
+// A late CAN continuation has no service or item number of its own.
+private val continuation = Regex("^(?:[0-7][0-9a-fA-F]{2}|[01][0-9a-fA-F]{7})2[12]")
+private val bluetoothAddress = Regex("(?i)(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}")
 
-// The log without the VIN, for sharing. It goes by position and not by content, so a damaged reply is left out too.
 internal fun shareable(events: List<WireEvent>): List<String> = buildList {
-    // The request that belongs to the first reply can be gone already.
-    var unsure = true
-    var asked = false
-    // A late piece can still arrive after the next request.
-    var late = false
+    // Start closed. A note may be a gap or an unconfirmed write, regardless of its wording.
+    var hide = true
+    var possibleLateReply = false
     for (event in events) {
-        val request = event.kind == Kind.Sent || (event.kind == Kind.Note && event.text.startsWith("Write unconfirmed"))
-        if (request) {
-            late = asked
-            asked = event.text.endsWith(VIN_REQUEST)
-            unsure = false
-        } else if (event.kind == Kind.Note && event.text.endsWith("events lost")) unsure = true
+        when (event.kind) {
+            Kind.Sent -> {
+                possibleLateReply = hide
+                hide = event.text == "0902"
+            }
+            Kind.Note -> hide = true
+            else -> Unit
+        }
         val private = when (event.kind) {
-            Kind.Received -> unsure || asked || event.holdsVinReply
-            Kind.Stray -> unsure || asked || late || event.holdsVinReply
+            Kind.Received -> hide || event.mayContainVin(possibleLateReply)
+            Kind.Stray -> true
             else -> false
         }
-        add(if (private) WireEvent(event.at, Kind.Note, "Left out, because it can hold the VIN").line() else event.line())
+        add(if (private || bluetoothAddress.containsMatchIn(event.text))
+            WireEvent(event.at, Kind.Note, "Left out for privacy").line() else event.line())
     }
 }
 
-private val WireEvent.holdsVinReply get() = "4902" in text.filterNot { it.isWhitespace() }
+private fun WireEvent.mayContainVin(late: Boolean): Boolean {
+    if ("4902" in text.filterNot { it.isWhitespace() }) return true
+    return late && text.lineSequence().any { continuation.containsMatchIn(it.filterNot(Char::isWhitespace)) }
+}
 
 // Control characters stay visible, so a saved report can become a test case.
 internal fun WireEvent.line(): String {

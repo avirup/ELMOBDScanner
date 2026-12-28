@@ -1,5 +1,15 @@
 package com.avirup.elmobd.core
 
+// A decoded reply may come from outside the addresses a vehicle file may target.
+private val can11 = Regex("[0-7][0-9A-F]{2}")
+private val can29 = Regex("[01][0-9A-F]{7}")
+private val serial = Regex("[0-9A-F]{2}")
+private fun Protocol.acceptsSource(ecu: String) = when (framing) {
+    Framing.Can11 -> can11
+    Framing.Can29 -> can29
+    else -> serial
+}.matches(ecu)
+
 // One known value with where and when it was seen.
 data class Seen<out T>(val value: T, val at: Long, val firmware: Firmware? = null, val adapter: AdapterScope? = null)
 
@@ -10,7 +20,7 @@ data class SavedEcu(val vin: Seen<String>? = null, val calibrations: Seen<Set<St
 data class SavedFacts(val protocol: Seen<Protocol>? = null, val ecus: Map<String, SavedEcu> = emptyMap()) {
     init {
         for ((ecu, saved) in ecus) {
-            require(protocol != null && protocol.value.isEcu(ecu)) { "$ecu is not an ECU address" }
+            require(protocol != null && protocol.value.acceptsSource(ecu)) { "$ecu is not an ECU address" }
             require(saved.vin == null || VehicleIdentity.isVin(saved.vin.value)) { "$ecu has an invalid VIN" }
             saved.calibrations?.value?.let { codes ->
                 require(codes.isNotEmpty() && codes.all { it.isNotBlank() && it.length <= ObdCommands.CALIBRATION_BYTES }) { "$ecu has an invalid calibration" }
@@ -42,6 +52,6 @@ data class SavedFacts(val protocol: Seen<Protocol>? = null, val ecus: Map<String
     fun looksLike(other: SavedFacts): Boolean {
         fun SavedFacts.marks() = ecus.mapValues { (_, ecu) -> ecu.calibrations?.value to ecu.pages[0]?.value }
         return protocol != null && protocol.value == other.protocol?.value && marks() == other.marks() &&
-            ecus.values.any { it.calibrations != null }
+            ecus.values.any { it.calibrations != null } && ecus.values.any { 0 in it.pages }
     }
 }

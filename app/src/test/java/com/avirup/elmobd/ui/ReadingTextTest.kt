@@ -26,6 +26,12 @@ class ReadingTextTest {
         assertEquals(ReadingText("0", "rpm"), shown(rpm, MeasuredValue.Number(0.0)))
     }
 
+    @Test fun localizedDigitsKeepTheirValue() {
+        val locale = Locale.forLanguageTag("ar-EG-u-nu-arab")
+        val text = readingText(rpm, known(MeasuredValue.Number(1726.0)), false, Pace.Normal, locale)
+        assertEquals("%.0f".format(locale, 1726.0), text.text)
+    }
+
     @Test fun codesAndFlagsAreWords() {
         assertEquals("First", shown(gear, gear.value(listOf(1))).text)
         assertEquals("Code 9", shown(gear, gear.value(listOf(9))).text)

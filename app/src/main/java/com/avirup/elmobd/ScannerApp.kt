@@ -7,6 +7,7 @@ import com.avirup.elmobd.scanner.BluetoothEnvironment
 import com.avirup.elmobd.scanner.ConnectionLog
 import com.avirup.elmobd.scanner.PhoneClock
 import com.avirup.elmobd.scanner.PhoneConnection
+import com.avirup.elmobd.ui.NoticeTimer
 import com.avirup.elmobd.vehicles.CarStore
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +21,7 @@ class ScannerApp : Application() {
     val bluetooth by lazy { BluetoothEnvironment(this, scope) }
     val check by lazy { CheckRunner(this, scope) }
     val log = ConnectionLog()
+    internal val noticeTimer = NoticeTimer()
     val scanner by lazy { ScannerRepository(scope, PhoneClock, log = log::add, store = CarStore(File(filesDir, "cars"))) }
     val connection by lazy { PhoneConnection(getSharedPreferences("connection", MODE_PRIVATE), scanner, log) }
 }

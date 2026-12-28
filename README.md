@@ -2,7 +2,7 @@
 
 An offline Android scanner for cars, using a low-cost Bluetooth ELM327 adapter. It only reads from the car. It does not clear codes or write to an ECU.
 
-**This branch is a rebuild from scratch.** So far it contains one tool, an adapter check. The complete earlier app is on the [`main` branch](https://github.com/avirup/ELMOBDScanner/tree/main).
+**This branch is a rebuild from scratch.** It now includes connection and discovery, live readings, saved cars and an adapter check. Phone and car validation is pending. The complete earlier app is on the [`main` branch](https://github.com/avirup/ELMOBDScanner/tree/main).
 
 | Read this | For |
 |---|---|
@@ -21,7 +21,7 @@ The APK is written to `app/build/outputs/apk/debug/`. It needs Android 8.0 or la
 
 ## Use
 
-Pair a Bluetooth Classic adapter in Android's settings first. Then follow [how to run the adapter check](docs/TECHNICAL_DECISIONS.md#questions-for-the-real-adapter). Park before you start.
+Park before you start. Pair a Bluetooth Classic adapter in Android’s settings, choose it on Home and tap **Connect**. Open **Live data** for readings or **Car** to review the vehicle file and saved cars. The [adapter check](docs/TECHNICAL_DECISIONS.md#questions-for-the-real-adapter) is under **Settings** and ends the current connection.
 
 ## Licence
 
