@@ -16,7 +16,7 @@ class BundledFilesTest {
     private val files = BundledTestData.files.filter { it.protocol?.isCan == true }
     private val standard = MeasurementCatalogue.standard
 
-    private fun connect(file: VehicleFile, supports: (VehicleEcu) -> Set<Int>, check: (ScannerRepository) -> Unit) = runTest {
+    private fun connect(file: VehicleFile, supports: (VehicleEcu) -> Set<Int>, chosen: Boolean = true, check: (ScannerRepository) -> Unit) = runTest {
         val adapter = SimulatedAdapter(backgroundScope)
         fun reply(wire: String, text: String) { adapter.replies[wire] = SimulatedAdapter.Answer(text) }
         reply("ATDPN", "A${file.protocol?.code}")
@@ -38,7 +38,9 @@ class BundledFilesTest {
                 SimulatedAdapter.Answer(frames(ecu.address, prefix + data))
         }
         val scanner = ScannerRepository(backgroundScope, testTimeSource, StandardTestDispatcher(testScheduler)) { 5 }
-        scanner.choose(file)
+        val codes = file.ecus.mapNotNull { ecu -> ecu.calibrations.firstOrNull()?.let { calibrationReply(ecu.address, it) } }
+        if (codes.isNotEmpty()) reply("0904", codes.joinToString("\r"))
+        if (chosen) scanner.choose(file)
         scanner.want(file.ecus.flatMap { ecu -> ecu.reads.flatMap { it.layout.fields }.map { ValueKey(ecu.address, it.id) } }.associateWith { 1.seconds })
         scanner.connect(TransportFactory { adapter.transport() })
         advanceTimeBy(15.seconds)
@@ -74,5 +76,17 @@ class BundledFilesTest {
                 }
             }
         }
+    }
+
+    // From the car's answers alone.
+    @Test fun theAppFindsTheFileOfEachCar() {
+        for (file in files.filter { file -> file.ecus.any { it.calibrations.isNotEmpty() } })
+            connect(file, { it.supports }, chosen = false) { scanner ->
+                val selected = assertNotNull(scanner.selectedFile.value, file.id)
+                assertEquals(file.id, selected.file.id)
+                assertTrue(selected.byApp && selected.noticeDue)
+                for (ecu in file.ecus) for (read in ecu.reads)
+                    assertTrue(scanner.capabilities.value.any { it.ecu == ecu.address && it.request == read.request }, read.request.wire)
+            }
     }
 }

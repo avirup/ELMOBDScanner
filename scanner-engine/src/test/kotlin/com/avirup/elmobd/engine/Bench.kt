@@ -1,6 +1,7 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.*
+import com.avirup.elmobd.vehicles.VehicleFile
 import com.avirup.elmobd.vehicles.VehicleFileReader
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -23,10 +24,10 @@ internal fun file(protocol: String = "6", id: String = "example.car", calibratio
 
 // The app's side of a connection to a simulated car.
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class Bench(val test: TestScope) {
+internal class Bench(val test: TestScope, files: List<VehicleFile> = emptyList()) {
     val adapter = SimulatedAdapter(test.backgroundScope).also { car(it, replies) }
     val transports = TransportFactory { adapter.transport() }
-    val scanner = ScannerRepository(test.backgroundScope, test.testTimeSource, StandardTestDispatcher(test.testScheduler)) { 5 }
+    val scanner = ScannerRepository(test.backgroundScope, test.testTimeSource, StandardTestDispatcher(test.testScheduler), files = { files }) { 5 }
 
     fun car(adapter: SimulatedAdapter, replies: Map<String, String>) {
         adapter.replies.clear()
@@ -50,4 +51,4 @@ internal class Bench(val test: TestScope) {
         pass(8.seconds)
     }
 }
-internal fun bench(body: suspend Bench.() -> Unit) = runTest { Bench(this).body() }
+internal fun bench(vararg files: VehicleFile, body: suspend Bench.() -> Unit) = runTest { Bench(this, files.toList()).body() }

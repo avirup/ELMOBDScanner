@@ -25,7 +25,7 @@ class Capability internal constructor(
     internal val fact = Fact.Live(vehicle, ecu, measurement.id)
 }
 
-// Combines the car's answers with the file that the driver chose. The car decides wherever it has answered.
+// Combines the car's answers with the vehicle file in use. The car decides wherever it has answered.
 internal class CapabilityResolver(private val standard: MeasurementCatalogue = MeasurementCatalogue.standard) {
     private val requests = standard.pids.associateWith(RequestItem::standard)
 
