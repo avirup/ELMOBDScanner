@@ -76,9 +76,9 @@ class LiveMonitor(private val session: ScannerSession, private val vehicle: Vehi
                     session.car.first { it is CarState.Answering || it is CarState.Quiet }
                 }
                 ExchangeResult.Impossible -> update { schedule.impossible(plan) }
-                ExchangeResult.Restarted -> update { schedule.retry(plan) }
+                ExchangeResult.Restarted -> update { schedule.restarted(plan) }
                 is ExchangeResult.Replied -> update {
-                    if (result.restarted) schedule.retry(plan)
+                    if (result.restarted) schedule.restarted(plan)
                     else schedule.take(plan, result.exchange.car?.answers.orEmpty(), start.elapsedNow(), now(), session.firmware)
                 }
             }

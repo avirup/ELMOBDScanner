@@ -2,7 +2,6 @@ package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.DiscoveryResult
 import com.avirup.elmobd.core.ObdCommands
-import com.avirup.elmobd.core.VehicleScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,9 +10,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 // The wall clock is only for display. The session owns the cached search reply.
-class DiscoveryEngine(private val session: ScannerSession, vehicle: VehicleScope,
+// "known" is what earlier connections to this car found.
+class DiscoveryEngine(private val session: ScannerSession, known: DiscoveryResult,
                       private val now: () -> Long = System::currentTimeMillis) {
-    private val found = MutableStateFlow(DiscoveryResult(vehicle))
+    private val found = MutableStateFlow(known)
     private val running = Mutex()
     private var firstSeen: CarReply? = null
 

@@ -1,6 +1,7 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.Protocol
+import com.avirup.elmobd.core.VehicleScope
 import java.io.IOException
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineDispatcher
@@ -24,7 +25,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 // One engine per app. A new target (even the same adapter) is an explicit retry.
 class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
                        logDispatcher: CoroutineDispatcher = Dispatchers.IO, log: ((WireEvent) -> Unit)? = null) {
-    private class Target(val transports: TransportFactory, val hint: Protocol?)
+    private class Target(val transports: TransportFactory, val hint: Protocol?, val vehicle: VehicleScope)
     private val events = log?.let { EventLog(scope, logDispatcher, it) }
     private val began = time.markNow()
     private val wanted = MutableStateFlow<Target?>(null)
@@ -47,7 +48,10 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
         }
     }
 
-    fun connect(transports: TransportFactory, hint: Protocol? = null) { wanted.value = Target(transports, hint) }
+    // Nobody knows which car this is, so it gets a new scope unless the caller recognised it.
+    fun connect(transports: TransportFactory, hint: Protocol? = null, vehicle: VehicleScope = VehicleScope()) {
+        wanted.value = Target(transports, hint, vehicle)
+    }
     fun disconnect() { wanted.value = null }
 
     // A slow release has been reported by now, but the link still counts as in use until it ends.
@@ -105,7 +109,7 @@ class ConnectionEngine(scope: CoroutineScope, private val time: TimeSource,
                     events?.add(WireEvent(offset + it.at, it.kind, it.text))
                 }
                 link.start()
-                val scanner = ScannerSession(link, recovery.hint, recovery.canBlocked, recovery.reset) {
+                val scanner = ScannerSession(link, recovery.hint, recovery.canBlocked, recovery.reset, target.vehicle) {
                     if (target === wanted.value) status.value = it
                 }
                 try {

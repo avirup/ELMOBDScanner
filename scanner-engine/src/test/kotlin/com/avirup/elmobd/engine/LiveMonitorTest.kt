@@ -317,4 +317,23 @@ class LiveMonitorTest {
         run.pass(470.milliseconds)
         assertEquals(listOf("01040C0D", "0104", "010C", "010D"), run.adapter.taken())
     }
+
+    // A cheap adapter can fail on one request every time.
+    @Test fun aReadingThatRestartsTheAdapterDoesNotBlockTheOthers() = runTest {
+        val run = start(*alone, "010D" to "ELM327 v1.5")
+        run.monitor.want(1.seconds, "engine.rpm", "vehicle.speed")
+        run.pass(60.seconds)
+        assertEquals(1726.0, run.monitor.number("engine.rpm"))
+        assertFalse(run.monitor.reading("engine.rpm").stale)
+        assertEquals(Pace.Slow, run.monitor.reading("vehicle.speed").pace)
+        assertTrue(run.asked("010D") < 10, "${run.asked("010D")}")
+    }
+
+    @Test fun aGroupThatRestartsTheAdapterIsTriedTwice() = runTest {
+        val run = start(*alone, "010C0D" to "ELM327 v1.5")
+        run.monitor.want(1.seconds, "engine.rpm", "vehicle.speed")
+        run.pass(60.seconds)
+        assertEquals(2, run.asked("010C0D"))
+        assertFalse(run.monitor.reading("engine.rpm").stale)
+    }
 }

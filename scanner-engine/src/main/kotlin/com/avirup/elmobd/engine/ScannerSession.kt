@@ -7,6 +7,7 @@ import com.avirup.elmobd.core.EcuAnswer
 import com.avirup.elmobd.core.ElmReply
 import com.avirup.elmobd.core.ObdCommands
 import com.avirup.elmobd.core.Protocol
+import com.avirup.elmobd.core.VehicleScope
 import kotlin.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
@@ -33,6 +34,8 @@ sealed interface CarState {
 class ScannerSession internal constructor(
     private val link: CommandExecutor, private val hint: Protocol? = null,
     canBlocked: Boolean = false, private val reset: Boolean = false,
+    // Automatic reconnects keep it. Facts about one car never reach another.
+    internal val vehicle: VehicleScope = VehicleScope(),
     private val publish: (ScannerState.Connected) -> Unit = {}
 ) {
     private val adapter = AdapterConfigurator(link, canBlocked)

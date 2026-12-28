@@ -165,6 +165,14 @@ internal class LiveSchedule {
         }
     }
 
+    // Counts as a miss, because one request can restart a cheap adapter every time and would block the others.
+    fun restarted(plan: Plan) {
+        for (poll in plan.polls) {
+            if (plan.group) poll.doubt = Doubt.WholeGroup else poll.misses++
+            if (!poll.slow) poll.asked = null
+        }
+    }
+
     private fun stop(poll: Poll) {
         refused.add(poll.target)
     }

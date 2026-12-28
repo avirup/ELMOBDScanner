@@ -42,6 +42,18 @@ class DiscoveryResult private constructor(
     private fun terminal(ecu: String, number: Int): Origin? =
         last[ecu]?.takeIf { it.value.nextPage == null && it.value.page < number }?.origin
 
+    // What a new connection to the same car starts with. Its own answers replace these.
+    fun reopened() = DiscoveryResult(vehicle, protocol.reopened(), ecus, buildMap {
+        for ((ecu, replies) in pages) put(ecu, buildMap {
+            for ((page, reply) in replies) if (reply.origin != null) put(page, reply.reopened())
+        })
+    })
+
+    // The same ECU can have got new software, so a list from an earlier connection is worth only as much as
+    // the one that announced it.
+    private fun outdated(before: Evidence<SupportBitmap>, now: SupportBitmap) = before is Evidence.Known &&
+        before.origin.source != Source.Connection && (before.value.pids != now.pids || before.value.nextPage != now.nextPage)
+
     fun with(protocol: Protocol, page: Int, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Long,
              adapter: Firmware?): DiscoveryResult {
         require(SupportBitmap.isPage(page))
@@ -79,7 +91,8 @@ class DiscoveryResult private constructor(
                 put(ecu, buildMap {
                     prior.pages[ecu]?.let { putAll(it) }
                     // A newer terminal bitmap withdraws all later pages for this ECU.
-                    if (evidence is Evidence.Known && evidence.value.nextPage == null) keys.removeAll { it > page }
+                    if (evidence is Evidence.Known && (evidence.value.nextPage == null || outdated(prior.page(ecu, page), evidence.value)))
+                        keys.removeAll { it > page }
                     put(page, evidence.over(prior.page(ecu, page)))
                 })
             }
