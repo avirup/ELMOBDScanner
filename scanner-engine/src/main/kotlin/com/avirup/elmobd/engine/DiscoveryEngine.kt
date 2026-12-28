@@ -1,6 +1,7 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.DiscoveryResult
+import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.ObdCommands
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +47,13 @@ class DiscoveryEngine(private val session: ScannerSession, known: DiscoveryResul
     }
 
     private suspend fun search(asked: MutableMap<Int, Int>): Boolean {
+        // A live reply can establish a new bus even if the following page-zero search fails.
+        val bus = (session.car.value as? CarState.Answering)?.protocol
+        val previous = found.value.protocol
+        if (bus != null && previous is Evidence.Known && previous.value != bus) {
+            found.value = DiscoveryResult(found.value.vehicle)
+            firstSeen = null
+        }
         val first = (session.findCar() as? ExchangeResult.Replied)?.exchange?.car ?: return false
         if (first !== firstSeen) {
             asked.merge(0, 1, Int::plus)

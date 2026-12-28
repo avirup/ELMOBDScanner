@@ -122,6 +122,69 @@ class ScannerRepositoryTest {
         assertEquals(Source.LocalCopy, source(fuel))
     }
 
+    @Test fun aMissingEcuCannotTriggerSavedOrFileReads() = bench {
+        scanner.choose(file())
+        want(rpm, idle)
+        scanner.connect(transports)
+        pass(5.seconds)
+        assertNotNull(number(idle))
+        car(adapter, mapOf("0100" to "7E906410000100000"))
+        adapter.unplug()
+        pass(500.milliseconds)
+        adapter.taken()
+        pass(6.seconds)
+        assertEquals(setOf("7E9"), scanner.discovered.value.ecus)
+        assertTrue(scanner.readings.value.isEmpty())
+        assertEquals(0, asked("010C"))
+        assertEquals(0, asked("2101"))
+    }
+
+    private fun Bench.switchBus(first: String) {
+        want(rpm)
+        scanner.connect(transports)
+        pass(5.seconds)
+        adapter.replies["010C"] = SimulatedAdapter.Answer("SEARCHING...\r18DAF11004410C1AF8")
+        adapter.replies["ATDPN"] = SimulatedAdapter.Answer("A7")
+        adapter.replies["0100"] = SimulatedAdapter.Answer(first)
+        pass(5.seconds)
+    }
+
+    @Test fun aFailedSearchOnANewBusWithdrawsOldReadings() = bench {
+        switchBus("NO DATA")
+        assertTrue(scanner.capabilities.value.isEmpty())
+        assertTrue(scanner.readings.value.isEmpty())
+    }
+
+    @Test fun aProtocolChangeWhileAnsweringStartsDiscoveryAgain() = bench {
+        switchBus("18DAF11006410000100000")
+        assertEquals(setOf("18DAF110"), scanner.discovered.value.ecus)
+        assertTrue(scanner.readings.value.isEmpty())
+    }
+
+    @Test fun cancellingTheOwnerClearsTheLastSample() = bench {
+        want(rpm)
+        scanner.connect(transports)
+        pass(5.seconds)
+        assertNotNull(number(rpm))
+        test.backgroundScope.cancel()
+        test.runCurrent()
+        assertSame(Evidence.NotAsked, scanner.readings.value.getValue(rpm).sample)
+        assertTrue(scanner.capabilities.value.isEmpty())
+    }
+
+    @Test fun removingAFileWithdrawsItsQueuedRequest() = bench {
+        adapter.replies["0120"] = SimulatedAdapter.Answer("7E806412000020000", 3.seconds)
+        scanner.connect(transports)
+        withTimeout(5.seconds) { while ("0120" !in adapter.received) delay(1) }
+        scanner.choose(file())
+        want(idle)
+        pass(100.milliseconds)
+        assertTrue(idle in scanner.readings.value)
+        scanner.choose(null)
+        pass(5.seconds)
+        assertEquals(0, asked("2101"))
+    }
+
     // The adapter was moved to another car during the pause, or the ECU got new software.
     @Test fun aChangedFirstListWithdrawsTheOldOnes() = bench {
         scanner.connect(transports)
@@ -145,7 +208,6 @@ class ScannerRepositoryTest {
             car(it, mapOf("0100" to "7E806410000100000", "010C" to "7E804410C0FA0"))
         }
         scanner.connect(TransportFactory { other.transport() })
-        test.runCurrent()
         assertEquals(emptySet(), scanner.discovered.value.ecus)
         assertEquals(emptyMap(), scanner.readings.value)
         pass(6.seconds)

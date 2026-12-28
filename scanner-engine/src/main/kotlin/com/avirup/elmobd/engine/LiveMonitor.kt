@@ -7,6 +7,8 @@ import com.avirup.elmobd.core.VehicleScope
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -15,7 +17,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
+
+internal fun Map<*, Duration>.checkIntervals() {
+    require(values.all { it.isPositive() && it.isFinite() }) { "An interval must be finite and positive" }
+}
 
 // How often a reading is asked. Slow after several misses. Stopped when the ECU refused it for good.
 enum class Pace { Normal, Slow, Stopped }
@@ -40,7 +47,7 @@ class LiveMonitor(private val session: ScannerSession, private val vehicle: Vehi
 
     // Replaces the previous wishes. Values that are still wanted stay.
     fun want(wanted: Map<Capability, Duration>) {
-        require(wanted.values.all { it.isPositive() && it.isFinite() }) { "An interval must be positive" }
+        wanted.checkIntervals()
         update { schedule.want(vehicle, wanted) }
         changed.trySend(Unit)
     }
@@ -68,7 +75,7 @@ class LiveMonitor(private val session: ScannerSession, private val vehicle: Vehi
                 withTimeoutOrNull(wait) { changed.receive() }
                 continue
             }
-            when (val result = session.ask(plan.command, Lane.Live)) {
+            when (val result = ask(plan) ?: continue) {
                 is ExchangeResult.LinkLost, is ExchangeResult.TimedOut -> return
                 // Nothing was sent. The session sends again once the driver has searched for the car.
                 ExchangeResult.NoCar -> {
@@ -76,13 +83,29 @@ class LiveMonitor(private val session: ScannerSession, private val vehicle: Vehi
                     session.car.first { it is CarState.Answering || it is CarState.Quiet }
                 }
                 ExchangeResult.Impossible -> update { schedule.impossible(plan) }
-                ExchangeResult.Restarted -> update { schedule.restarted(plan) }
-                is ExchangeResult.Replied -> update {
-                    if (result.restarted) schedule.restarted(plan)
-                    else schedule.take(plan, result.exchange.car?.answers.orEmpty(), start.elapsedNow(), now(), session.firmware)
+                // A restart gives no answers. Use the usual group fallback and single-request backoff.
+                ExchangeResult.Restarted, is ExchangeResult.Replied -> update {
+                    val answers = (result as? ExchangeResult.Replied)?.takeUnless { it.restarted }?.exchange?.car?.answers
+                    schedule.take(plan, answers.orEmpty(), start.elapsedNow(), now(), session.firmware)
                 }
             }
         }
+    }
+
+    // Cancellation removes a queued command. The session finishes any exchange already on the wire.
+    private suspend fun ask(plan: LiveSchedule.Plan) = coroutineScope {
+        val request = async(start = CoroutineStart.LAZY) { session.ask(plan.command, Lane.Live) }
+        while (!request.isCompleted) {
+            if (!synchronized(lock) { schedule.stillWanted(plan) }) {
+                request.cancel()
+                return@coroutineScope null
+            }
+            select<Unit> {
+                request.onJoin { }
+                changed.onReceive { }
+            }
+        }
+        request.await()
     }
 
     private fun update(change: () -> Unit) = synchronized(lock) {

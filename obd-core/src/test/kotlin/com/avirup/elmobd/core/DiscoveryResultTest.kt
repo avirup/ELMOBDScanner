@@ -10,6 +10,16 @@ class DiscoveryResultTest {
         with(protocol, page, ObdDecoder.readings(protocol.decode(lines.toList()), mapOf(page to 4)), at, null)
     private fun first(vararg lines: String) = DiscoveryResult(car).hears(0, *lines)
 
+    @Test fun onlyCurrentRespondersDriveDiscovery() {
+        val saved = first("7E806410000100001", "7E9034100FF").reopened()
+        assertTrue(saved.ecus.isEmpty())
+        assertTrue(saved.unresolved.isEmpty())
+        assertEquals(Source.LocalCopy, saved.support("7E8", 0x0C).origin?.source)
+        val other = saved.hears(0, "7EA06410000100000")
+        assertTrue(other.unresolved.isEmpty())
+        assertEquals(listOf(0x20), other.hears(0, "7E806410000100001").unresolved)
+    }
+
     @Test fun knowsNothingAtFirst() {
         val empty = DiscoveryResult(car)
         assertEquals(emptySet(), empty.ecus)

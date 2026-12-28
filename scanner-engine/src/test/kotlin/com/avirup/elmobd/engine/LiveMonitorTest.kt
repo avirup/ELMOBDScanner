@@ -326,6 +326,7 @@ class LiveMonitorTest {
         assertEquals(1726.0, run.monitor.number("engine.rpm"))
         assertFalse(run.monitor.reading("engine.rpm").stale)
         assertEquals(Pace.Slow, run.monitor.reading("vehicle.speed").pace)
+        assertIs<Evidence.NotAnswered>(run.monitor.reading("vehicle.speed").sample)
         assertTrue(run.asked("010D") < 10, "${run.asked("010D")}")
     }
 

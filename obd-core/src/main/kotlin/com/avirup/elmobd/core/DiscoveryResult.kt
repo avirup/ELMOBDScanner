@@ -11,6 +11,8 @@ class DiscoveryResult private constructor(
     // An ECU can first be heard on a page requested for another ECU.
     private val pending = pages.mapValues { (ecu, replies) ->
         buildSet {
+            // A saved ECU cannot request more pages until we hear it on this connection.
+            if (ecu !in ecus && replies.values.all { it.origin?.source == Source.LocalCopy }) return@buildSet
             add(0)
             for (reply in replies.values) if (reply is Evidence.Known) reply.value.nextPage?.let { add(it) }
             removeAll { page(ecu, it).origin != null }
@@ -43,10 +45,11 @@ class DiscoveryResult private constructor(
         last[ecu]?.takeIf { it.value.nextPage == null && it.value.page < number }?.origin
 
     // What a new connection to the same car starts with. Its own answers replace these.
-    fun reopened() = DiscoveryResult(vehicle, protocol.reopened(), ecus, buildMap {
-        for ((ecu, replies) in pages) put(ecu, buildMap {
-            for ((page, reply) in replies) if (reply.origin != null) put(page, reply.reopened())
-        })
+    fun reopened() = DiscoveryResult(vehicle, protocol.reopened(), emptySet(), buildMap {
+        for ((ecu, replies) in pages) {
+            val saved = replies.filterValues { it.origin != null }.mapValues { it.value.reopened() }
+            if (saved.isNotEmpty()) put(ecu, saved)
+        }
     })
 
     // The same ECU can have got new software, so a list from an earlier connection is worth only as much as
@@ -88,11 +91,14 @@ class DiscoveryResult private constructor(
             putAll(prior.pages)
             for ((ecu, evidence) in news) {
                 if (evidence !is Evidence.Known && prior.terminal(ecu, page) != null) continue
-                put(ecu, buildMap {
+                put(ecu, buildMap<Int, Evidence<SupportBitmap>> {
                     prior.pages[ecu]?.let { putAll(it) }
                     // A newer terminal bitmap withdraws all later pages for this ECU.
-                    if (evidence is Evidence.Known && (evidence.value.nextPage == null || outdated(prior.page(ecu, page), evidence.value)))
-                        keys.removeAll { it > page }
+                    if (evidence is Evidence.Known) {
+                        if (evidence.value.nextPage == null) keys.removeAll { it > page }
+                        else if (outdated(prior.page(ecu, page), evidence.value))
+                            entries.removeAll { (number, old) -> number > page && old.origin?.source == Source.LocalCopy }
+                    }
                     put(page, evidence.over(prior.page(ecu, page)))
                 })
             }

@@ -99,6 +99,13 @@ internal class LiveSchedule {
         return Plan(ObdCommands.readings(chosen.map { it.request.item }), served, group)
     }
 
+    // If a request was withdrawn while queued, replan any remaining members immediately.
+    fun stillWanted(plan: Plan): Boolean {
+        if (polls.containsAll(plan.polls)) return true
+        for (poll in plan.polls) if (poll in polls) poll.asked = null
+        return false
+    }
+
     fun wait(now: Duration): Duration = polls.filter { !it.stopped }
         .minOfOrNull { poll -> poll.asked?.let { it + poll.every - now } ?: Duration.ZERO } ?: Duration.INFINITE
 
@@ -162,14 +169,6 @@ internal class LiveSchedule {
         for (poll in plan.polls) {
             poll.asked = null
             if (plan.group) poll.doubt = Doubt.Retry
-        }
-    }
-
-    // Counts as a miss, because one request can restart a cheap adapter every time and would block the others.
-    fun restarted(plan: Plan) {
-        for (poll in plan.polls) {
-            if (plan.group) poll.doubt = Doubt.WholeGroup else poll.misses++
-            if (!poll.slow) poll.asked = null
         }
     }
 
