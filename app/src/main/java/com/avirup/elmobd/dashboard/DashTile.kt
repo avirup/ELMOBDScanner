@@ -9,6 +9,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.core.MeasurementCatalogue
+import com.avirup.elmobd.engine.GEAR
+import com.avirup.elmobd.engine.Gear
 import com.avirup.elmobd.engine.LiveHistory
 import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.ValueKey
@@ -20,6 +22,11 @@ import kotlinx.coroutines.delay
 // One live tile. It does not respond to touch.
 @Composable
 internal fun DashTile(scanner: ScannerRepository, tile: Tile, style: DashStyle) {
+    if (tile.id == GEAR) {
+        val gear by liveGear(scanner)
+        InstrumentFace(gearState(tile, gear), style, accent(tile, style), Modifier.fillMaxSize())
+        return
+    }
     val readings by scanner.readings.collectAsStateWithLifecycle()
     val tuning by scanner.tuning.collectAsStateWithLifecycle()
     val selected by scanner.selectedFile.collectAsStateWithLifecycle()
@@ -30,6 +37,15 @@ internal fun DashTile(scanner: ScannerRepository, tile: Tile, style: DashStyle) 
         val trace by liveTrace(scanner.history, reading?.capability?.key, TREND_SPAN)
         InstrumentFace(state, style, accent(tile, style), Modifier.fillMaxSize()) { trace }
     } else InstrumentFace(state, style, accent(tile, style), Modifier.fillMaxSize())
+}
+
+@Composable
+private fun liveGear(scanner: ScannerRepository): State<Gear> = produceState(Gear(), scanner) {
+    while (true) {
+        withFrameNanos { }
+        value = scanner.gear()
+        delay(200.milliseconds)
+    }
 }
 
 // The line moves on between two readings, but only while the screen is visible. A null key has no line.

@@ -1,6 +1,7 @@
 package com.avirup.elmobd.dashboard
 
 import com.avirup.elmobd.core.*
+import com.avirup.elmobd.engine.Gear
 import com.avirup.elmobd.engine.Pace
 import com.avirup.elmobd.vehicles.GaugeLimits
 import java.util.Locale
@@ -65,6 +66,14 @@ class TileStateTest {
             assertEquals(text, lines.joinToString(" "))
             assertTrue(lines.size <= 3)
         }
+    }
+
+    @Test fun aGearIsNeverGuessed() {
+        val tile = Tile("transmission.gear", Face.Number, 0, 0, 5, 5)
+        assertEquals("3", gearState(tile, Gear("3")).text)
+        assertEquals(DASH to "Gear", gearState(tile, Gear()).let { it.text to it.title })
+        assertEquals(DASH to "Learning gears", gearState(tile, Gear(learning = true)).let { it.text to it.title })
+        assertEquals("3" to "Gear", gearState(tile, Gear("3", learning = true)).let { it.text to it.title })
     }
 
     @Test fun limitsOfTheCarSetTheScale() {

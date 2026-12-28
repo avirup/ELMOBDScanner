@@ -3,6 +3,7 @@ package com.avirup.elmobd.dashboard
 import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.MeasuredValue
 import com.avirup.elmobd.core.Measurement
+import com.avirup.elmobd.engine.Gear
 import com.avirup.elmobd.engine.Pace
 import com.avirup.elmobd.ui.readingText
 import com.avirup.elmobd.vehicles.GaugeLimits
@@ -41,6 +42,11 @@ internal fun tileState(tile: Tile, measurement: Measurement?, seen: Seen?, limit
     if (!shown.isValue) return TileState(tile.id, label, DASH, measurement.unit, shown.text, false, null, face, scale)
     val number = ((seen.sample as? Evidence.Known)?.value as? MeasuredValue.Number)?.value
     return TileState(tile.id, label, shown.text, shown.unit, null, shown.old, number.takeUnless { shown.old }, face, scale)
+}
+
+internal fun gearState(tile: Tile, gear: Gear): TileState {
+    val reason = if (gear.label == null && gear.learning) "Learning gears" else null
+    return TileState(tile.id, shortLabel(tile.id, null), gear.label ?: DASH, null, reason, false, null, Face.Number, GaugeScale(0.0, 1.0))
 }
 
 // Names of states can be long. They are broken between words, so they stay readable.

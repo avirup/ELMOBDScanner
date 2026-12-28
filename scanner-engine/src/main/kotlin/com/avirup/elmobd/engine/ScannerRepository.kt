@@ -164,8 +164,20 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     fun want(wanted: Wanted) { wishes.value = wanted }
     fun want(shown: Set<ValueKey>) = want(Wanted(shown.toSet()))
 
+    // The gear right now. It gets old within seconds, so a screen asks again and again. It needs the wish for GEAR,
+    // ENGINE_SPEED and ROAD_SPEED of the main ECU.
+    fun gear(): Gear = synchronized(lock) {
+        GearResolver.reported(shown.value[ValueKey(null, GEAR)])?.let { return Gear(it) }
+        val ecu = mainEcuNow ?: return Gear()
+        val ratios = gearing(mine.tuning.value, mine.inUse.value?.file)
+        Gear(GearResolver.calculated(history.points(ValueKey(ecu, ENGINE_SPEED), 5.seconds), history.points(ValueKey(ecu, ROAD_SPEED), 5.seconds),
+            history.now, ratios)?.toString())
+    }
+
     private class Offer(val vehicle: VehicleScope, val capabilities: List<Capability>, val main: String?) {
-        fun locate(key: ValueKey) = if (key.ecu != null) key else main?.let { key.copy(ecu = it) }
+        // Often only the gearbox knows the gear.
+        private val gear = capabilities.filter { it.measurement.id == GEAR }.let { all -> all.find { it.ecu == main } ?: all.singleOrNull() }?.key
+        fun locate(key: ValueKey) = if (key.ecu != null) key else if (key.id == GEAR) gear else main?.let { key.copy(ecu = it) }
         fun locate(wanted: Wanted) = Wanted(wanted.shown.mapNotNull { locate(it) }.toSet(), wanted.large?.let { locate(it) })
     }
 
