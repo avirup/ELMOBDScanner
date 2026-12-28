@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -31,11 +32,21 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
     private val identityAsked = mutableMapOf<ReadCommand<*>, Int>()
     private var identityBus: Protocol? = null
 
+    // An active pass can already have picked up the new scope. Give missing pages one budget.
+    private var checked = known.vehicle
+    suspend fun fillAfterMove() {
+        val missing = running.withLock { checked !== found.value.vehicle && found.value.unresolved.isNotEmpty() }
+        if (missing) run()
+    }
+
     // The car is another one than before the reconnect. What this connection said stays.
-    fun startOver() {
+    fun startOver(): Boolean {
+        val pending = found.value.unresolved
         val other = VehicleScope()
         session.slot.scope = other
-        found.update { it.movedTo(other) }
+        val moved = found.updateAndGet { it.movedTo(other) }
+        // A page already missing before the move has had its attempts on this connection.
+        return moved.unresolved.any { it !in pending }
     }
 
     // Concurrent callers join the active pass. A later pass retries only missing pages.
@@ -49,7 +60,9 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
                 if (!initial && !search(asked)) return@withTimeoutOrNull
                 while (true) {
                     acceptLatest(asked)
-                    val page = found.value.unresolved.firstOrNull { asked.getOrDefault(it, 0) < TRIES }
+                    val snapshot = found.value
+                    checked = snapshot.vehicle
+                    val page = snapshot.unresolved.firstOrNull { asked.getOrDefault(it, 0) < TRIES }
                     val command = if (page != null) ObdCommands.supportPage(page) else nextIdentity() ?: break
                     if (page != null) asked.merge(page, 1, Int::plus) else identityAsked.merge(command, 1, Int::plus)
                     val reply = session.ask(command, Lane.Discovery)

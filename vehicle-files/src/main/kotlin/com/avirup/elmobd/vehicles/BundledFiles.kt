@@ -7,7 +7,15 @@ object BundledFiles {
     // Reads the files on first use.
     val all: List<VehicleFile> by lazy {
         val reader = VehicleFileReader()
-        text("index.txt").lines().filter { it.isNotBlank() }.map { reader.read(text("$it.json")) }
+        val ids = mutableSetOf<String>()
+        buildList {
+            for (id in text("index.txt").lineSequence().map { it.trim() }.filter { it.isNotEmpty() }) {
+                check(ids.add(id)) { "Duplicate vehicle file: $id" }
+                val file = reader.read(text("$id.json"))
+                check(file.id == id) { "Vehicle file name does not match its id: $id" }
+                add(file)
+            }
+        }
     }
 
     private fun text(name: String) = checkNotNull(javaClass.getResourceAsStream("/vehicles/$name")) { "Missing file: $name" }

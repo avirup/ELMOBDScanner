@@ -34,7 +34,8 @@ internal class LiveMonitor(private val session: ScannerSession,
     private val started = AtomicBoolean()
     private val start = time.markNow()
     private val lock = Any()
-    private val schedule = LiveSchedule()
+    private var owner = session.vehicle
+    private var schedule = LiveSchedule()
     private val shown = MutableStateFlow<Map<ValueKey, Reading>>(emptyMap())
     private val changed = Channel<Unit>(Channel.CONFLATED)
 
@@ -42,7 +43,14 @@ internal class LiveMonitor(private val session: ScannerSession,
 
     // Replaces the previous wishes. Values that are still wanted stay.
     fun want(wanted: Map<Capability, Duration>, vehicle: VehicleScope = session.vehicle) {
-        update { schedule.want(vehicle, wanted) }
+        update {
+            if (vehicle !== session.vehicle) return@update
+            if (owner !== vehicle) {
+                owner = vehicle
+                schedule = LiveSchedule()
+            }
+            schedule.want(vehicle, wanted)
+        }
         changed.trySend(Unit)
     }
 
@@ -69,7 +77,11 @@ internal class LiveMonitor(private val session: ScannerSession,
     private suspend fun read() {
         while (true) {
             val can = (session.car.value as? CarState.Answering)?.protocol?.isCan == true
-            val plan = when (val next = synchronized(lock) { schedule.next(start.elapsedNow(), can) }) {
+            val current: LiveSchedule
+            val plan = when (val next = synchronized(lock) {
+                current = schedule
+                current.next(start.elapsedNow(), can)
+            }) {
                 is LiveSchedule.Plan -> next
                 is LiveSchedule.Wait -> {
                     withTimeoutOrNull(next.duration) { changed.receive() }
@@ -80,14 +92,14 @@ internal class LiveMonitor(private val session: ScannerSession,
                 is ExchangeResult.LinkLost, is ExchangeResult.TimedOut -> return
                 // Nothing was sent. The session sends again once the driver has searched for the car.
                 ExchangeResult.NoCar -> {
-                    update { schedule.retry(plan) }
+                    update { current.retry(plan) }
                     session.car.first { it is CarState.Answering || it is CarState.Quiet }
                 }
-                ExchangeResult.Impossible -> update { schedule.impossible(plan) }
+                ExchangeResult.Impossible -> update { current.impossible(plan) }
                 // A restart gives no answers. Use the usual group fallback and single-request backoff.
                 ExchangeResult.Unavailable, ExchangeResult.Restarted, is ExchangeResult.Replied -> update {
                     val answers = (result as? ExchangeResult.Replied)?.takeUnless { it.restarted }?.exchange?.car?.answers
-                    schedule.take(plan, answers.orEmpty(), start.elapsedNow(), now(), session.firmware)
+                    current.take(plan, answers.orEmpty(), start.elapsedNow(), now(), session.firmware)
                 }
             }
         }

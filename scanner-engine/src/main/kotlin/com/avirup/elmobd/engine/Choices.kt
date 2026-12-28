@@ -6,7 +6,7 @@ import com.avirup.elmobd.vehicles.VehicleFile
 // when the car changes.
 data class ValueKey(val ecu: String?, val id: String)
 
-// The vehicle file in use. The app never selects one silently, so "noticeDue" stays true until noticeShown().
+// The vehicle file in use. The app never selects one silently, so "noticeDue" stays true until noticeShown receives this selection.
 data class SelectedFile(val file: VehicleFile, val byApp: Boolean, val noticeDue: Boolean)
 
 // What the driver decided about one car. Null means undecided. "No file" is a decision too.

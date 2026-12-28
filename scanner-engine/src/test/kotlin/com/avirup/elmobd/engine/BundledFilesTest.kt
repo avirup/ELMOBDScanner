@@ -3,7 +3,7 @@ package com.avirup.elmobd.engine
 import com.avirup.elmobd.core.*
 import com.avirup.elmobd.vehicles.VehicleEcu
 import com.avirup.elmobd.vehicles.VehicleFile
-import com.avirup.elmobd.vehicles.VehicleFileReader
+import com.avirup.elmobd.vehicles.BundledFiles
 import com.avirup.elmobd.vehicles.BundledTestData
 import kotlin.test.*
 import kotlin.time.Duration.Companion.seconds
@@ -13,7 +13,7 @@ import kotlinx.coroutines.test.*
 // Connects to an imitation of each car that comes with the app, built from its own file.
 @OptIn(ExperimentalCoroutinesApi::class)
 class BundledFilesTest {
-    private val files = BundledTestData.files.filter { it.protocol?.isCan == true }
+    private val files = BundledFiles.all.filter { it.protocol?.isCan == true }
     private val standard = MeasurementCatalogue.standard
 
     private fun connect(file: VehicleFile, supports: (VehicleEcu) -> Set<Int>, chosen: Boolean = true, check: (ScannerRepository) -> Unit) = runTest {
@@ -85,8 +85,11 @@ class BundledFilesTest {
                 val selected = assertNotNull(scanner.selectedFile.value, file.id)
                 assertEquals(file.id, selected.file.id)
                 assertTrue(selected.byApp && selected.noticeDue)
-                for (ecu in file.ecus) for (read in ecu.reads)
-                    assertTrue(scanner.capabilities.value.any { it.ecu == ecu.address && it.request == read.request }, read.request.wire)
+                for (ecu in file.ecus) for (read in ecu.reads) for (field in read.layout.fields) {
+                    val actual = scanner.capabilities.value.single { it.ecu == ecu.address && it.measurement.id == field.id }
+                    val standardPid = ecu.supports.find { pid -> standard.layouts.getValue(pid).fields.any { it.id == field.id } }
+                    assertEquals(standardPid?.let(RequestItem::standard) ?: read.request, actual.request)
+                }
             }
     }
 }

@@ -33,7 +33,7 @@ Useful parts of the old documentation:
 | 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Request matching and live sample selection tightened. It closes when `AdapterReportTest` reads a real report from step 1 |
 | 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Read commands, ECU deadlines and logging revised. Real adapter checks follow in step 7 |
 | 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A through 4G are built and reviewed together. Simulated checks pass. Real adapter checks follow in step 7 |
-| 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A through 5D are built. Simulated checks pass. Real car checks follow in step 7 |
+| 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A through 5D are built. The 5D review and simulated checks are complete. Real car checks follow in step 7 |
 | 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | Plan written, waiting for approval |
 | 7 | Finished screens | Checked on the phone and in the car | Not started |
 
@@ -44,9 +44,9 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Module | Written | Planned |
 |---|---|---|
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult`, `VehicleIdentity`, `MainEcu` and the data file `standard-measurements.json` | |
-| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (what the driver decided about one car), `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (session-scoped discovery and polling, app integration pending), `AdapterCheck` (temporary) | |
+| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (session-scoped discovery and polling, app integration pending), `AdapterCheck` (temporary) | |
 | `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`. Temporary files include `CheckRunner`, `CheckScreen` and `SharedReport` | `LocalScannerRepository`, `ConnectionPresentation`, `ConnectionPanel`, `ConnectionScreen` |
-| `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles`, the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. Local copies are saved in step 6. A car without a file must still connect |
+| `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. Local copies are saved in step 6. A car without a file must still connect |
 
 ### Step 2 plan
 
@@ -265,8 +265,8 @@ An ECU without a readable first page leaves the question open. One that refuses 
 
 1. A file fits if its protocol, an ECU address and that ECU's calibration ID all agree with the replies of this connection.
 2. If exactly one file fits, the app chooses it and [tells the driver](#telling-the-driver). If several fit, or none, nothing is chosen.
-   After a reconnect the app's selection stays until a complete reply disagrees.
-3. The driver's own choice always wins, also the choice of no file. It belongs to one car.
+   After a reconnect the app's selection stays until a complete reply disagrees. Standard readings can start immediately. Automatic selection and reads based on an inherited file wait for the identity check so that a saved choice of no file takes effect before any manufacturer request.
+3. The driver's own choice always wins, also the choice of no file. It belongs to one car. Choices made during a reconnect follow the car being checked. Choices for a known car are recorded immediately, even if the driver disconnects straight away.
 4. Choosing a file sends nothing. Its requests go out only when one of its values is wanted, with the checks of part 4E.
 
 `BundledFiles` finds the files through a list kept as data, because Android cannot search a folder inside the app. A new vehicle file must be added to [`index.txt`](../vehicle-files/src/main/resources/vehicles/index.txt), and a test checks this.
@@ -278,7 +278,7 @@ The app never selects a car silently.
 - **Popup.** It names the selected car, says that the app selected it automatically, and offers **Change**. For example: "Hyundai Eon 0.8 petrol was selected automatically. Check that this is your car."
 - **Timed.** It closes by itself after 8 s and needs no tap, so it does not distract while driving. The time starts when the popup is visible, so it is not missed while the screen is off.
 - **Afterwards** the car's name stays marked "Selected automatically" until the driver confirms or changes it. A missed popup therefore loses nothing.
-- **Once for each selection.** An automatic reconnect to the same car does not repeat it. Another car or another file does.
+- **Once for each selection.** An automatic reconnect to the same car does not repeat it. Another car, another file or a new match after a gap gets a new notice. Pass the displayed selection to `noticeShown` so a delayed acknowledgement cannot dismiss its replacement.
 - **Not for the driver's own choice**, also when that choice returns for a known car.
 
 Step 5 supplies the facts: which file is selected, whether the app or the driver chose it, and whether the notice was shown. The popup itself is part of the screens in step 7.
@@ -396,9 +396,9 @@ This changes R13, which asks for a database now. The rest of R13 stays: each fil
 
 | Check | Result |
 |---|---|
-| Automated tests after step 5 | 386 passed, 1 skipped, 0 failed. 132 passed in `obd-core`, 235 in `scanner-engine` and 19 in `vehicle-files`. The skipped replay needs a real adapter report. |
+| Automated tests after 5D review | 393 passed, 1 skipped, 0 failed. 132 passed in `obd-core`, 242 in `scanner-engine` and 19 in `vehicle-files`. The skipped replay needs a real adapter report. |
 | Simulated connection checks | Passed for late replies, independent ECU deadlines, false pending bytes, damaged frames, delayed Bluetooth release and failing log callbacks. |
-| Android | Debug Kotlin compilation passed after the Phase 4 review with JDK 17 and SDK 35. **Not compiled since step 5.** Step 5 changed no file in `app`. No APK built. |
+| Android | Debug Kotlin compilation passed after the 5D review with JDK 17 and SDK 35. No APK built. |
 | Pending checks | UI, sharing, Bluetooth socket behaviour and actual adapter timing still need phone checks. |
 | Protocol list and CAN replies (2A) | Fifteen tests written in `CanDecoderTest`, including damaged interleaved replies, address limits, padding and byte ownership. Pass |
 | Replies of protocols 1 to 5 (2B) | Twelve tests written in `SerialDecoderTest`, including header mismatches, length limits, split bytes, zero and ordered replies. Pass |
@@ -417,7 +417,7 @@ This changes R13, which asks for a database now. The rest of R13 stays: each fil
 | Identity reads (5A) | Two tests in `CommandsTest` cover CAN, numbered replies of older cars, several calibrations, a refusal and forbidden requests. Pass |
 | Comparing cars and the main ECU (5B) | Nine tests in `VehicleIdentityTest` and six in `MainEcuTest` cover filler, disagreeing ECUs, lost replies, new software and ties. Pass |
 | Which car it is (5C) | Five tests in `DiscoveryEngineTest` and seven in `CarIdentityTest` cover order, repeats, restarts, the same car, another car and cars without a VIN. Pass, simulated only |
-| Files, main ECU and choices (5D) | Thirteen tests in `ChoicesTest`, one for each bundled car in the engine's `BundledFilesTest` and two for the file list. Pass, simulated only. **Whether the real Eon answers `0902` and `0904` in this app is not known** |
+| Files, main ECU and choices (5D) | Twenty tests in `ChoicesTest` cover driver choices, delayed identity replies, ECU candidates, notices and retry limits. Both bundled file suites use the production index. Pass, simulated only. **Whether the real Eon answers `0902` and `0904` in this app is not known** |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)

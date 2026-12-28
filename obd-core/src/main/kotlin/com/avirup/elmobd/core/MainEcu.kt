@@ -19,7 +19,7 @@ sealed interface MainEcu {
             all.singleOrNull()?.let { return Found(it, byDriver = false) }
             val engines = all.filterTo(mutableSetOf()) { ecu -> engineOnly.any { found.support(ecu, it) is Evidence.Known } }
             if (all.all { it in found.described }) engines.singleOrNull()?.let { return Found(it, byDriver = false) }
-            return Open(engines.ifEmpty { all })
+            return Open(buildSet { addAll(engines.ifEmpty { all }) })
         }
     }
 }

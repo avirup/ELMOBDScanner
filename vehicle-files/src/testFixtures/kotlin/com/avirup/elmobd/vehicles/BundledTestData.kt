@@ -10,10 +10,6 @@ object BundledTestData {
         .bufferedReader().use { it.readText() }
 
     val examples = Json.parseToJsonElement(resource("vehicle-examples.json")).jsonObject
-    val files = examples.keys.map { id ->
-        VehicleFileReader().read(resource("vehicles/$id.json")).also { assertEquals(id, it.id) }
-    }
-
     fun ecu(file: VehicleFile, ecu: VehicleEcu) = examples.getValue(file.id).jsonObject
         .getValue("ecus").jsonObject.getValue(ecu.address).jsonObject
 

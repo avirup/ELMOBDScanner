@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 // the file in use and the wishes. Give it a scope off the UI thread, because the first use reads a data file.
 class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = TimeSource.Monotonic,
                         logDispatcher: CoroutineDispatcher = Dispatchers.IO, log: ((WireEvent) -> Unit)? = null,
-                        private val files: () -> List<VehicleFile> = { BundledFiles.all },
+                        files: () -> List<VehicleFile> = { BundledFiles.all },
                         private val now: () -> Long = System::currentTimeMillis) {
     private val lock = Any()
     private var searchCurrent: (() -> Unit)? = null
@@ -41,7 +41,9 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     private val main = MutableStateFlow<MainEcu>(MainEcu.Open(emptySet()))
     private val choices = MutableStateFlow(Choices())
     private val inUse = MutableStateFlow<SelectedFile?>(null)
-    private var noticed: VehicleFile? = null
+    private val catalogue by lazy { files().toList() }
+    // Keep only decisions made during this identity check if the adapter moved to another car.
+    private var pending = Choices()
     // By VIN, until the app ends.
     private val remembered = mutableMapOf<String, Choices>()
     private val wishes = MutableStateFlow<Map<ValueKey, Duration>>(emptyMap())
@@ -89,27 +91,40 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     private fun forgetChoices() {
         choices.value = Choices()
         inUse.value = null
-        noticed = null
+        pending = Choices()
     }
 
     // A search belongs to the session on which it was requested.
     fun search() { synchronized(lock) { searchCurrent?.invoke() } }
 
-    // The driver's choice, which always wins. Null means that no file fits. Choosing the file that the app
-    // selected confirms it.
+    // Save a decision before returning, even when disconnect is the very next call.
+    private fun decide(change: Choices) {
+        val updated = change.or(choices.value)
+        choices.value = updated
+        if (!hasTarget) return
+        val found = known.value
+        if (!found.identity.complete) {
+            pending = change.or(pending)
+            return
+        }
+        val ecu = MainEcu.of(found, updated.mainEcu)
+        found.identity.carVin((ecu as? MainEcu.Found)?.ecu)?.let { remembered[it] = updated.or(remembered[it]) }
+    }
+
+    // Null explicitly declines a file. Choosing the automatic selection confirms it.
     fun choose(file: VehicleFile?) = synchronized(lock) {
-        choices.value = choices.value.copy(file = Choices.FileChoice(file))
+        decide(Choices(file = Choices.FileChoice(file)))
         inUse.value = file?.let { SelectedFile(it, byApp = false, noticeDue = false) }
     }
 
-    // The driver's answer when the main ECU is open.
-    fun chooseMainEcu(ecu: String) = synchronized(lock) { choices.value = choices.value.copy(mainEcu = ecu) }
+    fun chooseMainEcu(ecu: String) = synchronized(lock) {
+        val open = main.value as? MainEcu.Open ?: return@synchronized
+        if (hasTarget && ecu in open.candidates) decide(Choices(mainEcu = ecu))
+    }
 
-    // The driver has seen that the app selected this file.
-    fun noticeShown() = synchronized(lock) {
-        val file = inUse.value ?: return@synchronized
-        if (file.byApp) noticed = file.file
-        inUse.value = file.copy(noticeDue = false)
+    // A delayed acknowledgement cannot dismiss a newer selection.
+    fun noticeShown(selection: SelectedFile) = synchronized(lock) {
+        if (inUse.value === selection && selection.noticeDue) inUse.value = selection.copy(noticeDue = false)
     }
 
     // Replaces the previous wishes. They stay when the car or the connection changes.
@@ -122,12 +137,16 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         fun locate(key: ValueKey) = if (key.ecu != null) key else main?.let { key.copy(ecu = it) }
     }
 
-    // A selection by the app stays after a reconnect until a complete reply disagrees.
-    private fun fileFor(found: DiscoveryResult): SelectedFile? {
+    private fun fileFor(found: DiscoveryResult, files: List<VehicleFile>): SelectedFile? {
         choices.value.file?.let { choice -> return choice.file?.let { SelectedFile(it, byApp = false, noticeDue = false) } }
+        // Calibration can arrive before a remembered "no file" decision is restored.
+        if (!found.identity.complete) return inUse.value
         val bus = (found.protocol as? Evidence.Known)?.value ?: return null
-        val file = files().filter { it.fits(bus, found.identity.calibrationsByEcu) }.singleOrNull() ?: return null
-        return SelectedFile(file, byApp = true, noticeDue = file !== noticed)
+        val codes = found.identity.calibrationsByEcu
+        if (codes.isEmpty()) return null
+        val match = files.singleOrNull { it.fits(bus, codes) } ?: return null
+        return inUse.value?.takeIf { it.byApp && it.file === match }
+            ?: SelectedFile(match, byApp = true, noticeDue = true)
     }
 
     private suspend fun serve(session: ScannerSession) {
@@ -150,31 +169,41 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                     ?.takeIf { it.capability.vehicle === known.value.vehicle }?.let { put(key, it) }
             }
         }
-        // Reads the current state itself, so a late signal cannot bring back an older one. True for another car.
-        fun evaluate(): Boolean = synchronized(lock) {
+        // Reads the current state itself, so a late signal cannot bring back an older one. True when the move uncovered missing pages.
+        fun evaluate(files: List<VehicleFile>): Boolean = synchronized(lock) {
             // A closing session must not bring back the choices that disconnect() removed.
             if (!hasTarget || slot !== session.slot) return false
             var found = discovery.result.value
-            val other = identity.isOtherCar(found, MainEcu.of(found, choices.value.mainEcu))
-            if (other) {
-                forgetChoices()
-                discovery.startOver()
+            var ecu = MainEcu.of(found, choices.value.mainEcu)
+            var needsPages = false
+            if (identity.isOtherCar(found, ecu)) {
+                choices.value = pending
+                inUse.value = null
+                needsPages = discovery.startOver()
                 found = discovery.result.value
+                ecu = MainEcu.of(found, choices.value.mainEcu)
+            }
+            val resolved = identity.identity(found, ecu)
+            if (found.identity.complete) {
+                if (resolved is CarIdentity.Known) {
+                    val restored = choices.value.or(remembered[resolved.vin])
+                    if (restored.mainEcu != choices.value.mainEcu) ecu = MainEcu.of(found, restored.mainEcu)
+                    choices.value = restored
+                    remembered[resolved.vin] = restored
+                }
+                pending = Choices()
             }
             known.value = found
-            (identity.identity(found, MainEcu.of(found, choices.value.mainEcu)) as? CarIdentity.Known)?.let {
-                choices.value = choices.value.or(remembered[it.vin])
-                // Until the app has stopped asking, a VIN can still be the one from before a reconnect.
-                if (found.identity.complete) remembered[it.vin] = choices.value
-            }
-            main.value = MainEcu.of(found, choices.value.mainEcu)
-            car.value = identity.identity(found, main.value)
-            inUse.value = fileFor(found)
-            val available = resolver.resolve(found, inUse.value?.file)
+            main.value = ecu
+            car.value = resolved
+            inUse.value = fileFor(found, files)
+            // Standard readings can begin immediately. An inherited file must wait for the car check.
+            val checking = before.protocol is Evidence.Known && !found.identity.complete
+            val available = resolver.resolve(found, if (checking) null else inUse.value?.file)
             offered.value = available
-            offer.value = Offer(found.vehicle, available, (main.value as? MainEcu.Found)?.ecu)
+            offer.value = Offer(found.vehicle, available, (ecu as? MainEcu.Found)?.ecu)
             show()
-            other
+            needsPages
         }
 
         try {
@@ -183,10 +212,10 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                 launch { monitor.run() }
                 launch { combine(monitor.readings, wishes) { _, _ -> }.collect { show() } }
                 launch {
-                    combine(discovery.result, choices) { _, _ -> }.collect {
-                        // Pages that were known of the first car are missing now. The first call may only join
-                        // the pass that is ending.
-                        if (evaluate()) launch { repeat(2) { discovery.run() } }
+                    combine(discovery.result, choices) { found, _ -> found }.collect { snapshot ->
+                        // Loading the catalogue can read resources. Keep it outside the repository lock.
+                        val files = if (snapshot.identity.calibrationsByEcu.isEmpty()) emptyList() else catalogue
+                        if (evaluate(files)) launch { discovery.fillAfterMove() }
                     }
                 }
                 launch {
@@ -206,6 +235,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             publish {
                 searchCurrent = null
                 offered.value = emptyList()
+                pending = Choices()
                 known.value = discovery.result.value.reopened()
                 show()
             }

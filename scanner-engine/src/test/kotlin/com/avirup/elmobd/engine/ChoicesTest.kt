@@ -27,7 +27,7 @@ class ChoicesTest {
         want(idle)
         pass(2.seconds)
         assertEquals(840.0, number(idle))
-        scanner.noticeShown()
+        scanner.noticeShown(assertNotNull(selected()))
         assertEquals(false, selected()?.noticeDue)
         // Not again for the same car, but the mark stays until the driver confirms.
         replug(replies + identity(CAR_ONE))
@@ -38,6 +38,51 @@ class ChoicesTest {
         assertEquals(840.0, number(idle))
     }
 
+    @Test fun rememberedNoFilePreventsEvenTheFirstManufacturerRead() = bench(model) {
+        start(replies + identity(CAR_ONE))
+        scanner.choose(null)
+        pass(1.seconds)
+        adapter.taken()
+        want(idle, rpm)
+        car(adapter, replies + identity(CAR_ONE))
+        adapter.replies["0902"] = SimulatedAdapter.Answer(vinReply("7E8", CAR_ONE), 3.seconds)
+        scanner.connect(transports)
+        pass(8.seconds)
+        assertNull(selected())
+        assertEquals(0, asked("2101"))
+        assertTrue(asked("010C") > 0)
+    }
+
+    @Test fun disconnectDoesNotLoseAnImmediateChoice() = bench(model) {
+        start(replies + identity(CAR_ONE))
+        scanner.choose(null)
+        scanner.disconnect()
+        pass(1.seconds)
+        start(replies + identity(CAR_ONE))
+        assertNull(selected())
+    }
+
+    @Test fun aSelectionAfterANonMatchNeedsANewNotice() = bench(model) {
+        start(replies + identity(CAR_ONE))
+        val previous = assertNotNull(selected())
+        scanner.noticeShown(previous)
+        replug(replies + identity(CAR_ONE, "OTHER"))
+        assertNull(selected())
+        replug(replies + identity(CAR_ONE))
+        scanner.noticeShown(previous)
+        assertEquals(true, selected()?.noticeDue)
+    }
+
+    @Test fun theOldCarsFileCannotSendWhileRecheckingIdentity() = bench {
+        scanner.choose(model)
+        want(idle)
+        start(replies + identity(CAR_ONE))
+        assertNotNull(number(idle))
+        replug(replies + identity(CAR_TWO))
+        assertEquals(0, asked("2101"))
+        assertNull(selected())
+    }
+
     @Test fun aMissedNoticeStaysDue() = bench(model) {
         start(replies + identity(CAR_ONE))
         replug(replies + identity(CAR_ONE))
@@ -46,7 +91,7 @@ class ChoicesTest {
 
     @Test fun anotherCarGetsItsOwnNotice() = bench(model) {
         start(replies + identity(CAR_ONE))
-        scanner.noticeShown()
+        scanner.noticeShown(assertNotNull(selected()))
         replug(replies + identity(CAR_TWO))
         assertEquals(SelectedFile(model, byApp = true, noticeDue = true), selected())
     }
@@ -138,6 +183,7 @@ class ChoicesTest {
         scanner.choose(model)
         pass(5.seconds)
         assertEquals(CarIdentity.Known(CAR_TWO), scanner.identity.value)
+        assertEquals(model, selected()?.file)
         start(replies + identity(CAR_ONE))
         assertNull(selected())
     }
@@ -146,6 +192,31 @@ class ChoicesTest {
     private val gearbox = "7E906410000100000"
     private val mainRpm = ValueKey(null, "engine.rpm")
     private val twoSpeeds = "7E904410C0FA0\r7E804410C1AF8"
+
+    @Test fun onlyAnOfferedCandidateCanBeChosen() = bench {
+        start(mapOf("0100" to "$gearbox\r7E806410000140000\r7EA06410000140000"))
+        scanner.chooseMainEcu("7E9")
+        pass(1.seconds)
+        assertEquals(MainEcu.Open(setOf("7E8", "7EA")), scanner.mainEcu.value)
+        scanner.chooseMainEcu("7EA")
+        pass(1.seconds)
+        assertEquals(MainEcu.Found("7EA", true), scanner.mainEcu.value)
+    }
+
+    @Test fun aChangeOfCarGetsOneRetryBudgetForMissingPages() = bench {
+        start(replies + identity(CAR_ONE))
+        replug(replies + identity(CAR_TWO) + ("0120" to "NO DATA"))
+        assertEquals(2, asked("0120"))
+        assertEquals(1, asked("0902"))
+    }
+
+    @Test fun aPageMissingOnBothCarsDoesNotGetAnotherBudget() = bench {
+        val incomplete = replies - "0120"
+        start(incomplete + identity(CAR_ONE))
+        replug(incomplete + identity(CAR_TWO))
+        assertEquals(2, asked("0120"))
+        assertEquals(CarIdentity.Known(CAR_TWO), scanner.identity.value)
+    }
 
     @Test fun aWishCanNameTheMainEcu() = bench {
         want(mainRpm, rpm)

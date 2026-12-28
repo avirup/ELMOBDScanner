@@ -7,14 +7,14 @@ import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class BundledFilesTest {
-    private val files = BundledTestData.files
+    private val files = BundledFiles.all
 
     @Test fun everyFileHasExamplesAndIsNamedAfterItsId() {
         val names = File("src/main/resources/vehicles").listFiles().orEmpty().map { it.name }.toSet() - "index.txt"
         assertTrue(names.isNotEmpty())
         assertEquals(names, files.map { "${it.id}.json" }.toSet())
-        assertEquals(files.map { it.id }.toSet(), BundledFiles.all.map { it.id }.toSet())
-        assertEquals(names.size, BundledFiles.all.size)
+        assertEquals(files.map { it.id }.toSet(), BundledTestData.examples.keys)
+        assertEquals(names.size, files.size)
     }
 
     // Otherwise the app could not choose between them.
