@@ -238,7 +238,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             val main = mainEcuNow
             if (!hasTarget || !known.value.identity.complete || !saved.loaded) return@publish
             val now = mine.tuning.value
-            learner.follow(known.value.vehicle, main, now.progress)
+            learner.follow(known.value.vehicle, main, now.progress, mine.id.value)
             // The file knows better.
             if (main == null || !mine.inUse.value?.file?.gearing.isNullOrEmpty()) return@publish
             if (!learner.read(history.points(ValueKey(main, ENGINE_SPEED), 10.seconds), history.points(ValueKey(main, ROAD_SPEED), 10.seconds))) return@publish

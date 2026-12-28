@@ -120,6 +120,8 @@ internal class CurrentCar(private val cars: SavedCars) {
         val vin = found.identity.carVin(main)
         if (vin != null && ((old?.vin ?: vin) != vin || cars.byVin(vin).let { it != null && it.id != with })) return false
         val record = old ?: CarRecord(UUID.randomUUID().toString(), facts = found.saved())
+        // Learning may have begun before the driver confirmed. Confirming twice must not count it twice.
+        if (id.value == null) tuning.value = tuning.value.let { it.copy(progress = it.progress?.after(record.tuning.progress)) }
         // A disconnect can beat the repository's next evaluation.
         val chosen = choices.value
         cars.put(record.copy(vin = vin ?: record.vin, confirmedWith = record.confirmedWith + adapter,

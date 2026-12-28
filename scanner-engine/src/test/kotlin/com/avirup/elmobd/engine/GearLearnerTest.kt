@@ -3,6 +3,7 @@ package com.avirup.elmobd.engine
 import com.avirup.elmobd.core.VehicleScope
 import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.CarStore
+import com.avirup.elmobd.vehicles.GearRun
 import com.avirup.elmobd.vehicles.Tuning
 import java.nio.file.Files
 import kotlin.math.abs
@@ -148,6 +149,52 @@ class GearLearnerTest {
             assertEquals(Gear(learning = true), scanner.gear())
             assertEquals(emptyList(), scanner.cars.value?.values?.single()?.tuning?.gearing)
             assertNull(scanner.cars.value?.values?.single()?.tuning?.progress)
+        }
+    }
+
+    private val unnamed = answers - "0902" - "0904"
+    private fun Bench.drive(seed: Int, starts: Int) {
+        for ((i, moment) in SimulatedDrive(box, seed).run(starts).withIndex()) if (i % 4 == 0) {
+            at(moment.rpm, moment.speed)
+            pass(200.milliseconds)
+        }
+    }
+    private fun Bench.begin() {
+        pass(1.milliseconds)
+        car(adapter, unnamed)
+        at(850.0, 0.0)
+        scanner.want(wishes)
+        scanner.connect(transports, "AA:BB")
+        pass(8.seconds)
+    }
+
+    // Such a car is confirmed at every connection, often after driving off.
+    @Test fun confirmingACarKeepsWhatItLearnedBefore() = runTest {
+        var saved = emptyList<GearRun>()
+        Bench(this, store = CarStore(folder)).run {
+            begin()
+            assertTrue(scanner.confirmCar())
+            drive(1, 1)
+            saved = assertNotNull(scanner.tuning.value.progress).runs
+            scanner.disconnect()
+            pass(3.seconds)
+        }
+        Bench(this, store = CarStore(folder)).run {
+            begin()
+            assertNull(scanner.currentCar.value)
+            drive(2, 1)
+            val now = assertNotNull(scanner.tuning.value.progress).runs
+            val id = assertNotNull(scanner.cars.value).keys.single()
+            repeat(2) { assertTrue(scanner.confirmCar(id)) }
+            assertEquals(saved + now, scanner.tuning.value.progress?.runs)
+            drive(3, 1)
+            val all = assertNotNull(scanner.cars.value?.get(id)?.tuning?.progress).runs
+            assertEquals(saved + now, all.take(saved.size + now.size))
+            assertTrue(all.size > saved.size + now.size)
+            // A forgotten car leaves nothing behind for the next stretch.
+            scanner.forgetCar(id)
+            drive(4, 1)
+            assertTrue(assertNotNull(scanner.tuning.value.progress).runs.size < all.size)
         }
     }
 }

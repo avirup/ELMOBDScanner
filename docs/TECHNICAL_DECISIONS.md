@@ -36,8 +36,8 @@ Useful parts of the old documentation:
 | 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A through 5D are built. The 5D review and simulated checks are complete. Real car checks follow in step 7 |
 | 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | 6A through 6D reviewed with step 7. Tests cover rejected matches, immediate disconnects and file failures. Real car checks pending |
 | 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | 7A through 7E compile and unit tests pass. Phone and car checks are pending. The adapter check is in Settings |
-| 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and automatic reconnects. After a crash, committed samples can be reopened without mixing cars | Recording starts after discovery. Zero RPM or connection loss starts one five-minute countdown. R19 removes the confirmation prompt on recovery. The latest changes await compilation, tests and phone checks |
-| 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. **Nothing has been compiled or tested yet.** Phone and car checks pending |
+| 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and automatic reconnects. After a crash, committed samples can be reopened without mixing cars | Recording starts after discovery. Zero RPM or connection loss starts one five-minute countdown. R19 removes the confirmation prompt on recovery. Compiles and simulated tests pass. Phone and car checks pending |
+| 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
 
 ### Files
 
@@ -652,7 +652,7 @@ These are recommendations for later planning. Only recording is scheduled here.
 
 ### Step 10 plan
 
-**Proposed and approved on 28 December 2026.** All parts are written, but not compiled, tested or run on a phone yet. The owner asked for the dashboard of the old app to be adapted, because it more or less works. This is an exception to R01 and is recorded as [R20](#decisions). The owner also decided [polling](#what-is-asked-first-on-the-dashboard) (R21), [gauge limits and gear](#limits-and-gearing-of-each-car) (R22). Step 9 has no plan yet, and step 10 does not depend on it.
+**Proposed and approved on 28 December 2026.** All parts are written, compile and pass their simulated tests. Nothing has run on a phone yet. The owner asked for the dashboard of the old app to be adapted, because it more or less works. This is an exception to R01 and is recorded as [R20](#decisions). The owner also decided [polling](#what-is-asked-first-on-the-dashboard) (R21), [gauge limits and gear](#limits-and-gearing-of-each-car) (R22). Step 9 has no plan yet, and step 10 does not depend on it.
 
 The result: from Home the driver opens a full-screen dashboard in one of the three old styles, sees live gauges and graphs, and can rearrange them while parked. It works on any car, during discovery and during a trip.
 
@@ -807,7 +807,7 @@ Decided by the owner (R22). The top of the scale and the red zone belong to a ca
 - **Limits of learning.** Clutch slip gives no steady group. A gearbox without fixed gears never gives one, so no gear is shown. If a higher group appears later, the numbers are worked out again. Learned gearing can be deleted on the Car page.
 - **When learning is certain.** At least three groups with four steady stretches each, first gear after more than half of the starts and at least five times, few stretches outside the groups, and steps that shrink from gear to gear. A skipped gear or a start in second breaks one of these rules, so nothing is learned.
 - **How long it takes.** In the model about 7 starts on a fast adapter. It needs engine and road speed about every 0.6 s or faster. On slower adapters first gear passes too quickly, so the tile keeps saying "Learning gears".
-- **What is kept.** Until the ratios are known, a saved car keeps up to 400 completed steady stretches for its main ECU. Each stores the ratio and whether it followed a standstill. Short drives can add up. Once learned, only the ratios are saved. Learn the gears again clears both the ratios and partial progress.
+- **What is kept.** Until the ratios are known, a saved car keeps up to 400 completed steady stretches for its main ECU. Each stores the ratio and whether it followed a standstill. Short drives can add up. When a car is confirmed during a drive, that drive is added to what was saved before. Once learned, only the ratios are saved. Learn the gears again clears both the ratios and partial progress.
 - **One known gap.** A car with very short gears that always starts in second gets numbers that are one too low, until first gear is used.
 - The calculated gear never enters a trip, because it can be worked out again from the recorded values. The gear from the ECU is recorded only while it is shown, like every value of a vehicle file.
 - The standard has its own reading for the gear, PID `A4`. It is not used yet, see [still open](#still-open).
@@ -891,6 +891,7 @@ Tests, compilation and an APK follow only when the owner asks for them.
 | Screens (step 7) | Compiled with `:app:compileDebugKotlin` using JDK 17 and SDK 35. No APK built. Screens have not been run on a phone |
 | Review of steps 6 and 7 | 447 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 259 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `AdapterReportTest` still needs a real report |
 | Returning after a lost connection | One test in `ScannerRepositoryTest` covers when a connection counts as having worked, with Bluetooth off at the start and after a loss. Simulated only. After it, 429 module tests passed and 1 was skipped. The change in `PhoneConnection` was not compiled |
+| Build 3 | 517 tests passed, 1 skipped, 0 failed. 141 passed in `obd-core`, 297 in `scanner-engine`, 31 in `vehicle-files` and 48 in `app`, with JDK 21 and SDK 35. This covers step 8 with R19, step 10 and its follow-up. The skipped `AdapterReportTest` still needs a real report. The phone tests compile but were not run. Fixed one fault: confirming a car without a VIN replaced its saved gear progress. A test showed it before the fix. Simulated only. **The APK was not run on a phone or in a car** |
 | Step 10 follow-up | Static review only. Added tests for several short drives, older saved cars, rev scale limits, recording messages and countdown rounding. No tests or compilation run. No APK built. Check both orientations, a recording interruption and learning over several drives on the phone. |
 | Step 10 merged with the R19 follow-up | Conflicts resolved by hand. The automatic recovery of R19 stays, so the dashboard has no question about the same car. The decisions of step 10 became R20 to R22. Static checks only. **No tests or Kotlin compilation run on the merged code.** No APK built |
 | R19 follow-up | Static review only. Updated tests for automatic recovery without a VIN, capability changes, saved choices, repeated finalisation and summary failure. No tests or compilation run. On the phone, check Stop while scrolling and recovery after a Bluetooth interruption. |
@@ -1184,6 +1185,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 |---|---|---|
 | 1 | `2.0.0-alpha01` | Adapter check |
 | 2 | `2.0.0-alpha01` | Steps 1 to 8, with trip recording. For the first phone checks |
+| 3 | `2.0.0-alpha08` | Automatic trip recovery and step 10, live dashboards |
 
 ## Lessons from the old app
 

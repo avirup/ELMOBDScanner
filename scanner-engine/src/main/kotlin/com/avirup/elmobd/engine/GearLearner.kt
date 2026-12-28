@@ -20,13 +20,16 @@ internal class GearLearner {
     private var done = Duration.ZERO
     private var car: VehicleScope? = null
     private var ecu: String? = null
+    private var record: String? = null
 
-    // A new connection can continue a saved car's work, but never an unfinished stretch.
-    fun follow(vehicle: VehicleScope, main: String?, saved: GearProgress? = null) {
-        if (vehicle === car && main == ecu) return
+    // A new connection can continue a saved car's work, but never an unfinished stretch. "id" is the saved car, which can
+    // change when the driver confirms or forgets it.
+    fun follow(vehicle: VehicleScope, main: String?, saved: GearProgress? = null, id: String? = null) {
+        if (vehicle === car && main == ecu && id == record) return
         clear()
         car = vehicle
         ecu = main
+        record = id
         if (saved != null && saved.ecu == main) runs.addAll(saved.runs)
     }
 

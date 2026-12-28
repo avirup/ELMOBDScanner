@@ -10,6 +10,8 @@ data class GearRun(val ratio: Double, val first: Boolean)
 
 @Serializable
 data class GearProgress(val ecu: String, val runs: List<GearRun>) {
+    fun after(earlier: GearProgress?) = if (earlier?.ecu != ecu) this else GearProgress(ecu, (earlier.runs + runs).takeLast(MAX_RUNS))
+
     companion object { const val MAX_RUNS = 400 }
 }
 
