@@ -71,6 +71,17 @@ class ReadingPriorityTest {
         assertTrue(asked.pace("engine.coolant") in 5.seconds..12.seconds, "${asked.pace("engine.coolant")}")
     }
 
+    // Otherwise the graph of a saved trip would show breaks that never happened.
+    @Test fun theNormalPaceOfATripNeverBreaksItsGraph() {
+        for (request in listOf(180.milliseconds, 400.milliseconds, 700.milliseconds)) for (can in listOf(false, true)) {
+            val asked = run(request, can, recording = true, shown = emptyList())
+            for (id in asked.keys.filter { asked.getValue(it).size > 1 })
+                assertTrue(asked.gaps(id).max() <= tripBreak(id, true, asked.gaps(id)), "$id $request $can ${asked.gaps(id).max()}")
+        }
+        assertEquals(5.seconds, tripBreak("vehicle.speed", true, emptyList()))
+        assertEquals(12.seconds, tripBreak("some.model.value", false, emptyList()))
+    }
+
     @Test fun aLargeValueMovesUpOneLevel() {
         assertEquals(4, ReadingPriority.of("engine.coolant").level)
         assertEquals(ReadingPriority.of("engine.load"), ReadingPriority.of("engine.coolant", large = true))

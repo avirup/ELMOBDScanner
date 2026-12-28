@@ -1,7 +1,9 @@
 package com.avirup.elmobd.recording
 
-private fun ReadingRow.follows(previous: ReadingRow) =
-    !gap && connection == previous.connection && time - previous.time in 0..5000
+private const val DISTANCE_BREAK = 5000L
+
+private fun ReadingRow.follows(previous: ReadingRow, longest: Long) =
+    !gap && connection == previous.connection && time - previous.time in 0..longest
 
 internal class Distance {
     private var previous: ReadingRow? = null
@@ -14,7 +16,7 @@ internal class Distance {
     fun add(row: ReadingRow) {
         val before = previous
         previous = row.takeIf { it.value != null }
-        if (before == null || row.value == null || !row.follows(before)) return
+        if (before == null || row.value == null || !row.follows(before, DISTANCE_BREAK)) return
         val ms = row.time - before.time
         covered += ms
         km += (before.value!! + row.value) * ms / 7200000
@@ -24,7 +26,8 @@ internal class Distance {
 internal data class PlotPoint(val time: Long, val value: Double, val segment: Long)
 
 // Preserve peaks and breaks while bounding the number of points drawn on a long trip.
-internal class Plot(val start: Long, val end: Long) {
+// "longest" depends on the reading, because slow ones are recorded only every 10 or 60 seconds. See tripBreak.
+internal class Plot(val start: Long, val end: Long, private val longest: Long) {
     private val bins = Array(600) { Bin() }
     private class Bin {
         var low: PlotPoint? = null
@@ -35,7 +38,7 @@ internal class Plot(val start: Long, val end: Long) {
 
     fun add(row: ReadingRow) {
         if (row.time !in start..end) return
-        if (previous?.let { row.follows(it) } != true) segment++
+        if (previous?.let { row.follows(it, longest) } != true) segment++
         previous = row.takeIf { row.value != null }
         val point = PlotPoint(row.time, row.value ?: return, segment)
         val bin = bins[((row.time - start) * bins.size / (end - start + 1)).toInt()]

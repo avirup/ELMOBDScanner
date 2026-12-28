@@ -5,6 +5,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.avirup.elmobd.core.MeasuredValue
 import com.avirup.elmobd.engine.*
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
@@ -82,7 +83,6 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
                 execute("ALTER TABLE trips ADD COLUMN main_ecu TEXT")
                 execute("ALTER TABLE trips ADD COLUMN note TEXT NOT NULL DEFAULT ''")
                 execute("CREATE INDEX trip_dates ON trips(started DESC)")
-                execute("CREATE INDEX channel_samples ON samples(trip,channel,seq)")
                 execute("PRAGMA user_version=2")
             }
             // The check reads every trip, so it runs only after an interrupted one.
@@ -224,7 +224,7 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
 }
 
 // Format 1. Keep code labels and missing markers alongside the complete numeric conversion.
-private fun definition(channel: TripChannel): ByteArray {
+internal fun definition(channel: TripChannel): ByteArray {
     val bytes = ByteArrayOutputStream()
     val m = channel.field
     DataOutputStream(bytes).use { out ->
@@ -247,4 +247,18 @@ private fun definition(channel: TripChannel): ByteArray {
         m.missing.forEach(out::writeLong)
     }
     return bytes.toByteArray()
+}
+
+internal class Labels(private val states: Map<Long, String> = emptyMap(), private val flags: List<String> = emptyList()) {
+    // Empty for a plain number and for a code without an agreed meaning. The first flag is the highest bit.
+    fun of(value: Long): String = if (flags.isEmpty()) states[value].orEmpty() else
+        flags.filterIndexed { i, _ -> value and (1L shl (flags.lastIndex - i)) != 0L }.joinToString("; ").ifEmpty { "None" }
+}
+
+internal fun labels(definition: ByteArray) = DataInputStream(definition.inputStream()).use { input ->
+    check(input.readInt() == 1) { "Unknown definition format" }
+    // The conversion is already applied to the saved values: two integers, two booleans and three doubles.
+    input.readFully(ByteArray(2 * 4 + 2 + 3 * 8))
+    val states = buildMap { repeat(input.readInt()) { put(input.readLong(), input.readUTF()) } }
+    Labels(states, List(input.readInt()) { input.readUTF() })
 }

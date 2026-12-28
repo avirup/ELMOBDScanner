@@ -19,12 +19,14 @@ internal fun TripChart(history: TripHistory, trip: Journey, signal: Signal) {
     var width by rememberSaveable { mutableLongStateOf(total) }
     var start by rememberSaveable { mutableLongStateOf(0) }
     val end = start + width
+    var longest by remember { mutableStateOf<Long?>(null) }
     val data by produceState<Result<List<PlotPoint>>?>(null, start, end, signal.key) {
         value = null
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val plot = Plot(start, end)
-                history.rows(trip, signal.key) {
+                val limit = longest ?: history.longest(trip, signal).also { longest = it }
+                val plot = Plot(start, end, limit)
+                history.rows(trip, signal) {
                     ensureActive()
                     plot.add(it)
                 }

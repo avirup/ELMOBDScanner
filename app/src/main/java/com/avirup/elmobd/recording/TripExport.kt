@@ -7,10 +7,13 @@ import java.util.zip.ZipOutputStream
 
 // Only elapsed times and measurement data leave the app. No free text from the driver or raw bytes.
 internal fun TripHistory.export(trip: Journey, channel: Long?, zip: Boolean, output: OutputStream) {
-    val signals = signals(trip).associateBy { it.key }
+    val signals = signals(trip)
+    val chosen = channel?.let { key -> signals.first { it.key == key } }
+    val byPart = signals.flatMap { signal -> signal.parts.map { it to signal } }.toMap()
     fun csv(writer: Writer) {
-        writer.write("elapsed_ms,ecu,id,name,value,unit,state,channel,confirmed,connection,gap_before\r\n")
-        rows(trip, channel) { row -> writer.write(csvRow(row, signals.getValue(row.channel))) }
+        // Without this mark Excel misreads the degree sign.
+        writer.write("\uFEFFelapsed_ms,ecu,id,name,value,text,unit,state,channel,confirmed,connection,gap_before\r\n")
+        rows(trip, chosen) { row -> writer.write(csvRow(row, byPart.getValue(row.channel))) }
         writer.flush()
     }
     if (!zip) return csv(output.bufferedWriter())
@@ -30,6 +33,8 @@ private fun cell(text: String): String {
 }
 
 internal fun csvRow(row: ReadingRow, signal: Signal) = listOf(
-    row.time, cell(signal.ecu), cell(signal.field), cell(signal.name), row.value ?: "", cell(signal.unit),
+    row.time, cell(signal.ecu), cell(signal.field), cell(signal.name),
+    (if (signal.numeric) row.value else row.value?.toLong()) ?: "",
+    if (signal.numeric || row.value == null) "" else cell(signal.labels.of(row.value.toLong())), cell(signal.unit),
     row.outcome, signal.key, signal.confirmed, row.connection, row.gap
 ).joinToString(",", postfix = "\r\n")

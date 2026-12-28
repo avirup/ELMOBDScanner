@@ -8,6 +8,15 @@ data class Wanted(val shown: Set<ValueKey> = emptySet(), val large: ValueKey? = 
     internal val all get() = if (large != null) shown + large else shown
 }
 
+// The longest wait between two recorded values that is still normal. A longer one is a break in a trip's graph.
+// Only standard readings are asked in the background, so the others are recorded at the pace of the screen.
+// "waits" are those of the trip itself, because a slow adapter cannot keep the wanted pace.
+fun tripBreak(id: String, standard: Boolean, waits: List<Duration>): Duration {
+    val wanted = (if (standard) PollingDemand.background(id) else ReadingPriority.of(id)).lasts
+    val usual = waits.sorted().getOrNull(waits.size / 2) ?: Duration.ZERO
+    return maxOf(5.seconds, wanted, usual * 2.5)
+}
+
 // What is asked: everything shown, and during a trip every standard reading.
 internal object PollingDemand {
     // "wanted" already names the actual ECU of every value.
@@ -16,7 +25,7 @@ internal object PollingDemand {
         return buildMap {
             for (cap in available) {
                 val screen = if (cap.key in shown) ReadingPriority.of(cap.measurement.id, cap.key == wanted.large) else null
-                val trip = if (recording && cap.request.isStandard) cap.background else null
+                val trip = if (recording && cap.request.isStandard) background(cap.measurement.id) else null
                 val urgency = if (screen != null && trip != null) screen.and(trip) else screen ?: trip
                 if (urgency != null) put(cap, urgency)
             }
@@ -24,8 +33,7 @@ internal object PollingDemand {
     }
 
     // How often a trip needs a value that is not on the screen. The two speeds keep their level.
-    private val Capability.background: Urgency get() {
-        val id = measurement.id
+    fun background(id: String): Urgency {
         if (id == ENGINE_SPEED || id == ROAD_SPEED) return Urgency(1, 1.seconds, 2.seconds)
         val every: Duration = when (id) {
             "intake.throttle", "intake.map" -> 1.seconds

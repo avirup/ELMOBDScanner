@@ -116,6 +116,34 @@ class TripDatabaseTest {
         }
     }
 
+    // After a reconnect the app knows some readings from its own copy, so they are saved under another source.
+    @Test fun aReadingSplitByAReconnectIsShownAndExportedOnce() {
+        val history = TripHistory(file)
+        val speed = Measurement("vehicle.speed", "Speed", width = 8, unit = "km/h")
+        val first = TripChannel("7E8", "6", "010D", speed, true, null, null, "Connection")
+        fun batch(n: Long, link: Int, channel: TripChannel) = SampleBatch(n, link, n * 1000, n * 1000,
+            listOf(TripSample(channel, MeasuredValue.Number(36.0), TripOutcome.Value, listOf(36))))
+        TripDatabase(file, 1).use { db ->
+            db.recover()
+            db.begin(trip.copy(mainEcu = "7E8"))
+            val copy = first.copy(source = "LocalCopy")
+            db.append(listOf(batch(1, 1, first), batch(2, 1, first), batch(3, 2, copy), batch(4, 2, copy),
+                batch(5, 2, first.copy(ecu = "7E9"))))
+            db.finish(TripEnd.Stopped, 5000, 5000)
+            val item = history.list().single()
+            val signals = history.signals(item)
+            assertEquals(listOf(listOf(1L, 2L), listOf(3L)), signals.map { it.parts })
+            assertEquals(2000L, checkNotNull(history.distance(item, signals)).covered)
+            assertEquals(5000L, history.longest(item, signals.first()))
+            val out = java.io.ByteArrayOutputStream()
+            history.export(item, signals.first().key, false, out)
+            val lines = out.toString("UTF-8").trim().lines()
+            assertTrue(lines.first().startsWith("\uFEFFelapsed_ms,"))
+            assertEquals(5, lines.size)
+            assertTrue(lines.drop(1).all { it.contains("\"7E8\"") && it.contains(",Value,1,true,") })
+        }
+    }
+
     @Test fun versionOneRecordingsSurviveMigration() {
         TripDatabase(file, 1).use {
             it.recover()
@@ -124,7 +152,7 @@ class TripDatabaseTest {
             it.finish(TripEnd.Stopped, 20, 20)
         }
         BundledSQLiteDriver().open(file.path).use { db ->
-            for (sql in listOf("DROP INDEX trip_dates", "DROP INDEX channel_samples",
+            for (sql in listOf("DROP INDEX trip_dates",
                 "ALTER TABLE trips DROP COLUMN main_ecu", "ALTER TABLE trips DROP COLUMN note",
                 "PRAGMA user_version=1")) db.prepare(sql).use { it.step() }
         }
