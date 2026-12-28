@@ -500,7 +500,6 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | **Pending** — derive whether a trip is active from the recording session for R11. Until then, leaving the app stops the adapter check | When recording is implemented |
 | Whether older cars put a part number in their reply to `0900`. `ObdDecoder.vehicleInfoSupport` expects none, and no free source settles it. If they do, the reply counts as damaged and never gives a wrong list | Before `0900` is used on protocols 1 to 5 |
 | Room or plain SQLite for the new database | Step 6 |
-| The popup for an automatically selected car, as described in [telling the driver](#telling-the-driver) | Step 7 |
 | What to tell the user when Android refuses Bluetooth although the app has permission. The state is `Unknown`, and the temporary screen shows nothing for it | Step 7 |
 | A permanent signing key | Before anything in the app is worth keeping. See below |
 | What internet access is for, and how the offline rule changes. The owner plans to add it | Before the `INTERNET` permission is added |
@@ -529,6 +528,7 @@ Found while reviewing the connection code. Each must be met in its step.
 | 6 | Map opaque scopes to private vehicle and adapter records. Preserve the original observation time and adapter across reconnects. Firmware alone cannot identify the adapter. Persist only durable discoveries and support. |
 | 6 | Saved adapter settings are matched on the Bluetooth address as well as the firmware, because many cheap adapters report the same text. The address stays in private storage |
 | 6 | Decide from the real adapter's reply whether to keep text after the ELM version. `ElmDecoder.firmware` drops it, and it may be all that tells two adapters apart |
+| 7 | Show the timed popup and the mark for an automatically selected car, as described in [telling the driver](#telling-the-driver) |
 | Diagnostics | Older cars send several lines of fault codes without numbers, and a damaged line can seem to come from the wrong ECU. So one damaged line makes the list of every ECU in that reply incomplete. An incomplete list is never shown as "no codes" |
 
 ## Version numbers
