@@ -9,7 +9,10 @@ import com.avirup.elmobd.vehicles.BundledFiles
 import com.avirup.elmobd.vehicles.AdapterRecord
 import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.CarStore
+import com.avirup.elmobd.vehicles.GaugeLimits
+import com.avirup.elmobd.vehicles.Tuning
 import com.avirup.elmobd.vehicles.VehicleFile
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +59,8 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     // Open with several candidates means that the driver has to choose.
     val mainEcu: StateFlow<MainEcu> = main.asStateFlow()
     val selectedFile: StateFlow<SelectedFile?> = mine.inUse.asStateFlow()
+    // Limits and gearing of the connected car. See gaugeLimits.
+    val tuning: StateFlow<Tuning> = mine.tuning.asStateFlow()
     // Null until they were read from the disk.
     val cars: StateFlow<Map<String, CarRecord>?> = saved.all
     // The record of the connected car. Null for a car that is not saved.
@@ -137,6 +142,14 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     // "This is another car", for one that was recognised without a VIN.
     fun declineCar(): Boolean = synchronized(lock) { hasTarget && declineCurrent?.invoke() == true }
 
+    // The driver's own limits of one gauge, for the connected car. Null returns to those of the vehicle file.
+    fun setLimits(id: String, limits: GaugeLimits?): Boolean = synchronized(lock) {
+        if (!hasTarget || limits != null && !limits.possible) return@synchronized false
+        val now = mine.tuning.value
+        mine.tune(now.copy(limits = if (limits == null) now.limits - id else now.limits + (id to limits)))
+        true
+    }
+
     // A blank name removes it.
     fun renameCar(id: String, name: String) = synchronized(lock) {
         saved.all.value?.get(id)?.let { saved.put(it.copy(name = name.trim().ifEmpty { null })) }
@@ -194,6 +207,12 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                 for (key in wishes.value.all) samples[offer.value.locate(key)]
                     ?.takeIf { it.capability.vehicle === known.value.vehicle }?.let { put(key, it) }
             }
+        }
+        fun grow() = publish {
+            val rpm = offer.value.locate(ValueKey(null, ENGINE_SPEED)) ?: return@publish
+            val now = mine.tuning.value
+            if (gaugeLimits(ENGINE_SPEED, now.copy(rpmTop = null), mine.inUse.value?.file).high != null) return@publish
+            grownTop(history.points(rpm, 5.seconds).map { it.value }, now.rpmTop)?.let { mine.tune(now.copy(rpmTop = it)) }
         }
         // Reads the current state itself, so a late signal cannot bring back an older one. True when the move uncovered missing pages.
         fun evaluate(files: List<VehicleFile>): Boolean = synchronized(lock) {
@@ -275,7 +294,12 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                     }
                 }
                 launch { monitor.run() }
-                launch { combine(monitor.readings, wishes) { _, _ -> }.collect { show() } }
+                launch {
+                    combine(monitor.readings, wishes) { _, _ -> }.collect {
+                        show()
+                        grow()
+                    }
+                }
                 refresh = { if (evaluate(filesFor(discovery.result.value))) launch { discovery.fillAfterMove() } }
                 launch { combine(discovery.result, mine.choices, mine.refused, saved.all) { _, _, _, _ -> }.collect { refresh() } }
                 launch {

@@ -35,10 +35,10 @@ internal object ReadingPriority {
     private val others = levels[3]
     private val known = buildMap {
         fun add(urgency: Urgency, vararg ids: String) { for (id in ids) put(id, urgency) }
-        add(levels[0], "engine.rpm", "vehicle.speed")
+        add(levels[0], ENGINE_SPEED, ROAD_SPEED)
         add(levels[1], "intake.map", "intake.throttle", "intake.relativeThrottle", "driver.pedalD")
         // Takes its own request, so it is wanted less often than its neighbours.
-        add(Urgency(2, 1.seconds, 2.seconds), "transmission.gear")
+        add(Urgency(2, 1.seconds, 2.seconds), GEAR)
         add(levels[2], "engine.load", "ignition.advance", "intake.maf", "fuel.rate")
         // These hardly change.
         add(levels[4], "fuel.level", "fuel.type", "fuel.ethanol", "environment.barometer", "engine.runtime",

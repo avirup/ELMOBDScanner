@@ -46,7 +46,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Module | Written | Planned |
 |---|---|---|
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult`, `VehicleIdentity`, `MainEcu`, `SavedFacts` and the data file `standard-measurements.json` | |
-| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (discovery and polling for the app, including a fresh vehicle scope after a rejected match), `AdapterCheck` (temporary), `PollingDemand`, `TripSession` (start eligibility and stop timer) and `TripStore` (includes `SampleBatch` and `TripSummary`), `LiveHistory` (the last five minutes for graphs), `ReadingPriority` (the one priority list) | |
+| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (discovery and polling for the app, including a fresh vehicle scope after a rejected match), `AdapterCheck` (temporary), `PollingDemand`, `TripSession` (start eligibility and stop timer) and `TripStore` (includes `SampleBatch` and `TripSummary`), `LiveHistory` (the last five minutes for graphs), `ReadingPriority` (the one priority list), `CarGauges` (limits of a gauge from the driver or the vehicle file) | |
 | `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`), `CarScreen`, `SavedCar` and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen`. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls` | |
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
 
@@ -136,11 +136,11 @@ The order gives every car standard readings first (4A to 4D). Each part is one c
 
 #### Vehicle file format
 
-One JSON file for each model, in `vehicle-files`. It comes with the app. `format` is 3, so that a file of the old app (1 or 2) is refused with a clear reason. The car in this example is invented.
+One JSON file for each model, in `vehicle-files`. It comes with the app. `format` is 4. The reader still accepts 3, which has no limits or gearing. A file of the old app (1 or 2) is refused with a clear reason. The car in this example is invented.
 
 ```json
 {
-  "format": 3,
+  "format": 4,
   "id": "example.city-1.0-petrol",
   "version": 1,
   "name": "Example City 1.0 petrol",
@@ -148,6 +148,8 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
   "licence": "CC BY-SA 4.0",
   "covers": { "make": "Example", "model": "City", "years": [2012, 2018], "engine": "1.0 petrol" },
   "vehicle": { "energy": "petrol", "engineCc": 998, "cylinders": 3 },
+  "gauges": { "engine.rpm": { "high": 6500, "redFrom": 5800 } },
+  "gearing": [140.0, 85.0, 58.0, 43.0, 35.0],
   "protocol": "6",
   "ecus": [
     { "address": "7E8", "name": "Engine", "calibrations": ["EXAMPLE-001"],
@@ -171,6 +173,7 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 - **Same ID, same meaning.** A shared ID keeps its unit, state codes and flag definitions across ECUs and the standard catalogue. Only a confirmed manufacturer alternative may reuse a standard ID. It is used only when the ECU confirms the standard reading is absent. Missing, refused and damaged pages leave that question open.
 - **Checked when read.** Unknown entries, wrong lengths, forbidden requests and repeated IDs refuse the whole file and name the entry. A file is at most 256 KiB in UTF-8. Calibration IDs have at most 16 characters. Duplicate JSON keys and ambiguous state codes are rejected. Validated collections are read-only. Tests check every bundled file and require distinct file IDs.
 - **Never in a file:** a VIN, plate, adapter command or program code. The reader refuses anything that looks like a VIN, and the identification requests `22F180` to `22F19F`, `2180` and `2181`, because their replies can hold one.
+- **`gauges` and `gearing`** hold the ends of a gauge, its red zone and the engine speed for each km/h by gear. See [limits and gearing](#limits-and-gearing-of-each-car).
 - **Left out until a car needs it:** layouts that depend on another value, repeated items such as battery cells, text, and test plans. Each would raise `format`.
 
 #### The Eon file
@@ -342,7 +345,7 @@ This changed R13, which asked for a database now. The rest of R13 stays: each fi
 
 | Record | Holds |
 |---|---|
-| Car, one file each | A random ID, VIN, calibration IDs, protocol, the support pages of each ECU, the driver's file and main ECU, whether the notice about an automatic selection was shown, a name, and when it was last seen |
+| Car, one file each | A random ID, VIN, calibration IDs, protocol, the support pages of each ECU, the driver's file and main ECU, whether the notice about an automatic selection was shown, a name, when it was last seen, and since format 2 the driver's gauge limits, a grown engine speed scale and learned gearing |
 | Adapters, one file | Bluetooth address, name, firmware text, last protocol, and when it was last used |
 
 - **Every fact keeps its origin:** ECU, time and adapter, as R08 asks. The first observation time survives a reconnect.
@@ -687,7 +690,7 @@ Each part is one commit with its tests.
 |---|---|---|---|
 | 10A, built | `LiveHistory` in `scanner-engine`, `LiveSchedule`, `LiveMonitor`, `ScannerRepository` | Keeps the last five minutes of every number that arrives | Two equal readings in a row give two points. Zero is a point. A gap stays a gap. Another car starts empty |
 | 10B, built | `ReadingPriority` in `scanner-engine`, `PollingDemand`, `LiveSchedule`, `LiveScreen` | The priority list, and polling that adjusts to the adapter | Tests at 0.17, 0.4 and 0.7 s a request, one at a time and in groups, with and without a trip. Nothing shown or recorded is left out |
-| 10C | `VehicleFile`, `VehicleFileReader`, the Eon file, `CarRecord`, `RecordJson` | Gauge limits and gearing in the vehicle file, and what is saved with each car | Vehicle files of format 3 and car records of format 1 still load. Impossible limits refuse the file |
+| 10C, built | `VehicleFile`, `VehicleFileReader`, the Eon file, `CarRecord`, `RecordJson` | Gauge limits and gearing in the vehicle file, and what is saved with each car | Vehicle files of format 3 and car records of format 1 still load. Impossible limits refuse the file |
 | 10D | `DashGrid`, `Presets`, `TileValue`, `DashboardStore` in a new package `dashboard` in `app` | Layout rules, the six presets, short labels, and safe saving | Every preset fits its grid. Move, resize and swap never overlap. A damaged, newer or half-written file loses nothing |
 | 10E | `TileState`, `GaugeScale`, `DialFace`, `BarFace`, `NumberFace`, `TrendFace` | Turns a reading and the limits of the car into what a tile shows, then draws it | Every kind of evidence has a tested state. Missing never looks like zero. Drawing holds no decisions |
 | 10F | `DashboardScreen`, `ScannerScreens`, `HomeScreen`, `RecordingControls` | The screen, its polling, the header with Record and Stop, orientation, and a tile on Home | Opening, turning, leaving and returning ask for exactly the shown values |
@@ -779,7 +782,8 @@ Decided by the owner (R21). The top of the scale and the red zone belong to a ca
 - **`gauges`** can name any value with a unit. `low`, `high` and `redFrom` are each optional. The red zone runs to the top of the scale. `gearing` is the engine speed for each km/h, from first gear up.
 - **Checked when read:** the value must exist, the limits must be in order, and the gearing must fall from gear to gear. The author says in the file's `source` where they come from.
 - **In use:** the driver's own limit for this car, otherwise the vehicle file, otherwise the general scale of the old app without a red zone.
-- **A general scale grows.** If the engine turns faster than the top of a general scale, the top moves to the next 1,000 rpm. It never shrinks and never makes a red zone.
+- **A general scale grows.** If two readings in a row are above the top of a general scale, the top moves to the next 1,000 rpm. It never shrinks and never makes a red zone.
+- **The driver's entry replaces the file's as a whole,** so a red zone can be removed too.
 - **Saved with the car:** the driver's own limits, a grown scale and learned gearing. This raises the car's record to format 2. What the vehicle file says is not copied, as in [step 6](#what-is-saved), so a corrected file reaches every car. A car that is not saved keeps them until it is disconnected.
 - **The driver need not enter anything.** Limits can be changed for this car in the tile settings.
 

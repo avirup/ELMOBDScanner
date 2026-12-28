@@ -12,8 +12,24 @@ class VehicleFile internal constructor(
     val id: String, val version: Int, val name: String, val source: String, val licence: String,
     val covers: Cover?, val vehicle: VehicleDetails?,
     // Null when nobody has read such a car yet. There are no ECUs then either.
-    val protocol: Protocol?, val ecus: List<VehicleEcu>
+    val protocol: Protocol?, val ecus: List<VehicleEcu>,
+    // By measurement ID.
+    val gauges: Map<String, GaugeLimits> = emptyMap(),
+    // Engine speed for each km/h, from first gear up. Empty when it is not known.
+    val gearing: List<Double> = emptyList()
 )
+
+// The ends of a gauge. The red zone runs from "redFrom" to the top. What is null is not known.
+@Serializable
+data class GaugeLimits(val low: Double? = null, val high: Double? = null, val redFrom: Double? = null) {
+    val possible get() = listOfNotNull(low, redFrom, high).let { all ->
+        all.isNotEmpty() && all.all { it.isFinite() } && all.zipWithNext().all { (a, b) -> a < b }
+    }
+}
+
+// Neighbouring gears must differ enough to be told apart.
+fun isGearing(ratios: List<Double>) = ratios.size in 2..10 && ratios.all { it in 5.0..500.0 } &&
+    ratios.zipWithNext().all { (lower, higher) -> lower > higher * 1.13 }
 
 // For choosing a file. It never allows a request.
 class Cover internal constructor(val make: String, val model: String, val years: IntRange?, val engine: String?)

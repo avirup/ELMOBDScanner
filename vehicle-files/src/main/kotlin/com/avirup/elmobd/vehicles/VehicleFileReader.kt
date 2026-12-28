@@ -18,7 +18,8 @@ class VehicleFileError(message: String) : IllegalArgumentException(message)
 private class FileJson(
     val format: Int, val id: String, val version: Int, val name: String, val source: String, val licence: String,
     val covers: CoverJson? = null, val vehicle: VehicleDetails? = null,
-    val protocol: String? = null, val ecus: List<EcuJson> = emptyList()
+    val protocol: String? = null, val ecus: List<EcuJson> = emptyList(),
+    val gauges: Map<String, GaugeLimits> = emptyMap(), val gearing: List<Double> = emptyList()
 )
 
 @Serializable
@@ -33,16 +34,14 @@ private class EcuJson(
 @Serializable
 private class ReadJson(val request: String, val bytes: Int, val values: List<MeasurementField>)
 
-// Reads format 3. One wrong entry refuses the whole file, because the rest could be wrong too.
+// Reads formats 3 and 4. The later one adds gauges and gearing. One wrong entry refuses the whole file, because the rest could be wrong too.
 class VehicleFileReader(private val standard: MeasurementCatalogue = MeasurementCatalogue.standard) {
     fun read(text: String): VehicleFile = try {
         checkVehicleJson(text)
         val root = Json.parseToJsonElement(text).jsonObject
         // A legacy file should fail for its format before its other entries are interpreted.
         val format = (root["format"] as? JsonPrimitive)?.takeUnless { it.isString }?.content
-        require(format == "$FORMAT") {
-            "Format ${format?.toIntOrNull()} cannot be read, only format $FORMAT"
-        }
+        require(format in FORMATS) { "Format ${format?.toIntOrNull()} cannot be read, only ${FORMATS.joinToString(" and ")}" }
         check(Json.decodeFromJsonElement<FileJson>(root))
     } catch (failure: IllegalArgumentException) {
         // The JSON reader adds hints and a copy of the file on further lines.
@@ -64,13 +63,20 @@ class VehicleFileReader(private val standard: MeasurementCatalogue = Measurement
         }
         val addresses = mutableSetOf<String>()
         val definitions = mutableMapOf<String, Measurement>()
+        val ecus = buildList {
+            for (e in file.ecus) at("ECU ${e.address}") {
+                require(addresses.add(e.address)) { "listed twice" }
+                add(ecu(requireNotNull(protocol) { "ECUs need a protocol" }, e, definitions))
+            }
+        }
+        require(file.format > 3 || (file.gauges.isEmpty() && file.gearing.isEmpty())) { "gauges and gearing need format 4" }
+        for ((id, limits) in file.gauges) at("gauges $id") {
+            require((standard.find(id) ?: definitions[id])?.unit != null) { "not a number that this file or the app knows" }
+            require(limits.possible) { "low, redFrom and high must be in this order" }
+        }
+        require(file.gearing.isEmpty() || isGearing(file.gearing)) { "gearing must fall clearly from gear to gear" }
         return VehicleFile(file.id, file.version, file.name, file.source, file.licence, file.covers?.let(::cover),
-            file.vehicle, protocol, buildList {
-                for (e in file.ecus) at("ECU ${e.address}") {
-                    require(addresses.add(e.address)) { "listed twice" }
-                    add(ecu(requireNotNull(protocol) { "ECUs need a protocol" }, e, definitions))
-                }
-            })
+            file.vehicle, protocol, ecus, file.gauges, file.gearing)
     }
 
     private fun cover(cover: CoverJson): Cover = at("covers") {
@@ -140,6 +146,6 @@ class VehicleFileReader(private val standard: MeasurementCatalogue = Measurement
 
     private val id = Regex("[a-z0-9]+(?:[.-][a-z0-9]++)*+")
     companion object {
-        const val FORMAT = 3
+        private val FORMATS = listOf("3", "4")
     }
 }

@@ -17,7 +17,8 @@ data class CarRecord(
     // The vehicle file whose automatic selection the driver was told about.
     val noticeShownFor: String? = null,
     val mainEcu: String? = null,
-    val facts: SavedFacts = SavedFacts()
+    val facts: SavedFacts = SavedFacts(),
+    val tuning: Tuning = Tuning()
 ) {
     // A null id means "none of these".
     data class FileDecision(val id: String?)
@@ -27,6 +28,19 @@ data class CarRecord(
 
     // Keep the VIN out of messages.
     override fun toString() = "CarRecord($id)"
+}
+
+// How the gauges and the gear fit this one car. What its vehicle file says is not copied here.
+data class Tuning(
+    // The driver's own limits, by measurement ID. An entry replaces the one of the vehicle file.
+    val limits: Map<String, GaugeLimits> = emptyMap(),
+    // The top of the general engine speed scale, once the engine turned faster than that.
+    val rpmTop: Double? = null,
+    // Learned while driving, in the form of VehicleFile.gearing.
+    val gearing: List<Double> = emptyList()
+) {
+    // What is known now wins over what was saved.
+    fun over(saved: Tuning) = Tuning(saved.limits + limits, listOfNotNull(rpmTop, saved.rpmTop).maxOrNull(), gearing.ifEmpty { saved.gearing })
 }
 
 // The last protocol is only a hint, because the adapter may sit in another car.

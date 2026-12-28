@@ -26,7 +26,7 @@ internal object PollingDemand {
     // How often a trip needs a value that is not on the screen. The two speeds keep their level.
     private val Capability.background: Urgency get() {
         val id = measurement.id
-        if (id == "engine.rpm" || id == "vehicle.speed") return Urgency(1, 1.seconds, 2.seconds)
+        if (id == ENGINE_SPEED || id == ROAD_SPEED) return Urgency(1, 1.seconds, 2.seconds)
         val every: Duration = when (id) {
             "intake.throttle", "intake.map" -> 1.seconds
             "engine.load", "engine.absoluteLoad", "ignition.advance", "fuel.stft1", "emissions.oxygen1",
