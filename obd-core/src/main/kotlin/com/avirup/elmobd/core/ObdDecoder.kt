@@ -13,7 +13,7 @@ data class RequestItem(val service: Int, val item: Int) {
     }
 }
 
-// What one ECU said about one request. Not data classes, because printing one must never reveal a VIN.
+// What one ECU said about one request.
 sealed interface EcuAnswer<out T> {
     val ecu: String
 
@@ -40,7 +40,7 @@ sealed interface EcuAnswer<out T> {
 // first heard. No answers means that nothing readable arrived, which is not the same as "unsupported".
 object ObdDecoder {
     internal const val READINGS = 0x01
-    private const val VEHICLE_INFO = 0x09
+    internal const val VEHICLE_INFO = 0x09
     private const val BY_WIDE_ITEM = 0x22
     private const val REFUSED = 0x7F
     private const val MORE_TIME = 0x78
@@ -95,6 +95,18 @@ object ObdDecoder {
             else numberedItems(bodies, width)
         }
     }
+
+    // Several items of one ECU follow each other. The caller knows their width.
+    internal fun vehicleInfoBytes(reply: BusReply, item: Int, width: Int): List<EcuAnswer<Map<Int, List<Int>>>> =
+        vehicleInfo(reply, item, width).map { answer ->
+            when (answer) {
+                is EcuAnswer.Data -> EcuAnswer.Data(answer.ecu, mapOf(item to answer.value.flatten()), answer.request)
+                is EcuAnswer.Refused -> answer
+                is EcuAnswer.Waiting -> answer
+                is EcuAnswer.Damaged -> answer
+                is EcuAnswer.Mismatch -> answer
+            }
+        }
 
     private class Responses(private val ecu: String, private val service: Int,
                             private val items: Set<Int>, private val numbered: Boolean) {

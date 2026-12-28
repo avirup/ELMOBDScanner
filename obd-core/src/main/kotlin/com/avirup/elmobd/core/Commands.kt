@@ -24,7 +24,9 @@ open class Command<out T> internal constructor(
             // Whom the next request goes to: every ECU, or one of the standard diagnostic addresses.
             Regex("ATSH(7DF|7E[0-7]|DB33F1|DA(?!F1)[0-9A-F]{2}F1)"),
             // One support page or reading, or up to three readings together.
-            Regex("01([0-9A-F]{2}){1,3}"), ManufacturerReads.allowed
+            Regex("01([0-9A-F]{2}){1,3}"), ManufacturerReads.allowed,
+            // The VIN and the calibration ID.
+            Regex("090[24]")
         )
     }
 }
@@ -39,8 +41,12 @@ class ReadCommand<out T> internal constructor(
         (widths.isNotEmpty() && wire == other.wire && timeout == other.timeout &&
             ecu == other.ecu && protocol == other.protocol && widths == other.widths && special == other.special)
 
+    // Many cars cannot tell who they are, so a missing answer does not mean that the car went silent.
+    val isIdentity get() = special?.service == ObdDecoder.VEHICLE_INFO
+
     fun answers(reply: BusReply): List<EcuAnswer<Map<Int, List<Int>>>> =
         if (special == null) ObdDecoder.readings(reply, widths)
+        else if (isIdentity) ObdDecoder.vehicleInfoBytes(reply, special.item, widths.getValue(special.item))
         else if (reply.protocol != protocol) emptyList()
         else ObdDecoder.singleReading(reply, special, widths.getValue(special.item), ecu)
 }
@@ -102,6 +108,17 @@ object ObdCommands {
 
     const val GROUP = 3
 
+    // Every ECU may answer, some with several calibration IDs.
+    internal const val VIN_BYTES = 17
+    internal const val CALIBRATION_BYTES = 16
+    val vin = identity(2, VIN_BYTES)
+    val calibration = identity(4, CALIBRATION_BYTES)
+
+    private fun identity(item: Int, bytes: Int): ReadCommand<ElmReply> {
+        val request = RequestItem(ObdDecoder.VEHICLE_INFO, item)
+        return ReadCommand(request.wire, limit, mapOf(item to bytes), special = request) { it }
+    }
+
     // Standard readings with their lengths. Several in one request need a CAN car.
     fun readings(pids: Collection<Int>): ReadCommand<ElmReply> {
         val sorted = pids.sorted()
@@ -123,7 +140,7 @@ object ObdCommands {
 
 // The only requests a vehicle file may list. Both services just read, and no other service can be named.
 object ManufacturerReads {
-    // Can hold the VIN, which must not reach a log. See the conditions for step 5.
+    // Can hold the VIN. The app asks for that itself, and a vehicle file has no use for it.
     private const val IDENTITY = "218[01]|22F1[89][0-9A-F]"
     private val identity = Regex(IDENTITY)
     internal val allowed = Regex("(?!$IDENTITY)(21[0-9A-F]{2}|22[0-9A-F]{4})")

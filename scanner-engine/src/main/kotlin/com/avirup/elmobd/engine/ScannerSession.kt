@@ -222,7 +222,7 @@ internal class ScannerSession(
         }
         val decoded = replies.finish(bus)
         val heard = decoded.answers.any { it.confirmsCar }
-        unheard = if (heard) 0 else unheard + 1
+        if (heard) unheard = 0 else if (!command.isIdentity) unheard++
         if (heard) {
             for (answer in decoded.answers) if (answer.confirmsCar) responders.add(answer.ecu)
             lastProtocol = bus

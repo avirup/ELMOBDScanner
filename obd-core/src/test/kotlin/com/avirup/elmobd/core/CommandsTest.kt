@@ -44,4 +44,36 @@ class CommandsTest {
         refused { ObdCommands.readings(listOf(0xFF)) }
         assertEquals(mapOf(12 to 2), ObdCommands.readings(listOf(12)).widths)
     }
+
+    @Test fun onlyTheVinAndTheCalibrationCanBeAsked() {
+        assertEquals(listOf("0902", "0904"), listOf(ObdCommands.vin.wire, ObdCommands.calibration.wire))
+        for (wire in listOf("0900", "0901", "0906", "090A", "09", "090204"))
+            refused { Command(wire, ObdCommands.firstSupportPage.timeout) { } }
+        assertFalse(ObdCommands.firstSupportPage.isIdentity)
+    }
+
+    @Test fun identityRepliesAreReadOnEveryKindOfBus() {
+        val vin = "TESTCAR0000000001"
+        fun read(command: ReadCommand<*>, protocol: Protocol, vararg lines: String) =
+            command.answers(protocol.decode(lines.toList())).associate { it.ecu to (it as? EcuAnswer.Data)?.value?.values?.single() }
+        fun codes(text: String) = text.map { it.code }
+        fun hex(bytes: List<Int>) = bytes.joinToString("") { "%02X".format(it) }
+
+        val long = hex(listOf(0x49, 2, 1) + codes(vin))
+        assertEquals(mapOf("7E8" to codes(vin), "7E9" to null), read(ObdCommands.vin, Protocol.Can11Fast,
+            "7E81014" + long.take(12), "7E9037F0912", "7E821" + long.substring(12, 26), "7E822" + long.drop(26)))
+
+        // Older cars send numbered parts and fill the first one with zeros.
+        val parts = (listOf(0, 0, 0) + codes(vin)).chunked(4).mapIndexed { i, part ->
+            val body = listOf(0x48, 0x6B, 0x10, 0x49, 2, i + 1) + part
+            hex(body + (body.sum() and 0xFF))
+        }
+        assertEquals(mapOf("10" to codes(vin)), read(ObdCommands.vin, Protocol.Iso9141, *parts.toTypedArray()))
+        assertEquals(mapOf<String, List<Int>?>("10" to null), read(ObdCommands.vin, Protocol.Iso9141, *parts.drop(1).toTypedArray()))
+
+        val two = codes("EXAMPLE-001".padEnd(16, '\u0000') + "EXAMPLE-002".padEnd(16, '\u0000'))
+        val reply = hex(listOf(0x49, 4, 2) + two)
+        val frames = listOf("7E81023" + reply.take(12)) + reply.drop(12).chunked(14).mapIndexed { i, part -> "7E8%02X%s".format(0x21 + i, part) }
+        assertEquals(mapOf("7E8" to two), read(ObdCommands.calibration, Protocol.Can11Fast, *frames.toTypedArray()))
+    }
 }
