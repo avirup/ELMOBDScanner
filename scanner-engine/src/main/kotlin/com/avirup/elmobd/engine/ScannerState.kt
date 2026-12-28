@@ -13,6 +13,10 @@ sealed interface ScannerState {
     @ConsistentCopyVisibility
     data class Connected internal constructor(val firmware: Firmware?, val car: CarState, internal val session: ScannerSession) : ScannerState
     data class Reconnecting(val after: LinkLoss) : ScannerState
-    // Nothing more happens by itself. Connecting again is the retry.
-    data class Failed(val reason: LinkLoss) : ScannerState
+    // Nothing more happens by itself. Connecting again is the retry. "worked" is true when the adapter was ready before.
+    data class Failed(val reason: LinkLoss, val worked: Boolean = false) : ScannerState
 }
+
+// This connection has worked. A first attempt that never finished does not count.
+val ScannerState.established get() = this is ScannerState.Connected || this is ScannerState.Reconnecting ||
+    this is ScannerState.Failed && worked

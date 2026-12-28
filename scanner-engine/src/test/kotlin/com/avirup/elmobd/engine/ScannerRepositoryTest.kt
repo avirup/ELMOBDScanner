@@ -1,6 +1,7 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.*
+import java.io.IOException
 import kotlin.test.*
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -307,5 +308,32 @@ class ScannerRepositoryTest {
         scanner.search()
         pass(60.seconds)
         assertEquals(emptyList(), adapter.taken())
+    }
+
+    // Decides whether the app connects again when the driver returns to it.
+    @Test fun onlyAConnectionThatWorkedIsEstablished() = bench {
+        fun state() = scanner.connection.value
+        assertFalse(state().established)
+        var bluetooth = false
+        val phone = TransportFactory { if (bluetooth) transports.create() else throw IOException("Bluetooth is off") }
+        scanner.connect(phone)
+        while (state() !is ScannerState.Failed) { assertFalse(state().established); pass(100.milliseconds) }
+        assertFalse(state().established)
+        bluetooth = true
+        scanner.connect(phone)
+        pass(8.seconds)
+        assertIs<ScannerState.Connected>(state())
+        assertTrue(state().established)
+        bluetooth = false
+        adapter.unplug()
+        while (state() !is ScannerState.Reconnecting) pass(1.milliseconds)
+        assertTrue(state().established)
+        // The tries run out within seconds, usually before the driver has left the app.
+        pass(10.seconds)
+        assertIs<ScannerState.Failed>(state())
+        assertTrue(state().established)
+        scanner.disconnect()
+        pass(1.seconds)
+        assertFalse(state().established)
     }
 }
