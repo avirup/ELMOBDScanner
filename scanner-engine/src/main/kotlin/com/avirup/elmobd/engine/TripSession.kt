@@ -1,6 +1,7 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.MeasuredValue
+import com.avirup.elmobd.vehicles.FuelModel
 import com.avirup.elmobd.core.VehicleScope
 import java.util.UUID
 import kotlin.time.Duration.Companion.minutes
@@ -25,7 +26,8 @@ data class TripState(val phase: TripPhase = TripPhase.Idle, val opened: Boolean 
 }
 
 internal class TripLink(val session: ScannerSession, val search: Long, val vehicle: VehicleScope,
-                        val carId: String?, val name: String, val mainEcu: String? = null) {
+                        val carId: String?, val name: String, val mainEcu: String? = null,
+                        val fuelModel: () -> FuelModel? = { null }) {
     fun current() = session.vehicle === vehicle && !session.lost.isCompleted && session.pageZero.value?.search == search
     fun live() = current() && session.car.value is CarState.Answering
 }
@@ -65,7 +67,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
     private var held = false
 
     private inner class Run(val first: TripLink) {
-        val header = TripHeader(UUID.randomUUID().toString(), first.carId, first.name, now(), first.mainEcu)
+        val header = TripHeader(UUID.randomUUID().toString(), first.carId, first.name, now(), first.mainEcu, first.fuelModel())
         val start = time.markNow()
         val elapsed get() = start.elapsedNow().inWholeMilliseconds
         val timer = TripTimer()

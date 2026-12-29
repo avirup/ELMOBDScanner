@@ -20,7 +20,7 @@ internal val Journey.date get() = Instant.ofEpochMilli(started).atZone(ZoneId.sy
     .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
 
 @Composable
-internal fun HistoryScreen(app: ScannerApp, back: () -> Unit) {
+internal fun HistoryScreen(app: ScannerApp, back: () -> Unit, garageCar: String? = null) {
     val session = app.scanner.trip
     val state by session.state.collectAsStateWithLifecycle()
     val busy by app.tripFiles.busy.collectAsStateWithLifecycle()
@@ -43,14 +43,14 @@ internal fun HistoryScreen(app: ScannerApp, back: () -> Unit) {
             val (items, size) = withContext(Dispatchers.IO) { app.history.list() to app.history.storage() }
             trips = items
             bytes = size
-            if (items.none { it.car.orEmpty() == car }) car = null
+            if (garageCar == null && items.none { it.car.orEmpty() == car }) car = null
             error = null
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
             error = "Could not read trip history."
         }
     }
-    val all = trips.orEmpty()
+    val all = remember(trips, garageCar) { trips.orEmpty().filter { garageCar == null || it.car == garageCar } }
     val selected = all.find { it.id == id }
     val other = all.find { it.id == compare }
     val up: () -> Unit = {
@@ -94,10 +94,10 @@ internal fun HistoryScreen(app: ScannerApp, back: () -> Unit) {
     Page(if (selected == null) "Trip history" else "Compare with", up,
         if (selected == null) list else rememberLazyListState()) {
         item {
-            Note("${all.size} trips · %.2f MB in use".format(bytes / 1e6), Modifier.padding(vertical = 12.dp))
+            Note(if (garageCar == null) "${all.size} trips · %.2f MB in use".format(bytes / 1e6) else "${all.size} trips for this car", Modifier.padding(vertical = 12.dp))
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Car, date (YYYY-MM-DD) or note") })
-            LinkRow("Filter by car", when (car) {
+            if (garageCar == null) LinkRow("Filter by car", when (car) {
                 null -> "All cars"
                 "" -> "Unassigned"
                 else -> cars.find { it.car == car }?.name

@@ -30,7 +30,8 @@ data class CarRecord(
     val noticeShownFor: String? = null,
     val mainEcu: String? = null,
     val facts: SavedFacts = SavedFacts(),
-    val tuning: Tuning = Tuning()
+    val tuning: Tuning = Tuning(),
+    val garage: Garage = Garage()
 ) {
     // A null id means "none of these".
     data class FileDecision(val id: String?)

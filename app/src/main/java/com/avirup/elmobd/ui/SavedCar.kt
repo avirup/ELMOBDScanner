@@ -24,12 +24,12 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-internal fun SavedCar(scanner: ScannerRepository, car: CarRecord, files: List<VehicleFile>) {
+internal fun SavedCar(scanner: ScannerRepository, car: CarRecord, files: List<VehicleFile>, open: () -> Unit) {
     var renaming by rememberSaveable { mutableStateOf(false) }
     var forgetting by rememberSaveable { mutableStateOf(false) }
     val name = carName(car, null, files)
     Column(Modifier.padding(vertical = 10.dp)) {
-        Text(name, style = MaterialTheme.typography.titleMedium)
+        LinkRow(name, "Details, fuel and service", open)
         Note(car.vin ?: "Without a VIN")
         car.lastSeen?.let { Note("Last seen ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))}") }
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -41,7 +41,7 @@ internal fun SavedCar(scanner: ScannerRepository, car: CarRecord, files: List<Ve
     if (renaming) Rename(car.name.orEmpty(), { renaming = false }) { scanner.renameCar(car.id, it) }
     if (forgetting) AlertDialog(onDismissRequest = { forgetting = false },
         title = { Text("Forget $name?") },
-        text = { Text("Its name, vehicle file and other choices are deleted from this phone. The app learns the rest again.") },
+        text = { Text("Its details, fuel and service logs, vehicle file and other choices are deleted from this phone. The app learns the rest again.") },
         confirmButton = {
             TextButton({
                 forgetting = false

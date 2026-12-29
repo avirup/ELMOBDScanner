@@ -9,6 +9,8 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 // Only TripSession's writer accesses this connection. A committed sequence covers all its rows.
 internal class TripDatabase(private val file: File, private val build: Int) : TripStore, AutoCloseable {
@@ -74,7 +76,7 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
                 }) damaged()
             throw failure
         }
-        check(version in 0L..3L) { "Recordings require a newer app" }
+        check(version in 0L..4L) { "Recordings require a newer app" }
         try {
             execute("PRAGMA foreign_keys=ON")
             execute("PRAGMA journal_mode=WAL")
@@ -89,6 +91,10 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
                 execute("""CREATE TABLE resumptions(trip INTEGER REFERENCES trips(trip) ON DELETE CASCADE,
                     seq INTEGER, channel INTEGER, PRIMARY KEY(trip,seq,channel)) WITHOUT ROWID""")
                 execute("PRAGMA user_version=3")
+            }
+            if (version < 4L) transaction {
+                execute("ALTER TABLE trips ADD COLUMN fuel_model TEXT")
+                execute("PRAGMA user_version=4")
             }
             // The check reads every trip, so it runs only after an interrupted one.
             if (number("SELECT count(*) FROM trips WHERE reason IS NULL") > 0) {
@@ -139,8 +145,8 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
     override fun begin(header: TripHeader) {
         channels.clear()
         sources.clear()
-        execute("INSERT INTO trips(id,car,name,started,build,main_ecu) VALUES(?,?,?,?,?,?)",
-            header.id, header.carId, header.name, header.started, build, header.mainEcu)
+        execute("INSERT INTO trips(id,car,name,started,build,main_ecu,fuel_model) VALUES(?,?,?,?,?,?,?)",
+            header.id, header.carId, header.name, header.started, build, header.mainEcu, header.fuelModel?.let { Json.encodeToString(it) })
         trip = number("SELECT last_insert_rowid()")
     }
 

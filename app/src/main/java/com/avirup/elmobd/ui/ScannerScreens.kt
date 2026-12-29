@@ -71,7 +71,7 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
                     open(Screen.Graph)
                 }
                 Screen.Graph -> GraphScreen(app.scanner, ValueKey(graph.first, graph.second), back)
-                Screen.Car -> CarScreen(app.scanner, files, back) { open(Screen.File) }
+                Screen.Car -> CarScreen(app, files, back) { open(Screen.File) }
                 Screen.File -> FileScreen(app.scanner, files, back)
                 Screen.Settings -> SettingsScreen(back, open)
                 Screen.Log -> LogScreen(app.log, back, pages.share)
