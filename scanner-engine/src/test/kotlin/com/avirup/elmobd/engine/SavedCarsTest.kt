@@ -192,19 +192,23 @@ class SavedCarsTest {
         }
     }
 
-    @Test fun uniqueConfirmedAdapterRestoresOnlyWithoutIdentifiers() = runTest {
+    @Test fun confirmedCarGainsItsVinWithoutLosingHistory() = runTest {
         app(model) {
             start(plain)
             assertTrue(scanner.confirmCar())
             scanner.choose(model)
+            scanner.renameCar(assertNotNull(record).id, "Mine")
         }
         app(model) {
             start(plain - "0904")
             val id = assertNotNull(record).id
             assertEquals(SelectedFile(model, byApp = false, noticeDue = false), selected)
             start(one)
-            assertNotEquals(id, record?.id)
+            assertEquals(id, record?.id)
             assertEquals(CAR_ONE, record?.vin)
+            assertEquals("Mine", record?.name)
+            assertEquals(1, scanner.cars.value?.size)
+            assertEquals(SelectedFile(model, byApp = false, noticeDue = false), selected)
         }
     }
 
@@ -219,9 +223,62 @@ class SavedCarsTest {
             assertNotEquals(first, scanner.currentCar.value)
             assertEquals(CAR_TWO, record?.vin)
             start(plain)
-            assertEquals(first, record?.id)
+            // Two cars now share the adapter. Neither can be chosen by adapter alone.
+            assertNull(record)
+            assertTrue(scanner.confirmCar(first))
             assertEquals(first, scanner.currentCar.value)
             assertNull(record?.vin)
+        }
+    }
+
+    @Test fun vinLinksTheAdapterAndRemembersTheAutomaticNotice() = runTest {
+        app(model) {
+            start(one)
+            scanner.noticeShown(assertNotNull(selected))
+        }
+        app(model) {
+            start(plain)
+            assertEquals(CAR_ONE, record?.vin)
+            assertEquals(false, selected?.noticeDue)
+            start(plain, "CC:DD")
+            assertNull(record)
+        }
+    }
+
+    @Test fun retryUsesTheCandidateWithoutActivatingIt() = runTest {
+        val marked = VehicleFileReader().read("""
+            {"format":5,"id":"example.retry","version":1,"name":"Example","source":"Test","licence":"None",
+             "identity":{"vin":"0902"},"protocol":"6","ecus":[{"address":"7E8","name":"Engine","calibrations":["EXAMPLE-001"]}]}
+        """)
+        app(marked) {
+            start(plain)
+            assertEquals(2, asked("0902"))
+            assertEquals(0, asked("22F190"))
+            assertEquals(marked, selected?.file)
+        }
+    }
+
+    @Test fun lateVinRestoresTheNoticeOrNoFileBeforeSelection() = runTest {
+        app(model) {
+            start(one)
+            scanner.noticeShown(assertNotNull(selected))
+        }
+        repeat(2) { attempt ->
+            app(model) {
+                car(adapter, plain)
+                val late = frames("7E8", listOf(0x62, 0xF1, 0x90) + CAR_ONE.map { it.code })
+                adapter.replies["22F190"] = SimulatedAdapter.Answer(late, 2.seconds)
+                scanner.connect(transports, here)
+                repeat(300) { if (asked("22F190") == 0) pass(10.milliseconds) }
+                assertEquals(1, asked("22F190"))
+                assertNull(selected)
+                pass(6.seconds)
+                assertEquals(CAR_ONE, record?.vin)
+                if (attempt == 0) {
+                    assertEquals(false, selected?.noticeDue)
+                    scanner.choose(null)
+                } else assertNull(selected)
+            }
         }
     }
 
@@ -250,11 +307,9 @@ class SavedCarsTest {
             // Not even when the car it does belong to was forgotten.
             scanner.forgetCar(assertNotNull(scanner.currentCar.value))
             assertFalse(scanner.confirmCar(first))
-            // The VIN was lost this time, so the driver may link the car.
+            // The only remaining car was already linked by VIN.
             start(plain)
-            assertNull(record)
-            assertTrue(scanner.confirmCar(first))
-            pass(1.seconds)
+            assertEquals(first, scanner.currentCar.value)
             assertEquals(CAR_ONE, record?.vin)
             start(plain)
             assertEquals(first, scanner.currentCar.value)

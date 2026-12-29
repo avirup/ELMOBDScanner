@@ -95,7 +95,7 @@ internal fun ScanControls(app: ScannerApp, state: ScanState, scan: DiagnosticSca
     val session = app.scanner.diagnostics
     val trip by app.scanner.trip.state.collectAsStateWithLifecycle()
     val connection by app.scanner.connection.collectAsStateWithLifecycle()
-    val found by app.scanner.discovered.collectAsStateWithLifecycle()
+    val discovered by app.scanner.discoveryComplete.collectAsStateWithLifecycle()
     if (state.running) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (state.stopping) "Stopping…" else "Reading: ${state.stage?.label.orEmpty()}", Modifier.weight(1f))
@@ -107,7 +107,7 @@ internal fun ScanControls(app: ScannerApp, state: ScanState, scan: DiagnosticSca
         val later = trips(app, scan?.carId, scan?.at, if (trip.active) 0 else Long.MAX_VALUE)
         if (scan != null && scan.codes.isNotEmpty() && later != null && later.trips > 0)
             Note("You have driven since this scan. Scan again to see what changed.", Modifier.padding(bottom = 8.dp))
-        val problem = obstacle(state, trip, connection.car is CarState.Answering, found.identity.complete)
+        val problem = obstacle(state, trip, connection.car is CarState.Answering, discovered)
         Button({ session.start() }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = problem == null) {
             Text(if (scan == null) "Scan" else "Scan again")
         }

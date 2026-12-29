@@ -19,9 +19,11 @@ class TripSessionTest {
         override fun recover(): TripSummary? = null
         override fun edit(id: String, note: String?) = summary()
         override fun freeBytes() = bytes
-        var resolved: TripHeader? = null
-        override fun identify(header: TripHeader) { resolved = header }
-        override fun begin(header: TripHeader) { starts++ }
+        var started: TripHeader? = null
+        override fun begin(header: TripHeader) {
+            starts++
+            started = header
+        }
         override fun append(batches: List<SampleBatch>) {
             check(!fail)
             rows.addAll(batches)
@@ -72,7 +74,7 @@ class TripSessionTest {
         }
     }
 
-    @Test fun lateVinOwnsATripStartedOnTheSerial() = runTest {
+    @Test fun tripKeepsTheCarRecognisedAtStart() = runTest {
         val store = Store()
         with(Bench(this, tripStore = store)) {
             val serial = "22F18C" to frames("7E8", listOf(0x62, 0xF1, 0x8C) + "EXAMPLE-935".map { it.code })
@@ -89,12 +91,15 @@ class TripSessionTest {
             assertFalse(scanner.discovered.value.identity.complete)
             assertTrue(scanner.trip.reserve())
             scanner.trip.begin()
-            pass(6.seconds)
+            pass(100.milliseconds)
+            assertEquals(original, assertNotNull(store.started).carId)
             scanner.trip.stop()
-            pass(1.seconds)
+            pass(500.milliseconds)
+            assertFalse(scanner.trip.state.value.active)
+            pass(6.seconds)
             val final = assertNotNull(scanner.currentCar.value)
             assertNotEquals(original, final)
-            assertEquals(final, assertNotNull(store.resolved).carId)
+            assertEquals(original, assertNotNull(store.started).carId)
             assertNull(scanner.cars.value?.get(original)?.engineSerial)
         }
     }

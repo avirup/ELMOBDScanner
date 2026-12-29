@@ -41,6 +41,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     private val engine = ConnectionEngine(scope, time, logDispatcher, log)
     private val offered = MutableStateFlow<List<Capability>>(emptyList())
     private val shown = MutableStateFlow<Map<ValueKey, Reading>>(emptyMap())
+    private val finished = MutableStateFlow(false)
     private val known = MutableStateFlow(DiscoveryResult(VehicleScope()))
     private val car = MutableStateFlow<CarIdentity>(CarIdentity.Unknown)
     private var slot = VehicleSlot()
@@ -55,6 +56,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     val trip = TripSession(scope, logDispatcher, time, tripStore, now)
     val diagnostics = DiagnosticSession(scope, logDispatcher, trip, scanStore, now)
     val connection: StateFlow<ScannerState> = engine.state
+    val discoveryComplete = finished.asStateFlow()
     // What this car has said so far, also after a reconnect.
     val discovered: StateFlow<DiscoveryResult> = known.asStateFlow()
     val identity: StateFlow<CarIdentity> = car.asStateFlow()
@@ -86,7 +88,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     fun connect(transports: TransportFactory, address: String? = null, name: String? = null) = synchronized(lock) {
         if (trip.state.value.active) return@synchronized
         trip.ready(null)
-        diagnostics.ready(null)
+        discoveryLost()
         // A choice made while disconnected belongs to this car.
         if (hasTarget) mine.clear() else mine.leave()
         hasTarget = true
@@ -102,10 +104,15 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         engine.connect(transports, address?.let(saved::hint), slot)
     }
 
+    private fun discoveryLost() {
+        finished.value = false
+        diagnostics.ready(null)
+    }
+
     fun disconnect() = synchronized(lock) {
         trip.stop()
         trip.ready(null)
-        diagnostics.ready(null)
+        discoveryLost()
         hasTarget = false
         mine.clear()
         searchCurrent = null
@@ -220,7 +227,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         // Address the same engine for discovery and matching when the driver resolved a tie before.
         fun chosenEcu(snapshot: DiscoveryResult) = mine.choices.value.mainEcu ?:
             snapshot.identity.freshVin(null)?.let { saved.byVin(it)?.mainEcu }
-        val discovery = DiscoveryEngine(session, before, { mine.inUse.value?.file?.identity ?: IdentityRequests() }, { refresh() }, ::chosenEcu, now)
+        val discovery = DiscoveryEngine(session, before, { mine.retryFile?.identity ?: IdentityRequests() }, { refresh() }, ::chosenEcu, now)
         // Whether the saved facts of this car were added.
         var joined = false
         var awaitingVin = false
@@ -287,16 +294,15 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             val link = if ((record != null || found.identity.complete) && search != 0L && session.pageZero.value?.search == search &&
                 session.car.value is CarState.Answering && available.any { it.request.isStandard }) {
                 TripLink(session, search, record?.id,
-                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", mainEcuNow, provisional) {
+                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", mainEcuNow) {
                     record?.id?.let { saved.all.value?.get(it)?.garage?.model }
                 }
             } else null
             trip.ready(link)
-            diagnostics.ready(link?.takeIf { discovery.completedSearch == search }?.let { ScanTarget(it, found) })
+            finished.value = search != 0L && discovery.completedSearch == search && session.pageZero.value?.search == search
+            diagnostics.ready(link?.takeIf { finished.value }?.let { ScanTarget(it, found) })
             if (record != null && found.identity.complete) mine.save(record, found)
-            if (search != 0L && discovery.completedSearch == search) {
-                rememberAdapter(found)
-            }
+            if (finished.value) rememberAdapter(found)
             offered.value = available
             offer.value = Offer(available, (ecu as? MainEcu.Found)?.ecu)
             show()
@@ -325,7 +331,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                 }
                 launch {
                     session.car.collect { state ->
-                        if (state !is CarState.Answering) publish { diagnostics.ready(null) }
+                        if (state !is CarState.Answering) publish { discoveryLost() }
                         when (state) {
                             is CarState.Answering -> refresh()
                             is CarState.Quiet -> trip.lost(false)
@@ -352,7 +358,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             // The monitor has cleared its samples, even when the application scope was cancelled.
             publish {
                 trip.lost(true)
-                diagnostics.ready(null)
+                discoveryLost()
                 searchCurrent = null
                 offered.value = emptyList()
                 known.value = discovery.result.value.reopened()

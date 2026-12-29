@@ -150,11 +150,6 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
         trip = number("SELECT last_insert_rowid()")
     }
 
-    override fun identify(header: TripHeader) {
-        execute("UPDATE trips SET car=?,name=?,main_ecu=?,fuel_model=? WHERE id=? AND reason IS NULL",
-            header.carId, header.name, header.mainEcu, header.fuelModel?.let { Json.encodeToString(it) }, header.id)
-    }
-
     private fun channel(item: TripChannel, batch: SampleBatch): Long {
         val field = item.field
         val index = channels.getOrPut(item) {

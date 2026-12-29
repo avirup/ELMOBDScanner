@@ -35,7 +35,6 @@ interface TripStore {
     fun edit(id: String, note: String?): TripSummary? // Null deletes a finished trip.
     fun freeBytes(): Long
     fun begin(header: TripHeader)
-    fun identify(header: TripHeader)
     fun append(batches: List<SampleBatch>)
     fun finish(end: TripEnd, durationMs: Long, elapsedMs: Long)
     // Reads the just-finished trip. A read failure cannot change its saved outcome.

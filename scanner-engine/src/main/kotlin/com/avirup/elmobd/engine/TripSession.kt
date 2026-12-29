@@ -28,7 +28,7 @@ data class TripState(val phase: TripPhase = TripPhase.Idle, val opened: Boolean 
 
 internal class TripLink(val session: ScannerSession, val search: Long,
                         val carId: String?, val name: String, val mainEcu: String? = null,
-                        val provisional: Boolean = false, val fuelModel: () -> FuelModel? = { null }) {
+                        val fuelModel: () -> FuelModel? = { null }) {
     fun current() = !session.lost.isCompleted && session.pageZero.value?.search == search
     fun live() = current() && session.car.value is CarState.Answering
 }
@@ -69,7 +69,6 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
 
     private inner class Run(val first: TripLink) {
         val header = TripHeader(UUID.randomUUID().toString(), first.carId, first.name, now(), first.mainEcu, first.fuelModel())
-        val resolved = CompletableDeferred<TripHeader>()
         val start = time.markNow()
         val elapsed get() = start.elapsedNow().inWholeMilliseconds
         val timer = TripTimer()
@@ -101,18 +100,13 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
         }
     }
 
-    // A serial can enable recording before the final VIN reply.
+    // A serial match can make recording available before the VIN retry.
     @Synchronized internal fun ready(next: TripLink?) {
         link = next
         val run = running
         if (run == null) {
             status.value = status.value.let { it.copy(ready = it.opened && !held && next?.live() == true, scanning = held) }
             return
-        }
-        if (run.first.provisional && next != null && !next.provisional &&
-            next.session.slot === run.first.session.slot && !run.resolved.isCompleted) {
-            run.resolved.complete(run.header.copy(carId = next.carId, name = next.name,
-                mainEcu = next.mainEcu, fuelModel = next.fuelModel()))
         }
         if (run.end != null || next == null || !next.live()) return
         if (!run.writer) return
@@ -275,9 +269,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
                 done(run, null, "Recording needs 100 MB free")
                 return
             }
-            var pendingCar = run.first.provisional
-            db.begin(if (pendingCar) run.header.copy(carId = null, name = "Unknown car", mainEcu = null, fuelModel = null)
-                else run.header)
+            db.begin(run.header)
             opened = true
             synchronized(this) {
                 run.writer = true
@@ -307,11 +299,6 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
                     db.append(pending.toList())
                     checkpoint = pending.last().sequence
                     pending.clear()
-                }
-                if (pendingCar && (closed || run.resolved.isCompleted)) {
-                    val final = withTimeoutOrNull(Timing.DISCOVERY) { run.resolved.await() }
-                    db.identify(final ?: run.header)
-                    pendingCar = false
                 }
                 if (closed) break
                 if (db.freeBytes() <= 50_000_000L) stop(TripEnd.Space)

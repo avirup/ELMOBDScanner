@@ -16,6 +16,8 @@ internal class CurrentCar(private val cars: SavedCars) {
     // The record of the connected car.
     val id = MutableStateFlow<String?>(null)
     val choices = MutableStateFlow(Choices())
+    @Volatile var retryFile: VehicleFile? = null
+        private set
     val inUse = MutableStateFlow<SelectedFile?>(null)
     // The driver forgot this car. Lasts until the next connection.
     val refused = MutableStateFlow(false)
@@ -27,6 +29,7 @@ internal class CurrentCar(private val cars: SavedCars) {
     fun clear() {
         choices.value = Choices()
         tuning.value = Tuning()
+        retryFile = null
         inUse.value = null
         leave()
     }
@@ -46,17 +49,35 @@ internal class CurrentCar(private val cars: SavedCars) {
             val known = cars.byVin(vin)
             if (!found.identity.complete) {
                 if (known != null) return known
-                if (cars.list.any { it.vin == null && it.engineSerial != null }) return null
-                return CarRecord(UUID.randomUUID().toString(), vin).also(cars::put)
+                // A new VIN may belong to a manually saved car. Wait for the serial and calibration.
+                if (cars.list.any { it.vin == null && (it.engineSerial != null || adapter in it.confirmedWith) }) return null
+                return CarRecord(UUID.randomUUID().toString(), vin).linked(adapter).also(cars::put)
             }
-            val car = known ?: owner?.takeIf { it.vin == null } ?: CarRecord(UUID.randomUUID().toString(), vin)
-            val updated = car.copy(vin = vin, engineSerial = serial ?: car.engineSerial)
+            val car = known ?: owner?.takeIf { it.vin == null }
+                ?: confirmedMatch(found, adapter, serial?.value) ?: CarRecord(UUID.randomUUID().toString(), vin)
+            val updated = car.copy(vin = vin, engineSerial = serial ?: car.engineSerial).linked(adapter)
             if (owner != null && owner.id != car.id) cars.transfer(updated)
             return updated
         }
-        if (serial != null) return owner ?: record?.takeIf { it.engineSerial?.value == serial.value }
+        if (serial != null) {
+            val match = owner ?: record?.takeIf { it.engineSerial?.value == serial.value }
+            return if (found.identity.complete) match?.linked(adapter) else match
+        }
         if (!found.identity.complete) return null
         return record ?: cars.list.singleOrNull { adapter in it.confirmedWith }
+    }
+
+    private fun CarRecord.linked(adapter: String?) =
+        if (adapter == null || adapter in confirmedWith) this else copy(confirmedWith = confirmedWith + adapter)
+
+    private fun confirmedMatch(found: DiscoveryResult, adapter: String?, serial: String?): CarRecord? {
+        if (adapter == null) return null
+        val now = found.saved()
+        return cars.list.singleOrNull { car ->
+            car.vin == null && adapter in car.confirmedWith &&
+                (serial == null || car.engineSerial == null || car.engineSerial?.value == serial) &&
+                car.facts.looksLike(now)
+        }
     }
 
     fun restore(record: CarRecord, files: List<VehicleFile>) {
@@ -97,16 +118,24 @@ internal class CurrentCar(private val cars: SavedCars) {
         }
     }
 
-    fun select(found: DiscoveryResult, files: List<VehicleFile>) { inUse.value = fileFor(found, files) }
+    fun select(found: DiscoveryResult, files: List<VehicleFile>) {
+        val choice = choices.value.file
+        val candidate = if (choice != null) choice.file else matchingFile(found, files)
+        // Only the retry selector can use an automatic match before saved preferences return.
+        retryFile = candidate
+        inUse.value = when {
+            candidate == null -> null
+            choice != null -> SelectedFile(candidate, byApp = false, noticeDue = false)
+            !cars.loaded || (id.value == null && !found.identity.complete) -> null
+            else -> inUse.value?.takeIf { it.byApp && it.file === candidate }
+                ?: SelectedFile(candidate, byApp = true, noticeDue = record?.noticeShownFor != candidate.id)
+        }
+    }
 
-    private fun fileFor(found: DiscoveryResult, files: List<VehicleFile>): SelectedFile? {
-        choices.value.file?.let { choice -> return choice.file?.let { SelectedFile(it, byApp = false, noticeDue = false) } }
+    private fun matchingFile(found: DiscoveryResult, files: List<VehicleFile>): VehicleFile? {
         val bus = (found.protocol as? Evidence.Known)?.value ?: return null
         val codes = found.identity.calibrationsByEcu
-        if (codes.isEmpty()) return null
-        val match = files.singleOrNull { it.fits(bus, codes) } ?: return null
-        return inUse.value?.takeIf { it.byApp && it.file === match }
-            ?: SelectedFile(match, byApp = true, noticeDue = record?.noticeShownFor != match.id)
+        return if (codes.isEmpty()) null else files.singleOrNull { it.fits(bus, codes) }
     }
 
     // The app never selects a file silently, but once for each car and file is enough.
@@ -132,8 +161,7 @@ internal class CurrentCar(private val cars: SavedCars) {
         if (id.value == null) tuning.value = tuning.value.let { it.copy(progress = it.progress?.after(record.tuning.progress)) }
         // A disconnect can beat the repository's next evaluation.
         val chosen = choices.value
-        val confirmed = record.copy(vin = vin ?: record.vin, engineSerial = serial ?: record.engineSerial,
-            confirmedWith = if (adapter == null) record.confirmedWith else record.confirmedWith + adapter,
+        val confirmed = record.linked(adapter).copy(vin = vin ?: record.vin, engineSerial = serial ?: record.engineSerial,
             file = chosen.file?.let { CarRecord.FileDecision(it.file?.id) } ?: record.file,
             mainEcu = chosen.mainEcu ?: record.mainEcu, tuning = tuning.value.over(record.tuning),
             noticeShownFor = inUse.value?.takeIf { it.byApp && !it.noticeDue }?.file?.id ?: record.noticeShownFor)

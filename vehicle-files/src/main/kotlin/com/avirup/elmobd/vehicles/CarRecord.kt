@@ -20,7 +20,7 @@ data class CarRecord(
     // Random, so that the file name does not show the VIN.
     val id: String,
     val vin: String? = null,
-    // Bluetooth addresses of the adapters with which the driver said "this is my car". Only for a car without a VIN.
+    // Adapters linked by driver confirmation, a VIN or a unique saved serial.
     val confirmedWith: Set<String> = emptySet(),
     // The driver's own name for it.
     val name: String? = null,

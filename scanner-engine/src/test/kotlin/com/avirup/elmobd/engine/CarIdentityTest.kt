@@ -11,13 +11,16 @@ class CarIdentityTest {
         if (calibration != null) put("0904", calibrationReply("7E8", calibration))
     }
 
-    @Test fun readingsDoNotWaitForTheIdentity() = bench {
+    @Test fun readingsDoNotWaitForFullDiscovery() = bench {
         car(adapter, replies + identity(CAR_ONE))
+        adapter.replies["0120"] = SimulatedAdapter.Answer(replies.getValue("0120"), 2.seconds)
         want(rpm)
         scanner.connect(transports)
-        while (number(rpm) == null) pass(1.seconds / 100)
-        assertEquals(CarIdentity.Unknown, scanner.identity.value)
+        repeat(300) { if (number(rpm) == null) pass(1.seconds / 100) }
+        assertNotNull(number(rpm))
+        assertFalse(scanner.discoveryComplete.value)
         pass(5.seconds)
+        assertTrue(scanner.discoveryComplete.value)
         assertEquals(CarIdentity.Known(CAR_ONE), scanner.identity.value)
     }
 
