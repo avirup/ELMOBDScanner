@@ -1,4 +1,4 @@
-package com.avirup.elmobd.check
+package com.avirup.elmobd
 
 import java.io.File
 import kotlin.test.Test

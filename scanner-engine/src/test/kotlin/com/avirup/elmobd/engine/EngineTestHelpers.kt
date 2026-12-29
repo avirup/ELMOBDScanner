@@ -13,7 +13,7 @@ internal fun TestScope.adapter(vararg replies: Pair<String, String>) = Simulated
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun TestScope.executor(adapter: SimulatedAdapter, log: (WireEvent) -> Unit = {}) =
-    CommandExecutor(adapter.transport(), backgroundScope, testTimeSource, log).also { it.start() }
+    CommandExecutor(adapter.transport(), backgroundScope, testTimeSource, log)
 
 internal fun SimulatedAdapter.taken() = received.toList().also { received.clear() }
 internal fun reason(result: ExchangeResult<*>) = assertIs<ExchangeResult.LinkLost>(result).reason

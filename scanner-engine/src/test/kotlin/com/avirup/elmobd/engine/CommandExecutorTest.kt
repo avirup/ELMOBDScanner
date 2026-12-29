@@ -50,14 +50,6 @@ class CommandExecutorTest {
         assertEquals(LinkLoss.Abandoned, reason(link.execute(AdapterCommands.identify)))
     }
 
-    @Test fun interruptReturnsThePromptEarly() = runTest {
-        val link = connect(SimulatedAdapter(backgroundScope))
-        val stopped = link.executeInterrupted(ObdCommands.firstSupportPage, 150.milliseconds).exchange()
-        assertTrue(stopped.interrupted)
-        assertEquals(AdapterError.Stopped, stopped.reply.error)
-        assertEquals("ELM327 v1.5", link.execute(AdapterCommands.identify).exchange().value?.text)
-    }
-
     @Test fun ignoresLeftoverPrompts() = runTest {
         val log = mutableListOf<WireEvent>()
         val adapter = SimulatedAdapter(backgroundScope).apply { echo = false; replies["ATI"] = SimulatedAdapter.Answer("\r>ELM327 v2.1") }
@@ -73,7 +65,7 @@ class CommandExecutorTest {
             override suspend fun write(bytes: ByteArray) { backgroundScope.launch { delay(100); incoming.close() } }
             override suspend fun read() = incoming.receiveCatching().getOrNull() ?: throw IOException("Adapter unplugged")
             override fun close() = Unit
-        }, backgroundScope, testTimeSource).also { it.start() }
+        }, backgroundScope, testTimeSource)
         assertEquals(ExchangeResult.LinkLost(LinkLoss.Disconnected, "Adapter unplugged"), link.execute(AdapterCommands.identify))
         assertEquals(LinkLoss.Disconnected, link.loss())
     }
@@ -84,7 +76,7 @@ class CommandExecutorTest {
             override suspend fun write(bytes: ByteArray) = awaitCancellation()
             override suspend fun read(): ByteArray? = awaitCancellation()
             override fun close() = Unit
-        }, backgroundScope, testTimeSource).also { it.start() }
+        }, backgroundScope, testTimeSource)
         assertIs<ExchangeResult.TimedOut>(link.execute(AdapterCommands.identify))
         assertEquals(5.seconds.inWholeMilliseconds, currentTime)
     }

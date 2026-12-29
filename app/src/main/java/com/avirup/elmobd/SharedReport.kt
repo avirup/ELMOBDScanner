@@ -1,4 +1,4 @@
-package com.avirup.elmobd.check
+package com.avirup.elmobd
 
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -9,8 +9,7 @@ internal suspend fun prepareReport(text: String, cacheDir: () -> File): File = w
     val directory = File(cacheDir(), "shared")
     directory.mkdirs()
     val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)
-    directory.listFiles()?.filter { it.name.startsWith("adapter-check-") && it.lastModified() < cutoff }
-        ?.forEach { it.delete() }
+    directory.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
     // A receiving app may still be reading the previous share.
-    File.createTempFile("adapter-check-", ".txt", directory).apply { writeText(text) }
+    File.createTempFile("shared-", ".txt", directory).apply { writeText(text) }
 }

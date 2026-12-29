@@ -51,9 +51,7 @@ internal fun SettingsScreen(app: ScannerApp, back: () -> Unit, open: (Screen) ->
             PlainCard {
                 CardLink("Adapter", chosen?.let { it.name ?: "Without a name" } ?: "None chosen", R.drawable.ic_cable) { open(Screen.Adapter) }
                 CardDivider()
-                CardLink("Connection log", "What was said over the last connection", R.drawable.ic_activity) { open(Screen.Log) }
-                CardDivider()
-                CardLink("Adapter check", "Ends the connection, then tests the adapter", R.drawable.ic_scan_line) { open(Screen.Check) }
+                CardLink("Connection log", "From the last connection", R.drawable.ic_activity) { open(Screen.Log) }
             }
             CardTitle("About")
             PlainCard {

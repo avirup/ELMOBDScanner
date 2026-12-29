@@ -14,7 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.ScannerApp
-import com.avirup.elmobd.check.CheckScreen
 import com.avirup.elmobd.dashboard.DashboardScreen
 import com.avirup.elmobd.engine.ValueKey
 import com.avirup.elmobd.vehicles.BundledFiles
@@ -23,11 +22,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // Back always leads to the parent.
-internal enum class Screen { Home, History, LastTrip, Diagnostics, Adapter, Dashboard, Live, Graph, Car, File, Settings, Log, Licences, Check;
+internal enum class Screen { Home, History, LastTrip, Diagnostics, Adapter, Dashboard, Live, Graph, Car, File, Settings, Log, Licences;
     val parent get() = when (this) {
         Graph -> Live
         File -> Car
-        Log, Licences, Check -> Settings
+        Log, Licences -> Settings
         else -> Home
     }
 }
@@ -46,17 +45,10 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
     // Home and Settings both lead to the adapters.
     var adapterFrom by rememberSaveable { mutableStateOf(Screen.Home) }
     val open: (Screen) -> Unit = navigate@{ next ->
-        if ((next == Screen.Adapter || next == Screen.Check) && app.scanner.trip.state.value.active) {
+        if (next == Screen.Adapter && app.scanner.trip.state.value.active) {
             android.widget.Toast.makeText(app, "Stop recording first", android.widget.Toast.LENGTH_SHORT).show()
             return@navigate
         }
-        if (next == Screen.Check && app.scanner.diagnostics.state.value.running) {
-            android.widget.Toast.makeText(app, "Stop the scan first", android.widget.Toast.LENGTH_SHORT).show()
-            return@navigate
-        }
-        // Both use the adapter, and it serves only one at a time.
-        if (next == Screen.Check) app.connection.disconnect()
-        if (screen == Screen.Check) app.check.stop()
         if (next == Screen.Adapter) adapterFrom = screen
         screen = next
     }
@@ -85,9 +77,6 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
                 Screen.Settings -> SettingsScreen(app, back, open)
                 Screen.Log -> LogScreen(app.log, back, pages.share)
                 Screen.Licences -> LicenceScreen(files, back)
-                Screen.Check -> CheckScreen(app.bluetooth, app.check, refused, pages.allow, pages.appSettings, pages.bluetooth) {
-                    pages.share("adapter-check.txt", it)
-                }
             }
             SelectionNotice(app.scanner, app.noticeTimer, Modifier.align(Alignment.BottomCenter)) { open(Screen.File) }
         }

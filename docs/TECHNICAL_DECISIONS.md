@@ -29,20 +29,20 @@ Useful parts of the old documentation:
 
 | Step | Build | Finished when | State |
 |---|---|---|---|
-| 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Implemented. Phone and adapter validation pending. |
+| 1 | Adapter check | The real adapter connects, gives its identity reliably, and the [open questions](#questions-for-the-real-adapter) are answered | Removed in build 10, as the owner decided. Normal use and the connection log now answer the questions. Adapter validation pending. |
 | 2 | Protocols, reply decoders, standard measurements and evidence. See the [step 2 plan](#step-2-plan) | They read the raw replies from step 1 and every known protocol layout | Request matching and live sample selection tightened. It closes when `AdapterReportTest` reads a real report from step 1 |
 | 3 | Request queue, session and connection. See the [step 3 plan](#step-3-plan) | Requests are ordered, cancelled and recovered within fixed limits, on a simulated adapter with faults | Read commands, ECU deadlines and logging revised. Real adapter checks follow in step 7 |
 | 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A through 4G are built and reviewed together. Simulated checks pass. Real adapter checks follow in step 7 |
 | 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A through 5D are built. The 5D review and simulated checks are complete. Real car checks follow in step 7 |
 | 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | 6A through 6D reviewed with step 7. Tests cover rejected matches, immediate disconnects and file failures. Real car checks pending |
-| 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | 7A through 7E compile and unit tests pass. The [new Home screen](#the-home-screen) also compiles and passes its tests. Phone and car checks are pending. The adapter check is in Settings |
+| 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | 7A through 7E compile and unit tests pass. The [new Home screen](#the-home-screen) also compiles and passes its tests. Phone and car checks are pending. |
 | 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and automatic reconnects. After a crash, committed samples can be reopened without mixing cars | Recording can start on a provisional match. Zero RPM or connection loss starts one five-minute countdown. R19 removes the confirmation prompt on recovery. Compiles and simulated tests pass. Phone and car checks pending |
 | 9 | [Trip history, review and export](#step-9-trip-history-review-and-export) | Reopen and compare saved trips, inspect gaps and save filtered files on the phone | Implemented with schema 3, bounded graph queries and label recovery. Phone and car checks pending |
 | 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
 | 11 | Read-only diagnostics. See the [step 11 plan](#step-11-plan) | One scan reads codes, checks, freeze frames and test results, is compared with the last one, and never calls an incomplete reply "no codes". Checked in the car | 11A through 11J implemented. See the automated checks below. Phone and car checks pending |
 | 12 | Garage and fuel analysis | Review fills, date and distance reminders, live economy, trip estimates and tank calibration | Implemented, with the [new Garage screens](#the-garage-screens). Compiles and automated tests pass. Phone checks pending |
 | Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Restore on either key, retry missing keys once and prefer VIN | Format 5, confirmed-car history, adapter fallback and file preferences implemented. Compiles and automated tests pass. Vehicle validation pending |
-| Settings refresh | Settings, connection log, licences and adapter choice in the card style of Garage | Implemented. Not compiled. Phone checks pending. |
+| Settings refresh | Settings, connection log, licences and adapter choice in the card style of Garage. The adapter check is gone | Implemented. Compiles and tests pass. Phone checks pending. |
 | Garage forms refresh | Free-text service entry, grouped fill-up fields, silver car illustration and unified Edit car page | Implemented. Phone checks pending. |
 | Trips refresh | Trip cards grouped by month and tabbed review with whole-trip export | Implemented. Phone checks pending. |
 | Live data refresh | Larger readings with a one-minute trend, drag handles and Trend, Gauge and Inspect views | Implemented. Phone checks pending. |
@@ -54,10 +54,10 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Module | Written | Planned |
 |---|---|---|
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult`, `VehicleIdentity`, `MainEcu`, `SavedFacts`, for diagnostics `DiagnosticCommands`, `DiagnosticDecoder`, `FaultCode`, `Readiness`, `MonitorResult` and `EcuInfo`, and the data files `standard-measurements.json` and `fault-codes.json` | |
-| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (discovery and polling for the app), `AdapterCheck` (temporary), `PollingDemand`, `TripSession` (start eligibility and stop timer) and `TripStore` (includes `SampleBatch` and `TripSummary`), `LiveHistory` (the last five minutes for graphs), `ReadingPriority` (the one priority list), `CarGauges` (limits of a gauge from the driver or the vehicle file), `GearResolver`, `GearLearner`, `DiagnosticSession` (one scan at a time), `ScanReader` (what a scan asks), `DiagnosticScan` (the result, its verdict and `ScanStore`) and `ScanComparison` | |
-| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `HomeCard`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`) and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen`. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls`. History uses `TripHistory`, `TripGraph`, `TripAnalysis`, `TripExport`, `TripFiles`, `HistoryScreen`, `HistoryValue` (shared background reads), `TripReview` and `TripChart`. The package `dashboard` holds `DashGrid`, `Presets`, `TileValue`, `DashboardFile`, `DashboardStore`, `GaugeScale`, `TileState`, `FaceInk` (shared drawing), `DialFace`, `BarFace`, `NumberFace`, `TrendFace`, `InstrumentFace`, `DashTile`, `DashboardScreen`, `DashboardHeader`, `DashboardEditor`, `TileSettings` and `LimitsDialog`. `LiveWishes` (what a visible screen asks) and `GraphScreen` are in `ui`. The package `diagnostics` holds `ScanFiles`, `ScanText`, `ScanReport` and `Driven`, and its screens `DiagnosticsScreen` and `ScanContent` are in `ui` | |
+| `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (discovery and polling for the app), `PollingDemand`, `TripSession` (start eligibility and stop timer) and `TripStore` (includes `SampleBatch` and `TripSummary`), `LiveHistory` (the last five minutes for graphs), `ReadingPriority` (the one priority list), `CarGauges` (limits of a gauge from the driver or the vehicle file), `GearResolver`, `GearLearner`, `DiagnosticSession` (one scan at a time), `ScanReader` (what a scan asks), `DiagnosticScan` (the result, its verdict and `ScanStore`) and `ScanComparison` | |
+| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `HomeCard`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`) and `SettingsScreens`. Font, icons and their licences come from the old app. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls`. History uses `TripHistory`, `TripGraph`, `TripAnalysis`, `TripExport`, `TripFiles`, `HistoryScreen`, `HistoryValue` (shared background reads), `TripReview` and `TripChart`. The package `dashboard` holds `DashGrid`, `Presets`, `TileValue`, `DashboardFile`, `DashboardStore`, `GaugeScale`, `TileState`, `FaceInk` (shared drawing), `DialFace`, `BarFace`, `NumberFace`, `TrendFace`, `InstrumentFace`, `DashTile`, `DashboardScreen`, `DashboardHeader`, `DashboardEditor`, `TileSettings` and `LimitsDialog`. `LiveWishes` (what a visible screen asks) and `GraphScreen` are in `ui`. The package `diagnostics` holds `ScanFiles`, `ScanText`, `ScanReport` and `Driven`, and its screens `DiagnosticsScreen` and `ScanContent` are in `ui` | |
 | Identity patch | `Commands`, `VehicleIdentity`, `VehicleFile`, `VehicleFileReader`, `DiscoveryEngine`, `CarMatch`, `IdentityResolver`, `CurrentCar`, `ScannerRepository`, `SavedCars`, `HomeScreen`, `GarageCars`, `TripSession`, `TripStore`, `TripDatabase`, `ScanContent`, `CarRecord` | |
-| Settings refresh | `SettingsScreens`, `AdapterPicker`, `Cards` (now holds `CardChoice`) and `CarDetails` | |
+| Settings refresh | `SettingsScreens`, `AdapterPicker`, `Cards` (now holds `CardChoice`), `CarDetails` and `SharedReport` (moved from the removed `check` package) | |
 | Garage forms refresh | `GarageScreen`, `GarageOverview`, `GarageCars`, `car_side.xml`, `CarDetails`, `FuelScreen`, `ServicesScreen`, `VisitFields`, `GarageForms` and `GarageFormsTest` | |
 | Trips refresh | `HistoryScreen`, `TripCards`, `TripReview`, `TripChart`, `TripActions`, `FuelReview`, `GarageScreen`, `ScannerScreens`, `TripHistory`, `TripAnalysis`, `TripFiles`, `TripExport`, search and download icons, `TripPresentationTest` and `TripDatabaseTest` | |
 | Phone formats | `PhoneFormats` (dates, times and decimal marks), read by `ScannerApp` and `MainActivity`, used by `TripCards`, `HistoryScreen`, `GarageText`, `GarageForms`, `ScanText`, `LimitsDialog` and `GaugeScale` | |
@@ -100,7 +100,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 - Refusal codes `11`, `12`, `31` can establish unsupported status for a single discovery request, or for the matching service 01 PID when checking support. They can replace a file assumption but never an earlier known car value. Grouped, unrelated and temporary refusals remain inconclusive. Keep their reason code and retry individual items.
 - Tests hold no VIN. Long replies are tested with the calibration ID in the ELM327 data sheet.
 - The old notes hold real answers of the owner's car, but not the addresses, lengths or checksums around them. Those parts are rebuilt, so `ReplayTest` proves the meaning of the answers and not the exact text of the adapter.
-- To finish 2F, put the raw log of a report in `obd-core/src/test/resources/adapter-reports` as a `.txt` file, without the lines above the log. Until then that one test is skipped, not passed. A recording of the old app has a `raw_reply` column and could serve too, after its VIN and location are removed. It needs a small reader first.
+- To finish 2F, put a shared connection log in `obd-core/src/test/resources/adapter-reports` as a `.txt` file, without the lines above the log. Until then that one test is skipped, not passed. A recording of the old app has a `raw_reply` column and could serve too, after its VIN and location are removed. It needs a small reader first.
 - The tests ran after 2E and again after 2F.
 
 | Protocols | Test data | Proven on a real car |
@@ -322,7 +322,7 @@ Only the owner uses the app and its logs, so nothing is hidden inside it. Privat
 
 - **Inside the app** these are handled like other data. Logs may hold them, screens may show them, and step 6 saves them. The owner may ask for more protection later.
 - **In every export or shared file** they are left out. For both identifiers that means the car record, and everything received after `0902`, `22F190` or `22F18C` until the next command. This does not depend on finding a VIN in the text, so damaged replies are covered too.
-- **Exports** include the adapter check, filtered connection log, the Step 9 readings and trip summary, and the Step 11 scan report.
+- **Exports** include the filtered connection log, the Step 9 readings and trip summary, and the Step 11 scan report.
 - **Vehicle files, tests and documents** never hold them, because they are kept in the repository.
 
 #### Limits
@@ -463,7 +463,7 @@ The old Home screen stays as the model: dark colours, Barlow font, the connectio
 | Choose adapter | Paired adapters, the last used one marked, and a way to the phone's Bluetooth page |
 | Live data | The readings of this car |
 | Garage | One car at a time: its picture, odometer and economy, and tiles for services, fuel, trips and details. See [below](#the-garage-screens) |
-| Settings | Two cards. Connection holds the adapter, connection log and adapter check. About holds the version and the licences, which open one at a time. The adapter check stays here until it is retired, and keeps its own plain look |
+| Settings | Two cards. Connection holds the adapter and the connection log. About holds the version and the licences, which open one at a time. |
 
 No navigation library is needed for five screens. Rotation and a theme change keep the screen and the connection.
 
@@ -548,7 +548,7 @@ The last connection's commands and replies stay in memory, up to 2,000 lines, so
 
 Set up and check only while parked. Record each result with adapter, phone and date. The owner does the phone and car checks.
 
-**The adapter check goes last.** It stays until its questions are answered by one report, or until the owner drops it. No other part waits for it. Its removal follows the [list below](#when-the-permanent-connection-screen-replaces-the-adapter-check), except that the new log keeps the sharing code.
+**The adapter check is gone.** The owner dropped it on 29 December 2026, before any result from a real adapter was recorded. See [what was removed](#what-was-removed-with-the-adapter-check).
 
 #### Questions for the owner
 
@@ -582,7 +582,7 @@ Each part includes its regression checks. Keep the four existing modules. The en
 | 8C | Add `TripSession` and a `TripStore` interface in the engine. Extend `Recovery` and `ConnectionEngine` so that an active trip keeps trying in the same vehicle scope. Exercise start, recording, gaps, stop and failure with a fake store and the simulated adapter | Repeated taps create one trip. A delayed reply from a previous session cannot enter it. Without a trip the limit of three stays. The tests below cover interruptions and car changes |
 | 8D | Implement `TripDatabase` in `app`. Write ordered batches, close a trip and recover unfinished trips on startup | Reopen after a forced interruption at each transaction boundary. Recover the same committed rows exactly once. Verify migration, storage failure and a newer schema. Begin by compiling `app` with `androidx.sqlite`, because the library has not been tried on Android. It compiles |
 | 8E | Add `RecordingService` to the manifest. Connect `ScannerApp`, `MainActivity` and `PhoneConnection` to the same trip session | Screen off and rotation keep a single scanner owner. Stop from the notification works. A failed start releases the service and leaves ordinary monitoring usable |
-| 8F | Put shared `RecordingControls` on Home and Live data. Add `TripSummary` and guard adapter changes and the adapter check in `ScannerScreens` | Start from one screen, stop from the other, reopen and compare the summary with the stored rows. Check both a saved and a provisional car |
+| 8F | Put shared `RecordingControls` on Home and Live data. Add `TripSummary` and guard adapter changes in `ScannerScreens` | Start from one screen, stop from the other, reopen and compare the summary with the stored rows. Check both a saved and a provisional car |
 
 #### Which readings enter the trip
 
@@ -619,7 +619,7 @@ Decided by the owner (R17). It follows the behaviour of the old app, which recor
 | The engine is off but the car answers | Keep recording. See the 5 minutes below |
 | The link is lost or the adapter restarts | Suspend recording demand and open one gap. After the usual three quick tries, retry 15 s after each failure in the same vehicle scope. If Bluetooth is connected but the car is silent, retry the car search. Bluetooth being off counts as a failed try |
 | The car answers again | Once the ECUs answered the first support page again, resume the same trip automatically. The VIN is not asked again. Keep Stop visible above the scrolling Live data list. |
-| The driver stops, disconnects or wants to switch adapters | Stop accepting samples, remove recording demand and drain accepted batches before closing. Require the trip to finish before switching adapters or running the adapter check. Repeated Stop actions are harmless |
+| The driver stops, disconnects or wants to switch adapters | Stop accepting samples, remove recording demand and drain accepted batches before closing. Require the trip to finish before switching adapters. Repeated Stop actions are harmless |
 
 **Automatic stop after five minutes (R18)**
 
@@ -1053,7 +1053,7 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 
 | Check | Result |
 |---|---|
-| Garage forms refresh | Debug Kotlin compiles in [build 9](#version-numbers). **Tests not run.** No device run. Check both edit paths, file selection and cancellation, task picker, optional fields, large text, keyboard scrolling and long ECU values on a phone. |
+| Garage forms refresh | Debug Kotlin compiles in [build 9](#version-numbers). All tests pass since [build 10](#version-numbers), the first run after this change. No device run. Check both edit paths, file selection and cancellation, task picker, optional fields, large text, keyboard scrolling and long ECU values on a phone. |
 | Trips refresh | Compiled and tested with [build 7](#version-numbers). Not run on a phone. Check overnight trips, graph inspection and both export entry points on a phone. |
 | Live data refresh | Compiled and tested with [build 7](#version-numbers). Not run on a phone. Check drag, edge scrolling, saved order, history gaps, inspection and trip controls on the phone. |
 | Automated tests after 5D review | 393 passed, 1 skipped, 0 failed. 132 passed in `obd-core`, 242 in `scanner-engine` and 19 in `vehicle-files`. The skipped replay needs a real adapter report. |
@@ -1116,13 +1116,14 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Phone formats (R27) | Tests cover the 12 and 24-hour clock, date order, language, decimal marks and typed thousands separators. In a copy outside the project, Android's own patterns were checked on the computer for India, the United States and Germany with the switch both ways, and an open page followed it. Not run on a phone. There, switch between 12 and 24-hour time and another region, then return to an open Trips, Garage and Diagnostics page. Type 1,200 as an amount paid |
 | Build 8 | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 616 JVM tests passed (153 core, 320 engine, 44 vehicle files and 99 app), zero failed. One replay skipped because no real adapter report is available. Simulated only. Lint and phone tests were not run |
 | Build 9 | JDK 21, Gradle 8.9 and SDK 35. The APK was built from a clean checkout of `rebuild`. **Tests were not run** after the Garage forms refresh. The last full run is build 8. Lint and phone tests were not run |
-| Settings refresh | Written after build 9. **Not compiled, tests not run, no APK.** On the phone, check choosing an adapter from Home and from Settings, a long connection log, sharing it, each licence, large text and landscape |
+| Settings refresh | Compiled and tested in build 10. All of these pages were drawn on the computer at the width of a small phone, in a copy outside the project, with made-up devices. On the phone, check choosing an adapter from Home and from Settings, a long connection log, sharing it, each licence, large text and landscape |
+| Build 10 | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 608 JVM tests passed (153 core, 309 engine, 44 vehicle files and 102 app), zero failed. Eleven tests went with the adapter check. One replay skipped because no real log is available. The database tests for the phone compile and were not run. Simulated only. Lint and phone tests were not run |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
 
 - Send a prompt containing only zero bytes and whitespace, then a valid reply. Only the second frame should answer the command.
-- Return `ELM327 compatible adapter` for `AT@1`. It should set neither banner nor restart. Append a separate `ELM327 v1.5` line and verify both flags. An explicit `ERR94` or `LV RESET` still signals a restart.
+- Start-up text in reply to anything but `ATI` signals a restart. So does an explicit `ERR94` or `LV RESET`.
 - A banner alongside an error must yield no firmware identity. A clean `vLinker MC` should remain valid.
 - Accept `Adapter 20180815`. Reject a separate line of vehicle data such as `41 00 BE 3E B8 13` or `4100BE3EB813`. Mixed text and digits on one line are accepted to preserve dated names.
 - Check that `A6` and `12.4V` decode as protocol 6 and 12.4 volts. Both decoders must reject multiline replies.
@@ -1131,10 +1132,9 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 
 The 32-frame queue and 16-stray limit are defensive defaults pending validation on the real adapter.
 
-- Call `start()` twice. Verify only one reader consumes replies.
 - Queue 33 complete frames before a command. Verify overflow closes the link and no command is sent.
-- Feed 17 stray prompts across the initial drain and reply wait. Verify the link closes. Up to 16 are tolerated per command, including its interrupt.
-- Fail, time out or cancel a write. Verify only a completed write appears as sent or interrupted. Other attempts get an unconfirmed note.
+- Feed 17 stray prompts across the initial drain and reply wait. Verify the link closes. Up to 16 are tolerated per command.
+- Fail, time out or cancel a write. Verify only a completed write appears as sent. Other attempts get an unconfirmed note.
 
 ### Bluetooth regression checks (pending)
 
@@ -1158,16 +1158,14 @@ Kotlin compilation passed. Set up and check only while parked.
 ### Phone regression checks (pending)
 
 - On Android 12 or later, deny Nearby devices and rotate. **Open app settings** should remain visible. Grant access and verify the prompt disappears.
-- Rotate during a check and verify it continues. Press Home and return. The report should say the app left the screen.
-- Turn Bluetooth off during a check. **Stop** should stay until the check ends.
 - The adapter must still be in the list. Low Energy-only devices are now hidden.
-- Share a report and confirm the receiving app can open the full text as `adapter-check.txt`.
+- Share the connection log and confirm the receiving app can open the full text.
 
 ### Questions for the real adapter
 
 The app must work with any ELM327 adapter, so no answer about one adapter decides the design. Each question has a choice that is safe for all of them. The results only find mistakes and help with speed. Record them here with the adapter and date.
 
-Run the check before anyone relies on the app in a car. Simulated tests cannot prove that Bluetooth and real replies work.
+Builds 1 to 9 had an adapter check that asked them one by one. Now they are answered from normal use. Simulated tests cannot prove that Bluetooth and real replies work.
 
 | Question | Safe choice for every adapter | Result |
 |---|---|---|
@@ -1178,14 +1176,14 @@ Run the check before anyone relies on the app in a car. Simulated tests cannot p
 | Does it give the same identity every time? | Never rely on the text alone. See the [conditions](#conditions-for-later-steps) | Open |
 | How long do the search and a normal reply take? | Start with generous limits and measure during each connection | Open |
 
-**How to run it**
+**How to answer them**
 
 1. Park. Plug in the adapter and switch on the ignition. The engine can stay off.
-2. Close the old app and any other scanner app.
-3. Open **ELM OBD 2**, choose the adapter and tap **Run check**. Leave the app open for one or two minutes.
-4. Tap **Share report** before running the check again. The second run overwrites the first saved report.
+2. Close any other scanner app.
+3. Connect in **ELM OBD 2**, wait for readings, then disconnect and connect again.
+4. Open **Settings**, then **Connection log**, and share it. It holds the settings, the search, the replies and their times.
 
-Run it once more with the ignition off if possible. Its raw log becomes test data for step 2.
+The interrupted request can no longer be tried, and the app does not need it. The shared log becomes test data for `AdapterReportTest`. A car reached by the app may put its VIN in the log, so the shared copy leaves it out.
 
 ## Architecture
 
@@ -1270,7 +1268,6 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | Connection ownership, logging and socket release | [`ConnectionEngine.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/ConnectionEngine.kt) |
 | What a screen can show about the connection | [`ScannerState.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/ScannerState.kt) |
 | Fixed waits and connection limits | [`Timing.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/Timing.kt) |
-| What the adapter check asks | [`AdapterCheck.kt`](../scanner-engine/src/main/kotlin/com/avirup/elmobd/engine/AdapterCheck.kt) |
 | Bluetooth input, output and socket ownership across reconnects | [`BluetoothTransport.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothTransport.kt) |
 | The chosen adapter, and what leaving and returning does | [`PhoneConnection.kt`](../app/src/main/java/com/avirup/elmobd/scanner/PhoneConnection.kt) |
 | The connection log, and leaving the VIN out when it is shared | [`ConnectionLog.kt`](../app/src/main/java/com/avirup/elmobd/scanner/ConnectionLog.kt) |
@@ -1319,7 +1316,7 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | What each part of a scan shows | [`ScanContent.kt`](../app/src/main/java/com/avirup/elmobd/ui/ScanContent.kt) |
 | Permissions and what Android starts | [`AndroidManifest.xml`](../app/src/main/AndroidManifest.xml) |
 | Permission question, sharing and what leaving the app does | [`MainActivity.kt`](../app/src/main/java/com/avirup/elmobd/MainActivity.kt) |
-| Preparing a separate cached copy on `Dispatchers.IO` for each share | [SharedReport.kt](../app/src/main/java/com/avirup/elmobd/check/SharedReport.kt) |
+| Preparing a separate cached copy on `Dispatchers.IO` for each share | [`SharedReport.kt`](../app/src/main/java/com/avirup/elmobd/SharedReport.kt) |
 | Bluetooth state and paired adapters | [`BluetoothEnvironment.kt`](../app/src/main/java/com/avirup/elmobd/scanner/BluetoothEnvironment.kt) |
 | The simulated adapter | [`SimulatedTransport.kt`](../scanner-engine/src/test/kotlin/com/avirup/elmobd/engine/SimulatedTransport.kt) |
 
@@ -1335,7 +1332,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | R04 | Freeze the old app at 30H4. Fix only crashes and data loss. 30I to 30K are not built | Work there would be thrown away |
 | R05 | Keep automated tests in the repository. Replaces 015. No CI yet | The old parsers drifted apart unnoticed |
 | R06 | One request queue. Discovery and live readings alternate until discovery ends. Tests can ask for exclusive use | Readings appear early, and neither side starves |
-| R07 | A lost prompt always means a new connection, on every adapter. A request is never interrupted in normal use | A wrong pairing is worse than a slow recovery, and one adapter that recovers says nothing about the others |
+| R07 | A lost prompt always means a new connection, on every adapter. A request is never interrupted | A wrong pairing is worse than a slow recovery, and one adapter that recovers says nothing about the others |
 | R08 | Each fact is not asked, not answered, known, unsupported or invalid. A known value records its ECU, time, and whether it came from the vehicle file, the local copy or this connection. For the same car, ECU and fact, a newer complete, valid reply replaces the previous value even if the two differ. No conflict is recorded. An unanswered request never erases a known value. See R15 | In the old app, one lost `0140` reply erased the car's identity |
 | R09 | The main ECU is the one that also reports engine-only readings such as fuel trim, ignition timing or manifold pressure. On a tie, ask the driver once and remember it | A gearbox can also report RPM, speed, load and coolant. Never assume `7E8` or the first reply |
 | R10 | Requests state the adapter settings they need. The configurator sends only the differences | No separate restore step can be forgotten |
@@ -1384,15 +1381,16 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | What internet access is for, and how the offline rule changes. The owner plans to add it | Before the `INTERNET` permission is added |
 | How data moves from phone to phone. The owner plans to add it | Before that transfer is built |
 
-### When the permanent connection screen replaces the adapter check
+### What was removed with the adapter check
 
-- Remove `AdapterCheck`, `CheckScreen`, `CheckRunner`, their check-only tests and the references in `ScannerApp` and `MainActivity`.
-- Keep `MainActivity.share()`, `SharedReport.kt`, its test, the `FileProvider` and `shared_files.xml`, because the connection log uses them. Move `SharedReport.kt` out of the `check` package and rename its files.
-- Remove the check from `Screen` and `SettingsScreen`.
-- Retire `description` (`AT@1`), `stnIdentity` (`STI`) and `ignition` (`ATIGN`) with their allowlist entries and simulator branches if still check-only. Keep voltage and protocol reads.
-- Remove `ElmReply.hasBanner` while keeping decoder restart detection. Review `echoed` against report replay before removal. Drop `Exchange.interrupted`, interrupt log events and interrupt-only test cases with the interrupt path.
-- Remove simulator switches `ignoresInterrupt`, `lateReply`, `losesSettings` and the check-only connection counter once their last tests are gone.
-- Start the reader when constructing `CommandExecutor` with an open transport. Remove explicit `start()` calls and update the single-reader check. Remove `executeInterrupted`, which only the adapter check uses.
+Removed in build 10. Use `git show 70e22a9:<path>` to see any of it.
+
+- The check, its screen, its runner and their tests.
+- The reads that only it sent: `AT@1`, `STI` and `ATIGN`. They are off the approved list too.
+- Interrupting a request. No code can do it any more, which makes [R07](#decisions) a property of the app.
+- `CommandExecutor.start()`. The reader now starts when the executor is made, so it cannot be forgotten or started twice.
+
+Kept: sharing through `SharedReport.kt` and the `FileProvider`, because the connection log uses them, and the log replay in `AdapterReportTest`, because both logs have the same layout. A report saved by an earlier build stays in the app's private storage, unused, until the app is uninstalled.
 
 ### Conditions for later steps
 
@@ -1433,6 +1431,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | 7 | `2.0.0-alpha08` | Clearer Garage card for a 360 dp phone, refreshed Trips and trip review, reorderable Live data with trends |
 | 8 | `2.0.0-alpha08` | Dates, times and numbers follow the phone's settings, also when typed |
 | 9 | `2.0.0-alpha08` | Simpler fill-up and service forms, one Edit car page and a silver car drawing |
+| 10 | `2.0.0-alpha08` | Settings, connection log, licences and adapter choice in the card style. Adapter check removed |
 
 ## Lessons from the old app
 

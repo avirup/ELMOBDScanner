@@ -4,9 +4,7 @@ import com.avirup.elmobd.core.Command
 import com.avirup.elmobd.core.ElmDecoder
 import com.avirup.elmobd.core.ElmReply
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -54,7 +52,6 @@ internal class CommandExecutor(private val transport: Transport, private val sco
 
     private val start = time.markNow()
     internal val elapsed get() = start.elapsedNow()
-    private val started = AtomicBoolean()
     private val frames = Channel<Frame>(FRAME_LIMIT)
     @Volatile private var overflow = false
     // The reader records faults even if the connection ends before the next request.
@@ -68,9 +65,8 @@ internal class CommandExecutor(private val transport: Transport, private val sco
     // Completes as soon as the link is lost, also while nothing is being asked. The first reason counts.
     val lost: Deferred<LinkLoss> = loss
 
-    // Call once, after the transport is open.
-    fun start() {
-        if (!started.compareAndSet(false, true)) return
+    // Last, because it starts reading at once and uses everything above. The transport must be open.
+    init {
         // Undispatched, so nothing the adapter sends can arrive before someone listens.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val reader = PromptReader()
@@ -111,14 +107,29 @@ internal class CommandExecutor(private val transport: Transport, private val sco
 
     // "waiting" says whether a reply only asks for more time. Later replies then belong to this exchange,
     // and nothing else is sent until they arrive or the time is up.
+    // A request is never interrupted, because a late reply could answer the next one (R07).
     suspend fun <T> execute(command: Command<T>, waiting: ReplyDeadline? = null): ExchangeResult<T> =
-        run(command, null, waiting)
-
-    // Sends one space if no reply came within "after". An ELM327 abandons its current request on
-    // any character. A space is harmless if the adapter reads it as part of the next command,
-    // unlike a carriage return, which repeats the last one.
-    suspend fun <T> executeInterrupted(command: Command<T>, after: Duration): ExchangeResult<T> =
-        run(command, after, null)
+        checkNotNull(withTurn {
+            val sent = start.elapsedNow()
+            if (!send(command)) return@withTurn timedOut(command, command.timeout)
+            val frame = await(sent + command.timeout) ?: return@withTurn timedOut(command, start.elapsedNow() - sent)
+            log(WireEvent(frame.at, WireEvent.Kind.Received, frame.text))
+            var reply = ElmDecoder.decode(command.wire, frame.parsed)
+            var received = frame.at
+            var part = reply
+            while (!part.restarted) {
+                val until = waiting?.invoke(part, received) ?: break
+                val more = await(until) ?: break
+                countStray()
+                log(WireEvent(more.at, WireEvent.Kind.Received, more.text))
+                part = ElmDecoder.decode("", more.parsed)
+                if (part.restarted) return@withTurn ExchangeResult.Restarted
+                reply = reply.copy(lines = reply.lines + part.lines, error = part.error ?: reply.error,
+                    searched = reply.searched || part.searched)
+                received = more.at
+            }
+            ExchangeResult.Replied(Exchange(command, reply, sent, received))
+        })
 
     // Cached setup decisions need the same restart and loss checks as a wire command.
     internal suspend fun checkPending(): ExchangeResult.Failure? {
@@ -152,38 +163,6 @@ internal class CommandExecutor(private val transport: Transport, private val sco
         }
     }
 
-    private suspend fun <T> run(command: Command<T>, interruptAfter: Duration?,
-                                waiting: ReplyDeadline?): ExchangeResult<T> =
-        checkNotNull(withTurn {
-            val sent = start.elapsedNow()
-            if (!send(command.wire + "\r", WireEvent.Kind.Sent, command.wire, command.timeout))
-                return@withTurn timedOut(command, command.timeout)
-            var interrupted = false
-            var frame = await(sent + (interruptAfter ?: command.timeout))
-            if (frame == null && interruptAfter != null) {
-                interrupted = true
-                val asked = start.elapsedNow()
-                if (send(" ", WireEvent.Kind.Interrupt, "space", interruptLimit)) frame = await(asked + interruptLimit)
-            }
-            if (frame == null) return@withTurn timedOut(command, start.elapsedNow() - sent)
-            log(WireEvent(frame.at, WireEvent.Kind.Received, frame.text))
-            var reply = ElmDecoder.decode(command.wire, frame.parsed)
-            var received = frame.at
-            var part = reply
-            while (!part.restarted) {
-                val until = waiting?.invoke(part, received) ?: break
-                val more = await(until) ?: break
-                countStray()
-                log(WireEvent(more.at, WireEvent.Kind.Received, more.text))
-                part = ElmDecoder.decode("", more.parsed)
-                if (part.restarted) return@withTurn ExchangeResult.Restarted
-                reply = reply.copy(lines = reply.lines + part.lines, error = part.error ?: reply.error,
-                    searched = reply.searched || part.searched)
-                received = more.at
-            }
-            ExchangeResult.Replied(Exchange(command, reply, sent, received, interrupted))
-        })
-
     private fun timedOut(command: Command<*>, after: Duration): ExchangeResult.TimedOut {
         close(LinkLoss.NoPrompt)
         return ExchangeResult.TimedOut(command.wire, after)
@@ -192,19 +171,19 @@ internal class CommandExecutor(private val transport: Transport, private val sco
     private fun IOException.asFailure() =
         this as? LinkFailure ?: LinkFailure(LinkLoss.Disconnected, message ?: "Connection lost")
 
-    private suspend fun send(text: String, kind: WireEvent.Kind, label: String, limit: Duration): Boolean {
+    private suspend fun send(command: Command<*>): Boolean {
         val began = start.elapsedNow()
         var written = false
         try {
-            written = withTimeoutOrNull(limit) {
-                transport.write(text.toByteArray(Charsets.US_ASCII))
+            written = withTimeoutOrNull(command.timeout) {
+                transport.write((command.wire + "\r").toByteArray(Charsets.US_ASCII))
                 true
             } ?: false
             return written
         } finally {
             // A failed or cancelled write may have sent some bytes.
-            if (written) log(WireEvent(began, kind, label))
-            else log(WireEvent(began, WireEvent.Kind.Note, "Write unconfirmed: $label"))
+            if (written) log(WireEvent(began, WireEvent.Kind.Sent, command.wire))
+            else log(WireEvent(began, WireEvent.Kind.Note, "Write unconfirmed: ${command.wire}"))
         }
     }
 
@@ -239,6 +218,5 @@ internal class CommandExecutor(private val transport: Transport, private val sco
         const val FRAME_LIMIT = 32
         const val STRAY_LIMIT = 16
         const val OVERFLOW = "Adapter reply queue overflow"
-        val interruptLimit = 3.seconds
     }
 }

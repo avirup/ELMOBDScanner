@@ -2,7 +2,7 @@
 
 An offline Android scanner for cars, using a low-cost Bluetooth ELM327 adapter. It only reads from the car. It does not clear codes or write to an ECU.
 
-**This branch is a rebuild from scratch.** It now includes connection and discovery, live readings, saved cars, an adapter check, dashboards, offline trip recording, history and export. Phone and car validation is pending. The complete earlier app is on the [`main` branch](https://github.com/avirup/ELMOBDScanner/tree/main).
+**This branch is a rebuild from scratch.** It now includes connection and discovery, live readings, saved cars, dashboards, offline trip recording, history and export. Phone and car validation is pending. The complete earlier app is on the [`main` branch](https://github.com/avirup/ELMOBDScanner/tree/main).
 
 | Read this | For |
 |---|---|
@@ -21,7 +21,7 @@ The APK is written to `app/build/outputs/apk/debug/`. It needs Android 8.0 or la
 
 ## Use
 
-Park before you start. Pair a Bluetooth Classic adapter in Android’s settings, choose it on Home and tap **Connect**. Open **Live data** for readings or **Garage** for saved cars, fuel and services. Garage also works without a connection. The [adapter check](docs/TECHNICAL_DECISIONS.md#questions-for-the-real-adapter) is under **Settings** and ends the current connection.
+Park before you start. Pair a Bluetooth Classic adapter in Android’s settings, choose it on Home and tap **Connect**. Open **Live data** for readings or **Garage** for saved cars, fuel and services. Garage also works without a connection. **Settings** has the connection log, which can be shared if something goes wrong.
 
 After discovery finishes, tap **Record** on Home or Live data. Recording continues with the screen off. Tap **Stop** in the notification or on either screen. Zero RPM or a lost connection starts a five-minute countdown. Fresh positive RPM from the same engine ECU cancels it. Expand **Last trip** on Home to check what was saved.
 

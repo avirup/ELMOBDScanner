@@ -113,7 +113,6 @@ internal class ConnectionEngine(scope: CoroutineScope, private val time: TimeSou
                 val link = CommandExecutor(transport, this, time) {
                     events?.add(WireEvent(offset + it.at, it.kind, it.text))
                 }
-                link.start()
                 val scanner = ScannerSession(link, recovery.hint, recovery.canBlocked, recovery.reset, target.slot) {
                     if (target === wanted.value) status.value = it
                 }

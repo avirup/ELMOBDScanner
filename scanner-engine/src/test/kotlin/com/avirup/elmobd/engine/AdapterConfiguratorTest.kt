@@ -116,7 +116,7 @@ class AdapterConfiguratorTest {
     @Test fun aBusyAdapterDoesNotPutRepliesOutOfStep() = runTest {
         val adapter = adapter()
         val transport = adapter.transport()
-        val link = CommandExecutor(transport, backgroundScope, testTimeSource).also { it.start() }
+        val link = CommandExecutor(transport, backgroundScope, testTimeSource)
         // Left running by an earlier connection.
         transport.write("0100\r".toByteArray())
         runCurrent()

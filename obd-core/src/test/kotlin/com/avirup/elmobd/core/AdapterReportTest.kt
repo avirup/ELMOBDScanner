@@ -4,10 +4,11 @@ import java.io.File
 import kotlin.test.*
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
-// One request in the raw log of an adapter check, with what came back.
+// One request in a raw log, with what came back.
 private class LoggedExchange(val command: String, val reply: ElmReply)
 
-// Reads the log as the app writes it, so a shared report needs no editing. Interrupted requests are left out.
+// Reads a shared connection log as the app writes it, or a report of the adapter check that builds 1 to 9 had. That check
+// also interrupted requests, and those are left out.
 private fun readLog(report: String): List<LoggedExchange> = buildList {
     val entry = Regex("""\s*\d+ ([→←‖?·]) (.*)""")
     var sent: String? = null
@@ -93,7 +94,7 @@ class AdapterReportTest {
             assertFailsWith<AssertionError> { check(bad) }
     }
 
-    // Put the raw log of a real report in src/test/resources/adapter-reports as a .txt file. Leave out the lines above
+    // Put a real connection log or the raw log of an old report in src/test/resources/adapter-reports as a .txt file. Leave out the lines above
     // the log, because they name the phone and the adapter. Skipped, not passed, until there is one.
     @Test fun readsEveryRealReport() {
         val folder = File("src/test/resources/adapter-reports")

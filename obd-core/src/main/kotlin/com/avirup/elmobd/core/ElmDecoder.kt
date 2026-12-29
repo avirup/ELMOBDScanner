@@ -8,7 +8,7 @@ enum class AdapterError {
 // One reply without echo and progress text. A damaged reply keeps its lines beside the error.
 // "restarted" means that the adapter lost its settings. It is also true after a requested reset.
 data class ElmReply(val lines: List<String>, val error: AdapterError?, val echoed: Boolean, val searched: Boolean,
-                    val restarted: Boolean, val hasBanner: Boolean) {
+                    val restarted: Boolean) {
     val ok get() = error == null && lines == listOf("OK")
 }
 
@@ -75,11 +75,9 @@ object ElmDecoder {
     fun decode(wire: String, frame: Frame): ElmReply {
         val echoed = frame.lines.firstOrNull()?.squeezed() == wire
         val lines = if (echoed) frame.lines.drop(1) else frame.lines
-        // AT@1 can name the chip. A separate start-up line still counts.
-        val hasBanner = if (wire == "AT@1") lines.drop(1).any(elm::matches)
-                        else lines.any(elm::containsMatchIn)
-        val restarted = (hasBanner && wire != "ATI") || frame.canBlocked
-        return ElmReply(lines, frame.error, echoed, frame.searched, restarted, hasBanner)
+        // Only ATI may answer with the start-up text.
+        val restarted = (wire != "ATI" && lines.any(elm::containsMatchIn)) || frame.canBlocked
+        return ElmReply(lines, frame.error, echoed, frame.searched, restarted)
     }
 
     private fun errorIn(line: String): AdapterError? {
@@ -91,7 +89,7 @@ object ElmDecoder {
         }
     }
 
-    fun text(reply: ElmReply): String? =
+    private fun text(reply: ElmReply): String? =
         if (reply.error != null || reply.ok) null else reply.lines.joinToString(" ").ifEmpty { null }
 
     fun firmware(reply: ElmReply): Firmware? {

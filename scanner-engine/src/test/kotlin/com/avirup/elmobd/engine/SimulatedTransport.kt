@@ -23,14 +23,9 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
     var replies = mutableMapOf<String, Answer>()
     // Commands that never get a prompt.
     val silent = mutableSetOf<String>()
-    var ignoresInterrupt = false
-    // A cheap copy that prints the abandoned reply after its prompt.
-    var lateReply: String? = null
     var refusesConnections = 0
-    var losesSettings = false
 
     val received = mutableListOf<String>()
-    var connections = 0
     // Transports that were created and not closed yet.
     var occupied = 0
         private set
@@ -57,17 +52,13 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
         override suspend fun open() {
             delay(if (unreachable) 1000.seconds else 300.milliseconds)
             if (refusesConnections > 0) { refusesConnections--; throw IOException("Refused") }
-            connections++
-            if (losesSettings) echo = true
         }
 
         override suspend fun write(bytes: ByteArray) {
             for (c in String(bytes, Charsets.US_ASCII)) {
                 if (working?.isActive == true) {
-                    if (ignoresInterrupt) continue
                     working?.cancel()
                     send("STOPPED\r\r>")
-                    lateReply?.let { late -> scope.launch { delay(5.milliseconds); send("$late\r\r>") } }
                     continue
                 }
                 if (c != '\r') { line.append(c); continue }
@@ -98,10 +89,7 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
         command == "ATZ" -> { echo = true; hint = null; searched = false; Answer("\r\r$banner", 900.milliseconds) }
         command == "ATI" -> Answer(banner)
         command == "ATE0" -> { echo = false; Answer("OK") }
-        command == "AT@1" -> Answer("OBDII to RS232 Interpreter")
         command == "ATRV" -> Answer("12.4V")
-        command == "ATIGN" -> Answer("ON")
-        command == "STI" -> Answer("?")
         command == "ATDPN" -> Answer(if (searched) "A6" else "A${hint ?: 0}")
         command.startsWith("ATSP") || command.startsWith("ATTPA") -> { hint = command.last().takeIf { it != '0' }; searched = false; Answer("OK") }
         command == "ATFE" -> { canBlocked = false; Answer("OK") }

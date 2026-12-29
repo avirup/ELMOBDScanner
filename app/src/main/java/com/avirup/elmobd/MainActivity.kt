@@ -26,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import com.avirup.elmobd.check.prepareReport
 import com.avirup.elmobd.ui.PhonePages
 import com.avirup.elmobd.ui.ScannerScreens
 import com.avirup.elmobd.ui.readPhoneFormats
@@ -93,7 +92,6 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // Rotation or a theme change recreates the screen and must not end the connection.
         if (!isChangingConfigurations) {
-            app.check.leave()
             app.connection.leave()
         }
         super.onStop()

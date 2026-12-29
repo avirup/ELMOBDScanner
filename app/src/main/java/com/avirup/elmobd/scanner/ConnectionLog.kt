@@ -56,7 +56,6 @@ internal fun WireEvent.line(): String {
     val sign = when (kind) {
         Kind.Sent -> "→"
         Kind.Received -> "←"
-        Kind.Interrupt -> "‖"
         Kind.Stray -> "?"
         Kind.Note -> "·"
     }

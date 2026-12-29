@@ -20,7 +20,7 @@ open class Command<out T> internal constructor(
     private companion object {
         val allowed = listOf(
             // ATSP is allowed only for automatic search. With a protocol it is saved in the adapter for good.
-            Regex("ATZ|ATI|AT@1|STI|ATE0|ATL0|ATS0|ATH1|ATSP0|ATTPA[1-9]|ATM0|ATFE|ATDPN|ATRV|ATIGN"),
+            Regex("ATZ|ATI|ATE0|ATL0|ATS0|ATH1|ATSP0|ATTPA[1-9]|ATM0|ATFE|ATDPN|ATRV"),
             // Whom the next request goes to: every ECU, or one of the standard diagnostic addresses.
             Regex("ATSH(7DF|7E[0-7]|DB33F1|DA(?!F1)[0-9A-F]{2}F1)"),
             // One support page or reading, or up to three readings together.
@@ -81,9 +81,6 @@ object AdapterCommands {
     // A reset restarts the adapter, which takes about a second.
     val reset = Command("ATZ", timeout, interpret = ElmDecoder::firmware)
     val identify = read("ATI", timeout, ElmDecoder::firmware)
-    val description = read("AT@1", timeout, ElmDecoder::text)
-    // Answered only by adapters with an STN chip.
-    val stnIdentity = read("STI", timeout, ElmDecoder::text)
 
     val echoOff = setting("ATE0")
     val lineFeedsOff = setting("ATL0")
@@ -100,7 +97,6 @@ object AdapterCommands {
 
     val protocol = read("ATDPN", timeout, ElmDecoder::protocolCode)
     val voltage = read("ATRV", timeout, ElmDecoder::voltage)
-    val ignition = read("ATIGN", timeout, ElmDecoder::text)
 
     // Works out where an ECU listens from where it answers. Its replies need no further setting.
     fun askOnly(ecu: String): Command<Boolean> {

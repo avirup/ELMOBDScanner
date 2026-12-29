@@ -16,7 +16,7 @@ class CarReply(val protocol: Protocol, val answers: List<EcuAnswer<Map<Int, List
 // One completed request. Times count from the same start as the wire log. "car" is only there once a
 // session has decoded the reply.
 class Exchange<T> internal constructor(val command: Command<T>, val reply: ElmReply,
-                      val sent: Duration, val received: Duration, val interrupted: Boolean,
+                      val sent: Duration, val received: Duration,
                       val car: CarReply? = null) {
     val value: T by lazy { command.value(reply) }
     val latency get() = received - sent
@@ -24,7 +24,7 @@ class Exchange<T> internal constructor(val command: Command<T>, val reply: ElmRe
         check(target === command ||
             (command === ObdCommands.firstSupportPage && target === ObdCommands.supportPage(0)) ||
             (command === ObdCommands.supportPage(0) && target === ObdCommands.firstSupportPage))
-        return Exchange(target, reply, sent, received, interrupted, car)
+        return Exchange(target, reply, sent, received, car)
     }
 }
 
@@ -77,7 +77,7 @@ enum class LinkLoss {
 internal class LinkFailure(val reason: LinkLoss, override val message: String) : IOException(message)
 
 class WireEvent(val at: Duration, val kind: Kind, val text: String) {
-    enum class Kind { Sent, Received, Interrupt, Stray, Note }
+    enum class Kind { Sent, Received, Stray, Note }
 }
 
 internal fun <T> ExchangeResult<*>.forCommand(command: ReadCommand<T>): ExchangeResult<T> {
@@ -85,7 +85,7 @@ internal fun <T> ExchangeResult<*>.forCommand(command: ReadCommand<T>): Exchange
         val sent = exchange.command
         check(sent is ReadCommand && sent.sharesReply(command))
         return ExchangeResult.Replied(Exchange(command, exchange.reply, exchange.sent, exchange.received,
-            exchange.interrupted, exchange.car))
+            exchange.car))
     }
     @Suppress("UNCHECKED_CAST")
     return this as ExchangeResult<T>
