@@ -3,25 +3,19 @@ package com.avirup.elmobd.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -181,21 +175,10 @@ internal fun FileScreen(files: List<VehicleFile>, chosen: VehicleFile?, back: ()
         Note("It adds readings that only this model has.")
         PlainCard {
             for (file in files) {
-                Choice(file.name, null, chosen?.id == file.id) { choose(file); back() }
+                CardChoice(file.name, null, chosen?.id == file.id) { choose(file); back() }
                 CardDivider()
             }
-            Choice("None of these", "Standard readings still work", chosen == null) { choose(null); back() }
+            CardChoice("None of these", "Standard readings still work", chosen == null) { choose(null); back() }
         }
     }
 }
-
-@Composable
-private fun Choice(label: String, note: String?, chosen: Boolean, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(chosen, onClick = null)
-        Column(Modifier.padding(start = 14.dp)) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            note?.let { Note(it) }
-        }
-    }

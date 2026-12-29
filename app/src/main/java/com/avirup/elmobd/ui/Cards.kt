@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -133,4 +135,16 @@ internal fun CardLink(label: String, note: String?, icon: Int, onClick: () -> Un
             note?.let { Note(it) }
         }
         Picture(R.drawable.ic_chevron_right, null, 18, MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+// One of several, where exactly one is chosen.
+@Composable
+internal fun CardChoice(label: String, note: String?, chosen: Boolean, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(chosen, onClick = null)
+        Column(Modifier.padding(start = 14.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            note?.let { Note(it) }
+        }
     }
