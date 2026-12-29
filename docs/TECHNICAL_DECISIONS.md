@@ -40,7 +40,7 @@ Useful parts of the old documentation:
 | 9 | [Trip history, review and export](#step-9-trip-history-review-and-export) | Reopen and compare saved trips, inspect gaps and save filtered files on the phone | Implemented with schema 3, bounded graph queries and label recovery. Phone and car checks pending |
 | 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
 | 11 | Read-only diagnostics. See the [step 11 plan](#step-11-plan) | One scan reads codes, checks, freeze frames and test results, is compared with the last one, and never calls an incomplete reply "no codes". Checked in the car | 11A through 11J implemented. See the automated checks below. Phone and car checks pending |
-| 12 | Garage and fuel analysis | Review fills, date and distance reminders, live economy, trip estimates and tank calibration | Implemented. Compiles and automated tests pass. Phone checks pending |
+| 12 | Garage and fuel analysis | Review fills, date and distance reminders, live economy, trip estimates and tank calibration | Implemented, with the [new Garage screens](#the-garage-screens). Compiles and automated tests pass. Phone checks pending |
 | Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Restore on either key, retry missing keys once and prefer VIN | Format 5, confirmed-car history, adapter fallback and file preferences implemented. Compiles and automated tests pass. Vehicle validation pending |
 
 ### Files
@@ -51,9 +51,9 @@ About 35 production files are planned for connection and discovery. A file is ad
 |---|---|---|
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult`, `VehicleIdentity`, `MainEcu`, `SavedFacts`, for diagnostics `DiagnosticCommands`, `DiagnosticDecoder`, `FaultCode`, `Readiness`, `MonitorResult` and `EcuInfo`, and the data files `standard-measurements.json` and `fault-codes.json` | |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (discovery and polling for the app), `AdapterCheck` (temporary), `PollingDemand`, `TripSession` (start eligibility and stop timer) and `TripStore` (includes `SampleBatch` and `TripSummary`), `LiveHistory` (the last five minutes for graphs), `ReadingPriority` (the one priority list), `CarGauges` (limits of a gauge from the driver or the vehicle file), `GearResolver`, `GearLearner`, `DiagnosticSession` (one scan at a time), `ScanReader` (what a scan asks), `DiagnosticScan` (the result, its verdict and `ScanStore`) and `ScanComparison` | |
-| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `HomeCard`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`), `CarScreen`, `SavedCar` and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen`. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls`. History uses `TripHistory`, `TripGraph`, `TripAnalysis`, `TripExport`, `TripFiles`, `HistoryScreen`, `HistoryValue` (shared background reads), `TripReview` and `TripChart`. The package `dashboard` holds `DashGrid`, `Presets`, `TileValue`, `DashboardFile`, `DashboardStore`, `GaugeScale`, `TileState`, `FaceInk` (shared drawing), `DialFace`, `BarFace`, `NumberFace`, `TrendFace`, `InstrumentFace`, `DashTile`, `DashboardScreen`, `DashboardHeader`, `DashboardEditor`, `TileSettings` and `LimitsDialog`. `LiveWishes` (what a visible screen asks) and `GraphScreen` are in `ui`. The package `diagnostics` holds `ScanFiles`, `ScanText`, `ScanReport` and `Driven`, and its screens `DiagnosticsScreen` and `ScanContent` are in `ui` | |
-| Identity patch | `Commands`, `VehicleIdentity`, `VehicleFile`, `VehicleFileReader`, `DiscoveryEngine`, `CarMatch`, `IdentityResolver`, `CurrentCar`, `ScannerRepository`, `SavedCars`, `HomeScreen`, `CarScreen`, `TripSession`, `TripStore`, `TripDatabase`, `ScanContent`, `CarRecord` | |
-| Garage and fuel | `Garage`, `GarageTest` and car JSON format 6 in vehicle-files, `ScannerRepository.updateGarage`, `TripSession` and `TripStore` in scanner-engine, `GaragePage`, `GarageEditor`, `LiveFuel`, `Calibration`, `FuelReview`, `TripFuel`, `TripFiles`, `TripHistory`, `TripDatabase`, `TripDatabaseTest` and `TripFuelTest` in app | |
+| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `HomeCard`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`) and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen`. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls`. History uses `TripHistory`, `TripGraph`, `TripAnalysis`, `TripExport`, `TripFiles`, `HistoryScreen`, `HistoryValue` (shared background reads), `TripReview` and `TripChart`. The package `dashboard` holds `DashGrid`, `Presets`, `TileValue`, `DashboardFile`, `DashboardStore`, `GaugeScale`, `TileState`, `FaceInk` (shared drawing), `DialFace`, `BarFace`, `NumberFace`, `TrendFace`, `InstrumentFace`, `DashTile`, `DashboardScreen`, `DashboardHeader`, `DashboardEditor`, `TileSettings` and `LimitsDialog`. `LiveWishes` (what a visible screen asks) and `GraphScreen` are in `ui`. The package `diagnostics` holds `ScanFiles`, `ScanText`, `ScanReport` and `Driven`, and its screens `DiagnosticsScreen` and `ScanContent` are in `ui` | |
+| Identity patch | `Commands`, `VehicleIdentity`, `VehicleFile`, `VehicleFileReader`, `DiscoveryEngine`, `CarMatch`, `IdentityResolver`, `CurrentCar`, `ScannerRepository`, `SavedCars`, `HomeScreen`, `GarageCars`, `TripSession`, `TripStore`, `TripDatabase`, `ScanContent`, `CarRecord` | |
+| Garage and fuel | `Garage`, `Service` (the checklist and the next service), `GarageTest` and car JSON format 7 in vehicle-files, `ScannerRepository.updateGarage` and `chooseFor`, `TripSession` and `TripStore` in scanner-engine, `GarageScreen` (which page and which car), `GarageOverview`, `GarageCars` (car menu, unknown and no car, rename and forget), `CarDetails`, `FuelScreen`, `ServicesScreen`, `GarageForms` (input checks), `GarageText` (words, dates and money), `Cards`, `Fields`, `GarageFormsTest`, the drawing `car_side`, `LiveFuel`, `Calibration`, `FuelReview`, `TripFuel`, `TripFiles`, `TripHistory`, `TripDatabase`, `TripDatabaseTest` and `TripFuelTest` in app | |
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, `SafeFile` (writing for car records, dashboards and scans), the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
 
 ### Step 2 plan
@@ -263,7 +263,7 @@ Each part is one commit with its tests.
 
 #### VIN and engine ECU serial
 
-A garage record keeps its random ID for trips, settings, service and fuel history. Car JSON format 6 adds an optional private engine serial, its source ECU, time and adapter firmware. Formats 1 to 5 remain readable. Missing replies never remove a saved association.
+A garage record keeps its random ID for trips, settings, service and fuel history. Car JSON format 6 added an optional private engine serial, its source ECU, time and adapter firmware. Format 7 adds the [service checklist](#step-12-garage-and-fuel-analysis). Formats 1 to 6 remain readable. Missing replies never remove a saved association.
 
 After the first support page, ask for VIN (`0902`), engine serial (`22F18C`) and calibration (`0904`) before the other pages. Retry only missing identifiers once, silently. Addressed reads require a responding main ECU on CAN. Without one, repeat `0902` for a missing VIN and skip the serial. No guessed address, session change, write or unlock is allowed.
 
@@ -437,7 +437,7 @@ Approved on 28 December 2026 with all proposals. Kotlin compilation and unit tes
 | 7A | `ScannerApp`, `PhoneConnection`, `ScannerScreens` | One `ScannerRepository` for the whole app. Remembers the chosen adapter, names the folder for saved cars, and disconnects when the driver leaves the app |
 | 7B | `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker` | Home with the connection card, choosing an adapter, permission and Bluetooth questions |
 | 7C | `ReadingText`, `LiveScreen` | A list of live values with their unit and state |
-| 7D | `SelectionNotice`, `CarScreen`, `SavedCar` | The timed popup, the vehicle file, the main ECU, confirming a car without a VIN, and saved cars |
+| 7D | `SelectionNotice`, and `CarScreen` and `SavedCar`, now `GarageCars` and `CarDetails` | The timed popup, the vehicle file, the main ECU, confirming a car without a VIN, and saved cars |
 | 7E | `ConnectionLog`, `SettingsScreens` | The last connection's log, shared without private data. Then the phone and car checks, and an APK |
 
 All parts came in one commit, because the screens need each other. `PhoneConnection` replaces the planned `LocalScannerRepository`, because `ScannerRepository` already does that work.
@@ -453,7 +453,7 @@ The old Home screen stays as the model: dark colours, Barlow font, the connectio
 | Home | Car name, one card for the connection and the trip, six tiles and the last trip. See [below](#the-home-screen) |
 | Choose adapter | Paired adapters, the last used one marked, and a way to the phone's Bluetooth page |
 | Live data | The readings of this car |
-| Car | Name, VIN, protocol, ECUs, vehicle file and main ECU of the connected car, and the list of saved cars |
+| Garage | One car at a time: its picture, odometer and economy, and tiles for services, fuel, trips and details. See [below](#the-garage-screens) |
 | Settings | Adapter, connection log, app version and font and icon licences. The adapter check stays here until it is retired |
 
 No navigation library is needed for five screens. Rotation and a theme change keep the screen and the connection.
@@ -469,6 +469,21 @@ Redesigned with the owner on 29 December 2026.
   - *Recording:* the phase, time, countdown and **Stop recording**. Disconnect is left out, so that a trip does not end by accident. If the car is lost, the card says why and offers only what can help, such as **Open Bluetooth**.
 - **Tiles:** Dashboard, Live data, Diagnostics, Trips, Garage and Settings. They fill the height that is left. In landscape they stand beside the card.
 - **Last trip:** opens that trip, and Back returns to Home. How it ended is shown only if it did not end normally.
+
+#### The Garage screens
+
+Redesigned with the owner on 29 December 2026. Most drivers have one car, so that car fills the screen. Every page works without a connection. Only the values that the car reports right now need one.
+
+- **Which car:** the connected one, otherwise the one seen last. With two or more cars, a button beside the title lists them. It changes only which car is looked at, never the connection.
+- **Card:** name, connection, a drawing that resembles no model, the latest odometer with its date, the average economy, and **Add fill-up**. The menu renames and forgets.
+- **Tiles:** Services, Fuel, Trips and Car details, each with one line. Services turns amber in the last tenth of an interval and red when it is due.
+- **Fuel:** economy, the latest cost for each km, all fill-ups, and the fuel estimate with its calibration. The form shows economy and price before saving, and names a mistake at its field.
+- **Services:** the next service, and each visit with its work, note and cost. The form has a checklist for any combustion engine, a note for other work, and one reminder. Spark plugs are hidden for a diesel.
+- **Car details:** name, registration, odometer, vehicle file, and identity and ECUs. For a car that is not connected these are the saved values, with their time.
+- **No car or an unknown one:** without a saved car, the page leads to Home. A connected car that is not recognised is asked about before anything else. The driver can still look at a saved car from the button beside the title.
+- **Money:** only the sign is shown, from the country of the SIM, the network or the phone's region, in that order. Amounts are stored as plain numbers (R26).
+
+A car can be added only by connecting to it. Adding one by hand and attaching invoices are left out.
 
 #### What the connection card says
 
@@ -501,7 +516,7 @@ One function turns states into a title, a note and one main button. Screens hold
 - **The name** is the driver's own, otherwise the vehicle file's name, otherwise "Unknown car". The mark "Selected automatically" follows [telling the driver](#telling-the-driver).
 - **The popup** lies over any screen for 8 s, counted only while it is visible. `noticeShown` receives the selection that was displayed.
 - **Change** opens the list of bundled files, with "None of these".
-- **Garage** shows the identifiers, labels saved values and offers confirmation. The card on Home links to Garage when a decision is needed.
+- **Garage** shows the identifiers under Car details, labels saved values and offers confirmation. The vehicle file of a saved car can be changed there without a connection. The card on Home links to Garage when a decision is needed.
 - **Saved cars** can be renamed and forgotten. Forgetting asks first.
 
 #### Leaving the app
@@ -744,8 +759,8 @@ Each part is one commit with its tests.
 | 10F, built | `DashboardScreen`, `DashboardHeader`, `DashTile`, `ScannerScreens`, `HomeScreen`, `RecordingControls` | The screen, its polling, the header with Record and Stop, orientation, and a tile on Home | Opening, turning, leaving and returning ask for exactly the shown values |
 | 10G, built | `DashboardEditor`, `TileSettings`, `LimitsDialog` | Add, move, resize, change, remove, undo and reset. Limits for this car | Editing closes when the car moves. Each change survives a restart |
 | 10H, built | `GraphScreen`, `LiveWishes`, `LiveScreen` | A large graph of one value, opened from a Live data row | The graph is there at once, with the points already received |
-| 10I, built | `GearResolver` in `scanner-engine`, `ScannerRepository`, `CarScreen` | The gear from the ECU, otherwise calculated from the gearing in the vehicle file | The ECU's gear comes first. The calculated one disappears with the clutch pressed and on old readings |
-| 10J, built | `GearLearner` in `scanner-engine`, `ScannerRepository`, `CarScreen` | Learns the gearing of a car whose file does not have it | On simulated drives with gear changes, clutch slip and an automatic without fixed gears, it never shows a wrong gear. Uncertain stays a dash |
+| 10I, built | `GearResolver` in `scanner-engine`, `ScannerRepository`, `CarDetails` | The gear from the ECU, otherwise calculated from the gearing in the vehicle file | The ECU's gear comes first. The calculated one disappears with the clutch pressed and on old readings |
+| 10J, built | `GearLearner` in `scanner-engine`, `ScannerRepository`, `CarDetails` | Learns the gearing of a car whose file does not have it | On simulated drives with gear changes, clutch slip and an automatic without fixed gears, it never shows a wrong gear. Uncertain stays a dash |
 
 10J comes last, because real trips recorded with the app can then test it.
 
@@ -1009,7 +1024,9 @@ CHECKS
 
 ### Step 12. Garage and fuel analysis
 
-Open Garage and choose a saved car. Registration, odometer, fuel settings, fills and service records stay in its private record. Formats 1 through 3 open with empty garage details. Format 4 keeps existing logs with blank notes and no calendar reminders. Forgetting a car removes those details. The latest odometer is the highest entered reading. The most recent service by odometer for each work name controls its reminder. The first date or distance reached makes it due in Garage.
+Open [Garage](#the-garage-screens). Registration, odometer, fuel settings, fills and service records stay in its private record. Formats 1 through 3 open with empty garage details. Format 4 keeps existing logs with blank notes and no calendar reminders. Forgetting a car removes those details. The latest odometer is the highest entered reading.
+
+A service visit holds the ticked work, a note for everything else, and the cost. Each car has one reminder (R25), and the latest visit that sets one controls it. A visit without a reminder leaves it as it is. Switching it off or removing that visit clears it, and no older one returns. The first date or distance reached makes it due, and the limit that is used up further is the one shown. Format 7 stores the ticked work. When an older record is read, its free text moves to the note, and only the latest reminder is kept.
 
 A full fill starts a tank. The next full fill closes it and includes all intermediate purchases. Average economy divides total completed distance by total replacement litres. Missing cost leaves cost per km unknown.
 
@@ -1076,6 +1093,8 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Identity follow-up | Added or updated checks for delayed VIN, notices, no file, marked retries, history continuity, shared adapters, early readings and trip ownership. Static review only. Compiled and tested later, with [build 5](#version-numbers). Vehicle checks were not run. |
 | New Home screen | Compiled and tested with [build 5](#version-numbers). Added tests for the buttons that Home offers, the help offered during a trip and rounded trip lengths. **Not seen on a phone yet.** There, check every state of the card, large text, landscape, that the tiles stay in place, and Bluetooth turned off during a trip |
 | Build 5 | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 586 JVM tests passed (153 core, 319 engine, 39 vehicle files and 75 app), zero failed. One replay skipped because no real adapter report is available. Simulated only. Lint and phone tests were not run |
+| New Garage, fuel and services | Compiled and tested with [build 6](#version-numbers). Added tests for the next service, the single reminder, older records, input checks, wording, currency and choosing a file without a connection. In a copy outside the project, the pages were drawn on the computer and one run went through adding, editing and removing entries, the fuel estimate, Car details and forgetting, without a connection. Renaming could not be run there. **Not seen on a phone yet.** There, check renaming, the keyboard over the forms, the date picker, large text, landscape, the currency sign, a car that is not recognised, and that services logged earlier are still there |
+| Build 6 | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 602 JVM tests passed (153 core, 320 engine, 44 vehicle files and 85 app), zero failed. One replay skipped because no real adapter report is available. Simulated only. Lint and phone tests were not run |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -1255,8 +1274,9 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | Which live values are asked, and the main ECU question | [`LiveScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/LiveScreen.kt) |
 | Decimals, and words for missing and old values | [`ReadingText.kt`](../app/src/main/java/com/avirup/elmobd/ui/ReadingText.kt) |
 | The timed popup | [`SelectionNotice.kt`](../app/src/main/java/com/avirup/elmobd/ui/SelectionNotice.kt) |
-| The connected car and choosing its vehicle file | [`CarScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/CarScreen.kt) |
-| Renaming and forgetting a saved car | [`SavedCar.kt`](../app/src/main/java/com/avirup/elmobd/ui/SavedCar.kt) |
+| Garage, and which car it shows | [`GarageScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/GarageScreen.kt) |
+| A car's details and choosing its vehicle file | [`CarDetails.kt`](../app/src/main/java/com/avirup/elmobd/ui/CarDetails.kt) |
+| Confirming, renaming and forgetting a car | [`GarageCars.kt`](../app/src/main/java/com/avirup/elmobd/ui/GarageCars.kt) |
 | Settings, log and licences | [`SettingsScreens.kt`](../app/src/main/java/com/avirup/elmobd/ui/SettingsScreens.kt) |
 | What a diagnostic scan may ask, and the layout of each reply | [`DiagnosticCommands.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/DiagnosticCommands.kt) |
 | Damaged lines, refusals and lists of codes over several messages | [`DiagnosticDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/DiagnosticDecoder.kt) |
@@ -1310,6 +1330,8 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | R22 | Gauge limits and gearing come from the vehicle file and adapt to the car. For the engine speed the file gives only the red line, and the scale ends 1,000 rpm above it. What the driver changes or the app learns is saved with the car. The gear comes from the ECU if it reports one, otherwise it is calculated. The driver never has to enter ratios | Asked for by the owner on 28 December 2026. Limits differ from engine to engine |
 | R23 | Diagnostics are one screen with one scan button. The approved list gets services 03, 07 and 0A (codes), 02 (first freeze frame), 06 (test results) and items 06 and 0A of service 09 (check value and name). A scan has exclusive use of the queue, and a trip and a scan exclude each other. Services 04 and 08 stay impossible | Agreed with the owner on 29 December 2026. All of them only read. One screen shows what matters and hides the rest one tap away |
 | R24 | VIN wins over engine serial. A unique key can start recording. Format 5 can select only fixed read-only identity retries from `obd-core` | Owner approved simpler recognition and file-guided retries |
+| R25 | One service reminder for each car, whatever work was done. Replaces one for each kind of work | Agreed with the owner on 29 December 2026. One date and one distance are enough to act on |
+| R26 | The currency follows the phone's country and is never stored or asked | Asked for by the owner on 29 December 2026 |
 
 ### Vehicle data
 
@@ -1383,6 +1405,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | 3 | `2.0.0-alpha08` | Automatic trip recovery and step 10, live dashboards |
 | 4 | `2.0.0-alpha08` | Trip history (step 9), diagnostics (step 11), garage and fuel (step 12), simpler car checks, and recognition by VIN or engine ECU serial. Built from a side branch |
 | 5 | `2.0.0-alpha08` | New Home screen, simplified vehicle recognition, and recording while the car is still being identified |
+| 6 | `2.0.0-alpha08` | New Garage, Fuel and Services screens. Saved cars can be edited without a connection |
 
 ## Lessons from the old app
 

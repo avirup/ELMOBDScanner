@@ -21,7 +21,7 @@ The APK is written to `app/build/outputs/apk/debug/`. It needs Android 8.0 or la
 
 ## Use
 
-Park before you start. Pair a Bluetooth Classic adapter in Android’s settings, choose it on Home and tap **Connect**. Open **Live data** for readings or **Car** to review the vehicle file and saved cars. The [adapter check](docs/TECHNICAL_DECISIONS.md#questions-for-the-real-adapter) is under **Settings** and ends the current connection.
+Park before you start. Pair a Bluetooth Classic adapter in Android’s settings, choose it on Home and tap **Connect**. Open **Live data** for readings or **Garage** for saved cars, fuel and services. Garage also works without a connection. The [adapter check](docs/TECHNICAL_DECISIONS.md#questions-for-the-real-adapter) is under **Settings** and ends the current connection.
 
 After discovery finishes, tap **Record** on Home or Live data. Recording continues with the screen off. Tap **Stop** in the notification or on either screen. Zero RPM or a lost connection starts a five-minute countdown. Fresh positive RPM from the same engine ECU cancels it. Expand **Last trip** on Home to check what was saved.
 

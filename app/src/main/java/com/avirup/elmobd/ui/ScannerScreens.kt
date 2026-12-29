@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.check.CheckScreen
 import com.avirup.elmobd.dashboard.DashboardScreen
@@ -75,8 +76,12 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
                     open(Screen.Graph)
                 }
                 Screen.Graph -> GraphScreen(app.scanner, ValueKey(graph.first, graph.second), back)
-                Screen.Car -> CarScreen(app, files, back) { open(Screen.File) }
-                Screen.File -> FileScreen(app.scanner, files, back)
+                Screen.Car -> GarageScreen(app, files, back) { open(Screen.File) }
+                // For the connected car. Garage has its own page for any saved one.
+                Screen.File -> {
+                    val selected by app.scanner.selectedFile.collectAsStateWithLifecycle()
+                    FileScreen(files, selected?.file, back, app.scanner::choose)
+                }
                 Screen.Settings -> SettingsScreen(app, back, open)
                 Screen.Log -> LogScreen(app.log, back, pages.share)
                 Screen.Licences -> LicenceScreen(files, back)

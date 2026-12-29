@@ -1,20 +1,11 @@
 package com.avirup.elmobd.vehicles
 
 import kotlinx.serialization.Serializable
-import java.time.LocalDate
 
 @Serializable
 data class Fill(val date: String, val km: Int, val litres: Double, val cost: Double?, val full: Boolean,
                 val fuel: String = "", val station: String = "", val notes: String = "") {
     val pricePerLitre get() = cost?.div(litres)
-}
-
-@Serializable
-data class Service(val date: String, val work: String, val km: Int, val nextKm: Int?, val cost: Double?,
-                   val nextDate: String? = null, val notes: String = "") {
-    fun due(current: Int?, today: LocalDate) =
-        (nextKm != null && current != null && current >= nextKm) ||
-            (nextDate != null && nextDate <= today.toString())
 }
 
 @Serializable
@@ -35,18 +26,40 @@ data class Tank(val end: Fill, val distance: Int, val litres: Double, val cost: 
     val kmPerLitre get() = distance / litres
 }
 
+// "date" is null when it is not known.
+data class Odometer(val km: Int, val date: String?)
+
 @Serializable
 data class Garage(
     val registration: String = "",
     val odometer: Int? = null,
     val model: FuelModel? = null,
     val fills: List<Fill> = emptyList(),
-    val services: List<Service> = emptyList()
+    val services: List<Service> = emptyList(),
+    // When the driver entered the odometer. Unknown in formats 4 to 6.
+    val odometerDate: String? = null
 ) {
-    val currentKm get() = listOfNotNull(odometer, fills.maxOfOrNull { it.km }, services.maxOfOrNull { it.km }).maxOrNull()
+    // The highest reading entered anywhere. Of equal ones, the latest that has a date.
+    val reading get() = (fills.map { Odometer(it.km, it.date) } + services.map { Odometer(it.km, it.date) } +
+        listOfNotNull(odometer?.let { Odometer(it, odometerDate) })).maxWithOrNull(compareBy({ it.km }, { it.date.orEmpty() }))
+    val currentKm get() = reading?.km
 
-    fun reminders() = services.asReversed().sortedWith(compareByDescending<Service> { it.km }.thenByDescending { it.date })
-        .distinctBy { it.work.trim().lowercase() }.filter { it.nextKm != null || it.nextDate != null }
+    // The one reminder of this car. The latest visit that sets one decides.
+    val reminder get() = services.filter { it.reminds }.inOrder().lastOrNull()
+
+    // Replaces one visit, or adds or removes one with null. An older reminder does not come back later.
+    fun with(old: Service?, new: Service?) =
+        copy(services = (if (old == null) services else services - old) + listOfNotNull(new)).withOneReminder()
+
+    private fun withOneReminder(): Garage {
+        val keep = reminder
+        return copy(services = services.map { if (it === keep || !it.reminds) it else it.copy(nextKm = null, nextDate = null) })
+    }
+
+    // Formats 4 to 6 had free text for the work and a reminder for each kind of it.
+    internal fun upgraded() = copy(services = services.map {
+        if (it.work.isBlank()) it else it.copy(work = "", notes = listOf(it.work, it.notes).filter(String::isNotBlank).joinToString(". "))
+    }).withOneReminder()
 
     // The opening fill establishes a level. Only subsequent purchases replace fuel used.
     fun tanks(): List<Tank> = buildList {

@@ -87,6 +87,25 @@ class SavedCarsTest {
         app(model, own) { start(two); assertEquals(own, selected?.file) }
     }
 
+    @Test fun aFileCanBeChosenForASavedCarWithoutAConnection() = runTest {
+        val own = file(id = "own.choice", calibration = "OTHER")
+        app(model, own) { start(one); assertEquals(model, selected?.file) }
+        app(model, own) {
+            val id = assertNotNull(scanner.cars.value).keys.single()
+            scanner.chooseFor(id, own)
+            assertNull(selected)
+            assertEquals(CarRecord.FileDecision(own.id), scanner.cars.value?.get(id)?.file)
+            start(one)
+            assertEquals(SelectedFile(own, byApp = false, noticeDue = false), selected)
+            // The car is connected now, so the choice counts at once.
+            scanner.chooseFor(id, null)
+            assertNull(selected)
+            // Another car on the road is not touched.
+            scanner.chooseFor("unknown", own)
+            assertNull(selected)
+        }
+    }
+
     @Test fun theNoticeComesOnceForEachCarAndFile() = runTest {
         app(model) { start(one); scanner.noticeShown(assertNotNull(selected)) }
         app(model) {

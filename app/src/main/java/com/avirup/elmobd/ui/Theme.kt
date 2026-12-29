@@ -69,12 +69,12 @@ internal fun ScannerTheme(content: @Composable () -> Unit) = MaterialTheme(color
 }
 
 @Composable
-internal fun Action(label: String, modifier: Modifier = Modifier, secondary: Boolean = false, icon: Int? = null, onClick: () -> Unit) {
+internal fun Action(label: String, modifier: Modifier = Modifier, secondary: Boolean = false, icon: Int? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
     val size = modifier.heightIn(min = 48.dp)
-    if (secondary) OutlinedButton(onClick, size, shape = buttonShape, contentPadding = padding) {
+    if (secondary) OutlinedButton(onClick, size, enabled, shape = buttonShape, contentPadding = padding) {
         Text(label, color = MaterialTheme.colorScheme.onSurface)
-    } else Button(onClick, size, shape = buttonShape, contentPadding = padding) {
+    } else Button(onClick, size, enabled, shape = buttonShape, contentPadding = padding) {
         icon?.let { Picture(it, null, 20, LocalContentColor.current) }
         Text(label, if (icon == null) Modifier else Modifier.padding(start = 8.dp))
     }

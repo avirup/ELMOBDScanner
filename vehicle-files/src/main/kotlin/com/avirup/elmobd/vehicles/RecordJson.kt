@@ -47,8 +47,8 @@ private class AdapterJson(val address: String, val name: String? = null, val fir
 
 // The text of the saved records. A later format must still read the earlier ones.
 internal object RecordJson {
-    // Format 6 adds the private engine ECU serial association.
-    private const val CAR_FORMAT = 6
+    // Format 6 added the engine ECU serial. Format 7 has a list of service items and one reminder for each car.
+    private const val CAR_FORMAT = 7
     private const val ADAPTERS_FORMAT = 1
 
     fun text(car: CarRecord): String = Json.encodeToString(CarJson(CAR_FORMAT, car.id, car.vin, car.confirmedWith.toList(), car.name,
@@ -72,7 +72,7 @@ internal object RecordJson {
                 SavedEcu(ecu.vin?.seen { it }, ecu.calibrations?.seen { it.toSet() }, buildMap {
                     for ((page, bytes) in ecu.pages) put(page.hex().single(), bytes.seen { it.hex() })
                 })
-            }), Tuning(json.limits, json.rpmTop, json.gearing, progress), json.garage, json.engineSerial)
+            }), Tuning(json.limits, json.rpmTop, json.gearing, progress), json.garage.upgraded(), json.engineSerial)
     }
 
     fun text(adapters: List<AdapterRecord>): String = Json.encodeToString(AdaptersJson(ADAPTERS_FORMAT, adapters.map {

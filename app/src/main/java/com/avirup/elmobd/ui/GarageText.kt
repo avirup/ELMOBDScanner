@@ -1,0 +1,71 @@
+package com.avirup.elmobd.ui
+
+import android.content.Context
+import android.telephony.TelephonyManager
+import com.avirup.elmobd.diagnostics.dayAndTime
+import com.avirup.elmobd.vehicles.Garage
+import com.avirup.elmobd.vehicles.NextService
+import com.avirup.elmobd.vehicles.Odometer
+import com.avirup.elmobd.vehicles.Service
+import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Currency
+import java.util.Locale
+import kotlin.math.abs
+
+// Amounts are stored without a currency. Without a known country they are shown as plain numbers.
+internal class Money(country: String?, private val locale: Locale = Locale.getDefault()) {
+    private val currency = country?.takeIf { it.length == 2 }?.let { runCatching { Currency.getInstance(Locale("", it.uppercase(Locale.ROOT))) }.getOrNull() }
+    // The short sign of the country itself, where the phone's language would write a code.
+    val sign = currency?.getSymbol(Locale("en", country.orEmpty().uppercase(Locale.ROOT))).orEmpty()
+
+    // A whole amount needs no decimals.
+    fun total(value: Double) = if (value % 1 == 0.0) show(value, 0) else rate(value)
+    fun rate(value: Double) = show(value, 2)
+    private fun show(value: Double, digits: Int) = sign + NumberFormat.getNumberInstance(locale).apply {
+        minimumFractionDigits = digits
+        maximumFractionDigits = digits
+    }.format(value)
+
+    companion object {
+        // The SIM names the home country even when the phone's language belongs to another one. Neither needs a permission.
+        fun of(context: Context): Money {
+            val phone = context.getSystemService(TelephonyManager::class.java)
+            return Money(listOf(phone?.simCountryIso, phone?.networkCountryIso, Locale.getDefault().country).firstOrNull { !it.isNullOrBlank() })
+        }
+    }
+}
+
+private val long = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val short = DateTimeFormatter.ofPattern("d MMM")
+
+internal fun dateText(date: String): String = LocalDate.parse(date).format(long)
+
+// Without the year while it is this one.
+internal fun shortDate(date: String, today: LocalDate): String =
+    LocalDate.parse(date).let { it.format(if (it.year == today.year) short else long) }
+
+internal fun whole(number: Int): String = NumberFormat.getIntegerInstance().format(number)
+internal fun kmText(km: Int) = "${whole(km)} km"
+internal fun Odometer.text(today: LocalDate) = kmText(km) + (date?.let { " on ${shortDate(it, today)}" } ?: "")
+internal fun economy(kmPerLitre: Double): String = "%.1f".format(kmPerLitre)
+
+internal fun seen(at: Long?): String = at?.let { "Seen ${dayAndTime(it).replaceFirstChar(Char::lowercase)}" } ?: "Not seen yet"
+
+// Number and unit apart, because the number is shown large.
+internal val NextService.left: Pair<String, String> get() {
+    val byKm = distanceDecides && kmLeft != null
+    val left = (if (byKm) kmLeft else daysLeft) ?: 0
+    val unit = if (byKm) "km" else if (abs(left) == 1) "day" else "days"
+    return if (left == 0) "Due" to if (byKm) "now" else "today"
+        else whole(abs(left)) to unit + if (left < 0) " overdue" else " left"
+}
+
+internal val Service.limits get() = listOfNotNull(nextKm?.let(::kmText), nextDate?.let(::dateText)).joinToString(" or ")
+
+internal val Service.summary get() = items.joinToString { it.label.lowercase() }.replaceFirstChar(Char::uppercase)
+
+// The newest first.
+internal fun Garage.fillsByDate() = fills.indices.sortedWith(compareByDescending<Int> { fills[it].km }.thenByDescending { fills[it].date })
+internal fun Garage.servicesByDate() = services.indices.sortedWith(compareByDescending<Int> { services[it].date }.thenByDescending { services[it].km })

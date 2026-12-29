@@ -133,6 +133,13 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         decide(Choices(file = Choices.FileChoice(file)))
     }
 
+    // For any saved car, also without a connection. Its file is used from the next connection on.
+    fun chooseFor(id: String, file: VehicleFile?) = synchronized(lock) {
+        if (mine.id.value == id) choose(file)
+        else saved.all.value?.get(id)?.let { saved.put(it.copy(file = CarRecord.FileDecision(file?.id))) }
+        Unit
+    }
+
     fun chooseMainEcu(ecu: String) = synchronized(lock) {
         val open = main.value as? MainEcu.Open ?: return@synchronized
         if (hasTarget && ecu in open.candidates) decide(Choices(mainEcu = ecu))

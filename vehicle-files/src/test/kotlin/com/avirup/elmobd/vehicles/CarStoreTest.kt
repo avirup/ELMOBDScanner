@@ -118,7 +118,7 @@ class CarStoreTest {
 
     @Test fun aNewerRecordIsLeftAlone() {
         store.save(car)
-        val car = """{"format":7,"id":"one","new":true}"""
+        val car = """{"format":8,"id":"one","new":true}"""
         val list = """{"format":2,"adapters":{}}"""
         path("car-one.json").writeText(car)
         path("adapters.json").writeText(list)
