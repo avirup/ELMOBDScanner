@@ -115,37 +115,88 @@ class SavedCarsTest {
         }
     }
 
-    @Test fun aCarWithoutAVinReturnsOnlyAfterTheDriverConfirmedIt() = runTest {
+    private fun serial(value: String) = "22F18C" to frames("7E8", listOf(0x62, 0xF1, 0x8C) + value.map { it.code })
+
+    @Test fun duplicateSerialNeverSelectsTheFirstRecord() {
+        val serial = com.avirup.elmobd.vehicles.EngineSerial("EXAMPLE-928", "7E8", 5, null)
+        val all = listOf(CarRecord("one", CAR_ONE, engineSerial = serial), CarRecord("two", CAR_TWO, engineSerial = serial))
+        val keys = CarMatch(all, null, serial)
+        assertNull(keys.match)
+        assertEquals(IdentityReview.Ambiguous, keys.review)
+        assertEquals("two", CarMatch(all, CAR_TWO, null).match?.id)
+    }
+
+    @Test fun eitherIdentifierRestoresTheSameGarageAcrossAdapters() = runTest {
+        val key = serial("EXAMPLE-923")
+        app { start(one + key); scanner.renameCar(assertNotNull(record).id, "Mine") }
         app {
-            start(plain)
-            assertNull(record)
-            assertEquals(emptyMap(), scanner.cars.value)
-            assertTrue(scanner.confirmCar())
-            pass(1.seconds)
-            scanner.choose(model)
-        }
-        app(model) {
-            start(plain)
-            assertEquals(CarIdentity.Provisional, scanner.identity.value)
-            assertEquals(false, selected?.byApp)
-            val id = assertNotNull(scanner.currentCar.value)
-            // Another adapter says nothing yet.
-            start(plain, "CC:DD")
-            assertNull(record)
-            assertTrue(scanner.confirmCar(id))
-            start(plain, "CC:DD")
-            assertEquals(id, scanner.currentCar.value)
-            start(plain)
-            assertEquals(id, scanner.currentCar.value)
-            // It gives its VIN after all.
+            start(plain + key, "CC:DD")
+            val first = assertNotNull(record)
+            assertEquals(CarIdentity.BySerial, scanner.identity.value)
+            assertEquals("Mine", first.name)
+            assertEquals(CAR_ONE, first.vin)
+            assertNull(scanner.discovered.value.identity.freshVin("7E8"))
             start(one)
-            assertEquals(id, scanner.currentCar.value)
+            assertEquals(first.id, record?.id)
+            assertEquals("EXAMPLE-923", record?.engineSerial?.value)
+            assertEquals(1, scanner.cars.value?.size)
+        }
+    }
+
+    @Test fun serialAloneRequiresOneConfirmationAndCanGainAVin() = runTest {
+        val key = serial("EXAMPLE-924")
+        app { start(plain + key); assertNull(record); assertTrue(scanner.confirmCar()) }
+        app {
+            start(plain + key, "CC:DD")
+            val first = assertNotNull(record)
+            assertEquals(CarIdentity.BySerial, scanner.identity.value)
+            start(one + key)
+            assertEquals(first.id, record?.id)
             assertEquals(CAR_ONE, record?.vin)
         }
     }
 
-    // One adapter stays with one car, so a missed reply must not cost the driver's choices.
-    @Test fun aMissedReplyDoesNotHideAConfirmedCar() = runTest {
+    @Test fun replacementRetiresOnlyThePreviousSerial() = runTest {
+        val old = serial("EXAMPLE-925")
+        app {
+            start(one + old)
+            val id = assertNotNull(record).id
+            start(one + serial("EXAMPLE-926"))
+            assertNull(record)
+            assertEquals(IdentityReview.Replacement, scanner.identityReview.value)
+            assertFalse(scanner.confirmCar(id))
+            assertTrue(scanner.confirmCar(id, IdentityReview.Replacement))
+            assertEquals(id, record?.id)
+            start(plain + old)
+            assertNull(record)
+            start(plain + serial("EXAMPLE-926"))
+            assertEquals(id, record?.id)
+        }
+    }
+
+    @Test fun conflictingKeysCannotJoinTwoCars() = runTest {
+        val key = serial("EXAMPLE-927")
+        app {
+            start(one + key)
+            val first = assertNotNull(record).id
+            val other = replies + identity(CAR_TWO)
+            start(other)
+            val second = assertNotNull(record).id
+            start(other + key)
+            assertNull(record)
+            assertFalse(scanner.trip.state.value.ready)
+            assertEquals(IdentityReview.Transfer, scanner.identityReview.value)
+            assertFalse(scanner.confirmCar(first, IdentityReview.Transfer))
+            assertFalse(scanner.confirmCar(second))
+            assertTrue(scanner.confirmCar(second, IdentityReview.Transfer))
+            assertNull(scanner.cars.value?.get(first)?.engineSerial)
+            start(plain + key)
+            assertEquals(second, record?.id)
+            assertEquals(2, scanner.cars.value?.size)
+        }
+    }
+
+    @Test fun adapterOnlySuggestsACarAndTheDriverCanLinkANewVin() = runTest {
         app(model) {
             start(plain)
             assertTrue(scanner.confirmCar())
@@ -153,8 +204,15 @@ class SavedCarsTest {
         }
         app(model) {
             start(plain - "0904")
-            assertNotNull(record)
+            assertNull(record)
+            val id = assertNotNull(scanner.suggestedCar.value)
+            assertTrue(scanner.confirmCar(id))
+            pass(1.seconds)
             assertEquals(SelectedFile(model, byApp = false, noticeDue = false), selected)
+            start(one)
+            assertEquals(IdentityReview.Link, scanner.identityReview.value)
+            assertTrue(scanner.confirmCar(id, IdentityReview.Link))
+            assertEquals(CAR_ONE, record?.vin)
         }
     }
 
@@ -169,6 +227,8 @@ class SavedCarsTest {
             assertNotEquals(first, scanner.currentCar.value)
             assertEquals(CAR_TWO, record?.vin)
             start(plain)
+            assertNull(record)
+            assertTrue(scanner.confirmCar(first))
             assertEquals(first, scanner.currentCar.value)
             assertNull(record?.vin)
         }
@@ -182,6 +242,8 @@ class SavedCarsTest {
         }
         app(model) {
             start(plain)
+            assertTrue(scanner.confirmCar(assertNotNull(scanner.suggestedCar.value)))
+            pass(1.seconds)
             assertNotNull(record)
             assertNull(selected)
         }
@@ -205,6 +267,8 @@ class SavedCarsTest {
             pass(1.seconds)
             assertEquals(CAR_ONE, record?.vin)
             start(plain)
+            assertNull(record)
+            assertTrue(scanner.confirmCar(first))
             assertEquals(first, scanner.currentCar.value)
         }
     }

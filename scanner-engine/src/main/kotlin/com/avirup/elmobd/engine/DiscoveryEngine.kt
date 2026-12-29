@@ -3,6 +3,7 @@ package com.avirup.elmobd.engine
 import com.avirup.elmobd.core.DiscoveryResult
 import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.ObdCommands
+import com.avirup.elmobd.core.MainEcu
 import com.avirup.elmobd.core.Protocol
 import com.avirup.elmobd.core.ReadCommand
 import com.avirup.elmobd.core.SavedFacts
@@ -19,6 +20,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 // so that a saved car can spare the next page.
 internal class DiscoveryEngine(private val session: ScannerSession, known: DiscoveryResult = DiscoveryResult(session.vehicle),
                       private val vinFirst: () -> Boolean = { false }, private val identified: () -> Unit = {},
+                      private val chosenEcu: (DiscoveryResult) -> String? = { null },
                       private val now: () -> Long = System::currentTimeMillis) {
     init { require(known.vehicle === session.vehicle) { "Discovery belongs to another vehicle" } }
 
@@ -33,6 +35,7 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
 
     // Counts for the whole connection. Another bus has other ECUs, so it starts again.
     private val identityAsked = mutableMapOf<ReadCommand<*>, Int>()
+    private val addressed = mutableSetOf<String>()
     private var identityBus: Protocol? = null
 
     // The car was recognised.
@@ -55,6 +58,7 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
                     val page = if (early) null else snapshot.unresolved.firstOrNull { asked.getOrDefault(it, 0) < TRIES }
                     val command = if (page != null) ObdCommands.supportPage(page) else identity ?: break
                     if (page != null) asked.merge(page, 1, Int::plus) else identityAsked.merge(command, 1, Int::plus)
+                    if (command.ecu != null) addressed.add(command.wire)
                     val reply = session.ask(command, Lane.Discovery)
                     if (reply.restarted) {
                         // Re-evaluate page zero before deciding which pages still exist.
@@ -82,13 +86,25 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
     private fun nextIdentity(): ReadCommand<*>? {
         if (found.value.identity.complete) return null
         val bus = (found.value.protocol as? Evidence.Known)?.value
-        if (bus != identityBus) identityAsked.clear()
+        if (bus != identityBus) {
+            identityAsked.clear()
+            addressed.clear()
+        }
         identityBus = bus
         // The calibration comes first, unless a saved car can be recognised. Turns let both be asked before either is repeated.
         val order = listOf(ObdCommands.calibration, ObdCommands.vin)
         return (if (vinFirst()) order.asReversed() else order)
             .filter { found.value.identity.lacks(it) && identityAsked.getOrDefault(it, 0) < TRIES }
-            .minByOrNull { identityAsked.getOrDefault(it, 0) }
+            .minByOrNull { identityAsked.getOrDefault(it, 0) } ?: engineIdentity(bus)
+    }
+
+    private fun engineIdentity(bus: Protocol?): ReadCommand<*>? {
+        if (bus == null || !bus.isCan) return null
+        val snapshot = found.value
+        val ecu = (MainEcu.of(snapshot, chosenEcu(snapshot)) as? MainEcu.Found)?.ecu ?: return null
+        if (ecu !in snapshot.ecus || !bus.isEcu(ecu)) return null
+        if (snapshot.identity.freshVin(ecu) == null && "22F190" !in addressed) return ObdCommands.engineVin(bus, ecu)
+        return if ("22F18C" !in addressed) ObdCommands.engineSerial(bus, ecu) else null
     }
 
     private suspend fun search(asked: MutableMap<Int, Int>): Boolean {

@@ -24,6 +24,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.MainEcu
 import com.avirup.elmobd.engine.CarIdentity
+import com.avirup.elmobd.engine.IdentityReview
+import com.avirup.elmobd.engine.engineSerial
 import com.avirup.elmobd.engine.CarState
 import com.avirup.elmobd.engine.GearSource
 import com.avirup.elmobd.engine.ScannerRepository
@@ -91,13 +93,20 @@ private fun ConnectedCar(scanner: ScannerRepository, files: List<VehicleFile>, c
     val tuning by scanner.tuning.collectAsStateWithLifecycle()
     val record = current?.let { cars?.get(it) }
     val engine = (main as? MainEcu.Found)?.ecu
+    val serial = found.engineSerial(engine)
+    val vin = (identity as? CarIdentity.Known)?.vin
     Column {
         InfoRow("Name", carName(record, selected?.file, files))
         InfoRow("VIN", when (val now = identity) {
             is CarIdentity.Known -> now.vin
-            CarIdentity.Provisional -> record?.vin ?: "This car gives none"
+            CarIdentity.BySerial, CarIdentity.Provisional -> record?.vin?.let { "$it (saved)" } ?: "Unavailable"
             CarIdentity.Unknown -> "Not read yet"
         })
+        if (found.identity.complete) {
+            InfoRow("Engine ECU serial", serial?.value ?: record?.engineSerial?.let { "${it.value} (saved)" } ?: "Unavailable")
+            if (identity == CarIdentity.BySerial) Note("Recognised by the engine ECU serial.")
+            if (cars != null && record == null) ConfirmCar(scanner, files, vin, serial?.value)
+        }
         (found.protocol as? Evidence.Known)?.let { InfoRow("Protocol", protocolName(it.value)) }
         for (ecu in found.ecus.sorted()) {
             val software = found.identity.calibrationsByEcu[ecu]?.joinToString() ?: "Software not known"
@@ -118,21 +127,53 @@ private fun ConnectedCar(scanner: ScannerRepository, files: List<VehicleFile>, c
             if (file?.byApp == true) Action("Correct") { scanner.choose(file.file) }
             Action("Change", secondary = true, onClick = chooseFile)
         }
-        if (cars != null && found.identity.complete && record == null) ConfirmCar(scanner, files, hasVin = identity is CarIdentity.Known)
     }
 }
 
 @Composable
-private fun ConfirmCar(scanner: ScannerRepository, files: List<VehicleFile>, hasVin: Boolean) = Column {
+private fun ConfirmCar(scanner: ScannerRepository, files: List<VehicleFile>, vin: String?, serial: String?) = Column {
     val cars by scanner.cars.collectAsStateWithLifecycle()
-    var failed by rememberSaveable { mutableStateOf(false) }
-    Section("Is this your car?")
-    Note(if (hasVin) "This car is not saved." else "The app cannot recognise it by itself, because it gives no VIN. Save it to keep your choices for the next time.")
-    Action("Save this car", Modifier.padding(top = 10.dp)) { failed = !scanner.confirmCar() }
-    if (!hasVin) for (car in cars?.values.orEmpty()) {
-        Action("This is ${carName(car, null, files)}", Modifier.padding(top = 8.dp), secondary = true) { failed = !scanner.confirmCar(car.id) }
+    val review by scanner.identityReview.collectAsStateWithLifecycle()
+    val suggested by scanner.suggestedCar.collectAsStateWithLifecycle()
+    val saved = cars?.values.orEmpty()
+    val owner = saved.singleOrNull { vin != null && it.vin == vin }
+    val target = owner?.let { carName(it, null, files) } ?: "a new car"
+    var failed by rememberSaveable(vin, serial, review) { mutableStateOf(false) }
+    fun confirm(id: String?) { failed = !scanner.confirmCar(id, review) }
+    Section("Confirm vehicle")
+    when (review) {
+        IdentityReview.Replacement -> {
+            Note("The VIN matches $target. Confirm only if the engine ECU was replaced. The previous serial will be retired and the vehicle history kept.")
+            Action("Confirm ECU replacement") { confirm(owner?.id) }
+        }
+        IdentityReview.Transfer -> {
+            val other = saved.singleOrNull { it.engineSerial?.value == serial }
+            val from = other?.let { carName(it, null, files) } ?: "another car"
+            Note("This ECU belongs to $from. The VIN identifies $target. Transfer only if the ECU was moved. Each car keeps its own history.")
+            Action("Transfer ECU to $target") { confirm(owner?.id) }
+        }
+        IdentityReview.Ambiguous -> Note("More than one saved car has this identifier. Check the saved cars before recording.")
+        IdentityReview.Link -> {
+            val candidate = saved.find { it.id == suggested }
+            Note("This VIN is new. Does it belong to the car previously confirmed with this adapter?")
+            if (candidate != null) Action("Link to ${carName(candidate, null, files)}") { confirm(candidate.id) }
+            Action("Save separately", secondary = true) { confirm(null) }
+        }
+        null -> {
+            Note(when {
+                vin != null -> "This car is not saved."
+                serial != null -> "No VIN. Confirm this ECU once to recognise the car by its serial."
+                else -> "No usable VIN or ECU serial. Choose the car for this connection."
+            })
+            if (vin == null) for (car in saved.sortedByDescending { it.id == suggested }) {
+                if (serial != null && car.engineSerial != null && car.engineSerial?.value != serial) continue
+                val hint = if (car.id == suggested) " · Same adapter" else ""
+                Action("This is ${carName(car, null, files)}$hint", Modifier.padding(top = 8.dp), secondary = true) { confirm(car.id) }
+            }
+            Action("Save as new car", Modifier.padding(top = 10.dp)) { confirm(null) }
+        }
     }
-    if (failed) Note("This could not be saved. The VIN may belong to another saved car.", Modifier.padding(top = 8.dp))
+    if (failed) Note("Could not confirm this car. Check the connection and saved identifiers.")
 }
 
 @Composable

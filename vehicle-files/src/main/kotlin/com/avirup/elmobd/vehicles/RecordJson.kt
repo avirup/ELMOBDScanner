@@ -35,7 +35,8 @@ private class CarJson(
     val file: DecisionJson? = null, val noticeShownFor: String? = null, val mainEcu: String? = null,
     val protocol: SeenJson<String>? = null, val ecus: Map<String, SavedEcuJson> = emptyMap(),
     val limits: Map<String, GaugeLimits> = emptyMap(), val rpmTop: Double? = null, val gearing: List<Double> = emptyList(),
-    val progress: GearProgress? = null, val garage: Garage = Garage()
+    val progress: GearProgress? = null, val garage: Garage = Garage(),
+    val engineSerial: EngineSerial? = null
 )
 
 @Serializable
@@ -46,8 +47,8 @@ private class AdapterJson(val address: String, val name: String? = null, val fir
 
 // The text of the saved records. A later format must still read the earlier ones.
 internal object RecordJson {
-    // Format 5 adds notes, fuel details and calendar reminders to the garage.
-    private const val CAR_FORMAT = 5
+    // Format 6 adds the private engine ECU serial association.
+    private const val CAR_FORMAT = 6
     private const val ADAPTERS_FORMAT = 1
 
     fun text(car: CarRecord): String = Json.encodeToString(CarJson(CAR_FORMAT, car.id, car.vin, car.confirmedWith.toList(), car.name,
@@ -56,7 +57,7 @@ internal object RecordJson {
             SavedEcuJson(ecu.vin?.json { it }, ecu.calibrations?.json { it.toList() }, buildMap {
                 for ((page, bytes) in ecu.pages) put("%02X".format(page), bytes.json { b -> b.joinToString("") { "%02X".format(it) } })
             })
-        }, car.tuning.limits, car.tuning.rpmTop, car.tuning.gearing, car.tuning.progress, car.garage))
+        }, car.tuning.limits, car.tuning.rpmTop, car.tuning.gearing, car.tuning.progress, car.garage, car.engineSerial))
 
     fun car(text: String): CarRecord = read<CarJson, CarRecord>(text, CAR_FORMAT) { json ->
         require(json.vin == null || VehicleIdentity.isVin(json.vin))
@@ -71,7 +72,7 @@ internal object RecordJson {
                 SavedEcu(ecu.vin?.seen { it }, ecu.calibrations?.seen { it.toSet() }, buildMap {
                     for ((page, bytes) in ecu.pages) put(page.hex().single(), bytes.seen { it.hex() })
                 })
-            }), Tuning(json.limits, json.rpmTop, json.gearing, progress), json.garage)
+            }), Tuning(json.limits, json.rpmTop, json.gearing, progress), json.garage, json.engineSerial)
     }
 
     fun text(adapters: List<AdapterRecord>): String = Json.encodeToString(AdaptersJson(ADAPTERS_FORMAT, adapters.map {

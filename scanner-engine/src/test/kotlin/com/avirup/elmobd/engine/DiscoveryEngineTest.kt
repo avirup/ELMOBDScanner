@@ -68,7 +68,7 @@ class DiscoveryEngineTest {
         val adapter = adapter(*pages, "0902" to vinReply("7E8", CAR_ONE), "0904" to calibrationReply("7E8", "EXAMPLE-001"))
         val discovery = discovery(adapter)
         discovery.finish()
-        assertEquals(listOf("0120", "0140", "0904", "0902"), adapter.received.takeLast(4))
+        assertEquals(listOf("0120", "0140", "0904", "0902", "ATSH7E0", "22F18C"), adapter.received.takeLast(6))
         val identity = discovery.result.value.identity
         assertEquals(CAR_ONE, identity.carVin(null))
         assertEquals(mapOf("7E8" to setOf("EXAMPLE-001")), identity.calibrationsByEcu)
@@ -85,8 +85,21 @@ class DiscoveryEngineTest {
         repeat(3) { discovery.finish() }
         assertEquals(listOf("0904", "0902", "0904", "0902"), adapter.identity())
         assertEquals(1, adapter.asked("0100"))
+        assertEquals(1, adapter.asked("22F190"))
+        assertEquals(1, adapter.asked("22F18C"))
         assertTrue(discovery.result.value.identity.complete)
         assertIs<CarState.Answering>(session.car.value)
+    }
+
+    @Test fun addressedVinAndSerialAreIndependent() = runTest {
+        val adapter = adapter(*pages,
+            "22F190" to frames("7E8", listOf(0x62, 0xF1, 0x90) + CAR_ONE.map { it.code }),
+            "22F18C" to frames("7E8", listOf(0x62, 0xF1, 0x8C) + "EXAMPLE-97".map { it.code }))
+        val discovery = discovery(adapter)
+        discovery.finish()
+        assertEquals(CAR_ONE, discovery.result.value.identity.freshVin("7E8"))
+        assertEquals("EXAMPLE-97", discovery.result.value.engineSerial("7E8")?.value)
+        assertNull(discovery.result.value.engineSerial("7E9"))
     }
 
     @Test fun onlyWhatIsMissingIsAskedAgain() = runTest {

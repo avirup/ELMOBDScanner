@@ -76,6 +76,18 @@ object ObdDecoder {
             singlePayload(bodies, width, request.headerBytes)?.let { data -> buildMap { put(request.item, data) } }
         }
 
+    // Identification data has no service 09 count byte. Serial length varies by supplier.
+    internal fun udsIdentity(reply: BusReply, request: RequestItem, ecu: String) =
+        answers<Map<Int, List<Int>>>(reply, request.service, setOf(request.item), target = ecu) { bodies ->
+            val data = bodies.singleOrNull()?.drop(request.headerBytes) ?: return@answers null
+            when (request.item) {
+                0xF18C -> if (data.size !in 6..64) return@answers null
+                0xF190 -> if (data.size != ObdCommands.VIN_BYTES) return@answers null
+                else -> return@answers null
+            }
+            mapOf(request.item to data)
+        }
+
     internal fun wide(service: Int) = service == BY_WIDE_ITEM
 
     // Service 09 item 00 has a bitmap instead of a count or a part number.

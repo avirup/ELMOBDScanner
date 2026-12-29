@@ -6,6 +6,18 @@ import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
 
 class ConnectionLogTest {
+
+    @Test fun privateUdsRepliesAndTheirLateFragmentsStayLocal() {
+        for (wire in listOf("22F190", "22F18C")) {
+            val rows = shared(Kind.Sent to wire, Kind.Received to "broken private data",
+                Kind.Sent to "0100", Kind.Received to "7E8 24 54 43 41 52 30 30 30",
+                Kind.Received to "7E8 10 14 62 F1 ${wire.takeLast(2)} 54 45 53")
+            assertFalse("private data" in rows)
+            assertFalse("54 45" in rows)
+            assertHidden(rows)
+        }
+    }
+
     // Invented: TESTCAR0000000001.
     private val first = "7E8 10 14 49 02 01 54 45 53"
     private val second = "7E8 21 54 43 41 52 30 30 30"

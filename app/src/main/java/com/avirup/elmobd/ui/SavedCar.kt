@@ -31,6 +31,7 @@ internal fun SavedCar(scanner: ScannerRepository, car: CarRecord, files: List<Ve
     Column(Modifier.padding(vertical = 10.dp)) {
         LinkRow(name, "Details, fuel and service", open)
         Note(car.vin ?: "Without a VIN")
+        car.engineSerial?.let { Note("Engine ECU · ${it.value}") }
         car.lastSeen?.let { Note("Last seen ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))}") }
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Action("Rename", secondary = true) { renaming = true }

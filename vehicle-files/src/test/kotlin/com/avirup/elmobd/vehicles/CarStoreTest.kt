@@ -7,6 +7,17 @@ import java.nio.file.Files
 import kotlin.test.*
 
 class CarStoreTest {
+
+    @Test fun serialIsOptionalAndSurvivesARecordRoundTrip() {
+        val old = RecordJson.car("""{"format":5,"id":"one","name":"Mine"}""")
+        assertNull(old.engineSerial)
+        val serial = EngineSerial("EXAMPLE-123", "7E8", 5, "Example")
+        val restored = RecordJson.car(RecordJson.text(old.copy(engineSerial = serial)))
+        assertEquals(serial, restored.engineSerial)
+        assertEquals("Mine", restored.name)
+        assertFalse(serial.value in restored.toString())
+    }
+
     private val folder = Files.createTempDirectory("cars").toFile()
     private val store = CarStore(File(folder, "saved"))
     private fun path(name: String) = File(folder, "saved/$name")
@@ -107,7 +118,7 @@ class CarStoreTest {
 
     @Test fun aNewerRecordIsLeftAlone() {
         store.save(car)
-        val car = """{"format":6,"id":"one","new":true}"""
+        val car = """{"format":7,"id":"one","new":true}"""
         val list = """{"format":2,"adapters":{}}"""
         path("car-one.json").writeText(car)
         path("adapters.json").writeText(list)

@@ -18,7 +18,8 @@ class ConnectionLog {
 }
 
 // A late CAN continuation has no service or item number of its own.
-private val continuation = Regex("^(?:[0-7][0-9a-fA-F]{2}|[01][0-9a-fA-F]{7})2[12]")
+private val continuation = Regex("^(?:[0-7][0-9a-fA-F]{2}|[01][0-9a-fA-F]{7})2[0-9a-fA-F]")
+private val identityReads = setOf("0902", "22F190", "22F18C")
 private val bluetoothAddress = Regex("(?i)(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}")
 
 internal fun shareable(events: List<WireEvent>): List<String> = buildList {
@@ -29,13 +30,13 @@ internal fun shareable(events: List<WireEvent>): List<String> = buildList {
         when (event.kind) {
             Kind.Sent -> {
                 possibleLateReply = hide
-                hide = event.text == "0902"
+                hide = event.text in identityReads
             }
             Kind.Note -> hide = true
             else -> Unit
         }
         val private = when (event.kind) {
-            Kind.Received -> hide || event.mayContainVin(possibleLateReply)
+            Kind.Received -> hide || event.mayContainIdentity(possibleLateReply)
             Kind.Stray -> true
             else -> false
         }
@@ -44,8 +45,9 @@ internal fun shareable(events: List<WireEvent>): List<String> = buildList {
     }
 }
 
-private fun WireEvent.mayContainVin(late: Boolean): Boolean {
-    if ("4902" in text.filterNot { it.isWhitespace() }) return true
+private fun WireEvent.mayContainIdentity(late: Boolean): Boolean {
+    val compact = text.filterNot { it.isWhitespace() }.uppercase()
+    if ("4902" in compact || "62F190" in compact || "62F18C" in compact) return true
     return late && text.lineSequence().any { continuation.containsMatchIn(it.filterNot(Char::isWhitespace)) }
 }
 

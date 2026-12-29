@@ -31,7 +31,8 @@ data class CarRecord(
     val mainEcu: String? = null,
     val facts: SavedFacts = SavedFacts(),
     val tuning: Tuning = Tuning(),
-    val garage: Garage = Garage()
+    val garage: Garage = Garage(),
+    val engineSerial: EngineSerial? = null
 ) {
     // A null id means "none of these".
     data class FileDecision(val id: String?)
@@ -62,4 +63,14 @@ data class Tuning(
 data class AdapterRecord(val address: String, val name: String? = null, val firmware: String? = null,
                          val protocol: Protocol? = null, val lastUsed: Long = 0) {
     override fun toString() = "AdapterRecord"
+}
+
+// Only a confirmed association or a serial observed alongside the VIN belongs in the car record.
+@Serializable
+data class EngineSerial(val value: String, val ecu: String, val at: Long, val firmware: String?) {
+    init {
+        require(com.avirup.elmobd.core.VehicleIdentity.isSerial(value))
+        require(Protocol.entries.any { it.isCan && it.isEcu(ecu) })
+    }
+    override fun toString() = "EngineSerial"
 }

@@ -3,6 +3,23 @@ package com.avirup.elmobd.core
 import kotlin.test.*
 
 class CommandsTest {
+
+    @Test fun onlyTheSelectedCanEngineCanSupplyPrivateIdentifiers() {
+        val bus = Protocol.Can11Fast
+        val command = ObdCommands.engineSerial(bus, "7E8")
+        assertTrue(command.isIdentity)
+        assertEquals("22F18C", command.wire)
+        assertEquals("22F190", ObdCommands.engineVin(Protocol.Can29Fast, "18DAF110").wire)
+        refused { ObdCommands.engineSerial(Protocol.KwpFastStart, "10") }
+        refused { ObdCommands.engineVin(bus, "7DF") }
+        refused { ManufacturerReads.parse(command.wire) }
+        assertTrue(command.answers(bus.decode(listOf("7E90762F18C31323334"))).isEmpty())
+        assertIs<EcuAnswer.Damaged>(command.answers(bus.decode(listOf("7E80762F18C31323334"))).single())
+        assertIs<EcuAnswer.Mismatch>(command.answers(bus.decode(listOf("7E80762F19031323334"))).single())
+        for (bad in listOf("00000000", "123456789", "UNKNOWN", "ABC", "X".repeat(65), "TESTCAR0000000001"))
+            assertFalse(VehicleIdentity.isSerial(bad))
+    }
+
     private fun refused(block: () -> Unit) = assertFailsWith<IllegalArgumentException> { block() }
 
     @Test fun readingsAreGroupedUpToThreeAndShared() {
@@ -22,7 +39,7 @@ class CommandsTest {
             RequestItem(0x21, 0x81), RequestItem(0x22, 0xF190))) refused { ObdCommands.manufacturer(Protocol.Can11Fast, "7E8", item, 4) }
         for (ecu in listOf("7E0", "7DF", "10", "18DAF1F1", "760")) refused { ObdCommands.manufacturer(Protocol.Can11Fast, ecu, RequestItem(0x21, 1), 4) }
         // Even inside this module, nothing else can be made.
-        for (wire in listOf("04", "0400", "08", "0801", "0304", "02", "0202", "020201", "06", "060100", "2E0102", "ATSH760", "ATSHDAF1F1", "22F190", "0100000000", "ATSP6", "ATSH7E8"))
+        for (wire in listOf("04", "0400", "08", "0801", "0304", "02", "0202", "020201", "06", "060100", "2E0102", "ATSH760", "ATSHDAF1F1", "22F18B", "22F191", "0100000000", "ATSP6", "ATSH7E8"))
             refused { Command(wire, ObdCommands.firstSupportPage.timeout) { } }
     }
 

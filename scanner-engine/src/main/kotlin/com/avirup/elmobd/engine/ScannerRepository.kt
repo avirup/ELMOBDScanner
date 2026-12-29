@@ -64,6 +64,8 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     val tuning: StateFlow<Tuning> = mine.tuning.asStateFlow()
     // Null until they were read from the disk.
     val cars: StateFlow<Map<String, CarRecord>?> = saved.all
+    val identityReview: StateFlow<IdentityReview?> = mine.review.asStateFlow()
+    val suggestedCar: StateFlow<String?> = mine.suggestion.asStateFlow()
     // The record of the connected car. Null for a car that is not saved.
     val currentCar: StateFlow<String?> = mine.id.asStateFlow()
     val storageProblem: StateFlow<StorageProblem?> = saved.problem
@@ -137,8 +139,8 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
 
     // "This is my car", for one without a VIN. It becomes a new saved car, or the existing one with this id.
     // False when the VIN belongs to another car, or when the car has not been asked yet.
-    fun confirmCar(id: String? = null): Boolean = synchronized(lock) {
-        hasTarget && mine.confirm(known.value, mainEcuNow, slot.address, id)
+    fun confirmCar(id: String? = null, approved: IdentityReview? = null): Boolean = synchronized(lock) {
+        hasTarget && mine.confirm(known.value, mainEcuNow, slot.address, id, approved)
     }
 
     // The driver's own limits of one gauge, for the connected car. Null returns to those of the vehicle file.
@@ -214,8 +216,10 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         }
         val resolver = CapabilityResolver()
         var refresh = {}
-        // Asking for the VIN first can only help when a car with a VIN is saved.
-        val discovery = DiscoveryEngine(session, before, { saved.list.any { it.vin != null } }, { refresh() }, now)
+        // Address the same engine for discovery and matching when the driver resolved a tie before.
+        fun chosenEcu(snapshot: DiscoveryResult) = mine.choices.value.mainEcu ?:
+            snapshot.identity.freshVin(null)?.let { saved.byVin(it)?.mainEcu }
+        val discovery = DiscoveryEngine(session, before, { saved.list.any { it.vin != null } }, { refresh() }, ::chosenEcu, now)
         // Whether the saved facts of this car were added.
         var joined = false
         val monitor = LiveMonitor(session, time, now).also {
@@ -255,7 +259,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             // A closing session must not bring back the choices that disconnect() removed.
             if (!hasTarget || slot !== session.slot) return
             var found = discovery.result.value
-            var ecu = MainEcu.of(found, mine.choices.value.mainEcu)
+            var ecu = MainEcu.of(found, chosenEcu(found))
             val record = mine.recognise(found, (ecu as? MainEcu.Found)?.ecu, slot.address)
             if (record != null) {
                 if (!joined) {
@@ -268,11 +272,11 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             }
             known.value = found
             main.value = ecu
-            car.value = IdentityResolver.identity(found, ecu)
+            car.value = IdentityResolver.identity(found, ecu, record != null)
             mine.select(found, files)
             val available = resolver.resolve(found, mine.inUse.value?.file)
             val search = discovery.completedSearch
-            val link = if (found.identity.complete && search != 0L && session.pageZero.value?.search == search &&
+            val link = if (mine.review.value == null && found.identity.complete && search != 0L && session.pageZero.value?.search == search &&
                 session.car.value is CarState.Answering && available.any { it.request.isStandard }) {
                 TripLink(session, search, record?.id,
                     record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", mainEcuNow) {

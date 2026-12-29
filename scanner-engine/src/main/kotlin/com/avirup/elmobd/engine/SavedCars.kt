@@ -41,6 +41,14 @@ internal class SavedCars(scope: CoroutineScope, dispatcher: CoroutineDispatcher,
     fun hint(address: String): Protocol? = adapters.value[address]?.protocol
 
     fun put(car: CarRecord) = change { it + (car.id to car) }
+    // One in-memory change. A duplicate left by an interrupted disk write cannot match automatically.
+    fun transfer(car: CarRecord) = change { all ->
+        val serial = requireNotNull(car.engineSerial).value
+        all.mapValues { (_, old) ->
+            if (old.engineSerial?.value == serial) old.copy(engineSerial = null) else old
+        } + (car.id to car)
+    }
+
     fun remove(id: String) = change { it - id }
     fun put(adapter: AdapterRecord) {
         adapters.update { it + (adapter.address to adapter) }

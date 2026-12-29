@@ -42,7 +42,7 @@ class CarIdentityTest {
             replug(replies + identity(vin))
             assertSame(car, vehicle)
             assertEquals(who, scanner.identity.value)
-            assertEquals(emptyList(), adapter.received.filter { it.startsWith("09") })
+            assertEquals(emptyList(), adapter.received.filter { it.startsWith("09") || it == "22F190" || it == "22F18C" })
             adapter.taken()
             scanner.connect(transports)
             pass(8.seconds)

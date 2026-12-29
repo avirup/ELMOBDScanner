@@ -50,6 +50,8 @@ internal fun HomeScreen(app: ScannerApp, files: List<VehicleFile>, refused: Bool
     val selected by app.scanner.selectedFile.collectAsStateWithLifecycle()
     val cars by app.scanner.cars.collectAsStateWithLifecycle()
     val current by app.scanner.currentCar.collectAsStateWithLifecycle()
+    val review by app.scanner.identityReview.collectAsStateWithLifecycle()
+    val discovery by app.scanner.discovered.collectAsStateWithLifecycle()
     val scan by app.scanner.diagnostics.state.collectAsStateWithLifecycle()
     val scans by app.scanner.diagnostics.scans.collectAsStateWithLifecycle()
 
@@ -81,6 +83,9 @@ internal fun HomeScreen(app: ScannerApp, files: List<VehicleFile>, refused: Bool
             IconButton({ open(Screen.Settings) }) { Picture(R.drawable.ic_sliders_horizontal, "Settings") }
         }
         ConnectionCard(panel, phone.radioOn, connection is ScannerState.Connected, answering, adapterName, run)
+        if (answering && discovery.identity.complete && current == null) {
+            LinkRow("Confirm vehicle in Garage", if (review == null) "Choose a car to link its trips" else "Review vehicle identifiers") { open(Screen.Car) }
+        }
         RecordingControls(app.scanner, pages.record, summary = true)
         LinkRow("Trip history", "Review, compare and export") { open(Screen.History) }
         LinkRow("Diagnostics", homeNote(scan.running, latest(scans, current))) { open(Screen.Diagnostics) }

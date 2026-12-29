@@ -26,7 +26,7 @@ open class Command<out T> internal constructor(
             // One support page or reading, or up to three readings together.
             Regex("01([0-9A-F]{2}){1,3}"), ManufacturerReads.allowed,
             // The VIN, the calibration ID, its check value and the name of the ECU.
-            Regex("090[246A]"),
+            Regex("090[246A]"), Regex("22F1(8C|90)"),
             // Fault codes, the first freeze frame and results of the car's own tests. Service 04 clears codes and
             // service 08 drives parts of the car, so they must never be listed. See DiagnosticCommands.
             Regex("03|07|0A|02[0-9A-F]{2}00|06[0-9A-F]{2}")
@@ -49,11 +49,16 @@ class ReadCommand<out T> internal constructor(
     val asksCar get() = widths.isNotEmpty() || diagnostic != null
 
     // Many cars cannot tell who they are, so a missing answer does not mean that the car went silent.
-    val isIdentity get() = special?.service == ObdDecoder.VEHICLE_INFO
+    val isIdentity get() = special?.service == ObdDecoder.VEHICLE_INFO || isUdsIdentity
+    internal val isUdsIdentity get() = wire == "22F18C" || wire == "22F190"
 
     fun answers(reply: BusReply): List<EcuAnswer<Map<Int, List<Int>>>> =
         if (diagnostic != null) diagnostic.answers(reply.protocol, reply.parts)
         else if (special == null) ObdDecoder.readings(reply, widths)
+        else if (isUdsIdentity) {
+            if (reply.protocol != protocol || ecu == null) emptyList()
+            else ObdDecoder.udsIdentity(reply, special, ecu)
+        }
         else if (isIdentity) ObdDecoder.vehicleInfoBytes(reply, special.item, widths.getValue(special.item))
         else if (reply.protocol != protocol) emptyList()
         else ObdDecoder.singleReading(reply, special, widths.getValue(special.item), ecu)
@@ -132,6 +137,16 @@ object ObdCommands {
     private fun identity(item: Int, bytes: Int): ReadCommand<ElmReply> {
         val request = RequestItem(ObdDecoder.VEHICLE_INFO, item)
         return ReadCommand(request.wire, limit, mapOf(item to bytes), special = request) { it }
+    }
+
+    // These two addressed reads belong to discovery only. Vehicle files cannot request either.
+    fun engineSerial(protocol: Protocol, ecu: String) = identification(protocol, ecu, 0xF18C, 64)
+    fun engineVin(protocol: Protocol, ecu: String) = identification(protocol, ecu, 0xF190, VIN_BYTES)
+
+    private fun identification(protocol: Protocol, ecu: String, item: Int, limitBytes: Int): ReadCommand<ElmReply> {
+        require(protocol.isCan && protocol.isEcu(ecu))
+        val request = RequestItem(0x22, item)
+        return ReadCommand(request.wire, limit, mapOf(item to limitBytes), ecu, protocol, request) { it }
     }
 
     // Standard readings with their lengths. Several in one request need a CAN car.
