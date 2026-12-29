@@ -1,5 +1,6 @@
 package com.avirup.elmobd.engine
 
+import com.avirup.elmobd.core.IdentityRequests
 import com.avirup.elmobd.core.DiscoveryResult
 import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.ObdCommands
@@ -19,7 +20,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 // "known" is what earlier connections to this car found. "identified" runs after each reply about the car's identity,
 // so that a saved car can spare the next page.
 internal class DiscoveryEngine(private val session: ScannerSession, known: DiscoveryResult = DiscoveryResult(session.vehicle),
-                      private val vinFirst: () -> Boolean = { false }, private val identified: () -> Unit = {},
+                      private val retry: () -> IdentityRequests = { IdentityRequests() }, private val identified: () -> Unit = {},
                       private val chosenEcu: (DiscoveryResult) -> String? = { null },
                       private val now: () -> Long = System::currentTimeMillis) {
     init { require(known.vehicle === session.vehicle) { "Discovery belongs to another vehicle" } }
@@ -29,13 +30,15 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
     private var sequence = 0L
     @Volatile var completedSearch = 0L
         private set
-    private var searchNumber = 0L
+    @Volatile var searchNumber = 0L
+        private set
 
     val result: StateFlow<DiscoveryResult> = found.asStateFlow()
 
     // Counts for the whole connection. Another bus has other ECUs, so it starts again.
-    private val identityAsked = mutableMapOf<ReadCommand<*>, Int>()
-    private val addressed = mutableSetOf<String>()
+    private var vinAttempts = 0
+    private var serialAttempts = 0
+    private var calibrationAttempts = 0
     private var identityBus: Protocol? = null
 
     // The car was recognised.
@@ -54,18 +57,25 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
                     acceptLatest(asked)
                     val snapshot = found.value
                     val identity = nextIdentity()
-                    val early = identity === ObdCommands.vin && vinFirst() && identityAsked.isEmpty()
-                    val page = if (early) null else snapshot.unresolved.firstOrNull { asked.getOrDefault(it, 0) < TRIES }
-                    val command = if (page != null) ObdCommands.supportPage(page) else identity ?: break
-                    if (page != null) asked.merge(page, 1, Int::plus) else identityAsked.merge(command, 1, Int::plus)
-                    if (command.ecu != null) addressed.add(command.wire)
+                    if (identity == null && !snapshot.identity.complete) {
+                        found.update { it.identified() }
+                        identified()
+                        continue
+                    }
+                    val page = if (identity == null) snapshot.unresolved.firstOrNull { asked.getOrDefault(it, 0) < TRIES } else null
+                    val command = identity ?: page?.let(ObdCommands::supportPage) ?: break
+                    if (page != null) asked.merge(page, 1, Int::plus)
                     val reply = session.ask(command, Lane.Discovery)
                     if (reply.restarted) {
                         // Re-evaluate page zero before deciding which pages still exist.
                         if (!search(asked)) break
                         continue
                     }
-                    val car = (reply as? ExchangeResult.Replied)?.exchange?.car ?: break
+                    val car = (reply as? ExchangeResult.Replied)?.exchange?.car
+                    if (car == null) {
+                        if (command.ecu != null && session.car.value is CarState.Answering) continue
+                        break
+                    }
                     if (page != null) add(page, car)
                     else {
                         found.update { it.with(command, car.answers, now(), session.firmware) }
@@ -77,6 +87,7 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
             if (session.car.value is CarState.Answering && !session.lost.isCompleted) {
                 completedSearch = searchNumber
                 found.update { it.identified() }
+                identified()
             }
         } finally {
             running.unlock()
@@ -84,27 +95,46 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
     }
 
     private fun nextIdentity(): ReadCommand<*>? {
-        if (found.value.identity.complete) return null
-        val bus = (found.value.protocol as? Evidence.Known)?.value
-        if (bus != identityBus) {
-            identityAsked.clear()
-            addressed.clear()
-        }
-        identityBus = bus
-        // The calibration comes first, unless a saved car can be recognised. Turns let both be asked before either is repeated.
-        val order = listOf(ObdCommands.calibration, ObdCommands.vin)
-        return (if (vinFirst()) order.asReversed() else order)
-            .filter { found.value.identity.lacks(it) && identityAsked.getOrDefault(it, 0) < TRIES }
-            .minByOrNull { identityAsked.getOrDefault(it, 0) } ?: engineIdentity(bus)
-    }
-
-    private fun engineIdentity(bus: Protocol?): ReadCommand<*>? {
-        if (bus == null || !bus.isCan) return null
         val snapshot = found.value
-        val ecu = (MainEcu.of(snapshot, chosenEcu(snapshot)) as? MainEcu.Found)?.ecu ?: return null
-        if (ecu !in snapshot.ecus || !bus.isEcu(ecu)) return null
-        if (snapshot.identity.freshVin(ecu) == null && "22F190" !in addressed) return ObdCommands.engineVin(bus, ecu)
-        return if ("22F18C" !in addressed) ObdCommands.engineSerial(bus, ecu) else null
+        val identity = snapshot.identity
+        if (identity.complete) return null
+        val bus = (snapshot.protocol as? Evidence.Known)?.value
+        if (bus != identityBus) {
+            vinAttempts = 0
+            serialAttempts = 0
+            calibrationAttempts = 0
+            identityBus = bus
+        }
+        val main = (MainEcu.of(snapshot, chosenEcu(snapshot)) as? MainEcu.Found)?.ecu
+        val ecu = main?.takeIf { bus?.isCan == true && it in snapshot.ecus && bus.isEcu(it) }
+        val needVin = identity.freshVin(main) == null
+        val needSerial = snapshot.engineSerial(main) == null
+        val needCalibration = identity.lacks(ObdCommands.calibration)
+        if (needVin && vinAttempts == 0) {
+            vinAttempts++
+            return ObdCommands.vin
+        }
+        if (needSerial && serialAttempts == 0 && ecu != null && bus != null) {
+            serialAttempts++
+            return ObdCommands.engineSerial(bus, ecu)
+        }
+        if (needCalibration && calibrationAttempts == 0) {
+            calibrationAttempts++
+            return ObdCommands.calibration
+        }
+        if (needVin && vinAttempts < TRIES) {
+            vinAttempts++
+            return retry().retryVin(bus, ecu)
+        }
+        if (needSerial && serialAttempts < TRIES && ecu != null && bus != null) {
+            serialAttempts++
+            return ObdCommands.engineSerial(bus, ecu)
+        }
+        if (needCalibration && calibrationAttempts < TRIES) {
+            calibrationAttempts++
+            return ObdCommands.calibration
+        }
+        return null
     }
 
     private suspend fun search(asked: MutableMap<Int, Int>): Boolean {

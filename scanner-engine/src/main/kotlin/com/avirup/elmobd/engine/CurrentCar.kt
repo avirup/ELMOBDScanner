@@ -17,8 +17,6 @@ internal class CurrentCar(private val cars: SavedCars) {
     val id = MutableStateFlow<String?>(null)
     val choices = MutableStateFlow(Choices())
     val inUse = MutableStateFlow<SelectedFile?>(null)
-    val review = MutableStateFlow<IdentityReview?>(null)
-    val suggestion = MutableStateFlow<String?>(null)
     // The driver forgot this car. Lasts until the next connection.
     val refused = MutableStateFlow(false)
     // Limits and gearing. An unsaved car keeps them until it is disconnected.
@@ -36,39 +34,33 @@ internal class CurrentCar(private val cars: SavedCars) {
     fun leave() {
         id.value = null
         refused.value = false
-        review.value = null
-        suggestion.value = null
     }
 
-    // Null as long as this car is not certain, or not worth saving. A new record is not stored yet.
+    // Wait for calibration before committing an ECU serial. Some modules echo the calibration ID.
     fun recognise(found: DiscoveryResult, main: String?, adapter: String?): CarRecord? {
         if (!cars.loaded || refused.value) return null
         val vin = found.identity.freshVin(main)
-        // An early VIN can spare support pages only if no stored serial could contradict it.
-        if (!found.identity.complete) {
-            if (vin == null || cars.list.any { it.engineSerial != null }) return null
-            return cars.list.singleOrNull { it.vin == vin }
-        }
         val serial = found.engineSerial(main)
-        val keys = CarMatch(cars.list, vin, serial)
-        review.value = keys.review
-        if (keys.review != null) return null
-        // An automatic reconnect keeps the already selected record, even without fresh replies.
-        val here = keys.match ?: record
-        if (here != null) return here.copy(vin = vin ?: here.vin, engineSerial = serial ?: here.engineSerial)
-        val candidates = cars.list.filter { adapter in it.confirmedWith }
-        val suggested = candidates.singleOrNull() ?: candidates.singleOrNull { it.facts.looksLike(found.saved()) }
-        suggestion.value = suggested?.id
-        if (vin != null && suggested != null && suggested.vin == null && suggested.engineSerial == null &&
-            suggested.facts.looksLike(found.saved())) {
-            review.value = IdentityReview.Link
-            return null
+        val owner = cars.list.bySerial(serial)
+        if (vin != null) {
+            val known = cars.byVin(vin)
+            if (!found.identity.complete) {
+                if (known != null) return known
+                if (cars.list.any { it.vin == null && it.engineSerial != null }) return null
+                return CarRecord(UUID.randomUUID().toString(), vin).also(cars::put)
+            }
+            val car = known ?: owner?.takeIf { it.vin == null } ?: CarRecord(UUID.randomUUID().toString(), vin)
+            val updated = car.copy(vin = vin, engineSerial = serial ?: car.engineSerial)
+            if (owner != null && owner.id != car.id) cars.transfer(updated)
+            return updated
         }
-        if (vin == null) return null
-        return CarRecord(UUID.randomUUID().toString(), vin, engineSerial = serial)
+        if (serial != null) return owner ?: record?.takeIf { it.engineSerial?.value == serial.value }
+        if (!found.identity.complete) return null
+        return record ?: cars.list.singleOrNull { adapter in it.confirmedWith }
     }
 
     fun restore(record: CarRecord, files: List<VehicleFile>) {
+        if (id.value != null && id.value != record.id) clear()
         id.value = record.id
         tuning.value = tuning.value.over(record.tuning)
         choices.value = choices.value.or(Choices(record.file?.let { decision ->
@@ -109,8 +101,6 @@ internal class CurrentCar(private val cars: SavedCars) {
 
     private fun fileFor(found: DiscoveryResult, files: List<VehicleFile>): SelectedFile? {
         choices.value.file?.let { choice -> return choice.file?.let { SelectedFile(it, byApp = false, noticeDue = false) } }
-        // Calibration can arrive before a remembered "no file" decision is restored.
-        if (!found.identity.complete) return inUse.value
         val bus = (found.protocol as? Evidence.Known)?.value ?: return null
         val codes = found.identity.calibrationsByEcu
         if (codes.isEmpty()) return null
@@ -127,21 +117,15 @@ internal class CurrentCar(private val cars: SavedCars) {
     }
 
     // "This is my car". False when the VIN belongs to another one.
-    fun confirm(found: DiscoveryResult, main: String?, adapter: String?, with: String?,
-                approved: IdentityReview? = null): Boolean {
+    fun confirm(found: DiscoveryResult, main: String?, adapter: String?, with: String?): Boolean {
         if (!cars.loaded || !found.identity.complete) return false
         if (id.value != null && id.value != with) return false
         val old = with?.let { cars.all.value?.get(it) ?: return false }
         val vin = found.identity.freshVin(main)
         val serial = found.engineSerial(main)
-        val keys = CarMatch(cars.list, vin, serial)
-        if (approved != review.value || approved == IdentityReview.Ambiguous) return false
-        if (approved == IdentityReview.Link) {
-            if (keys.review != null || with != null && with != suggestion.value) return false
-        } else if (keys.review != approved) return false
-        if (vin != null && ((old?.vin ?: vin) != vin || keys.vinOwner?.let { it.id != with } == true)) return false
-        if (keys.match != null && keys.match.id != with) return false
-        if (serial != null && old?.engineSerial?.let { it.value != serial.value } == true && approved == null) return false
+        if (vin != null && ((old?.vin ?: vin) != vin || cars.byVin(vin)?.id?.let { it != with } == true)) return false
+        if (serial != null && (cars.list.bySerial(serial)?.id?.let { it != with } == true ||
+            old?.engineSerial?.let { it.value != serial.value } == true)) return false
         if (adapter == null && vin == null && serial == null) return false
         val record = old ?: CarRecord(UUID.randomUUID().toString(), facts = found.saved())
         // Learning may have begun before the driver confirmed. Confirming twice must not count it twice.
@@ -153,9 +137,7 @@ internal class CurrentCar(private val cars: SavedCars) {
             file = chosen.file?.let { CarRecord.FileDecision(it.file?.id) } ?: record.file,
             mainEcu = chosen.mainEcu ?: record.mainEcu, tuning = tuning.value.over(record.tuning),
             noticeShownFor = inUse.value?.takeIf { it.byApp && !it.noticeDue }?.file?.id ?: record.noticeShownFor)
-        if (approved == IdentityReview.Transfer) cars.transfer(confirmed) else cars.put(confirmed)
-        review.value = null
-        suggestion.value = null
+        cars.put(confirmed)
         refused.value = false
         id.value = record.id
         return true

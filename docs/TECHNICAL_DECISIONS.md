@@ -36,12 +36,12 @@ Useful parts of the old documentation:
 | 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A through 5D are built. The 5D review and simulated checks are complete. Real car checks follow in step 7 |
 | 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | 6A through 6D reviewed with step 7. Tests cover rejected matches, immediate disconnects and file failures. Real car checks pending |
 | 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | 7A through 7E compile and unit tests pass. Phone and car checks are pending. The adapter check is in Settings |
-| 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and automatic reconnects. After a crash, committed samples can be reopened without mixing cars | Recording starts after discovery. Zero RPM or connection loss starts one five-minute countdown. R19 removes the confirmation prompt on recovery. Compiles and simulated tests pass. Phone and car checks pending |
+| 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and automatic reconnects. After a crash, committed samples can be reopened without mixing cars | Recording can start on a provisional match. Zero RPM or connection loss starts one five-minute countdown. R19 removes the confirmation prompt on recovery. Compiles and simulated tests pass. Phone and car checks pending |
 | 9 | [Trip history, review and export](#step-9-trip-history-review-and-export) | Reopen and compare saved trips, inspect gaps and save filtered files on the phone | Implemented with schema 3, bounded graph queries and label recovery. Phone and car checks pending |
 | 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
 | 11 | Read-only diagnostics. See the [step 11 plan](#step-11-plan) | One scan reads codes, checks, freeze frames and test results, is compared with the last one, and never calls an incomplete reply "no codes". Checked in the car | 11A through 11J implemented. See the automated checks below. Phone and car checks pending |
 | 12 | Garage and fuel analysis | Review fills, date and distance reminders, live economy, trip estimates and tank calibration | Implemented. Compiles and automated tests pass. Phone checks pending |
-| Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Recognise the same saved car using either available key | Implemented. Compilation, tests and vehicle validation pending |
+| Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Restore on either key, retry missing keys once and prefer VIN | Implemented with format 5. Vehicle validation pending |
 
 ### Files
 
@@ -52,7 +52,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult`, `VehicleIdentity`, `MainEcu`, `SavedFacts`, for diagnostics `DiagnosticCommands`, `DiagnosticDecoder`, `FaultCode`, `Readiness`, `MonitorResult` and `EcuInfo`, and the data files `standard-measurements.json` and `fault-codes.json` | |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (discovery and polling for the app), `AdapterCheck` (temporary), `PollingDemand`, `TripSession` (start eligibility and stop timer) and `TripStore` (includes `SampleBatch` and `TripSummary`), `LiveHistory` (the last five minutes for graphs), `ReadingPriority` (the one priority list), `CarGauges` (limits of a gauge from the driver or the vehicle file), `GearResolver`, `GearLearner`, `DiagnosticSession` (one scan at a time), `ScanReader` (what a scan asks), `DiagnosticScan` (the result, its verdict and `ScanStore`) and `ScanComparison` | |
 | `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`), `CarScreen`, `SavedCar` and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen`. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls`. History uses `TripHistory`, `TripGraph`, `TripAnalysis`, `TripExport`, `TripFiles`, `HistoryScreen`, `HistoryValue` (shared background reads), `TripReview` and `TripChart`. The package `dashboard` holds `DashGrid`, `Presets`, `TileValue`, `DashboardFile`, `DashboardStore`, `GaugeScale`, `TileState`, `FaceInk` (shared drawing), `DialFace`, `BarFace`, `NumberFace`, `TrendFace`, `InstrumentFace`, `DashTile`, `DashboardScreen`, `DashboardHeader`, `DashboardEditor`, `TileSettings` and `LimitsDialog`. `LiveWishes` (what a visible screen asks) and `GraphScreen` are in `ui`. The package `diagnostics` holds `ScanFiles`, `ScanText`, `ScanReport` and `Driven`, and its screens `DiagnosticsScreen` and `ScanContent` are in `ui` | |
-| Identity patch | `Commands`, `ObdDecoder`, `VehicleIdentity`, `DiscoveryEngine`, `CarMatch`, `IdentityResolver`, `CurrentCar`, `ScannerRepository`, `SavedCars`, `CarRecord`, `RecordJson`, `HomeScreen`, `CarScreen`, `SavedCar` and `ConnectionLog` | |
+| Identity patch | `Commands`, `VehicleIdentity`, `VehicleFile`, `VehicleFileReader`, `DiscoveryEngine`, `CarMatch`, `IdentityResolver`, `CurrentCar`, `ScannerRepository`, `SavedCars`, `HomeScreen`, `CarScreen`, `TripSession`, `TripStore`, `TripDatabase` | |
 | Garage and fuel | `Garage`, `GarageTest` and car JSON format 6 in vehicle-files, `ScannerRepository.updateGarage`, `TripSession` and `TripStore` in scanner-engine, `GaragePage`, `GarageEditor`, `LiveFuel`, `Calibration`, `FuelReview`, `TripFuel`, `TripFiles`, `TripHistory`, `TripDatabase`, `TripDatabaseTest` and `TripFuelTest` in app | |
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, `SafeFile` (writing for car records, dashboards and scans), the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
 
@@ -178,7 +178,7 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 - **`supports` and `reads` need a `protocol`.** Addresses are `7E8` to `7EF`, `18DAF1xx`, or two digits on protocols 1 to 5. Those older protocols can list `supports` only.
 - **Same ID, same meaning.** A shared ID keeps its unit, state codes and flag definitions across ECUs and the standard catalogue. Only a confirmed manufacturer alternative may reuse a standard ID. It is used only when the ECU confirms the standard reading is absent. Missing, refused and damaged pages leave that question open.
 - **Checked when read.** Unknown entries, wrong lengths, forbidden requests and repeated IDs refuse the whole file and name the entry. A file is at most 256 KiB in UTF-8. Calibration IDs have at most 16 characters. Duplicate JSON keys and ambiguous state codes are rejected. Validated collections are read-only. Tests check every bundled file and require distinct file IDs.
-- **Never in a file:** a VIN, plate, adapter command or program code. The reader refuses anything that looks like a VIN, and the identification requests `22F180` to `22F19F`, `2180` and `2181`, because their replies can hold one.
+- Vehicle files cannot contain personal identifiers, adapter commands or code. Manufacturer `reads` still exclude `22F180` to `22F19F`, `2180` and `2181`. Only format 5 can select a [fixed identity retry](#vin-and-engine-ecu-serial).
 - **`gauges` and `gearing`** hold the ends of a gauge, its red zone and the engine speed for each km/h by gear. See [limits and gearing](#limits-and-gearing-of-each-car).
 - **Left out until a car needs it:** layouts that depend on another value, repeated items such as battery cells, text, and test plans. Each would raise `format`.
 
@@ -239,7 +239,7 @@ Approved by the owner on 28 December 2026, with a notice when the app selects a 
 |---|---|---|
 | 5A | `Commands`, `ObdDecoder` | Two new reads, the VIN (`0902`) and the calibration ID (`0904`) |
 | 5B | `VehicleIdentity`, `MainEcu` in `obd-core` | Checks a VIN, compares two cars and finds the main ECU. Calculation only |
-| 5C | `DiscoveryEngine`, `IdentityResolver` | Asks after the support pages and works out who the car is, also after a reconnect |
+| 5C | `DiscoveryEngine`, `IdentityResolver` | Asks after the first support page and works out who the car is, also after a reconnect |
 | 5D | `BundledFiles`, `ScannerRepository` | Finds the fitting vehicle file, reports when the app selected it, keeps choices with their car, and lets a wish name the main ECU. Tests cover the whole path |
 
 Each part is one commit with its tests.
@@ -249,27 +249,29 @@ Each part is one commit with its tests.
 | State | When | What the app may do |
 |---|---|---|
 | Unknown | The identity has not been read yet | Read live values and discover, as today |
-| Known | A valid VIN was read on this connection | Restore the matching car after checking for conflicting identifiers |
+| Known | A valid VIN was read on this connection | Restore the matching car immediately |
 | By serial | Only the engine ECU serial matched one linked car | Restore that car and label its VIN as saved if present |
 | Provisional | No usable VIN or linked serial | Let the driver select or save a car in Garage |
 
 - **A valid VIN** has 17 allowed characters and is not filler, such as one repeated character. The check digit is not used, because many countries do not require it.
-- **At each explicit connection** use the [VIN and engine ECU serial](#vin-and-engine-ecu-serial) as independent keys. If they disagree, keep records separate until the driver reviews them.
+- **At each explicit connection** use the [VIN and engine ECU serial](#vin-and-engine-ecu-serial) as independent keys. If they disagree, the VIN wins. Keep the histories separate.
 - **ECUs that disagree.** A used part can carry the VIN of another car. The VIN of the main ECU counts. Without a main ECU the car stays provisional.
-- **Calibration, protocol, adapter and ECU address** can suggest a car. Many cars share those details. Only the driver can confirm a suggestion.
+- Calibration, protocol and ECU address alone never identify a car. With neither key available, a single confirmed car on this adapter can return.
 - **A new connection** starts with a new vehicle scope. A unique match restores the saved vehicle file, ECU choice and local records.
-- **An automatic reconnect** keeps the same car and any completed identity check, including pending driver review (R19).
+- **An automatic reconnect** keeps the same car and any completed identity check (R19).
 - **A lost reply changes nothing.** If the link broke before the check was complete, the reconnect continues it (R08).
 
 #### VIN and engine ECU serial
 
 A garage record keeps its random ID for trips, settings, service and fuel history. Car JSON format 6 adds an optional private engine serial, its source ECU, time and adapter firmware. Formats 1 to 5 remain readable. Missing replies never remove a saved association.
 
-After standard discovery, the app can send two fixed service 22 reads to a responding main ECU on CAN. It asks for `22F190` only when `0902` provided no usable VIN, and tries `22F18C` for the serial independently. Neither request is available to vehicle files. No session changes, writes or unlocks are used. Without a resolved engine address the reads are skipped. The app never guesses a module address. Protocols 1 to 5 keep standard discovery.
+After the first support page, ask for VIN (`0902`), engine serial (`22F18C`) and calibration (`0904`) before the other pages. Retry only missing identifiers once, silently. Addressed reads require a responding main ECU on CAN. Without one, repeat `0902` for a missing VIN and skip the serial. No guessed address, session change, write or unlock is allowed.
+
+Vehicle file format 5 adds an optional object such as `"identity": {"vin": "0902", "serial": "22F18C"}`. Both entries are optional. The saved file choice takes priority over a unique calibration match. The first reads are fixed. On retry, `obd-core` accepts only `22F190` (default) or `0902` for VIN and only `22F18C` for serial. Formats 3 and 4 remain readable with the defaults and cannot declare this object.
 
 A fallback VIN needs exactly 17 bytes and the usual VIN validation. For serials the first implementation accepts complete printable text of 6 to 64 bytes, trims padding and preserves case. It rejects obvious filler, VIN-shaped values and the engine’s own calibration ID. Binary or unusual formats may go unrecognised. A serial identifies hardware and may be reused by another supplier. A unique local match is useful evidence, never a guarantee of global uniqueness. Support and stability on the real car remain unverified.
 
-A serial can be linked alongside a VIN or by the driver. A first serial without a VIN requires confirmation. [Returning cars](#when-a-car-returns) describes matching. Garage can retire the previous serial on a confirmed replacement or transfer the association to the VIN owner on a confirmed ECU transplant. The two histories stay separate. Duplicate stored keys block automatic matching and require review of the saved records. No setting changes when the driver leaves a conflict unresolved.
+A first serial alone requires one confirmation in Garage. A VIN can replace or move a serial association automatically. A serial stored on several records cannot identify a car by itself. See [returning cars](#when-a-car-returns).
 
 #### Which ECU is the main one
 
@@ -287,7 +289,7 @@ An ECU without a readable first page leaves the question open. One that refuses 
 
 1. A file fits if its protocol, an ECU address and that ECU's calibration ID all agree with the replies of this connection.
 2. If exactly one file fits, the app chooses it and [tells the driver](#telling-the-driver). If several fit, or none, nothing is chosen.
-   After a reconnect the selection stays, and all its readings start at once. On an explicit connection, automatic selection waits for the identity check so that a saved choice of no file takes effect before any manufacturer request.
+   A saved choice, including no file, takes precedence. Otherwise the calibration match can supply retry preferences as soon as it arrives.
 3. The driver's own choice always wins, also the choice of no file. It belongs to one car. Choices stay with the current car during automatic retries. Choices for a known car are recorded immediately, even if the driver disconnects straight away.
 4. Choosing a file sends nothing. Its requests go out only when one of its values is wanted, with the checks of part 4E.
 
@@ -319,7 +321,7 @@ Only the owner uses the app and its logs, so nothing is hidden inside it. Privat
 | Subject | Proposed |
 |---|---|
 | Order | Support pages, calibration and VIN, then the two possible addressed reads described below. A saved VIN can move the VIN request earlier. Live readings take turns with discovery (R06) |
-| Time | Within the existing 10 s discovery budget. Up to two attempts each for `0904` and `0902` per protocol, and at most one per addressed identifier |
+| Time | Within the existing 10 s discovery budget. At most two attempts per protocol for each of VIN, serial and calibration |
 | Older cars | Protocols 1 to 5 use the same two reads. Their numbered replies are already decoded. `0900` is not used, so its open question can wait |
 | Diagnostics only | ECU name (`090A`) and calibration verification number (`0906`) are excluded from identity matching |
 
@@ -330,7 +332,7 @@ Only the owner uses the app and its logs, so nothing is hidden inside it. Privat
 | May the approved list grow by `0902` and `0904`? | Yes. Both only read |
 | May the app choose a vehicle file by itself? Step 4 allows manufacturer reads only if the driver chose the file | Yes, when protocol, address and calibration all agree with exactly one file. A timed popup says so, and the driver can always change it. This extends the rule of step 4 |
 | What is private, and where? | The VIN, Bluetooth address and locations are left out of exports. Logs and storage inside the app need no hiding |
-| What about a car without a VIN? | A linked engine serial can identify it. Otherwise the driver chooses the car on each explicit connection |
+| What about a car without a VIN? | Restore by unique serial, or by a single confirmed adapter association when both keys are absent. Otherwise offer confirmation |
 
 ### Step 6 plan
 
@@ -375,22 +377,23 @@ This changed R13, which asked for a database now. The rest of R13 stays: each fi
 | What the car gives | What the app does |
 |---|---|
 | Matching VIN with a matching or missing serial | Restore the saved record and keep any previous serial |
-| Matching VIN with the first available serial | Link the serial to this car unless another car already owns it |
-| New VIN | Start a record unless a linked serial identifies a VIN-less record or a conflict needs review |
+| Matching VIN with a new serial | Save the new serial and retire the old one |
+| New VIN | Add the VIN to a matching serial-only car or create a record |
 | No VIN and a unique linked serial | Restore the same car even with a different Bluetooth adapter |
-| Neither identifier available, or a new serial alone | Offer manual confirmation in Garage. An adapter match only suggests a car |
-| Known VIN with a different serial, or identifiers pointing to different cars | Ask about replacement or transfer. Hold trip and scan readiness until resolved |
+| Neither identifier available after retries | Restore the only car explicitly confirmed with the adapter. Otherwise offer confirmation |
+| Unlinked serial alone | Confirm once in Garage |
+| VIN and serial point to different cars | Select the VIN owner and move the serial association. Keep both histories |
 
 - **Nothing is used too early.** Saved facts reach the connection only after the car is recognised. Until then it runs like a new car, so first readings never wait for storage.
-- **The VIN is asked earlier.** When a VIN is saved, `0902` follows the first support page. Earlier restoration can spare further pages only while the garage contains no serial that could conflict.
+- Restore the name, file choice, gears and limits immediately on a unique match. Delay joining saved ECU facts on a serial match until the VIN retry finishes.
 - **The car still decides.** The first support page is always read. If it announces no further page, the saved pages after it are dropped. The app does not look for an ECU that got new software (R19). After such a change, forget the car to read all its pages again.
 - **Saved facts guide only ECUs that answer now**, as in step 4.
-- **Driver confirmation** can link a VIN-less car to an unused serial. A newly reported VIN on a matching provisional profile can be linked or saved separately. A different stored VIN cannot be overwritten.
+- Confirmation can associate an unused serial with a saved car. A different stored VIN cannot be overwritten.
 - **The adapter's last protocol** is only a hint. The adapter may be in another car, so a wrong hint falls back to the normal search. This needs only the Bluetooth address. Nothing else about an adapter is reused, so the open question about its firmware text can wait.
 
 #### Writing safely
 
-- **When:** after discovery ends, when the driver decides something, and when a car is confirmed. Never for each reply.
+- Save a new VIN when recognised, update facts as discovery completes and save driver decisions immediately.
 - **How:** one writer, away from the connection. The new text goes into a temporary file, which then replaces the old one. A crash leaves either the old or the new record, never half of one.
 - **A failed write** never disturbs the connection. The app reports it and tries again at the next change.
 - **A damaged file** is set aside, not deleted, and the app reports it. That car counts as new. Other cars are not affected.
@@ -401,7 +404,7 @@ This changed R13, which asked for a database now. The rest of R13 stays: each fi
 
 - Without a Bluetooth address the driver can still confirm a reported serial. A car without either identifier needs an adapter address for manual confirmation.
 - `confirmCar(id)` is "this is my car". Without an ID it makes a new record.
-- Stored adapter associations are suggestions. Selecting a car manually keeps its existing identifiers when the current connection supplies neither.
+- Manual confirmation keeps existing identifiers when the current connection supplies neither.
 - "Last seen" is the time of the last protocol reply. It is not saved separately.
 - An automatic selection that no longer fits clears its notice, so a later fit is reported again.
 - After a failed write the app tries again at the next change. `storageProblem` tells the screens.
@@ -420,7 +423,7 @@ This changed R13, which asked for a database now. The rest of R13 stays: each fi
 | Question | Proposed |
 |---|---|
 | One file for each car now, and a database only with recording? This changes R13 | Yes |
-| Can an adapter alone restore a car? | The previous adapter-only rule is superseded by the VIN and engine ECU serial patch. R19 still applies during automatic reconnects |
+| Can an adapter alone restore a car? | Yes, after both identifiers remain unavailable and only one car was confirmed with that adapter |
 | May `0902` be asked before the other support pages when a car is saved? | Yes |
 | Should the popup about an automatic selection return at each new connection of a saved car? | No, once for each car and file. The mark "Selected automatically" stays until you confirm it |
 | When is the permanent signing key made? Without it, an app built on another computer cannot update the installed one. Uninstalling deletes the saved cars | Before recording. Until then a lost record costs only the driver's choices and confirmations. The app learns the rest again |
@@ -526,7 +529,7 @@ Set up and check only while parked. Record each result with adapter, phone and d
 
 Assume the same car and ELM adapter throughout a trip (R19). Focus on ordinary stops, Bluetooth dropouts and reconnecting to that adapter. Do not check during a trip whether it is still the same car.
 
-While parked, the driver connects, waits for discovery to finish and taps **Record**. The trip continues on Home, in another app and with the screen off. **Stop** saves it. After reopening the app the driver can check the last trip’s duration, recorded channels, sample counts, gaps and reason for ending.
+While parked, the driver connects, waits for recording to become available and taps **Record**. The trip continues on Home, in another app and with the screen off. **Stop** saves it. After reopening the app the driver can check the last trip’s duration, recorded channels, sample counts, gaps and reason for ending.
 
 Builds keep the debug key for now, so installing an APK from another computer or cloud session [deletes the saved cars and trips](#version-numbers). The owner accepts this. The real adapter comes later and holds up no part. Until then every recording result is a simulated one.
 
@@ -545,7 +548,7 @@ Each part includes its regression checks. Keep the four existing modules. The en
 
 #### Which readings enter the trip
 
-- Live data and the future dashboard show values as soon as they arrive. Keep **Record** disabled with “Discovering car…” until the full discovery pass for this connection finishes, including the identity check. Use the existing discovery deadline. Unanswered items remain unknown. Never backfill preview samples into a trip.
+- Enable **Record** on a recognised car while retries run, or once identity checks end. Never backfill preview samples. For a provisional serial match, start recording with an unassigned trip header. The writer links the open trip to the final car, including its name, ECU and fuel model. If stopped early, allow one discovery timeout for resolution before retaining the serial match. Diagnostics still wait for discovery to finish.
 - Check the same condition in `TripSession` before starting. The car must still answer and offer at least one standard reading. Record every standard reading that the car offers, from every ECU, so there is nothing to choose. A VIN and a vehicle file are optional.
 - The screen decides the pace and never what is recorded. Keep one queue, one monitor and the existing grouping, retry and refusal limits. Apply the same file, protocol, ECU and confirmation rules as Live data. Add no commands. Values that only a vehicle file describes are recorded only while they are shown, because each needs its own request.
 - Save every genuine result once, also when the screen requests a faster rate. `ScannerRepository.readings` holds the latest display state and can skip intermediate samples. The connection log can drop events. Neither is a recording source.
@@ -650,7 +653,7 @@ The recorder adds no VIN, engine serial or Bluetooth address to the database. Th
 | Question | Decision |
 |---|---|
 | How long does a trip wait for the car? | 5 minutes, with a new try every 15 s. This extends the limit of three in [step 3](#step-3-plan) during a trip only |
-| When can recording begin? | After full discovery. Live values may appear earlier |
+| When can recording begin? | As soon as a car matches or identity checks finish, with a live standard reading available |
 | What starts automatic stop? | Zero RPM from the first ECU reporting RPM or loss of communication. Both use one five-minute countdown |
 | What if a car never reports RPM? | No special handling. Only RPM cancels the countdown, so a loss of communication ends such a trip after five minutes even if other readings return |
 | What decides how often a value is asked? | What the screen shows, as in the old app. This changes the even slowing of [step 4](#limits). Recording the other standard values more slowly follows from the same behaviour |
@@ -1057,7 +1060,7 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Step 12 | Static review only. Tests added for car records, tank boundaries, correction, stale inputs, gaps, paired speed, reminders, CSV source values, calibration thresholds and stored trip settings. No tests or Kotlin compilation run. No APK built. Check two saved cars, edits after restart, service reminders and trip coverage against recorded evidence on the phone. Check live freshness, export and estimate accuracy against complete tanks. |
 | Simpler car checks (R19) | JDK 21, Gradle 8.9 and SDK 35. Step 12 was compiled and tested as merged first, and passed. After the change: debug Kotlin compiled and 571 JVM tests passed (153 core, 311 engine, 36 vehicle files and 71 app), zero failed. One replay skipped because no real adapter report is available. Simulated only. Phone tests, lint and an APK were not run or built. In the car, check how soon a trip resumes after Bluetooth was off, and that a car without a VIN returns by itself |
 | Rest of the R19 cleanup | Removed the search for ECUs with new software, the adapter address stored with each fact, and the tests for both and for an adapter swapped at 63 moments. Car files that hold the address still open, which a new test checks. JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 568 JVM tests passed (152 core, 308 engine, 37 vehicle files and 71 app), zero failed. One replay skipped because no real adapter report is available. Simulated only. Phone tests, lint and an APK were not run or built |
-| VIN and engine ECU serial patch | Static review only. No tests or Kotlin compilation run. No APK built. Added checks for addressed reads, missing keys, changing adapters, replacement, transfer, older records and private log fragments. Check parked-car support, serial stability across ignition cycles and distinction between two cars of the same model. |
+| Simplified identity | Updated checks for request order, bounded retries, format 5, VIN priority, adapter fallback and a late VIN during recording. Debug app and all four modules’ JVM test sources compiled with Gradle 8.9, JDK 17 and SDK 35. Tests and hardware checks not run. No APK built. Verify serial stability and addressed reads on the parked car. |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -1290,6 +1293,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | R21 | Polling follows one [priority list](#what-is-asked-first-on-the-dashboard) for all screens and adjusts to the adapter before each request. Engine and road speed come first, and every reading has a longest wait. Refines R17 | Asked for by the owner on 28 December 2026. A slow adapter should still give a quick rev counter |
 | R22 | Gauge limits and gearing come from the vehicle file and adapt to the car. For the engine speed the file gives only the red line, and the scale ends 1,000 rpm above it. What the driver changes or the app learns is saved with the car. The gear comes from the ECU if it reports one, otherwise it is calculated. The driver never has to enter ratios | Asked for by the owner on 28 December 2026. Limits differ from engine to engine |
 | R23 | Diagnostics are one screen with one scan button. The approved list gets services 03, 07 and 0A (codes), 02 (first freeze frame), 06 (test results) and items 06 and 0A of service 09 (check value and name). A scan has exclusive use of the queue, and a trip and a scan exclude each other. Services 04 and 08 stay impossible | Agreed with the owner on 29 December 2026. All of them only read. One screen shows what matters and hides the rest one tap away |
+| R24 | VIN wins over engine serial. A unique key can start recording. Format 5 can select only fixed read-only identity retries from `obd-core` | Owner approved simpler recognition and file-guided retries |
 
 ### Vehicle data
 
@@ -1300,7 +1304,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | Local copy, one for each car | The vehicle file's data, replaced and extended by what the car reports | The app |
 
 - **What may overwrite.** A complete, valid reply replaces the corresponding value in the local copy, whether it came from the vehicle file or an earlier reply from the same ECU. A missing, damaged or timed out reply changes nothing (R08).
-- **Only the right car.** Restore by VIN, uniquely linked engine serial or explicit driver confirmation. Resolve conflicting identifiers before saving changes.
+- **Only the right car.** VIN takes priority over a unique linked serial. Use a single confirmed adapter match only when neither identifier is available.
 - **Source.** Each value records whether it came from the file or the car, with the ECU, time and adapter. A new version of the vehicle file therefore replaces only values that the car has not reported.
 - **No file.** The local copy starts empty and is filled from the car.
 - **Live values** come only from the car, never from a file or a copy.

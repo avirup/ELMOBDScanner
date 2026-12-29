@@ -1,5 +1,6 @@
 package com.avirup.elmobd.engine
 
+import com.avirup.elmobd.core.IdentityRequests
 import com.avirup.elmobd.core.DiscoveryResult
 import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.MainEcu
@@ -64,8 +65,6 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     val tuning: StateFlow<Tuning> = mine.tuning.asStateFlow()
     // Null until they were read from the disk.
     val cars: StateFlow<Map<String, CarRecord>?> = saved.all
-    val identityReview: StateFlow<IdentityReview?> = mine.review.asStateFlow()
-    val suggestedCar: StateFlow<String?> = mine.suggestion.asStateFlow()
     // The record of the connected car. Null for a car that is not saved.
     val currentCar: StateFlow<String?> = mine.id.asStateFlow()
     val storageProblem: StateFlow<StorageProblem?> = saved.problem
@@ -139,8 +138,8 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
 
     // "This is my car", for one without a VIN. It becomes a new saved car, or the existing one with this id.
     // False when the VIN belongs to another car, or when the car has not been asked yet.
-    fun confirmCar(id: String? = null, approved: IdentityReview? = null): Boolean = synchronized(lock) {
-        hasTarget && mine.confirm(known.value, mainEcuNow, slot.address, id, approved)
+    fun confirmCar(id: String? = null): Boolean = synchronized(lock) {
+        hasTarget && mine.confirm(known.value, mainEcuNow, slot.address, id)
     }
 
     // The driver's own limits of one gauge, for the connected car. Null returns to those of the vehicle file.
@@ -201,7 +200,9 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
 
     // Loading the catalogue can read resources. Do it outside the lock, and only when it is needed.
     private fun filesFor(found: DiscoveryResult) =
-        if (found.identity.calibrationsByEcu.isEmpty() && saved.list.none { it.file?.id != null }) emptyList() else catalogue
+        if (found.identity.calibrationsByEcu.isEmpty() && saved.list.none { car ->
+            car.file?.id != null || car.facts.ecus.values.any { it.calibrations != null }
+        }) emptyList() else catalogue
 
     private fun rememberAdapter(found: DiscoveryResult) {
         val address = slot.address ?: return
@@ -219,9 +220,10 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         // Address the same engine for discovery and matching when the driver resolved a tie before.
         fun chosenEcu(snapshot: DiscoveryResult) = mine.choices.value.mainEcu ?:
             snapshot.identity.freshVin(null)?.let { saved.byVin(it)?.mainEcu }
-        val discovery = DiscoveryEngine(session, before, { saved.list.any { it.vin != null } }, { refresh() }, ::chosenEcu, now)
+        val discovery = DiscoveryEngine(session, before, { mine.inUse.value?.file?.identity ?: IdentityRequests() }, { refresh() }, ::chosenEcu, now)
         // Whether the saved facts of this car were added.
         var joined = false
+        var awaitingVin = false
         val monitor = LiveMonitor(session, time, now).also {
             it.trip = trip
             it.history = history
@@ -260,9 +262,13 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             if (!hasTarget || slot !== session.slot) return
             var found = discovery.result.value
             var ecu = MainEcu.of(found, chosenEcu(found))
-            val record = mine.recognise(found, (ecu as? MainEcu.Found)?.ecu, slot.address)
+            val engine = (ecu as? MainEcu.Found)?.ecu
+            if (awaitingVin && found.engineSerial(engine) == null && !mine.refused.value) mine.clear()
+            val record = mine.recognise(found, engine, slot.address)
+            val provisional = !found.identity.complete && found.identity.freshVin(engine) == null
+            awaitingVin = record != null && provisional
             if (record != null) {
-                if (!joined) {
+                if (!joined && !provisional) {
                     joined = true
                     discovery.join(record.facts)
                     found = discovery.result.value
@@ -273,20 +279,22 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             known.value = found
             main.value = ecu
             car.value = IdentityResolver.identity(found, ecu, record != null)
-            mine.select(found, files)
+            // A late VIN can still select another car. Use a temporary view for file matching.
+            val forFile = if (awaitingVin && record != null) found.joined(record.facts.restored(found.vehicle)) else found
+            mine.select(forFile, files)
             val available = resolver.resolve(found, mine.inUse.value?.file)
-            val search = discovery.completedSearch
-            val link = if (mine.review.value == null && found.identity.complete && search != 0L && session.pageZero.value?.search == search &&
+            val search = discovery.searchNumber
+            val link = if ((record != null || found.identity.complete) && search != 0L && session.pageZero.value?.search == search &&
                 session.car.value is CarState.Answering && available.any { it.request.isStandard }) {
                 TripLink(session, search, record?.id,
-                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", mainEcuNow) {
+                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", mainEcuNow, provisional) {
                     record?.id?.let { saved.all.value?.get(it)?.garage?.model }
                 }
             } else null
             trip.ready(link)
-            diagnostics.ready(link?.let { ScanTarget(it, found) })
-            if (found.identity.complete) {
-                if (record != null) mine.save(record, found)
+            diagnostics.ready(link?.takeIf { discovery.completedSearch == search }?.let { ScanTarget(it, found) })
+            if (record != null && found.identity.complete) mine.save(record, found)
+            if (search != 0L && discovery.completedSearch == search) {
                 rememberAdapter(found)
             }
             offered.value = available

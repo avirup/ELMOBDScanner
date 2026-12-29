@@ -1,5 +1,6 @@
 package com.avirup.elmobd.vehicles
 
+import com.avirup.elmobd.core.IdentityRequests
 import com.avirup.elmobd.core.ManufacturerReads
 import com.avirup.elmobd.core.Measurement
 import com.avirup.elmobd.core.MeasurementCatalogue
@@ -19,8 +20,12 @@ private class FileJson(
     val format: Int, val id: String, val version: Int, val name: String, val source: String, val licence: String,
     val covers: CoverJson? = null, val vehicle: VehicleDetails? = null,
     val protocol: String? = null, val ecus: List<EcuJson> = emptyList(),
-    val gauges: Map<String, GaugeLimits> = emptyMap(), val gearing: List<Double> = emptyList()
+    val gauges: Map<String, GaugeLimits> = emptyMap(), val gearing: List<Double> = emptyList(),
+    val identity: RetryJson = RetryJson()
 )
+
+@Serializable
+private class RetryJson(val vin: String = "22F190", val serial: String = "22F18C")
 
 @Serializable
 private class CoverJson(val make: String, val model: String, val years: List<Int> = emptyList(), val engine: String? = null)
@@ -34,14 +39,15 @@ private class EcuJson(
 @Serializable
 private class ReadJson(val request: String, val bytes: Int, val values: List<MeasurementField>)
 
-// Reads formats 3 and 4. The later one adds gauges and gearing. One wrong entry refuses the whole file, because the rest could be wrong too.
+// Format 4 adds gauges and gearing, 5 adds identity retries. One wrong entry refuses the whole file, because the rest could be wrong too.
 class VehicleFileReader(private val standard: MeasurementCatalogue = MeasurementCatalogue.standard) {
     fun read(text: String): VehicleFile = try {
         checkVehicleJson(text)
         val root = Json.parseToJsonElement(text).jsonObject
         // A legacy file should fail for its format before its other entries are interpreted.
         val format = (root["format"] as? JsonPrimitive)?.takeUnless { it.isString }?.content
-        require(format in FORMATS) { "Format ${format?.toIntOrNull()} cannot be read, only ${FORMATS.joinToString(" and ")}" }
+        require(format in FORMATS) { "Format ${format?.toIntOrNull()} cannot be read, only ${FORMATS.joinToString()}" }
+        require(format == "5" || "identity" !in root) { "identity needs format 5" }
         check(Json.decodeFromJsonElement<FileJson>(root))
     } catch (failure: IllegalArgumentException) {
         // The JSON reader adds hints and a copy of the file on further lines.
@@ -76,7 +82,7 @@ class VehicleFileReader(private val standard: MeasurementCatalogue = Measurement
         }
         require(file.gearing.isEmpty() || isGearing(file.gearing)) { "gearing must fall clearly from gear to gear" }
         return VehicleFile(file.id, file.version, file.name, file.source, file.licence, file.covers?.let(::cover),
-            file.vehicle, protocol, ecus, file.gauges, file.gearing)
+            file.vehicle, protocol, ecus, file.gauges, file.gearing, IdentityRequests(file.identity.vin, file.identity.serial))
     }
 
     private fun cover(cover: CoverJson): Cover = at("covers") {
@@ -146,6 +152,6 @@ class VehicleFileReader(private val standard: MeasurementCatalogue = Measurement
 
     private val id = Regex("[a-z0-9]+(?:[.-][a-z0-9]++)*+")
     companion object {
-        private val FORMATS = listOf("3", "4")
+        private val FORMATS = listOf("3", "4", "5")
     }
 }

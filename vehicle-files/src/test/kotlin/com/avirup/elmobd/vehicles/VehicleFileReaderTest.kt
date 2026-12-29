@@ -15,6 +15,17 @@ class VehicleFileReaderTest {
     }
     private fun refusal(text: String) = assertNotNull(assertFailsWith<VehicleFileError>(text) { reader.read(text) }.message)
 
+    @Test fun identityRetriesAreRestrictedToFormatFiveAndKnownReads() {
+        fun file(format: Int, key: String, value: String) =
+            smallest.replace("3,", """$format, "identity":{"$key":"$value"},""")
+        assertEquals("0902", reader.read(file(5, "vin", "0902")).identity.vin)
+        assertEquals("22F190", reader.read(smallest).identity.vin)
+        refusal(file(4, "vin", "0902"))
+        refusal(file(5, "vin", "22F18C"))
+        refusal(file(5, "serial", "22F190"))
+        refusal(file(5, "vin", "ATZ"))
+    }
+
     @Test fun readsTheExampleOfTheDesign() {
         val file = reader.read(example)
         assertEquals("example.city-1.0-petrol", file.id)
@@ -44,9 +55,9 @@ class VehicleFileReaderTest {
     }
 
     @Test fun aFileOfTheOldAppIsRefusedForItsFormat() {
-        for (old in listOf("1", "2")) assertEquals("Format $old cannot be read, only 3 and 4",
+        for (old in listOf("1", "2")) assertEquals("Format $old cannot be read, only 3, 4, 5",
             refusal("""{"format": $old, "needs": [], "id": "a.b"}"""))
-        assertEquals("Format null cannot be read, only 3 and 4", refusal("{}"))
+        assertEquals("Format null cannot be read, only 3, 4, 5", refusal("{}"))
         refusal("not a file")
         refusal("[]")
         refusal("")

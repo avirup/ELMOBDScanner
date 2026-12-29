@@ -59,16 +59,18 @@ class DiscoveryEngineTest {
         runCurrent()
         DiscoveryEngine(session).finish()
         waiting.joinAll()
-        assertEquals(listOf("0160", "0120", "0180", "0140", "01A0", "0904", "01C0", "0902"), adapter.received.take(8))
+        assertEquals(listOf("0160", "0180", "01A0", "01C0"), adapter.received.filter { it in listOf("0160", "0180", "01A0", "01C0") })
+        assertTrue(adapter.received.indexOf("0902") < adapter.received.indexOf("0180"))
     }
 
     private fun SimulatedAdapter.identity() = received.filter { it.startsWith("09") }
 
-    @Test fun asksWhoTheCarIsAfterThePages() = runTest {
+    @Test fun asksWhoTheCarIsBeforeThePages() = runTest {
         val adapter = adapter(*pages, "0902" to vinReply("7E8", CAR_ONE), "0904" to calibrationReply("7E8", "EXAMPLE-001"))
         val discovery = discovery(adapter)
         discovery.finish()
-        assertEquals(listOf("0120", "0140", "0904", "0902", "ATSH7E0", "22F18C"), adapter.received.takeLast(6))
+        val expected = listOf("0902", "22F18C", "0904", "22F18C", "0120", "0140")
+        assertEquals(expected, adapter.received.filter { it in expected })
         val identity = discovery.result.value.identity
         assertEquals(CAR_ONE, identity.carVin(null))
         assertEquals(mapOf("7E8" to setOf("EXAMPLE-001")), identity.calibrationsByEcu)
@@ -83,12 +85,21 @@ class DiscoveryEngineTest {
         val session = session(adapter)
         val discovery = DiscoveryEngine(session)
         repeat(3) { discovery.finish() }
-        assertEquals(listOf("0904", "0902", "0904", "0902"), adapter.identity())
+        assertEquals(listOf("0902", "0904", "0904"), adapter.identity())
         assertEquals(1, adapter.asked("0100"))
         assertEquals(1, adapter.asked("22F190"))
-        assertEquals(1, adapter.asked("22F18C"))
+        assertEquals(2, adapter.asked("22F18C"))
         assertTrue(discovery.result.value.identity.complete)
         assertIs<CarState.Answering>(session.car.value)
+    }
+
+    @Test fun aFileCanRepeatTheStandardVinRead() = runTest {
+        val adapter = adapter(*pages)
+        val discovery = DiscoveryEngine(session(adapter), retry = { IdentityRequests(vin = "0902") })
+        discovery.finish()
+        assertEquals(2, adapter.asked("0902"))
+        assertEquals(0, adapter.asked("22F190"))
+        assertEquals(2, adapter.asked("22F18C"))
     }
 
     @Test fun addressedVinAndSerialAreIndependent() = runTest {
@@ -105,7 +116,7 @@ class DiscoveryEngineTest {
     @Test fun onlyWhatIsMissingIsAskedAgain() = runTest {
         val adapter = adapter(*pages, "0902" to "7E8037F0912", "0904" to "7E8037F0921")
         discovery(adapter).finish()
-        assertEquals(listOf("0904", "0902", "0904"), adapter.identity())
+        assertEquals(listOf("0902", "0904", "0904"), adapter.identity())
     }
 
     @Test fun aLostLinkLeavesTheIdentityOpen() = runTest {

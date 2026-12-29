@@ -1,5 +1,16 @@
 package com.avirup.elmobd.core
 
+// Files can select a retry, never supply a command or an address.
+class IdentityRequests(val vin: String = "22F190", val serial: String = "22F18C") {
+    init {
+        require(vin == "0902" || vin == "22F190") { "Unsupported VIN retry" }
+        require(serial == "22F18C") { "Unsupported serial retry" }
+    }
+
+    fun retryVin(bus: Protocol?, ecu: String?) =
+        if (vin == "22F190" && bus != null && ecu != null) ObdCommands.engineVin(bus, ecu) else ObdCommands.vin
+}
+
 // What the ECUs say about which car this is. An immutable snapshot, one answer for each ECU. "complete" means
 // that the app has stopped asking. An automatic reconnect keeps that, because it is the same car (R19).
 class VehicleIdentity private constructor(
@@ -75,7 +86,7 @@ class VehicleIdentity private constructor(
     internal fun knownVins() = known(vins) { it }
     internal fun knownCalibrations() = known(codes) { it }
 
-    // R19 keeps the completed identity check across transport interruptions, including a pending conflict.
+    // R19 keeps the completed identity check across transport interruptions, including the answers.
     internal fun reopened() = if (complete) this else VehicleIdentity(vehicle,
         known(vins) { it.reopened() }, known(codes) { it.reopened() }, complete, known(serials) { it.reopened() })
 

@@ -13,6 +13,7 @@ class DiagnosticSessionTest {
         override fun recover(): TripSummary? = if (broken) throw IOException("Broken") else null
         override fun edit(id: String, note: String?): TripSummary? = null
         override fun freeBytes() = 200_000_000L
+        override fun identify(header: TripHeader) {}
         override fun begin(header: TripHeader) {}
         override fun append(batches: List<SampleBatch>) {}
         override fun finish(end: TripEnd, durationMs: Long, elapsedMs: Long) {}

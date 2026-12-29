@@ -19,6 +19,8 @@ class TripSessionTest {
         override fun recover(): TripSummary? = null
         override fun edit(id: String, note: String?) = summary()
         override fun freeBytes() = bytes
+        var resolved: TripHeader? = null
+        override fun identify(header: TripHeader) { resolved = header }
         override fun begin(header: TripHeader) { starts++ }
         override fun append(batches: List<SampleBatch>) {
             check(!fail)
@@ -67,6 +69,33 @@ class TripSessionTest {
             scanner.trip.stop()
             assertFalse(scanner.trip.state.value.active)
             assertEquals(0, store.starts)
+        }
+    }
+
+    @Test fun lateVinOwnsATripStartedOnTheSerial() = runTest {
+        val store = Store()
+        with(Bench(this, tripStore = store)) {
+            val serial = "22F18C" to frames("7E8", listOf(0x62, 0xF1, 0x8C) + "EXAMPLE-935".map { it.code })
+            car(adapter, engine + serial + ("0902" to vinReply("7E8", CAR_ONE)))
+            scanner.connect(transports)
+            pass(8.seconds)
+            val original = assertNotNull(scanner.currentCar.value)
+            car(adapter, engine + serial)
+            val late = frames("7E8", listOf(0x62, 0xF1, 0x90) + CAR_TWO.map { it.code })
+            adapter.replies["22F190"] = SimulatedAdapter.Answer(late, 2.seconds)
+            scanner.connect(transports)
+            repeat(200) { if (!scanner.trip.state.value.ready) pass(10.milliseconds) }
+            assertEquals(original, scanner.currentCar.value)
+            assertFalse(scanner.discovered.value.identity.complete)
+            assertTrue(scanner.trip.reserve())
+            scanner.trip.begin()
+            pass(6.seconds)
+            scanner.trip.stop()
+            pass(1.seconds)
+            val final = assertNotNull(scanner.currentCar.value)
+            assertNotEquals(original, final)
+            assertEquals(final, assertNotNull(store.resolved).carId)
+            assertNull(scanner.cars.value?.get(original)?.engineSerial)
         }
     }
 

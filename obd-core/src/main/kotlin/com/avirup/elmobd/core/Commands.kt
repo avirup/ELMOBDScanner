@@ -139,7 +139,7 @@ object ObdCommands {
         return ReadCommand(request.wire, limit, mapOf(item to bytes), special = request) { it }
     }
 
-    // These two addressed reads belong to discovery only. Vehicle files cannot request either.
+    // These two addressed reads belong to discovery only. Files can select a retry, never an address.
     fun engineSerial(protocol: Protocol, ecu: String) = identification(protocol, ecu, 0xF18C, 64)
     fun engineVin(protocol: Protocol, ecu: String) = identification(protocol, ecu, 0xF190, VIN_BYTES)
 

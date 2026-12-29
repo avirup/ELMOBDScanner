@@ -1,5 +1,6 @@
 package com.avirup.elmobd.vehicles
 
+import com.avirup.elmobd.core.IdentityRequests
 import com.avirup.elmobd.core.Measurement
 import com.avirup.elmobd.core.Protocol
 import com.avirup.elmobd.core.RequestItem
@@ -16,7 +17,8 @@ class VehicleFile internal constructor(
     // By measurement ID.
     val gauges: Map<String, GaugeLimits> = emptyMap(),
     // Engine speed for each km/h, from first gear up. Empty when it is not known.
-    val gearing: List<Double> = emptyList()
+    val gearing: List<Double> = emptyList(),
+    val identity: IdentityRequests = IdentityRequests()
 )
 
 // The ends of a gauge. The red zone runs from "redFrom" to the top. What is null is not known.
