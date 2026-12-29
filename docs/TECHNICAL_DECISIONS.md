@@ -41,7 +41,7 @@ Useful parts of the old documentation:
 | 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
 | 11 | Read-only diagnostics. See the [step 11 plan](#step-11-plan) | One scan reads codes, checks, freeze frames and test results, is compared with the last one, and never calls an incomplete reply "no codes". Checked in the car | 11A through 11J implemented. See the automated checks below. Phone and car checks pending |
 | 12 | Garage and fuel analysis | Review fills, date and distance reminders, live economy, trip estimates and tank calibration | Implemented. Compiles and automated tests pass. Phone checks pending |
-| Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Recognise the same saved car using either available key | Implemented. Compilation, tests and vehicle validation pending |
+| Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Recognise the same saved car using either available key | Implemented. Compiles and automated tests pass. Vehicle validation pending |
 
 ### Files
 
@@ -1057,7 +1057,8 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Step 12 | Static review only. Tests added for car records, tank boundaries, correction, stale inputs, gaps, paired speed, reminders, CSV source values, calibration thresholds and stored trip settings. No tests or Kotlin compilation run. No APK built. Check two saved cars, edits after restart, service reminders and trip coverage against recorded evidence on the phone. Check live freshness, export and estimate accuracy against complete tanks. |
 | Simpler car checks (R19) | JDK 21, Gradle 8.9 and SDK 35. Step 12 was compiled and tested as merged first, and passed. After the change: debug Kotlin compiled and 571 JVM tests passed (153 core, 311 engine, 36 vehicle files and 71 app), zero failed. One replay skipped because no real adapter report is available. Simulated only. Phone tests, lint and an APK were not run or built. In the car, check how soon a trip resumes after Bluetooth was off, and that a car without a VIN returns by itself |
 | Rest of the R19 cleanup | Removed the search for ECUs with new software, the adapter address stored with each fact, and the tests for both and for an adapter swapped at 63 moments. Car files that hold the address still open, which a new test checks. JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 568 JVM tests passed (152 core, 308 engine, 37 vehicle files and 71 app), zero failed. One replay skipped because no real adapter report is available. Simulated only. Phone tests, lint and an APK were not run or built |
-| VIN and engine ECU serial patch | Static review only. No tests or Kotlin compilation run. No APK built. Added checks for addressed reads, missing keys, changing adapters, replacement, transfer, older records and private log fragments. Check parked-car support, serial stability across ignition cycles and distinction between two cars of the same model. |
+| VIN and engine ECU serial patch | Compiled and tested later, with [build 4](#version-numbers). Added checks for addressed reads, missing keys, changing adapters, replacement, transfer, older records and private log fragments. Check parked-car support, serial stability across ignition cycles and distinction between two cars of the same model. |
+| Build 4 | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 576 JVM tests passed (153 core, 313 engine, 38 vehicle files and 72 app), zero failed. One replay skipped because no real adapter report is available. Simulated only. Lint and phone tests were not run |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -1361,6 +1362,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | 1 | `2.0.0-alpha01` | Adapter check |
 | 2 | `2.0.0-alpha01` | Steps 1 to 8, with trip recording. For the first phone checks |
 | 3 | `2.0.0-alpha08` | Automatic trip recovery and step 10, live dashboards |
+| 4 | `2.0.0-alpha08` | Trip history (step 9), diagnostics (step 11), garage and fuel (step 12), simpler car checks, and recognition by VIN or engine ECU serial |
 
 ## Lessons from the old app
 
