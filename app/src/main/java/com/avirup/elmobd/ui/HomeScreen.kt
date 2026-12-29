@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.R
 import com.avirup.elmobd.ScannerApp
+import com.avirup.elmobd.diagnostics.homeNote
 import com.avirup.elmobd.engine.CarState
 import com.avirup.elmobd.engine.ScannerState
 import com.avirup.elmobd.scanner.BluetoothState
@@ -49,6 +50,8 @@ internal fun HomeScreen(app: ScannerApp, files: List<VehicleFile>, refused: Bool
     val selected by app.scanner.selectedFile.collectAsStateWithLifecycle()
     val cars by app.scanner.cars.collectAsStateWithLifecycle()
     val current by app.scanner.currentCar.collectAsStateWithLifecycle()
+    val scan by app.scanner.diagnostics.state.collectAsStateWithLifecycle()
+    val scans by app.scanner.diagnostics.scans.collectAsStateWithLifecycle()
 
     val adapter = (bluetooth as? BluetoothState.Ready)?.paired?.find { it.address == chosen?.address }
     val adapterName = adapter?.name ?: chosen?.name ?: "Adapter"
@@ -80,6 +83,7 @@ internal fun HomeScreen(app: ScannerApp, files: List<VehicleFile>, refused: Bool
         ConnectionCard(panel, phone.radioOn, connection is ScannerState.Connected, answering, adapterName, run)
         RecordingControls(app.scanner, pages.record, summary = true)
         LinkRow("Trip history", "Review, compare and export") { open(Screen.History) }
+        LinkRow("Diagnostics", homeNote(scan.running, latest(scans, current))) { open(Screen.Diagnostics) }
         LinkRow("Adapter", chosen?.let { it.name ?: "Without a name" } ?: "None chosen") { open(Screen.Adapter) }
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
             Tile("Dashboard", R.drawable.ic_gauge, Modifier.weight(1f)) { open(Screen.Dashboard) }

@@ -1,5 +1,6 @@
 package com.avirup.elmobd.engine
 
+import com.avirup.elmobd.core.BusReply
 import com.avirup.elmobd.core.EcuAnswer
 import com.avirup.elmobd.core.ElmReply
 import com.avirup.elmobd.core.Protocol
@@ -27,20 +28,23 @@ internal class ReadingReplies(private var known: Protocol?, private val command:
     fun finish(bus: Protocol): CarReply {
         val result = responses(bus)
         result.checkMatch()
-        return CarReply(bus, buildList { addAll(result.answers.values) })
+        return CarReply(bus, command.wholeList(bus, result.heard) ?: buildList { addAll(result.answers.values) })
     }
 
     private fun responses(bus: Protocol): Responses {
         val result = candidates.getOrPut(bus) { Responses() }
         while (result.processed < prompts.size) {
             val prompt = prompts[result.processed++]
-            result.add(command.answers(bus.decode(prompt.lines)), prompt.at)
+            val reply = bus.decode(prompt.lines)
+            result.heard += reply
+            result.add(command.answers(reply), prompt.at)
         }
         return result
     }
 
     private class Responses {
         var processed = 0
+        val heard = mutableListOf<BusReply>()
         val answers = linkedMapOf<String, ReadingAnswer>()
         private val deadlines = mutableMapOf<String, Duration>()
         val deadline get() = deadlines.values.maxOrNull()

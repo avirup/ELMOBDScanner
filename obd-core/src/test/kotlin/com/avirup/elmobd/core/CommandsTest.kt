@@ -22,7 +22,7 @@ class CommandsTest {
             RequestItem(0x21, 0x81), RequestItem(0x22, 0xF190))) refused { ObdCommands.manufacturer(Protocol.Can11Fast, "7E8", item, 4) }
         for (ecu in listOf("7E0", "7DF", "10", "18DAF1F1", "760")) refused { ObdCommands.manufacturer(Protocol.Can11Fast, ecu, RequestItem(0x21, 1), 4) }
         // Even inside this module, nothing else can be made.
-        for (wire in listOf("04", "2E0102", "ATSH760", "ATSHDAF1F1", "22F190", "0100000000", "ATSP6", "ATSH7E8"))
+        for (wire in listOf("04", "0400", "08", "0801", "0304", "02", "0202", "020201", "06", "060100", "2E0102", "ATSH760", "ATSHDAF1F1", "22F190", "0100000000", "ATSP6", "ATSH7E8"))
             refused { Command(wire, ObdCommands.firstSupportPage.timeout) { } }
     }
 
@@ -45,9 +45,10 @@ class CommandsTest {
         assertEquals(mapOf(12 to 2), ObdCommands.readings(listOf(12)).widths)
     }
 
-    @Test fun onlyTheVinAndTheCalibrationCanBeAsked() {
-        assertEquals(listOf("0902", "0904"), listOf(ObdCommands.vin.wire, ObdCommands.calibration.wire))
-        for (wire in listOf("0900", "0901", "0906", "090A", "09", "090204"))
+    @Test fun onlyTheListedVehicleInformationCanBeAsked() {
+        assertEquals(listOf("0902", "0904", "0906", "090A"),
+            listOf(ObdCommands.vin, ObdCommands.calibration, ObdCommands.verification, ObdCommands.ecuName).map { it.wire })
+        for (wire in listOf("0900", "0901", "0908", "09", "090204"))
             refused { Command(wire, ObdCommands.firstSupportPage.timeout) { } }
         assertFalse(ObdCommands.firstSupportPage.isIdentity)
     }

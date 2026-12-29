@@ -20,7 +20,9 @@ sealed interface EcuAnswer<out T> {
     val confirmsCar get() = this is Data || this is Refused || this is Waiting
 
     // Only the decoder supplies payloads. Its collections are immutable.
-    class Data<T> internal constructor(override val ecu: String, val value: T, val request: RequestItem?) : EcuAnswer<T>
+    // "complete" is false when a part of a list may be missing. Only the lists of a diagnostic scan can say so.
+    class Data<T> internal constructor(override val ecu: String, val value: T, val request: RequestItem?,
+                                       val complete: Boolean = true) : EcuAnswer<T>
     // The ECU's own reason. Some refusals mean "never", others only "not now".
     // A null item means that the refusal covered a group.
     class Refused(override val ecu: String, val code: Int, val service: Int, val singleItem: Int?) : EcuAnswer<Nothing> {
@@ -42,8 +44,8 @@ object ObdDecoder {
     internal const val READINGS = 0x01
     internal const val VEHICLE_INFO = 0x09
     private const val BY_WIDE_ITEM = 0x22
-    private const val REFUSED = 0x7F
-    private const val MORE_TIME = 0x78
+    internal const val REFUSED = 0x7F
+    internal const val MORE_TIME = 0x78
     private const val PART_DATA = 4
 
     fun readings(reply: BusReply, widths: Map<Int, Int>): List<EcuAnswer<Map<Int, List<Int>>>> {

@@ -113,11 +113,12 @@ internal fun Picture(icon: Int, description: String?, size: Int = 24, tint: Colo
 // Every screen but Home: a title with a way back, and a list below it.
 @Composable
 internal fun Page(title: String, back: () -> Unit, list: LazyListState = rememberLazyListState(),
-                  header: @Composable () -> Unit = {}, content: LazyListScope.() -> Unit) =
+                  header: @Composable () -> Unit = {}, action: @Composable () -> Unit = {}, content: LazyListScope.() -> Unit) =
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
         Row(Modifier.heightIn(min = 72.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(back) { Picture(R.drawable.ic_arrow_left, "Back") }
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+            action()
         }
         HorizontalDivider()
         header()

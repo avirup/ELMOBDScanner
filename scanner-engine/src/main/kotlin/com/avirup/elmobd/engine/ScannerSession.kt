@@ -89,6 +89,9 @@ internal class ScannerSession(
         return queue.ask(command, lane)
     }
 
+    // For a diagnostic scan. See RequestQueue.exclusively.
+    internal suspend fun <T> exclusively(block: suspend () -> T): T = queue.exclusively(block)
+
     suspend fun findCar(): ExchangeResult<ElmReply> = ask(ObdCommands.firstSupportPage, Lane.Discovery)
 
     internal suspend fun run(): LinkLoss = try {
@@ -124,7 +127,7 @@ internal class ScannerSession(
 
     private suspend fun dispatch(command: ReadCommand<*>): ExchangeResult<*> {
         prepare()?.let { return it }
-        if (command.widths.isEmpty()) return adapter.execute(command).also {
+        if (!command.asksCar) return adapter.execute(command).also {
             if (it.restarted) resetSearch()
         }
         if (command === ObdCommands.firstSupportPage) {

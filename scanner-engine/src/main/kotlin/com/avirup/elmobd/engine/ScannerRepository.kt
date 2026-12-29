@@ -33,7 +33,8 @@ import kotlinx.coroutines.launch
 class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = TimeSource.Monotonic,
                         logDispatcher: CoroutineDispatcher = Dispatchers.IO, log: ((WireEvent) -> Unit)? = null,
                         files: () -> List<VehicleFile> = { BundledFiles.all },
-                        store: CarStore? = null, tripStore: TripStore? = null, private val now: () -> Long = System::currentTimeMillis) {
+                        store: CarStore? = null, tripStore: TripStore? = null, scanStore: ScanStore? = null,
+                        private val now: () -> Long = System::currentTimeMillis) {
     private val lock = Any()
     private var searchCurrent: (() -> Unit)? = null
     private var declineCurrent: (() -> Boolean)? = null
@@ -52,6 +53,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     private val wishes = MutableStateFlow(Wanted())
 
     val trip = TripSession(scope, logDispatcher, time, tripStore, now)
+    val diagnostics = DiagnosticSession(scope, logDispatcher, trip, scanStore, now)
     val connection: StateFlow<ScannerState> = engine.state
     // What this car has said so far, also after a reconnect.
     val discovered: StateFlow<DiscoveryResult> = known.asStateFlow()
@@ -84,6 +86,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     fun connect(transports: TransportFactory, address: String? = null, name: String? = null) = synchronized(lock) {
         if (trip.state.value.active) return@synchronized
         trip.ready(null)
+        diagnostics.ready(null)
         // A choice made while disconnected belongs to this car.
         if (hasTarget) mine.clear() else mine.leave()
         hasTarget = true
@@ -103,6 +106,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     fun disconnect() = synchronized(lock) {
         trip.stop()
         trip.ready(null)
+        diagnostics.ready(null)
         hasTarget = false
         mine.clear()
         searchCurrent = null
@@ -277,11 +281,13 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             val checking = before.protocol is Evidence.Known && !found.identity.complete
             val available = resolver.resolve(found, if (checking) null else mine.inUse.value?.file)
             val search = discovery.completedSearch
-            if (found.identity.complete && search != 0L && session.pageZero.value?.search == search &&
+            val link = if (found.identity.complete && search != 0L && session.pageZero.value?.search == search &&
                 session.car.value is CarState.Answering && available.any { it.request.isStandard }) {
-                trip.ready(TripLink(session, search, found.vehicle, record?.id,
-                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", mainEcuNow))
-            } else trip.ready(null)
+                TripLink(session, search, found.vehicle, record?.id,
+                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", mainEcuNow)
+            } else null
+            trip.ready(link)
+            diagnostics.ready(link?.let { ScanTarget(it, found) })
             if (found.identity.complete) {
                 if (record != null) mine.save(record, found)
                 rememberAdapter(found)
@@ -335,6 +341,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                 }
                 launch {
                     session.car.collect { state ->
+                        if (state !is CarState.Answering) publish { diagnostics.ready(null) }
                         when (state) {
                             is CarState.Answering -> refresh()
                             is CarState.Quiet -> trip.lost(false)
@@ -361,6 +368,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             // The monitor has cleared its samples, even when the application scope was cancelled.
             publish {
                 trip.lost(true)
+                diagnostics.ready(null)
                 searchCurrent = null
                 declineCurrent = null
                 offered.value = emptyList()

@@ -25,8 +25,11 @@ open class Command<out T> internal constructor(
             Regex("ATSH(7DF|7E[0-7]|DB33F1|DA(?!F1)[0-9A-F]{2}F1)"),
             // One support page or reading, or up to three readings together.
             Regex("01([0-9A-F]{2}){1,3}"), ManufacturerReads.allowed,
-            // The VIN and the calibration ID.
-            Regex("090[24]")
+            // The VIN, the calibration ID, its check value and the name of the ECU.
+            Regex("090[246A]"),
+            // Fault codes, the first freeze frame and results of the car's own tests. Service 04 clears codes and
+            // service 08 drives parts of the car, so they must never be listed. See DiagnosticCommands.
+            Regex("03|07|0A|02[0-9A-F]{2}00|06[0-9A-F]{2}")
         )
     }
 }
@@ -34,21 +37,30 @@ open class Command<out T> internal constructor(
 // "ecu" is the reply address of the only ECU to ask. Null asks every ECU.
 class ReadCommand<out T> internal constructor(
     wire: String, timeout: Duration, widths: Map<Int, Int> = emptyMap(), val ecu: String? = null,
-    val protocol: Protocol? = null, private val special: RequestItem? = null, interpret: (ElmReply) -> T
+    val protocol: Protocol? = null, private val special: RequestItem? = null,
+    private val diagnostic: DiagnosticRequest? = null, interpret: (ElmReply) -> T
 ) : Command<T>(wire, timeout, widths, interpret) {
     // Coalesce only identical reads. A different address, layout or timeout needs its own exchange.
     fun sharesReply(other: ReadCommand<*>): Boolean = this === other ||
         (widths.isNotEmpty() && wire == other.wire && timeout == other.timeout &&
             ecu == other.ecu && protocol == other.protocol && widths == other.widths && special == other.special)
 
+    // False when only the adapter answers.
+    val asksCar get() = widths.isNotEmpty() || diagnostic != null
+
     // Many cars cannot tell who they are, so a missing answer does not mean that the car went silent.
     val isIdentity get() = special?.service == ObdDecoder.VEHICLE_INFO
 
     fun answers(reply: BusReply): List<EcuAnswer<Map<Int, List<Int>>>> =
-        if (special == null) ObdDecoder.readings(reply, widths)
+        if (diagnostic != null) diagnostic.answers(reply.protocol, reply.parts)
+        else if (special == null) ObdDecoder.readings(reply, widths)
         else if (isIdentity) ObdDecoder.vehicleInfoBytes(reply, special.item, widths.getValue(special.item))
         else if (reply.protocol != protocol) emptyList()
         else ObdDecoder.singleReading(reply, special, widths.getValue(special.item), ecu)
+
+    // A list of codes can go on after a prompt, and damage before that still counts. Null for every other read.
+    fun wholeList(protocol: Protocol, replies: List<BusReply>): List<EcuAnswer<Map<Int, List<Int>>>>? =
+        diagnostic?.takeIf { it.joins }?.answers(protocol, replies.flatMap { it.parts })
 }
 
 // Keep one instance per read and time limit. Settings and resets always run separately.
@@ -113,6 +125,9 @@ object ObdCommands {
     internal const val CALIBRATION_BYTES = 16
     val vin = identity(2, VIN_BYTES)
     val calibration = identity(4, CALIBRATION_BYTES)
+    // Each calibration has one check value of four bytes. Only a diagnostic scan asks for these two.
+    val verification = identity(6, EcuInfo.VERIFICATION_BYTES)
+    val ecuName = identity(0x0A, EcuInfo.NAME_BYTES)
 
     private fun identity(item: Int, bytes: Int): ReadCommand<ElmReply> {
         val request = RequestItem(ObdDecoder.VEHICLE_INFO, item)

@@ -11,8 +11,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-// Who is asking. While both have something waiting, they take turns.
-enum class Lane { Discovery, Live }
+// Who is asking. While several have something waiting, they take turns.
+enum class Lane { Discovery, Live, Diagnostics }
 
 // One worker per connection. Nothing waiting here carries over to the next connection.
 internal class RequestQueue {
@@ -28,6 +28,21 @@ internal class RequestQueue {
     private var started = false
     private var last = Lane.Discovery
     private var ended: ExchangeResult.LinkLost? = null
+    private var exclusive = false
+
+    // Until the block ends, only the Diagnostics lane is served. Everything else waits in its place.
+    suspend fun <T> exclusively(block: suspend () -> T): T {
+        synchronized(lock) {
+            check(!exclusive) { "This queue is already in exclusive use" }
+            exclusive = true
+        }
+        try {
+            return block()
+        } finally {
+            synchronized(lock) { exclusive = false }
+            arrived.trySend(Unit)
+        }
+    }
 
     suspend fun <T> ask(command: ReadCommand<T>, lane: Lane): ExchangeResult<T> {
         val result = suspendCancellableCoroutine<ExchangeResult<*>> { answer ->
@@ -104,7 +119,7 @@ internal class RequestQueue {
     // Selection commits a request to the wire. Later cancellation only drops the caller's answer.
     private fun next(lost: Deferred<LinkLoss>): List<Waiter> {
         synchronized(lock) {
-            val active = waiting.asSequence().filter { it.answer.isActive }
+            val active = waiting.asSequence().filter { it.answer.isActive && (!exclusive || it.lane == Lane.Diagnostics) }
             while (!lost.isCompleted) {
                 val first = active.firstOrNull { it.lane != last } ?: active.firstOrNull() ?: break
                 val batch = active.filter { it.command.sharesReply(first.command) }.toList()

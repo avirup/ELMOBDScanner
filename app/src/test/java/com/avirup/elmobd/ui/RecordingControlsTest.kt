@@ -19,5 +19,6 @@ class RecordingControlsTest {
         assertEquals(state.message, recordingHint(state.copy(ready = true), true, true))
         assertEquals("Discovering car…", recordingHint(TripState(), true, false))
         assertNull(recordingHint(TripState(ready = true), true, true))
+        assertEquals("Wait for the diagnostic scan", recordingHint(TripState(opened = true, scanning = true), true, true))
     }
 }

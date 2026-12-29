@@ -39,6 +39,19 @@ class RequestQueueTest {
         assertEquals(listOf("0180", "0120", "01A0", "0140", "01C0", "0160"), s.adapter.received.take(6))
     }
 
+    @Test fun exclusiveUseHoldsBackEverythingElse() = runTest {
+        val s = setup()
+        val live = s.queue.exclusively {
+            val waiting = launch { s.queue.ask(page(1), Lane.Live) }
+            runCurrent()
+            for (i in 2..3) s.queue.ask(page(i), Lane.Diagnostics)
+            assertEquals(listOf("0140", "0160"), s.adapter.received)
+            waiting
+        }
+        live.join()
+        assertEquals("0120", s.adapter.received.last())
+    }
+
     @Test fun equalWaitingRequestsAreSentOnce() = runTest {
         val s = setup()
         launch { s.queue.ask(page(1), Lane.Live) }

@@ -22,7 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // Back always leads to the parent.
-internal enum class Screen { Home, History, Adapter, Dashboard, Live, Graph, Car, File, Settings, Log, Licences, Check;
+internal enum class Screen { Home, History, Diagnostics, Adapter, Dashboard, Live, Graph, Car, File, Settings, Log, Licences, Check;
     val parent get() = when (this) {
         Graph -> Live
         File -> Car
@@ -47,6 +47,10 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
             android.widget.Toast.makeText(app, "Stop recording first", android.widget.Toast.LENGTH_SHORT).show()
             return@navigate
         }
+        if (next == Screen.Check && app.scanner.diagnostics.state.value.running) {
+            android.widget.Toast.makeText(app, "Stop the scan first", android.widget.Toast.LENGTH_SHORT).show()
+            return@navigate
+        }
         // Both use the adapter, and it serves only one at a time.
         if (next == Screen.Check) app.connection.disconnect()
         if (screen == Screen.Check) app.check.stop()
@@ -59,6 +63,7 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
             when (screen) {
                 Screen.Home -> HomeScreen(app, files, refused, pages, open)
                 Screen.History -> HistoryScreen(app, back)
+                Screen.Diagnostics -> DiagnosticsScreen(app, back, pages.share)
                 Screen.Adapter -> AdapterPicker(app, pages, back)
                 Screen.Dashboard -> DashboardScreen(app, files, back, pages.record)
                 Screen.Live -> LiveScreen(app.scanner, list, back, pages.record) { key ->

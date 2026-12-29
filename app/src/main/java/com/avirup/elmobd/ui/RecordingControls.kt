@@ -64,6 +64,7 @@ internal fun RecordingControls(scanner: ScannerRepository, record: () -> Unit, s
 
 internal fun recordingHint(state: TripState, answering: Boolean, discovered: Boolean): String? = when {
     state.active -> null
+    state.scanning -> "Wait for the diagnostic scan"
     state.message != null -> state.message
     state.ready || !answering -> null
     !discovered -> "Discovering car…"
