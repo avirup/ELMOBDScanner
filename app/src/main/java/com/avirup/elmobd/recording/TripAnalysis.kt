@@ -1,6 +1,6 @@
 package com.avirup.elmobd.recording
 
-private const val DISTANCE_BREAK = 5000L
+internal const val DISTANCE_BREAK = 5000L
 
 private fun ReadingRow.follows(previous: ReadingRow, longest: Long) =
     !gap && connection == previous.connection && time - previous.time in 0..longest
@@ -27,8 +27,8 @@ internal data class PlotPoint(val time: Long, val value: Double, val segment: Lo
 
 // Preserve peaks and breaks while bounding the number of points drawn on a long trip.
 // "longest" depends on the reading, because slow ones are recorded only every 10 or 60 seconds. See tripBreak.
-internal class Plot(val start: Long, val end: Long, private val longest: Long) {
-    private val bins = Array(600) { Bin() }
+internal class Plot(val start: Long, val end: Long, private val longest: Long, buckets: Int = 600) {
+    private val bins = Array(buckets) { Bin() }
     private class Bin {
         var low: PlotPoint? = null
         var high: PlotPoint? = null

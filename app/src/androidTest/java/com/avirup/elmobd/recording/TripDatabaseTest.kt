@@ -101,7 +101,7 @@ class TripDatabaseTest {
             assertEquals("private note", item.note)
             assertEquals("7E8", item.main)
             val out = java.io.ByteArrayOutputStream()
-            history.export(item, 1L, true, out)
+            history.export(item, true, out)
             java.util.zip.ZipInputStream(out.toByteArray().inputStream()).use { zip ->
                 assertEquals("readings.csv", zip.nextEntry.name)
                 val text = zip.readBytes().decodeToString()
@@ -138,11 +138,12 @@ class TripDatabaseTest {
             val points = kotlinx.coroutines.runBlocking { graph.points(signals.first(), 0, 5000) }
             assertEquals(listOf(1L, 1L, 2L, 2L), points.map { it.segment })
             val out = java.io.ByteArrayOutputStream()
-            history.export(item, signals.first().key, false, out)
+            history.export(item, false, out)
             val lines = out.toString("UTF-8").trim().lines()
             assertTrue(lines.first().startsWith("\uFEFFelapsed_ms,"))
-            assertEquals(5, lines.size)
-            assertTrue(lines.drop(1).all { it.contains("\"7E8\"") && it.contains(",Value,1,true,") })
+            assertEquals(6, lines.size)
+            assertTrue(lines.last().contains("\"7E9\""))
+            assertTrue(lines.drop(1).take(4).all { it.contains("\"7E8\"") && it.contains(",Value,1,true,") })
         }
     }
 
@@ -215,7 +216,7 @@ class TripDatabaseTest {
         }
         val history = TripHistory(file)
         val out = java.io.ByteArrayOutputStream()
-        history.export(history.list().single(), null, false, out)
+        history.export(history.list().single(), false, out)
         val text = out.toString("UTF-8")
         assertTrue(text.contains("engine.rpm"))
         assertTrue(text.contains(""","Light",1,"","",Value"""))

@@ -14,8 +14,8 @@ internal class TripFiles(private val context: Context, private val history: Trip
     private val writing = MutableStateFlow(false)
     val busy = writing.asStateFlow()
 
-    fun save(uri: Uri, trip: Journey, channel: Long?, zip: Boolean) =
-        write(uri) { history.export(trip, channel, zip, it) }
+    fun save(uri: Uri, trip: Journey, zip: Boolean) =
+        write(uri) { history.export(trip, zip, it) }
 
     fun saveFuel(uri: Uri, trip: Journey, model: FuelModel) = write(uri) { stream ->
         stream.bufferedWriter().use { writer ->

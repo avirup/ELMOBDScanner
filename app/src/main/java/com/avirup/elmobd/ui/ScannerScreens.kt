@@ -66,8 +66,8 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
         Box(Modifier.fillMaxSize()) {
             when (screen) {
                 Screen.Home -> HomeScreen(app, files, refused, pages, open)
-                Screen.History -> HistoryScreen(app, back)
-                Screen.LastTrip -> HistoryScreen(app, back, last = true)
+                Screen.History -> HistoryScreen(app, files, back)
+                Screen.LastTrip -> HistoryScreen(app, files, back, last = true)
                 Screen.Diagnostics -> DiagnosticsScreen(app, back, pages.share)
                 Screen.Adapter -> AdapterPicker(app, pages, back)
                 Screen.Dashboard -> DashboardScreen(app, files, back, pages.record)

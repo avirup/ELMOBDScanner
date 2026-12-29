@@ -6,14 +6,13 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 // Only elapsed times and measurement data leave the app. No free text from the driver or raw bytes.
-internal fun TripHistory.export(trip: Journey, channel: Long?, zip: Boolean, output: OutputStream) {
+internal fun TripHistory.export(trip: Journey, zip: Boolean, output: OutputStream) {
     val signals = signals(trip)
-    val chosen = channel?.let { key -> signals.first { it.key == key } }
     val byPart = signals.flatMap { signal -> signal.parts.map { it to signal } }.toMap()
     fun csv(writer: Writer) {
         // Without this mark Excel misreads the degree sign.
         writer.write("\uFEFFelapsed_ms,ecu,id,name,value,text,unit,state,channel,confirmed,connection,gap_before\r\n")
-        rows(trip, chosen) { row -> writer.write(csvRow(row, byPart.getValue(row.channel))) }
+        rows(trip, null) { row -> writer.write(csvRow(row, byPart.getValue(row.channel))) }
         writer.flush()
     }
     if (!zip) return csv(output.bufferedWriter())

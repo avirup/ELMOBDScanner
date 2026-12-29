@@ -133,11 +133,16 @@ internal class TripHistory(private val file: File) {
         }
     }
 
-    fun distance(trip: Journey, signals: List<Signal>): Distance? {
+    fun distance(trip: Journey, signals: List<Signal>, sample: (ReadingRow) -> Unit = {}): Distance? {
         val speed = signals.singleOrNull { it.field == "vehicle.speed" && it.unit == "km/h" &&
             it.confirmed && (trip.main == null || trip.main == it.ecu) } ?: return null
         val meter = Distance()
-        rows(trip, speed) { if (it.time <= trip.duration) meter.add(it) }
+        rows(trip, speed) { row ->
+            if (row.time <= trip.duration) {
+                meter.add(row)
+                sample(row)
+            }
+        }
         return meter.takeIf { it.covered > 0 }
     }
 }

@@ -108,7 +108,7 @@ internal fun GarageScreen(app: ScannerApp, files: List<VehicleFile>, back: () ->
             GarageView.Details -> CarDetails(scanner, car, up, ::open)
             GarageView.Odometer -> OdometerForm(car, up, save)
             GarageView.File -> FileScreen(files, car.file, up) { scanner.chooseFor(record.id, it) }
-            GarageView.Trips -> HistoryScreen(app, up, record.id)
+            GarageView.Trips -> HistoryScreen(app, files, up, record.id)
         }
     }
 }
