@@ -10,7 +10,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -25,21 +24,20 @@ import com.avirup.elmobd.diagnostics.headline
 import com.avirup.elmobd.diagnostics.report
 import com.avirup.elmobd.engine.DiagnosticScan
 import com.avirup.elmobd.engine.before
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.avirup.elmobd.engine.ScannerState
 
-// The latest scan of the connected car, or of any car when none is recognised.
-internal fun latest(scans: List<DiagnosticScan>?, car: String?): DiagnosticScan? =
-    if (car == null) scans?.firstOrNull() else scans?.firstOrNull { it.carId == car }
+// An unidentified car can only show a scan made on this connection.
+internal fun latest(scans: List<DiagnosticScan>?, car: String?, connection: ScannerState, localId: String?): DiagnosticScan? =
+    when {
+        connection is ScannerState.Disconnected || connection is ScannerState.Failed -> scans?.firstOrNull()
+        car != null -> scans?.firstOrNull { it.carId == car }
+        else -> scans?.firstOrNull { it.id == localId }
+    }
 
 @Composable
 internal fun trips(app: ScannerApp, car: String?, from: Long?, to: Long): Driven? {
-    val result by produceState<Driven?>(null, car, from, to) {
-        // The answer for another scan must not stay.
-        value = null
-        if (from != null) value = withContext(Dispatchers.IO) { driven(app.history, car, from, to) }
-    }
-    return result
+    if (car == null || from == null || to < from) return null
+    return historyValue(car, from, to) { driven(app.history, car, from, to) }
 }
 
 // One page for the latest scan and for older ones. Opening it asks the car nothing.
@@ -47,6 +45,7 @@ internal fun trips(app: ScannerApp, car: String?, from: Long?, to: Long): Driven
 internal fun DiagnosticsScreen(app: ScannerApp, back: () -> Unit, share: (String, String) -> Unit) {
     val state by app.scanner.diagnostics.state.collectAsStateWithLifecycle()
     val scans by app.scanner.diagnostics.scans.collectAsStateWithLifecycle()
+    val connection by app.scanner.connection.collectAsStateWithLifecycle()
     val car by app.scanner.currentCar.collectAsStateWithLifecycle()
     var history by rememberSaveable { mutableStateOf(false) }
     // The scan opened from the history, and the part of it that is open. See ScanPart.
@@ -55,7 +54,7 @@ internal fun DiagnosticsScreen(app: ScannerApp, back: () -> Unit, share: (String
     var deleting by remember { mutableStateOf(false) }
 
     val opened = older?.let { id -> scans?.find { it.id == id } }
-    val scan = opened ?: state.scan ?: latest(scans, car)
+    val scan = opened ?: state.scan ?: latest(scans, car, connection, state.localScanId)
     val before = remember(scan, scans) { if (scan?.end == null) null else scans?.before(scan) }
     val driven = trips(app, scan?.carId, before?.at, scan?.at ?: 0)
     val up: () -> Unit = {
@@ -76,9 +75,10 @@ internal fun DiagnosticsScreen(app: ScannerApp, back: () -> Unit, share: (String
         else -> Page("Diagnostics", up, action = {
             if (opened != null) TextButton(send) { Text("Share") }
             else if (!scans.isNullOrEmpty()) TextButton({ history = true }) { Text("History") }
+        }, footer = {
+            if (opened == null) ScanControls(app, state, scan)
         }) {
             if (scan != null) scanContent(scan, before, driven) { part = it }
-            if (opened == null) item { ScanControls(app, state, scan) }
         }
     }
     if (deleting && scan?.end != null) AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Delete this scan?") },

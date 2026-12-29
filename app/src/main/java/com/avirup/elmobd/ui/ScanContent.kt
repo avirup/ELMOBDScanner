@@ -23,9 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.R
 import com.avirup.elmobd.ScannerApp
-import com.avirup.elmobd.core.FaultKind
 import com.avirup.elmobd.diagnostics.Driven
-import com.avirup.elmobd.diagnostics.NOT_REPAIRED
 import com.avirup.elmobd.diagnostics.caution
 import com.avirup.elmobd.diagnostics.changes
 import com.avirup.elmobd.diagnostics.checks
@@ -36,7 +34,8 @@ import com.avirup.elmobd.diagnostics.freezeRows
 import com.avirup.elmobd.diagnostics.headline
 import com.avirup.elmobd.diagnostics.kinds
 import com.avirup.elmobd.diagnostics.light
-import com.avirup.elmobd.diagnostics.listNote
+import com.avirup.elmobd.diagnostics.listNotes
+import com.avirup.elmobd.diagnostics.testSummary
 import com.avirup.elmobd.diagnostics.obstacle
 import com.avirup.elmobd.diagnostics.resultText
 import com.avirup.elmobd.diagnostics.results
@@ -57,25 +56,24 @@ internal fun LazyListScope.scanContent(scan: DiagnosticScan, before: DiagnosticS
     item {
         Text(if (running) "Scanning…" else headline(scan), Modifier.padding(top = 18.dp), style = MaterialTheme.typography.headlineMedium)
         Note("${dayAndTime(scan.at)} · ${scan.name}")
+        if (!running || scan.light != null) InfoRow("Warning light", light(scan))
         if (!running) caution(scan)?.let { Note(it, Modifier.padding(top = 6.dp)) }
     }
     if (before != null) item {
         val comparison = ScanComparison(before, scan)
         Section("Since ${since(before, driven)}")
         for (line in changes(comparison)) Text(line, Modifier.padding(vertical = 3.dp), style = MaterialTheme.typography.bodyMedium)
-        if (comparison.gone.isNotEmpty()) Note(NOT_REPAIRED)
     }
     item { Section("Codes") }
     items(scan.codes, key = { it.part }) { code -> CodeRow(code) { open(code.part) } }
     item {
         if (scan.codes.isEmpty()) Note(if (running) "None read so far." else "None was read.")
-        if (!running) for (kind in FaultKind.entries) listNote(scan, kind)?.let { Note(it, Modifier.padding(top = 4.dp)) }
+        if (!running) for (note in listNotes(scan)) Note(note, Modifier.padding(top = 4.dp))
         Section("Checks")
         if (running && scan.ecus.all { it.readiness == null }) Note("Not read yet.") else {
-            InfoRow("Warning light", light(scan))
             LinkRow("Emission checks", checks(scan)) { open(CHECKS) }
         }
-        if (!running) LinkRow("More details", "ECU information and test results") { open(MORE) }
+        if (!running) LinkRow("More details", testSummary(scan)) { open(MORE) }
     }
 }
 
@@ -93,7 +91,7 @@ private fun CodeRow(code: FoundCode, onClick: () -> Unit) = Column {
 
 // The only thing on this page that asks the car.
 @Composable
-internal fun ScanControls(app: ScannerApp, state: ScanState, scan: DiagnosticScan?) = Column(Modifier.padding(top = 22.dp)) {
+internal fun ScanControls(app: ScannerApp, state: ScanState, scan: DiagnosticScan?) = Column(Modifier.padding(vertical = 10.dp)) {
     val session = app.scanner.diagnostics
     val trip by app.scanner.trip.state.collectAsStateWithLifecycle()
     val connection by app.scanner.connection.collectAsStateWithLifecycle()

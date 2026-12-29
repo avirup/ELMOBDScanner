@@ -39,7 +39,7 @@ Useful parts of the old documentation:
 | 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and automatic reconnects. After a crash, committed samples can be reopened without mixing cars | Recording starts after discovery. Zero RPM or connection loss starts one five-minute countdown. R19 removes the confirmation prompt on recovery. Compiles and simulated tests pass. Phone and car checks pending |
 | 9 | [Trip history, review and export](#step-9-trip-history-review-and-export) | Reopen and compare saved trips, inspect gaps and save filtered files on the phone | Implemented with schema 3, bounded graph queries and label recovery. Phone and car checks pending |
 | 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
-| 11 | Read-only diagnostics. See the [step 11 plan](#step-11-plan) | One scan reads codes, checks, freeze frames and test results, is compared with the last one, and never calls an incomplete reply "no codes". Checked in the car | 11A through 11H are written with tests. **Not compiled and no tests run.** Phone and car checks pending |
+| 11 | Read-only diagnostics. See the [step 11 plan](#step-11-plan) | One scan reads codes, checks, freeze frames and test results, is compared with the last one, and never calls an incomplete reply "no codes". Checked in the car | 11A through 11I implemented. See the automated checks below. Phone and car checks pending |
 
 ### Files
 
@@ -49,7 +49,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 |---|---|---|
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult`, `VehicleIdentity`, `MainEcu`, `SavedFacts`, for diagnostics `DiagnosticCommands`, `DiagnosticDecoder`, `FaultCode`, `Readiness`, `MonitorResult` and `EcuInfo`, and the data files `standard-measurements.json` and `fault-codes.json` | |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (discovery and polling for the app, including a fresh vehicle scope after a rejected match), `AdapterCheck` (temporary), `PollingDemand`, `TripSession` (start eligibility and stop timer) and `TripStore` (includes `SampleBatch` and `TripSummary`), `LiveHistory` (the last five minutes for graphs), `ReadingPriority` (the one priority list), `CarGauges` (limits of a gauge from the driver or the vehicle file), `GearResolver`, `GearLearner`, `DiagnosticSession` (one scan at a time), `ScanReader` (what a scan asks), `DiagnosticScan` (the result, its verdict and `ScanStore`) and `ScanComparison` | |
-| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`), `CarScreen`, `SavedCar` and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen`. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls`. History uses `TripHistory`, `TripGraph`, `TripAnalysis`, `TripExport`, `TripFiles`, `HistoryScreen`, `TripReview` and `TripChart`. The package `dashboard` holds `DashGrid`, `Presets`, `TileValue`, `DashboardFile`, `DashboardStore`, `GaugeScale`, `TileState`, `FaceInk` (shared drawing), `DialFace`, `BarFace`, `NumberFace`, `TrendFace`, `InstrumentFace`, `DashTile`, `DashboardScreen`, `DashboardHeader`, `DashboardEditor`, `TileSettings` and `LimitsDialog`. `LiveWishes` (what a visible screen asks) and `GraphScreen` are in `ui`. The package `diagnostics` holds `ScanFiles`, `ScanText`, `ScanReport` and `Driven`, and its screens `DiagnosticsScreen` and `ScanContent` are in `ui` | |
+| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`), `CarScreen`, `SavedCar` and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen`. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls`. History uses `TripHistory`, `TripGraph`, `TripAnalysis`, `TripExport`, `TripFiles`, `HistoryScreen`, `HistoryValue` (shared background reads), `TripReview` and `TripChart`. The package `dashboard` holds `DashGrid`, `Presets`, `TileValue`, `DashboardFile`, `DashboardStore`, `GaugeScale`, `TileState`, `FaceInk` (shared drawing), `DialFace`, `BarFace`, `NumberFace`, `TrendFace`, `InstrumentFace`, `DashTile`, `DashboardScreen`, `DashboardHeader`, `DashboardEditor`, `TileSettings` and `LimitsDialog`. `LiveWishes` (what a visible screen asks) and `GraphScreen` are in `ui`. The package `diagnostics` holds `ScanFiles`, `ScanText`, `ScanReport` and `Driven`, and its screens `DiagnosticsScreen` and `ScanContent` are in `ui` | |
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, `SafeFile` (writing for car records, dashboards and scans), the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
 
 ### Step 2 plan
@@ -877,7 +877,7 @@ Tests, compilation and an APK follow only when the owner asks for them.
 
 ### Step 11 plan
 
-Approved by the owner on 29 December 2026. All parts are written with tests, which have not been run. It reads what the car knows about its own faults and never changes anything. Clearing codes stays impossible.
+Approved by the owner on 29 December 2026. See the check table for automated results. It reads what the car knows about its own faults and never changes anything. Clearing codes stays impossible.
 
 Everyday monitoring and diagnostics stay apart. A scan starts only when the driver asks for it, and it has the adapter for itself. A trip that runs, recovers or is being saved blocks a scan, and a scan blocks a trip.
 
@@ -892,7 +892,8 @@ flowchart LR
 ‹ Diagnostics                      History
 
 2 fault codes
-Today, 18:40 · Hyundai Eon
+Today, 18:40 · My car
+Warning light                        On
 
 SINCE 12 DEC · 1 trip, 42 km
   + P0171 is new
@@ -904,7 +905,6 @@ CODES
   Permanent codes: no usable reply
 
 CHECKS
-  Warning light                        On
   Emission checks          6 of 8 ready    ›
 
   More details                             ›
@@ -913,10 +913,10 @@ CHECKS
   Park with the ignition on. Only reads.
 ```
 
-- Opening it sends nothing to the car. It shows the latest scan and one button. Before the first scan there is only the button with its instruction. Home has a line that names the last scan.
-- During a scan the button becomes a progress line with **Stop**, and results appear on the same screen as they arrive. Stopping, losing the link or a car that goes silent keeps what was read, as an incomplete scan. If nothing was read, nothing is kept.
+- Opening it sends nothing to the car. Offline, the last scan names its car. An unidentified connected car shows only its own session’s scan. Before the first scan there is only the button with its instruction. Home has a line that names the last scan.
+- The button stays below the scrolling results. During a scan it becomes a progress line with **Stop**, and results appear on the same screen as they arrive. Stopping, losing the link or a car that goes silent keeps what was read, as an incomplete scan. If nothing was read, nothing is kept.
 - When no scan can start, the button is disabled and says why.
-- A code opens its description, the ECU that reported it, and the freeze frame when it belongs to that code. **More details** holds software, check values and the results of the car's own tests, with **Share report** and **Delete scan**.
+- A code opens its description, the ECU that reported it, and the freeze frame when it belongs to that code. The summary flags failed on-board tests. **More details** holds software, check values and the results of the car's own tests, with **Share report** and **Delete scan**.
 - **History** opens older scans in this same screen, without a connection.
 - There is no guided session. Scan, drive with an ordinary recorded trip, and scan again. The section **Since** counts the finished trips of this car between the two scans and adds up their distance.
 - Comparing any two chosen scans is not included.
@@ -933,26 +933,27 @@ CHECKS
 | 11F | `RequestQueue`, `DiagnosticSession`, `ScanReader`, `DiagnosticScan`, `DiagnosticsScreen`, `ScanContent`, `ScanText`, `ScanReport` | One scan with exclusive use, the screen and the shared report |
 | 11G | `ScanFiles`, `ScanComparison` | Saved scans, and what changed since the last one |
 | 11H | `Driven` | Trips and distance between two scans |
+| 11I | `ObdDecoder`, `DiagnosticDecoder`, `ScanReader`, `DiagnosticScan`, `ScanComparison`, `DiagnosticSession`, `TripSession`, `ScanFiles`, `ScanText`, `ScanReport`, `Theme`, `HistoryValue`, `TripChart`, `TripReview`, `DashTile` and the Home and Diagnostics screens | Shared reply validation and report wording, startup recovery guard, scan selection, incomplete evidence and fixed scan controls. Trip review, charts and diagnostics share background reads. Gear and trace displays share one refresh routine |
 
 #### When a scan says "no codes"
 
 | Headline | When |
 |---|---|
-| Fault codes, with their number | At least one was read. A line warns when a list was incomplete |
+| Fault codes, with their number | At least one was read. The count includes an incomplete scan warning when a list was damaged or the scan stopped |
 | Scan incomplete | The scan did not finish, some ECU did not give its stored codes in full, or any list was damaged |
 | Warning light on, but no stored codes | Every list is complete, but the light is on |
 | No stored fault codes | The stored codes are complete, but some ECU never answered about pending or permanent ones. Many cars do not have those |
 | No fault codes | Every ECU gave each list in full, or refused it as something it does not have |
 
-- Each ECU also counts its stored codes in PID `01`. If it counts more than it listed, the list is incomplete. If it counts none, silence on service 03 is accepted, because older cars may not answer without codes.
-- On CAN a list starts with its number of codes, so a cut one is noticed. On older cars one damaged line makes the list of every ECU in that reply incomplete. A list can go on after a prompt, and damage before it still counts.
+- Each ECU also counts its stored codes in PID `01`. If it counts more than it listed, the list is incomplete. A valid zero count can stand in for silence on service 03, because older cars may stay silent without codes. A damaged reply still makes the list incomplete.
+- On CAN a list starts with its number of codes, which must match the number of distinct nonzero codes. On older cars one damaged line makes the list of every ECU in that reply incomplete. A list can go on after a prompt, and damage before it still counts.
 - An incomplete or missing reply is asked for once more, and the better answer of each ECU counts. A temporary refusal is not an answer.
 
 #### Comparing two scans
 
 - A scan, also one that ended early, is compared with the last scan of the same saved car that ran to its end. A car that is not saved gets no comparison.
 - A code is new or no longer reported only when both scans read that list in full. Otherwise it "could not be compared". A missing reply is never a cleared fault, and "no longer reported" never says "repaired".
-- Changes of the warning light and of each emission check are shown too.
+- Changes of the warning light and of each emission check are shown too. Missing evidence on either or both scans is flagged in the screen and report.
 
 #### Storage and sharing
 
@@ -970,7 +971,7 @@ CHECKS
 
 | Where | What |
 |---|---|
-| On a computer | Decoders on CAN and older cars, damaged and missing replies, exclusive use, a scan and a trip excluding each other, stopping, a car that goes away, files, comparison and words. Written, not run |
+| On a computer | Decoders on CAN and older cars, damaged and missing replies, exclusive use, a scan and a trip excluding each other, stopping, a car that goes away, files, comparison and words. See the Step 11I results below |
 | In the parked car | Whether each service is answered and how long a scan takes. Compare the codes, the light and the checks with another scanner. Stop a scan, switch the ignition off during one, and try Record while it runs |
 | Over two scans | Drive a recorded trip in between, and check the count, the distance and the changes |
 
@@ -1022,6 +1023,7 @@ CHECKS
 | Step 8 plan | Documentation only. Reviewed the discovery gate and countdown rules against the scanner design. Checked document links and tables. No project tests or Kotlin compilation run for this plan. The library trial ran outside the project. All recording checks remain pending |
 | Step 10 (10A to 10J) | Written with tests at the owner's request. **No tests or Kotlin compilation run.** Whitespace, JSON and document links checked. The learning of gears was tried in a model outside the project with simulated drives, 100 for each case. Manual gearboxes got the right numbers, and skipped gears, starts in second and gearboxes without fixed gears taught nothing. No APK built |
 | Step 11 (11A to 11H) | Written with tests for decoders, values, exclusive use, scans, comparison, files and words. Static review only: the reply examples were worked out by hand, the scaling table of service 06 was compared by script with python-OBD 0.7.3, and the meanings of the fault codes were read beside the same source. **No tests or Kotlin compilation run.** No APK built. Nothing has run on a phone or in a car |
+| Step 11I | JDK 17, Gradle 8.9 and SDK 35. Debug Kotlin compiled. 568 JVM tests passed (155 core, 316 engine, 31 vehicle files and 66 app), zero failed. One replay skipped because no real adapter report is available. Android debug lint passed with 10 warnings covering dependency versions, backup rules, wake lock timeout and storage space. No APK built. Phone and car checks pending, including scrolling with the fixed footer, trip charts and dashboard refresh. |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)

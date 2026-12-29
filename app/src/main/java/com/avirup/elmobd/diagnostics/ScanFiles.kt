@@ -3,7 +3,6 @@ package com.avirup.elmobd.diagnostics
 import com.avirup.elmobd.core.FaultCode
 import com.avirup.elmobd.core.FaultKind
 import com.avirup.elmobd.core.MonitorResult
-import com.avirup.elmobd.core.Readiness
 import com.avirup.elmobd.engine.DiagnosticScan
 import com.avirup.elmobd.engine.EcuScan
 import com.avirup.elmobd.engine.FaultList
@@ -85,7 +84,7 @@ class ScanFiles(private val folder: File) : ScanStore {
     private fun ecu(json: EcuJson): EcuScan {
         val codes = json.faults.values.flatMap { it.codes } + listOfNotNull(json.freezeCode)
         require(codes.all(FaultCode::isCode))
-        val readiness = json.readiness?.let(::bytes)?.also { Readiness(it) }
+        val readiness = json.readiness?.let(::bytes)
         val monitors = json.monitors.mapValues { bytes(it.value) }
         for ((id, data) in monitors) MonitorResult.list(id, data)
         return EcuScan(json.ecu, json.faults.entries.associate { (kind, list) -> FaultKind.valueOf(kind) to FaultList(list.codes, list.complete) },

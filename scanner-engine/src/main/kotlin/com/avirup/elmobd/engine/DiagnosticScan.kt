@@ -25,20 +25,24 @@ data class EcuScan(
     val monitors: Map<Int, List<Int>> = emptyMap(),
     val calibrations: Set<String> = emptySet(), val verification: List<String> = emptyList(), val name: String? = null
 ) {
+    val status = readiness?.let(::Readiness)
+
     // Whether the whole list is known. The ECU also counts its stored codes, which shows a lost line of an older car.
     // Older cars may stay silent when there are none, and then the count is the answer.
     fun knows(kind: FaultKind): Boolean {
-        val count = if (kind == FaultKind.Stored) readiness?.let { Readiness(it).count } else null
+        val count = if (kind == FaultKind.Stored) status?.count else null
         val list = faults[kind] ?: return count == 0
         return list.complete && (count == null || count <= list.codes.size)
     }
+
+    fun missing(kind: FaultKind) = !knows(kind) && kind !in refused
 
     fun kindsOf(code: String): Set<FaultKind> = faults.filterValues { code in it.codes }.keys
 }
 
 data class FoundCode(val code: String, val ecu: String, val kinds: Set<FaultKind>)
 
-enum class Verdict { Codes, Incomplete, LightOnly, NoCodes }
+enum class ScanVerdict { Codes, Incomplete, LightOnly, NoCodes }
 
 // One scan of one car. Holds no VIN. "end" is null while it runs.
 data class DiagnosticScan(
@@ -53,7 +57,7 @@ data class DiagnosticScan(
     val known: List<FaultKind> get() = FaultKind.entries.filter { kind -> ecus.isNotEmpty() && ecus.all { it.knows(kind) } }
 
     // Lists that some ECU did not give in full, although it never said that it does not have them.
-    val unread: List<FaultKind> get() = FaultKind.entries.filter { kind -> ecus.isEmpty() || ecus.any { !it.knows(kind) && kind !in it.refused } }
+    val unread: List<FaultKind> get() = FaultKind.entries.filter { kind -> ecus.isEmpty() || ecus.any { it.missing(kind) } }
 
     // Enough was read to say that there are no stored codes. Pending and permanent lists may be missing, because many
     // cars do not have them. The headline then says "stored". A damaged list always counts as incomplete.
@@ -62,19 +66,24 @@ data class DiagnosticScan(
 
     // Null when an ECU did not say.
     val light: Boolean? get() {
-        val said = ecus.map { ecu -> ecu.readiness?.let { Readiness(it).warningLight } }
+        val said = ecus.map { ecu -> ecu.status?.warningLight }
         return if (true in said) true else if (said.isEmpty() || null in said) null else false
     }
 
-    val verdict: Verdict get() = when {
-        codes.isNotEmpty() -> Verdict.Codes
-        !whole -> Verdict.Incomplete
-        light == true -> Verdict.LightOnly
-        else -> Verdict.NoCodes
+    val verdict: ScanVerdict get() = when {
+        codes.isNotEmpty() -> ScanVerdict.Codes
+        !whole -> ScanVerdict.Incomplete
+        light == true -> ScanVerdict.LightOnly
+        else -> ScanVerdict.NoCodes
     }
 
     // Whether anything worth keeping was read.
-    val hasResult: Boolean get() = ecus.any { it.faults.isNotEmpty() || it.refused.isNotEmpty() || it.readiness != null }
+    val hasResult: Boolean get() = ecus.any {
+        // Calibration IDs came from discovery before this scan.
+        it.faults.isNotEmpty() || it.refused.isNotEmpty() || it.readiness != null ||
+            it.freezeCode != null || it.freeze.isNotEmpty() || it.monitors.isNotEmpty() ||
+            it.name != null || it.verification.isNotEmpty()
+    }
 }
 
 // The scan to compare with: the last one before it of the same car that ran to its end. Null for a car that is not saved.

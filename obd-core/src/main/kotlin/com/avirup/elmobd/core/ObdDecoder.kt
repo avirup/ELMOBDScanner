@@ -20,7 +20,7 @@ sealed interface EcuAnswer<out T> {
     val confirmsCar get() = this is Data || this is Refused || this is Waiting
 
     // Only the decoder supplies payloads. Its collections are immutable.
-    // "complete" is false when a part of a list may be missing. Only the lists of a diagnostic scan can say so.
+    // "complete" is false when a part of a list may be missing. Diagnostics ignores damaged readings.
     class Data<T> internal constructor(override val ecu: String, val value: T, val request: RequestItem?,
                                        val complete: Boolean = true) : EcuAnswer<T>
     // The ECU's own reason. Some refusals mean "never", others only "not now".
@@ -102,7 +102,7 @@ object ObdDecoder {
     internal fun vehicleInfoBytes(reply: BusReply, item: Int, width: Int): List<EcuAnswer<Map<Int, List<Int>>>> =
         vehicleInfo(reply, item, width).map { answer ->
             when (answer) {
-                is EcuAnswer.Data -> EcuAnswer.Data(answer.ecu, mapOf(item to answer.value.flatten()), answer.request)
+                is EcuAnswer.Data -> EcuAnswer.Data(answer.ecu, mapOf(item to answer.value.flatten()), answer.request, answer.complete)
                 is EcuAnswer.Refused -> answer
                 is EcuAnswer.Waiting -> answer
                 is EcuAnswer.Damaged -> answer
@@ -110,8 +110,9 @@ object ObdDecoder {
             }
         }
 
-    private class Responses(private val ecu: String, private val service: Int,
-                            private val items: Set<Int>, private val numbered: Boolean) {
+    // An empty item set is a service-only request for a fault list.
+    internal class Responses(private val ecu: String, private val service: Int,
+                            private val items: Set<Int>, private val numbered: Boolean = false) {
         private val bodies = mutableListOf<List<Int>>()
         private var mismatch = false
         private var damaged = false
@@ -133,8 +134,9 @@ object ObdDecoder {
                     body[2] == MORE_TIME -> waiting = true
                     else -> refusal = body[2]
                 }
-                body.size < 2 -> damage()
+                body.isEmpty() || (items.isNotEmpty() && body.size < 2) -> damage()
                 body[0] != service + 0x40 -> mismatch = true
+                items.isEmpty() -> bodies.add(body)
                 wide(service) && body.size < 3 -> damage()
                 (if (wide(service)) body[1] * 256 + body[2] else body[1]) !in items -> mismatch = true
                 numbered && (body.size != 3 + PART_DATA || body[2] != bodies.size + 1) -> damage()
@@ -146,10 +148,10 @@ object ObdDecoder {
             if (mismatch) return EcuAnswer.Mismatch(ecu)
             if (bodies.isNotEmpty()) {
                 val value = read(bodies) ?: return EcuAnswer.Damaged(ecu)
-                return EcuAnswer.Data(ecu, value, items.singleOrNull()?.let { RequestItem(service, it) })
+                return EcuAnswer.Data(ecu, value, items.singleOrNull()?.let { RequestItem(service, it) }, complete = !damaged)
             }
             if (damaged) return EcuAnswer.Damaged(ecu)
-            refusal?.let { return EcuAnswer.Refused(ecu, it, service, items.singleOrNull()) }
+            refusal?.let { return EcuAnswer.Refused(ecu, it, service, if (items.isEmpty()) 0 else items.singleOrNull()) }
             return if (waiting) EcuAnswer.Waiting(ecu) else EcuAnswer.Damaged(ecu)
         }
     }

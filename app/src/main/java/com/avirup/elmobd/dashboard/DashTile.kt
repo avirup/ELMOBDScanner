@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,22 +42,24 @@ internal fun DashTile(scanner: ScannerRepository, tile: Tile, style: DashStyle) 
 }
 
 @Composable
-private fun liveGear(scanner: ScannerRepository): State<Gear> = produceState(Gear(), scanner) {
-    while (true) {
-        withFrameNanos { }
-        value = scanner.gear()
-        delay(200.milliseconds)
-    }
+private fun liveGear(scanner: ScannerRepository) = liveValue(Gear(), scanner, read = scanner::gear)
+
+@Composable
+internal fun liveTrace(history: LiveHistory, key: ValueKey?, span: Duration): State<Trace> {
+    if (key == null) return remember { mutableStateOf(Trace()) }
+    return liveValue(Trace(), history, key, span) { Trace(history.points(key, span), history.now) }
 }
 
-// The line moves on between two readings, but only while the screen is visible. A null key has no line.
+// Frames stop when the app leaves the foreground.
 @Composable
-internal fun liveTrace(history: LiveHistory, key: ValueKey?, span: Duration): State<Trace> = produceState(Trace(), history, key, span) {
-    if (key == null) value = Trace()
-    while (key != null) {
-        // Frames stop when the app is left.
-        withFrameNanos { }
-        value = Trace(history.points(key, span), history.now)
-        delay(200.milliseconds)
+private fun <T> liveValue(initial: T, vararg keys: Any, read: () -> T): State<T> {
+    val result = remember(*keys) { mutableStateOf(initial) }
+    LaunchedEffect(*keys) {
+        while (true) {
+            withFrameNanos { }
+            result.value = read()
+            delay(200.milliseconds)
+        }
     }
+    return result
 }

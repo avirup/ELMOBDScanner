@@ -129,7 +129,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
 
     // False while a trip runs, recovers or is being saved. No trip can start until release.
     @Synchronized internal fun hold(): Boolean {
-        if (held || running != null) return false
+        if (held || running != null || (store != null && !status.value.opened)) return false
         held = true
         ready(link)
         return true

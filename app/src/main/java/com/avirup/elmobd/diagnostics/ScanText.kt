@@ -14,7 +14,7 @@ import com.avirup.elmobd.engine.ScanEnd
 import com.avirup.elmobd.engine.ScanState
 import com.avirup.elmobd.engine.TripPhase
 import com.avirup.elmobd.engine.TripState
-import com.avirup.elmobd.engine.Verdict
+import com.avirup.elmobd.engine.ScanVerdict
 import com.avirup.elmobd.ui.numberText
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -26,18 +26,21 @@ import java.time.format.FormatStyle
 
 // All words of a scan, for the screen and the shared report.
 internal fun headline(scan: DiagnosticScan): String = when (scan.verdict) {
-    Verdict.Codes -> if (scan.codes.size == 1) "1 fault code" else "${scan.codes.size} fault codes"
-    Verdict.Incomplete -> "Scan incomplete"
-    Verdict.LightOnly -> "Warning light on, but no stored codes"
+    ScanVerdict.Codes -> {
+        val count = if (scan.codes.size == 1) "1 fault code" else "${scan.codes.size} fault codes"
+        if (scan.whole) count else "$count · Scan incomplete"
+    }
+    ScanVerdict.Incomplete -> "Scan incomplete"
+    ScanVerdict.LightOnly -> "Warning light on, but no stored codes"
     // A list that never came could still hold codes.
-    Verdict.NoCodes -> if (scan.unread.isEmpty()) "No fault codes" else "No stored fault codes"
+    ScanVerdict.NoCodes -> if (scan.unread.isEmpty()) "No fault codes" else "No stored fault codes"
 }
 
 // Why the headline is not the whole story. Null when it is.
 internal fun caution(scan: DiagnosticScan): String? = when {
     scan.end != null && scan.end != ScanEnd.Complete -> "The scan did not finish: ${scan.end!!.label.lowercase()}. There can be more codes."
     scan.whole -> null
-    scan.verdict == Verdict.Codes -> "Not every list was read completely. There can be more codes."
+    scan.verdict == ScanVerdict.Codes -> "Not every list was read completely. There can be more codes."
     else -> "The car's replies were missing or damaged. This does not mean that there are no codes."
 }
 
@@ -52,6 +55,8 @@ internal fun listNote(scan: DiagnosticScan, kind: FaultKind): String? {
     }
 }
 
+internal fun listNotes(scan: DiagnosticScan) = FaultKind.entries.mapNotNull { listNote(scan, it) }
+
 internal fun kinds(code: FoundCode) = code.kinds.sorted().joinToString { it.name }
 
 internal fun describe(code: String): String =
@@ -63,7 +68,7 @@ internal fun light(scan: DiagnosticScan) = when (scan.light) {
     null -> "No usable reply"
 }
 
-internal fun checks(ecu: EcuScan): List<Readiness.Check>? = ecu.readiness?.let { Readiness(it).checks }
+internal fun checks(ecu: EcuScan): List<Readiness.Check>? = ecu.status?.checks
 
 internal fun checks(scan: DiagnosticScan): String {
     val known = scan.ecus.mapNotNull(::checks)
@@ -72,6 +77,8 @@ internal fun checks(scan: DiagnosticScan): String {
 }
 
 internal fun ecuName(ecu: EcuScan) = ecu.name?.let { "$it · ${ecu.ecu}" } ?: "ECU ${ecu.ecu}"
+
+internal const val NOT_REPAIRED = "\"No longer reported\" does not mean repaired. The car may need more driving to find it again."
 
 // One line for each change. Never says that something was repaired.
 internal fun changes(comparison: ScanComparison): List<String> = buildList {
@@ -82,7 +89,9 @@ internal fun changes(comparison: ScanComparison): List<String> = buildList {
     comparison.light?.let { (_, now) -> add("Warning light is now ${if (now) "on" else "off"}") }
     for ((complete, list) in comparison.checks.groupBy { it.complete })
         add((if (complete) "Checks now ready: " else "Checks no longer ready: ") + list.map { it.name }.distinct().joinToString())
-    if (isEmpty()) add(if (comparison.unread.isEmpty()) "Nothing changed" else "No change was found")
+    if (isEmpty()) add(if (comparison.same) "Nothing changed" else "No changes detected in the available results")
+    if (comparison.gone.isNotEmpty()) add(NOT_REPAIRED)
+    if (comparison.missingChecks) add("Some emission checks could not be compared")
     for (kind in comparison.unread) add("${kind.name} codes: not every reply could be compared")
 }
 
@@ -107,6 +116,11 @@ internal fun freezeRows(ecu: EcuScan): List<Pair<String, String>> {
 }
 
 internal fun results(ecu: EcuScan): List<MonitorResult> = ecu.monitors.toSortedMap().flatMap { (id, bytes) -> MonitorResult.list(id, bytes) }
+
+internal fun testSummary(scan: DiagnosticScan): String {
+    val failed = scan.ecus.sumOf { ecu -> results(ecu).count { it.passed == false } }
+    return if (failed == 0) "ECU information and test results" else "$failed on-board ${if (failed == 1) "test" else "tests"} failed"
+}
 
 internal fun resultText(result: MonitorResult): String {
     val verdict = when (result.passed) {
@@ -136,6 +150,7 @@ internal fun obstacle(scan: ScanState, trip: TripState, answering: Boolean, disc
     trip.phase == TripPhase.Waiting -> "The trip is waiting for the car. Stop recording first."
     trip.active -> "Stop recording first."
     !answering -> "Connect to the car first."
+    !trip.opened -> trip.message ?: "Opening trip history…"
     scan.ready -> null
     !discovered -> "Discovering car…"
     else -> "Waiting for standard readings."
@@ -143,4 +158,4 @@ internal fun obstacle(scan: ScanState, trip: TripState, answering: Boolean, disc
 
 // For Home. The scan is the latest one, or null when there is none.
 internal fun homeNote(running: Boolean, latest: DiagnosticScan?) =
-    if (running) "Scanning…" else if (latest == null) "Read fault codes and emission checks" else "Last scan ${day(latest.at)} · ${headline(latest)}"
+    if (running) "Scanning…" else if (latest == null) "Read fault codes and emission checks" else "Last scan ${day(latest.at)} · ${latest.name} · ${headline(latest)}"

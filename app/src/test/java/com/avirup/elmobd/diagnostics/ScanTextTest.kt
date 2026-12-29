@@ -9,6 +9,8 @@ import com.avirup.elmobd.engine.ScanEnd
 import com.avirup.elmobd.engine.ScanState
 import com.avirup.elmobd.engine.TripPhase
 import com.avirup.elmobd.engine.TripState
+import com.avirup.elmobd.engine.ScannerState
+import com.avirup.elmobd.ui.latest
 import kotlin.test.*
 
 class ScanTextTest {
@@ -38,10 +40,28 @@ class ScanTextTest {
 
     @Test fun changesNeverClaimARepair() {
         val lines = changes(ScanComparison(scan(misfire), scan(clean, at = 9)))
-        assertEquals(listOf("– P0301 is no longer reported", "Warning light is now off"), lines)
+        assertEquals(listOf("– P0301 is no longer reported", "Warning light is now off", NOT_REPAIRED), lines)
         assertEquals(listOf("Nothing changed"), changes(ScanComparison(scan(clean), scan(clean, at = 9))))
         assertEquals("5 of 6 ready", checks(scan(clean)))
         assertEquals("No usable reply", checks(scan(EcuScan("7E8"))))
+    }
+
+    @Test fun partialFindingsAndFailedTestsStandOut() {
+        assertEquals("1 fault code · Scan incomplete", headline(scan(misfire, ScanEnd.Lost)))
+        val missing = scan(clean.copy(faults = clean.faults - FaultKind.Pending))
+        assertTrue("Nothing changed" !in report(missing, missing, null))
+        val failed = listOf(1, 1, 11, 0, 6, 0, 1, 0, 5)
+        assertEquals("1 on-board test failed", testSummary(scan(clean.copy(monitors = mapOf(1 to failed)))))
+    }
+
+    @Test fun unknownCarsOnlyShowTheirOwnSession() {
+        val saved = scan(clean)
+        val local = scan(misfire, at = 4).copy(carId = null)
+        val scans = listOf(saved, local)
+        assertNull(latest(scans, null, ScannerState.Connecting, null))
+        assertEquals(local, latest(scans, null, ScannerState.Connecting, local.id))
+        assertEquals(saved, latest(scans, null, ScannerState.Disconnected, null))
+        assertTrue(saved.name in homeNote(false, saved))
     }
 
     @Test fun descriptionsAreNeverInvented() {
@@ -59,11 +79,12 @@ class ScanTextTest {
 
     @Test fun aBlockedScanSaysWhy() {
         val ready = ScanState(ready = true)
-        assertNull(obstacle(ready, TripState(), true, true))
+        assertNotNull(obstacle(ready, TripState(), true, true))
+        assertNull(obstacle(ready, TripState(opened = true), true, true))
         assertEquals("Stop recording first.", obstacle(ready, TripState(TripPhase.Recording), true, true))
         assertNotNull(obstacle(ready, TripState(TripPhase.Waiting), true, true))
         assertEquals("Connect to the car first.", obstacle(ScanState(), TripState(), false, true))
-        assertEquals("Discovering car…", obstacle(ScanState(), TripState(), true, false))
+        assertEquals("Discovering car…", obstacle(ScanState(), TripState(opened = true), true, false))
     }
 
     @Test fun distanceIsUnknownRatherThanZero() {

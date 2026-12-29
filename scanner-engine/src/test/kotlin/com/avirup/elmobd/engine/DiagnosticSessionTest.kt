@@ -54,7 +54,7 @@ class DiagnosticSessionTest {
             adapter.taken()
             val scan = scan()
             assertEquals(ScanEnd.Complete, scan.end)
-            assertEquals(Verdict.Codes, scan.verdict)
+            assertEquals(ScanVerdict.Codes, scan.verdict)
             assertEquals(listOf(FoundCode("P0301", "7E8", setOf(FaultKind.Stored))), scan.codes)
             val ecu = scan.ecus.single()
             assertEquals(true, scan.light)
@@ -68,16 +68,30 @@ class DiagnosticSessionTest {
         }
     }
 
+    @Test fun infoAloneIsSavedAndScopedToTheConnection() = runTest {
+        val store = Scans()
+        with(bench(faulty.filterKeys { it in setOf("0100", "010C", "090A") }, store)) {
+            val scan = scan()
+            assertEquals(ScanVerdict.Incomplete, scan.verdict)
+            assertEquals("ECM", scan.ecus.single().name)
+            assertEquals(listOf(scan), store.saved)
+            assertEquals(scan.id, scanner.diagnostics.state.value.localScanId)
+            scanner.disconnect()
+            pass(1.seconds)
+            assertNull(scanner.diagnostics.state.value.localScanId)
+        }
+    }
+
     @Test fun noCodesNeedsACompleteReply() = runTest {
         with(bench(healthy)) {
-            assertEquals(Verdict.NoCodes, scan().verdict)
+            assertEquals(ScanVerdict.NoCodes, scan().verdict)
             // The ECU counts none, which answers the question for a car that stays silent.
             adapter.replies.remove("03")
-            assertEquals(Verdict.NoCodes, scan().verdict)
+            assertEquals(ScanVerdict.NoCodes, scan().verdict)
             // Many cars have no permanent codes. That is said, and not hidden.
             adapter.replies.remove("0A")
             val scan = scan()
-            assertEquals(Verdict.NoCodes, scan.verdict)
+            assertEquals(ScanVerdict.NoCodes, scan.verdict)
             assertEquals(listOf(FaultKind.Permanent), scan.unread)
         }
     }
@@ -85,19 +99,40 @@ class DiagnosticSessionTest {
     @Test fun aMissingOrDamagedListIsNeverNoCodes() = runTest {
         with(bench(healthy)) {
             fun answer(wire: String, text: String) { adapter.replies[wire] = SimulatedAdapter.Answer(text) }
+            answer("03", "DATA ERROR")
+            assertEquals(ScanVerdict.Incomplete, scan().verdict)
             answer("03", "7E81008430303010171")
-            assertEquals(Verdict.Incomplete, scan().verdict)
+            assertEquals(ScanVerdict.Incomplete, scan().verdict)
             answer("03", "7E8024300")
+            answer("07", "7E80447010000")
+            assertEquals(ScanVerdict.Incomplete, scan().verdict)
             answer("07", "7E80247")
-            assertEquals(Verdict.Incomplete, scan().verdict)
+            assertEquals(ScanVerdict.Incomplete, scan().verdict)
             answer("07", "7E8024700")
             // The ECU counts one code but lists none.
             answer("0101", "7E806410101076100")
-            assertEquals(Verdict.Incomplete, scan().verdict)
+            assertEquals(ScanVerdict.Incomplete, scan().verdict)
             adapter.replies.remove("0101")
             adapter.replies.remove("03")
-            assertEquals(Verdict.Incomplete, scan().verdict)
+            assertEquals(ScanVerdict.Incomplete, scan().verdict)
         }
+    }
+
+    @Test fun damagedReadinessCannotReplaceASilentStoredList() = runTest {
+        with(bench(healthy - "03" + ("0101" to "7E806410100076100\rBUFFER FULL"))) {
+            val result = scan()
+            assertNull(result.light)
+            assertEquals(ScanVerdict.Incomplete, result.verdict)
+        }
+    }
+
+    @Test fun startupRecoveryBlocksExclusiveAccess() = runTest {
+        val trip = Bench(this, tripStore = Trips()).scanner.trip
+        assertFalse(trip.state.value.opened)
+        assertFalse(trip.hold())
+        testScheduler.runCurrent()
+        assertTrue(trip.hold())
+        trip.release()
     }
 
     @Test fun aScanAndATripExcludeEachOther() = runTest {
@@ -109,6 +144,10 @@ class DiagnosticSessionTest {
             pass(20.seconds)
             assertFalse(scanner.trip.state.value.scanning)
             assertTrue(scanner.trip.reserve())
+            assertFalse(scanner.diagnostics.start())
+            scanner.trip.begin()
+            scanner.trip.lost(true)
+            assertEquals(TripPhase.Waiting, scanner.trip.state.value.phase)
             assertFalse(scanner.diagnostics.start())
             scanner.trip.stop()
         }
@@ -122,7 +161,7 @@ class DiagnosticSessionTest {
             pass(2.seconds)
             val scan = assertNotNull(scanner.diagnostics.scans.value).single()
             assertEquals(ScanEnd.Stopped, scan.end)
-            assertEquals(Verdict.Incomplete, scan.verdict)
+            assertEquals(ScanVerdict.Incomplete, scan.verdict)
             assertTrue(scanner.trip.reserve())
             scanner.trip.stop()
         }
@@ -137,13 +176,13 @@ class DiagnosticSessionTest {
             pass(60.seconds)
             val scan = assertNotNull(scanner.diagnostics.scans.value).single()
             assertNotEquals(ScanEnd.Complete, scan.end)
-            assertEquals(Verdict.Incomplete, scan.verdict)
+            assertEquals(ScanVerdict.Incomplete, scan.verdict)
         }
     }
 
     @Test fun aScanThatCannotBeSavedIsStillShown() = runTest {
         with(bench(faulty, Scans(full = true))) {
-            assertEquals(Verdict.Codes, scan().verdict)
+            assertEquals(ScanVerdict.Codes, scan().verdict)
             assertNotNull(scanner.diagnostics.state.value.message)
         }
     }

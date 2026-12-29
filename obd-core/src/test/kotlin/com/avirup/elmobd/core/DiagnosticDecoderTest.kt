@@ -32,6 +32,9 @@ class DiagnosticDecoderTest {
         assertTrue(answers.values.all { data(it).complete })
         // Longer lists arrive in several frames.
         assertEquals(listOf("P0301", "P0171", "P0420"), codes(ask(stored, Protocol.Can11Fast, "7E81008430303010171", "7E8210420")["7E8"]))
+        // CAN counts real codes. Zero padding and duplicates cannot satisfy the count.
+        for (line in listOf("7E80443010000", "7E806430203010301"))
+            assertIs<EcuAnswer.Damaged>(ask(stored, Protocol.Can11Fast, line)["7E8"])
         // The count says two, but only one came.
         assertIs<EcuAnswer.Damaged>(ask(stored, Protocol.Can11Fast, "7E80443020301")["7E8"])
     }

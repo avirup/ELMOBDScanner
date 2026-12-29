@@ -11,7 +11,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.avirup.elmobd.recording.*
-import kotlinx.coroutines.*
 
 @Composable
 internal fun TripChart(graphs: TripGraphs, trip: Journey, signal: Signal) {
@@ -19,11 +18,9 @@ internal fun TripChart(graphs: TripGraphs, trip: Journey, signal: Signal) {
     var width by rememberSaveable { mutableLongStateOf(total) }
     var start by rememberSaveable { mutableLongStateOf(0) }
     val end = start + width
-    val data by produceState<Result<List<PlotPoint>>?>(null, start, end, signal.key) {
-        value = null
-        value = withContext(Dispatchers.IO) {
-            runCatching { graphs.points(signal, start, end) }
-        }
+    val from = start
+    val data = historyValue(trip.id, from, end, signal.key) {
+        runCatching { graphs.points(signal, from, end) }
     }
     val points = data?.getOrNull().orEmpty()
     val ink = MaterialTheme.colorScheme.primary

@@ -49,7 +49,9 @@ object DiagnosticCommands {
 
     private fun codes(protocol: Protocol, body: List<Int>): List<Int>? = when {
         // The count comes first, so a cut list is noticed.
-        protocol.isCan -> body.drop(1).takeIf { body.isNotEmpty() && it.size == body[0] * CODE_BYTES }
+        protocol.isCan -> body.drop(1).takeIf {
+            body.isNotEmpty() && it.size == body[0] * CODE_BYTES && FaultCode.list(it).size == body[0]
+        }
         // This length is checked by the bus itself.
         protocol.framing == Framing.Kwp -> body.takeIf { it.isNotEmpty() && it.size % CODE_BYTES == 0 }
         else -> body.takeIf { it.size == FIXED_CODES }

@@ -11,21 +11,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.recording.*
-import kotlinx.coroutines.*
 
 private data class Review(val signals: List<Signal>, val distance: Distance?, val interruptions: List<Pair<Long, Boolean>>)
 
 @Composable
-private fun review(history: TripHistory, trip: Journey): Result<Review>? {
-    val result by produceState<Result<Review>?>(null, trip.id) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val signals = history.signals(trip)
-                Review(signals, history.distance(trip, signals), history.interruptions(trip))
-            }
-        }
+private fun review(history: TripHistory, trip: Journey): Result<Review>? = historyValue(trip.id) {
+    runCatching {
+        val signals = history.signals(trip)
+        Review(signals, history.distance(trip, signals), history.interruptions(trip))
     }
-    return result
 }
 
 @Composable

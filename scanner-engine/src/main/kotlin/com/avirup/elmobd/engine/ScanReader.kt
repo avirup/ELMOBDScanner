@@ -27,7 +27,8 @@ internal class ScanReader(private val target: ScanTarget, private val stopped: (
     // The best answer of one ECU. "refused" means that it will never answer this, "broken" that a part of its
     // answer is missing. A refusal for now is neither.
     private class Got(val data: List<Int>? = null, val refused: Boolean = false, val broken: Boolean = false) {
-        val complete get() = data != null && !broken
+        val valid get() = data?.takeUnless { broken }
+        val complete get() = valid != null
         val settled get() = complete || refused
         private val rank get() = if (complete) 4 else if (data != null) 3 else if (broken) 2 else if (refused) 1 else 0
         fun beats(old: Got?) = old == null || rank > old.rank ||
@@ -60,8 +61,9 @@ internal class ScanReader(private val target: ScanTarget, private val stopped: (
     }
 
     private suspend fun checks() {
-        for ((ecu, got) in ask(ObdCommands.readings(listOf(Readiness.PID)), ecus.keys.toSet()))
-            if (got.data != null) change(ecu) { it.copy(readiness = got.data) }
+        read(ObdCommands.readings(listOf(Readiness.PID)), ecus.keys.toSet()) { ecu, bytes ->
+            ecu.copy(readiness = bytes)
+        }
     }
 
     private suspend fun codes() {
@@ -76,7 +78,7 @@ internal class ScanReader(private val target: ScanTarget, private val stopped: (
         val likely = ecus.values.filter { it.faults[FaultKind.Stored]?.codes.orEmpty().isNotEmpty() }.map { it.ecu }.toSet()
         for ((ecu, got) in ask(DiagnosticCommands.freezeCause, likely)) {
             // Zeros mean that this ECU keeps no freeze frame.
-            val code = got.data?.let(FaultCode::list)?.firstOrNull() ?: continue
+            val code = got.valid?.let(FaultCode::list)?.firstOrNull() ?: continue
             if (ecu in ecus) change(ecu) { it.copy(freezeCode = code) }
         }
         val owners = ecus.values.filter { it.freezeCode != null }.map { it.ecu }.toSet()
@@ -85,25 +87,34 @@ internal class ScanReader(private val target: ScanTarget, private val stopped: (
         for (pid in MeasurementCatalogue.standard.pids.sorted()) {
             val having = offers.filterValues { pid in it }.keys
             if (pid == Readiness.PID || having.isEmpty()) continue
-            for ((ecu, got) in ask(DiagnosticCommands.freezeReading(pid), having))
-                if (got.complete && got.data != null && ecu in owners) change(ecu) { it.copy(freeze = it.freeze + (pid to got.data)) }
+            read(DiagnosticCommands.freezeReading(pid), having) { ecu, bytes ->
+                ecu.copy(freeze = ecu.freeze + (pid to bytes))
+            }
         }
     }
 
     // Many cars do not answer these, so silence is not asked twice.
     private suspend fun info() {
-        for ((ecu, got) in ask(ObdCommands.ecuName, emptySet()))
-            if (got.data != null && ecu in ecus) change(ecu) { it.copy(name = EcuInfo.name(got.data)) }
-        for ((ecu, got) in ask(ObdCommands.verification, emptySet()))
-            if (got.data != null && ecu in ecus) change(ecu) { it.copy(verification = EcuInfo.verification(got.data)) }
+        read(ObdCommands.ecuName) { ecu, bytes -> ecu.copy(name = EcuInfo.name(bytes)) }
+        read(ObdCommands.verification) { ecu, bytes -> ecu.copy(verification = EcuInfo.verification(bytes)) }
     }
 
     private suspend fun tests() {
         if ((session.car.value as? CarState.Answering)?.protocol?.isCan != true) return
         val offers = pages(emptySet()) { DiagnosticCommands.monitorPage(it) }
         for (id in offers.values.flatten().distinct().sorted())
-            for ((ecu, got) in ask(DiagnosticCommands.monitor(id), offers.filterValues { id in it }.keys))
-                if (got.complete && got.data != null && ecu in ecus) change(ecu) { it.copy(monitors = it.monitors + (id to got.data)) }
+            read(DiagnosticCommands.monitor(id), offers.filterValues { id in it }.keys) { ecu, bytes ->
+                ecu.copy(monitors = ecu.monitors + (id to bytes))
+            }
+    }
+
+    // Only fault lists can retain partial data.
+    private suspend fun read(command: ReadCommand<*>, expected: Set<String> = emptySet(),
+                             update: (EcuScan, List<Int>) -> EcuScan) {
+        for ((ecu, got) in ask(command, expected)) {
+            val bytes = got.valid ?: continue
+            if (ecu in expected.ifEmpty { ecus.keys }) change(ecu) { update(it, bytes) }
+        }
     }
 
     // What each ECU offers, following its list from page to page.
@@ -115,7 +126,7 @@ internal class ScanReader(private val target: ScanTarget, private val stopped: (
             val number: Int = page
             val lists = mutableMapOf<String, SupportBitmap>()
             for ((ecu, got) in ask(command(number), asked))
-                if (got.complete && got.data != null && ecu in ecus) lists[ecu] = SupportBitmap(number, got.data)
+                if (ecu in ecus) got.valid?.let { lists[ecu] = SupportBitmap(number, it) }
             for ((ecu, list) in lists) offers[ecu] = offers[ecu].orEmpty() + list.pids
             asked = lists.filterValues { it.nextPage != null }.keys.toSet()
             page = lists.values.firstNotNullOfOrNull { it.nextPage }
@@ -139,10 +150,14 @@ internal class ScanReader(private val target: ScanTarget, private val stopped: (
                 // The adapter restarted. The next request prepares it again.
                 ExchangeResult.Restarted, ExchangeResult.Unavailable, ExchangeResult.Impossible -> {}
                 is ExchangeResult.Replied -> {
-                    val error = result.exchange.reply.error
-                    val flawed = error != null && error != AdapterError.NoData
-                    for (answer in result.exchange.car?.answers.orEmpty()) {
-                        val got = got(answer, flawed)
+                    val reply = result.exchange.reply
+                    val answers = result.exchange.car?.answers.orEmpty()
+                    // A damaged address can leave no identifiable source. Only silence permits a PID 01 fallback.
+                    if (answers.isEmpty() && reply.lines.isNotEmpty() && reply.error != AdapterError.NoData) {
+                        for (ecu in expected) best.putIfAbsent(ecu, Got(broken = true))
+                    }
+                    for (answer in answers) {
+                        val got = got(answer, reply.error != null)
                         if (got.beats(best[answer.ecu])) best[answer.ecu] = got
                     }
                 }
@@ -154,7 +169,7 @@ internal class ScanReader(private val target: ScanTarget, private val stopped: (
 
     private fun got(answer: EcuAnswer<Map<Int, List<Int>>>, flawed: Boolean): Got = when (answer) {
         is EcuAnswer.Data -> Got(answer.value.values.single(), broken = flawed || !answer.complete)
-        is EcuAnswer.Refused -> Got(refused = answer.permanent)
+        is EcuAnswer.Refused -> Got(refused = answer.permanent && !flawed, broken = flawed)
         else -> Got(broken = true)
     }
 

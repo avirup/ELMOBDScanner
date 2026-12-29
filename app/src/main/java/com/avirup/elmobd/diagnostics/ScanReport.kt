@@ -1,6 +1,5 @@
 package com.avirup.elmobd.diagnostics
 
-import com.avirup.elmobd.core.FaultKind
 import com.avirup.elmobd.engine.DiagnosticScan
 import com.avirup.elmobd.engine.ScanComparison
 
@@ -14,7 +13,7 @@ internal fun report(scan: DiagnosticScan, before: DiagnosticScan?, driven: Drive
     appendLine("\nCodes")
     for (code in scan.codes) appendLine("${code.code} · ${kinds(code)} · ${describe(code.code)} · ECU ${code.ecu}")
     if (scan.codes.isEmpty()) appendLine("None was read")
-    for (kind in FaultKind.entries) listNote(scan, kind)?.let { appendLine(it) }
+    for (note in listNotes(scan)) appendLine(note)
 
     appendLine("\nChecks")
     appendLine("Warning light: ${light(scan)}")
@@ -23,8 +22,8 @@ internal fun report(scan: DiagnosticScan, before: DiagnosticScan?, driven: Drive
 
     if (before != null) {
         appendLine("\nSince ${since(before, driven)}")
-        for (line in changes(ScanComparison(before, scan))) appendLine(line)
-        appendLine(NOT_REPAIRED)
+        val comparison = ScanComparison(before, scan)
+        for (line in changes(comparison)) appendLine(line)
     }
     for (ecu in scan.ecus) {
         appendLine("\n${ecuName(ecu)}")
@@ -35,5 +34,3 @@ internal fun report(scan: DiagnosticScan, before: DiagnosticScan?, driven: Drive
         for (result in results(ecu)) appendLine("${result.name}, test ${"%02X".format(result.test)}: ${resultText(result)}")
     }
 }
-
-internal const val NOT_REPAIRED = "\"No longer reported\" does not mean repaired. The car may need more driving to find it again."

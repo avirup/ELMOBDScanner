@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
 
 // "ready" means that a car answers and discovery has finished. "scan" grows while a scan runs, and is null otherwise.
 data class ScanState(val ready: Boolean = false, val stage: ScanStage? = null, val scan: DiagnosticScan? = null,
-                     val stopping: Boolean = false, val message: String? = null) {
+                     val localScanId: String? = null, val stopping: Boolean = false, val message: String? = null) {
     val running get() = scan != null
 }
 
@@ -50,8 +50,9 @@ class DiagnosticSession internal constructor(private val scope: CoroutineScope, 
 
     // Called with the same moments as TripSession.ready.
     @Synchronized internal fun ready(next: ScanTarget?) {
+        val same = next != null && next.link.vehicle === target?.link?.vehicle
         target = next
-        status.update { it.copy(ready = next?.link?.live() == true) }
+        status.update { it.copy(ready = next?.link?.live() == true, localScanId = if (same) it.localScanId else null) }
     }
 
     // False while a trip runs or recovers, or without a car.
@@ -99,6 +100,10 @@ class DiagnosticSession internal constructor(private val scope: CoroutineScope, 
             val scan = first.copy(ecus = reader.result, end = end)
             if (scan.hasResult) {
                 finished.update { (listOf(scan) + it.orEmpty()).sortedByDescending { each -> each.at } }
+                synchronized(this) {
+                    if (scan.carId == null && this.target?.link?.vehicle === target.link.vehicle)
+                        status.update { it.copy(localScanId = scan.id) }
+                }
                 try {
                     withContext(io) { store?.save(scan) }
                 } catch (_: IOException) {
