@@ -33,11 +33,27 @@ import com.avirup.elmobd.vehicles.VehicleFile
 
 // The connected car, and below it every saved one.
 @Composable
-internal fun CarScreen(scanner: ScannerRepository, files: List<VehicleFile>, back: () -> Unit, chooseFile: () -> Unit) {
+internal fun CarScreen(app: com.avirup.elmobd.ScannerApp, files: List<VehicleFile>, back: () -> Unit, chooseFile: () -> Unit) {
+    val scanner = app.scanner
     val connection by scanner.connection.collectAsStateWithLifecycle()
     val cars by scanner.cars.collectAsStateWithLifecycle()
     val problem by scanner.storageProblem.collectAsStateWithLifecycle()
-    Page("Car", back) {
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val car = selected?.let { cars?.get(it) }
+    if (car != null) {
+        var trips by rememberSaveable(car.id) { mutableStateOf(false) }
+        if (trips) {
+            androidx.activity.compose.BackHandler { trips = false }
+            HistoryScreen(app, { trips = false }, car.id)
+            return
+        }
+        androidx.activity.compose.BackHandler { selected = null }
+        val fileId = if (car.file != null) car.file?.id else car.noticeShownFor
+        val vehicle = files.find { it.id == fileId }?.vehicle
+        GaragePage(app, car, vehicle, carName(car, null, files), problem?.let { words(it) }, { trips = true }) { selected = null }
+        return
+    }
+    Page("Garage", back) {
         problem?.let { item { Note(words(it), Modifier.padding(top = 16.dp)) } }
         item {
             Section("Connected car")
@@ -46,7 +62,7 @@ internal fun CarScreen(scanner: ScannerRepository, files: List<VehicleFile>, bac
         item { Section("Saved cars") }
         val saved = cars?.values?.sortedByDescending { it.lastSeen ?: 0 }
         if (saved.isNullOrEmpty()) item { Note(if (saved == null) "Reading…" else "None yet. A car is saved once it has given its VIN, or after you confirm it.") }
-        else items(saved, key = { it.id }) { SavedCar(scanner, it, files) }
+        else items(saved, key = { it.id }) { SavedCar(scanner, it, files) { selected = it.id } }
     }
 }
 

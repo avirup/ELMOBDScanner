@@ -47,6 +47,10 @@ internal fun LiveScreen(scanner: ScannerRepository, list: LazyListState, back: (
     val readings by scanner.readings.collectAsStateWithLifecycle()
     val main by scanner.mainEcu.collectAsStateWithLifecycle()
     val engine = (main as? MainEcu.Found)?.ecu
+    val cars by scanner.cars.collectAsStateWithLifecycle()
+    val current by scanner.currentCar.collectAsStateWithLifecycle()
+    val model = current?.let { cars?.get(it)?.garage?.model }
+    val fuel = remember(capabilities, engine, model) { LiveFuel(capabilities, engine, model) }
     // The main ECU first, each in the order of the formula file.
     val groups = remember(capabilities, engine) {
         capabilities.distinctBy { it.listKey }.groupBy { it.ecu }.toList().sortedBy { (ecu, _) -> ecu != engine }
@@ -54,12 +58,13 @@ internal fun LiveScreen(scanner: ScannerRepository, list: LazyListState, back: (
 
     // Only what is on the screen is asked, once scrolling has settled.
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(scanner, groups, owner) {
+    LaunchedEffect(scanner, groups, owner, fuel) {
         val byKey = groups.flatMap { it.second }.associateBy { it.listKey }
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.key } }.distinctUntilChanged().collectLatest { visible ->
                 delay(300.milliseconds)
-                scanner.want(visible.mapNotNull { byKey[it]?.key }.toSet())
+                val extra = if ("fuel" in visible) fuel.keys else emptyList()
+                scanner.want(visible.mapNotNull { byKey[it]?.key }.toSet() + extra)
             }
         }
     }
@@ -71,6 +76,7 @@ internal fun LiveScreen(scanner: ScannerRepository, list: LazyListState, back: (
 
     Page("Live data", back, list, header = { RecordingControls(scanner, record) }) {
         item { MainEcuQuestion(scanner) }
+        if (fuel.keys.isNotEmpty()) item("fuel") { fuel.Show(readings) }
         if (groups.isEmpty()) item {
             val panel = panel(PhoneState.Ready, connection, if (connection.active) "One moment." else "Connect on the Home screen first.", null)
             Text(panel.title, Modifier.padding(top = 24.dp), style = MaterialTheme.typography.titleMedium)

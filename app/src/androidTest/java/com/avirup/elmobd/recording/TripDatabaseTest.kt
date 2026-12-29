@@ -146,6 +146,17 @@ class TripDatabaseTest {
         }
     }
 
+    @Test fun fuelSettingsSurviveReopening() {
+        val model = com.avirup.elmobd.vehicles.FuelModel(1200, 80.0, 14.7, 740.0, 1.2)
+        TripDatabase(file, 1).use {
+            it.recover()
+            it.begin(trip.copy(fuelModel = model))
+            it.append(listOf(batch))
+            it.finish(TripEnd.Stopped, 20, 20)
+        }
+        assertEquals(model, TripHistory(file).list().single().fuelModel)
+    }
+
     @Test fun versionOneRecordingsSurviveMigration() {
         TripDatabase(file, 1).use {
             it.recover()
@@ -154,7 +165,7 @@ class TripDatabaseTest {
             it.finish(TripEnd.Stopped, 20, 20)
         }
         BundledSQLiteDriver().open(file.path).use { db ->
-            for (sql in listOf("DROP TABLE resumptions", "DROP INDEX trip_dates",
+            for (sql in listOf("ALTER TABLE trips DROP COLUMN fuel_model", "DROP TABLE resumptions", "DROP INDEX trip_dates",
                 "ALTER TABLE trips DROP COLUMN main_ecu", "ALTER TABLE trips DROP COLUMN note",
                 "PRAGMA user_version=1")) db.prepare(sql).use { it.step() }
         }
@@ -179,7 +190,7 @@ class TripDatabaseTest {
             it.edit(trip.id, "keep")
         }
         BundledSQLiteDriver().open(file.path).use { db ->
-            for (sql in listOf("DROP TABLE resumptions", "CREATE INDEX channel_samples ON samples(trip,channel,seq)",
+            for (sql in listOf("ALTER TABLE trips DROP COLUMN fuel_model", "DROP TABLE resumptions", "CREATE INDEX channel_samples ON samples(trip,channel,seq)",
                 "PRAGMA user_version=2")) db.prepare(sql).use { it.step() }
         }
         TripDatabase(file, 2).use { assertEquals(trip.name, it.recover()?.name) }
@@ -237,10 +248,10 @@ class TripDatabaseTest {
 
     @Test fun newerSchemaIsLeftAlone() {
         val driver = BundledSQLiteDriver()
-        driver.open(file.path).use { db -> db.prepare("PRAGMA user_version=4").use { it.step() } }
+        driver.open(file.path).use { db -> db.prepare("PRAGMA user_version=5").use { it.step() } }
         TripDatabase(file, 1).use { db -> assertTrue(runCatching { db.recover() }.isFailure) }
         driver.open(file.path).use { db ->
-            db.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(4L, it.getLong(0)) }
+            db.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(5L, it.getLong(0)) }
         }
     }
 }

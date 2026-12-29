@@ -60,6 +60,7 @@ internal fun ReviewTrip(app: ScannerApp, trip: Journey, back: () -> Unit, compar
             }
         }
         if (signal != null) {
+            item { FuelReview(app, trip, signals) }
             item {
                 Section("Recorded readings")
                 LinkRow(signal.label, "Channel ${signal.key} · Choose measurement") { choosing = true }

@@ -1,9 +1,10 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.MeasuredValue
+import com.avirup.elmobd.vehicles.FuelModel
 import com.avirup.elmobd.core.Measurement
 
-data class TripHeader(val id: String, val carId: String?, val name: String, val started: Long, val mainEcu: String? = null)
+data class TripHeader(val id: String, val carId: String?, val name: String, val started: Long, val mainEcu: String? = null, val fuelModel: FuelModel? = null)
 
 data class TripChannel(val ecu: String, val protocol: String, val request: String, val field: Measurement,
                        val confirmed: Boolean, val fileId: String?, val version: Int?, val source: String)

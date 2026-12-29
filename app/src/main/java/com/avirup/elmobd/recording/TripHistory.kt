@@ -6,11 +6,13 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.avirup.elmobd.engine.TripEnd
 import com.avirup.elmobd.engine.TripOutcome
 import java.io.File
+import com.avirup.elmobd.vehicles.FuelModel
+import kotlinx.serialization.json.Json
 
 internal data class Journey(
     val key: Long, val id: String, val car: String?, val name: String, val started: Long,
     val duration: Long, val elapsed: Long, val reason: TripEnd, val samples: Long, val gaps: Long,
-    val main: String?, val note: String
+    val main: String?, val note: String, val fuelModel: FuelModel? = null
 )
 
 // One reading of one ECU. A reconnect can save it again as another channel, so "parts" holds all of them.
@@ -37,12 +39,13 @@ internal class TripHistory(private val file: File) {
 
     fun list() = read { db ->
         db.prepare("""SELECT trip,id,car,name,started,duration,elapsed,reason,values_saved,
-            (SELECT count(*) FROM events WHERE trip=trips.trip AND kind='Gap'),main_ecu,note
+            (SELECT count(*) FROM events WHERE trip=trips.trip AND kind='Gap'),main_ecu,note,fuel_model
             FROM trips WHERE reason IS NOT NULL ORDER BY started DESC,trip DESC""").use { row ->
             buildList {
                 while (row.step()) add(Journey(row.getLong(0), row.getText(1), row.optional(2), row.getText(3),
                     row.getLong(4), row.getLong(5), row.getLong(6), TripEnd.valueOf(row.getText(7)),
-                    row.getLong(8), row.getLong(9), row.optional(10), row.getText(11)))
+                    row.getLong(8), row.getLong(9), row.optional(10), row.getText(11),
+                    row.optional(12)?.let { runCatching { Json.decodeFromString<FuelModel>(it) }.getOrNull() }))
             }
         }
     }
@@ -92,14 +95,17 @@ internal class TripHistory(private val file: File) {
     fun signals(trip: Journey) = read { it.channels(trip) }
 
     // Merge gap markers in sequence order, including short interruptions on the same connection.
-    fun rows(trip: Journey, signal: Signal?, window: GraphWindow? = null, accept: (ReadingRow) -> Unit) = read { db ->
+    fun rows(trip: Journey, signal: Signal?, window: GraphWindow? = null, accept: (ReadingRow) -> Unit) =
+        channelRows(trip, signal?.parts, window, accept)
+
+    fun channelRows(trip: Journey, parts: List<Long>?, window: GraphWindow? = null, accept: (ReadingRow) -> Unit) = read { db ->
         db.prepare("SELECT 1 FROM trips WHERE trip=? AND id=? AND reason IS NOT NULL").use {
             it.bindLong(1, trip.key)
             it.bindText(2, trip.id)
             check(it.step())
         }
         val bounds = if (window == null) "" else " AND seq BETWEEN ? AND ? AND received BETWEEN ? AND ?"
-        val filter = if (signal == null) "" else signal.parts.joinToString(",", " AND channel IN (", ")")
+        val filter = if (parts == null) "" else parts.joinToString(",", " AND channel IN (", ")")
         db.prepare("SELECT seq FROM events WHERE trip=? AND kind='Gap' ORDER BY seq").use { gaps ->
             gaps.bindLong(1, trip.key)
             var more = gaps.step()

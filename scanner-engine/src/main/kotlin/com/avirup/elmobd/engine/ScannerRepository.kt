@@ -10,6 +10,7 @@ import com.avirup.elmobd.vehicles.AdapterRecord
 import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.CarStore
 import com.avirup.elmobd.vehicles.GaugeLimits
+import com.avirup.elmobd.vehicles.Garage
 import com.avirup.elmobd.vehicles.Tuning
 import com.avirup.elmobd.vehicles.VehicleFile
 import kotlin.time.Duration.Companion.seconds
@@ -155,6 +156,13 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         true
     }
 
+    fun updateGarage(id: String, before: Garage, after: Garage): Boolean = synchronized(lock) {
+        val car = saved.all.value?.get(id) ?: return@synchronized false
+        if (car.garage != before) return@synchronized false
+        saved.put(car.copy(garage = after))
+        true
+    }
+
     // A blank name removes it.
     fun renameCar(id: String, name: String) = synchronized(lock) {
         saved.all.value?.get(id)?.let { saved.put(it.copy(name = name.trim().ifEmpty { null })) }
@@ -284,7 +292,9 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             val link = if (found.identity.complete && search != 0L && session.pageZero.value?.search == search &&
                 session.car.value is CarState.Answering && available.any { it.request.isStandard }) {
                 TripLink(session, search, found.vehicle, record?.id,
-                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", mainEcuNow)
+                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", mainEcuNow) {
+                    record?.id?.let { saved.all.value?.get(it)?.garage?.model }
+                }
             } else null
             trip.ready(link)
             diagnostics.ready(link?.let { ScanTarget(it, found) })
