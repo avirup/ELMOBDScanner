@@ -1,5 +1,6 @@
 package com.avirup.elmobd.ui
 
+import com.avirup.elmobd.vehicles.Energy
 import com.avirup.elmobd.vehicles.Fill
 import com.avirup.elmobd.vehicles.Garage
 import com.avirup.elmobd.vehicles.Service
@@ -21,14 +22,20 @@ class GarageFormsTest {
     private val typed = FillInput("2026-12-29", "49416", "21,40", "2236.30", true, "Petrol", "", " ")
     private fun check(input: FillInput, old: Fill? = null) = FillCheck(fuelled, old, input, today)
 
-    @Test fun aFillUpShowsItsEconomyBeforeItIsSaved() {
+    @Test fun collapsedDetailsShowSavedFieldsWithoutRepeatingNoteText() {
+        assertEquals("Petrol", typed.detailsSummary())
+        assertEquals("Petrol · Station · Note added", typed.copy(station = " Station ", notes = "Receipt").detailsSummary())
+        assertEquals("Optional details", typed.copy(fuel = "").detailsSummary())
+    }
+
+    @Test fun aFillUpPreviewsPriceAndKeepsEconomyInTheFuelLog() {
         val good = check(typed)
-        assertEquals(398, good.tank?.distance)
-        assertEquals("18.6", economy(assertNotNull(good.tank).kmPerLitre))
+        assertEquals(398, good.saved?.tanks()?.single()?.distance)
+        assertEquals("18.6", economy(assertNotNull(good.saved).tanks().single().kmPerLitre))
         assertEquals(104.5, assertNotNull(good.pricePerLitre), 0.001)
         assertEquals(2, good.saved?.fills?.size)
         assertEquals("", good.fill?.notes)
-        assertNull(check(typed.copy(full = false)).tank)
+        assertTrue(assertNotNull(check(typed.copy(full = false)).saved).tanks().isEmpty())
         assertNull(check(typed.copy(cost = "")).fill?.cost)
         assertNull(check(typed.copy(cost = "0")).pricePerLitre)
     }
@@ -51,6 +58,13 @@ class GarageFormsTest {
     private val serviced = Garage(services = listOf(july))
     private val visit = ServiceInput("2026-12-29", "49018", setOf(ServiceItem.WheelAlignment, ServiceItem.EngineOil), "", "", true, Interval.usual)
     private fun check(input: ServiceInput, old: Service? = null) = ServiceCheck(serviced, old, input, today)
+
+    @Test fun taskPickerKeepsOldSelectionsEditableAfterChangingVehicleFile() {
+        assertFalse(ServiceItem.SparkPlugs in visit.taskOptions(Energy.Diesel))
+        val saved = visit.copy(items = visit.items + ServiceItem.SparkPlugs)
+        assertTrue(ServiceItem.SparkPlugs in saved.taskOptions(Energy.Diesel))
+        assertTrue(ServiceItem.SparkPlugs in visit.taskOptions(null))
+    }
 
     @Test fun aServiceNeedsWorkOrANote() {
         val good = check(visit)
@@ -87,6 +101,12 @@ class GarageFormsTest {
         assertEquals("2027-01-20", Interval.of(odd).date(july.date))
         // The end of a shorter month still counts as whole months.
         assertEquals(Interval(null, 6), Interval.of(Service("2026-08-31", km = 1, nextKm = null, cost = null, nextDate = "2027-02-28")))
+    }
+
+    @Test fun editCarReturnsToThePageThatOpenedIt() {
+        assertEquals(GarageView.Details, GarageView.Edit.parent(GarageView.Details))
+        assertEquals(GarageView.Overview, GarageView.Edit.parent(GarageView.Overview))
+        assertEquals(GarageView.Overview, GarageView.Details.parent(GarageView.Edit))
     }
 
     @Test fun theOdometerNeverFallsBelowTheLog() {

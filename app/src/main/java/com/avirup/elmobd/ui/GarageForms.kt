@@ -1,5 +1,6 @@
 package com.avirup.elmobd.ui
 
+import com.avirup.elmobd.vehicles.Energy
 import com.avirup.elmobd.vehicles.Fill
 import com.avirup.elmobd.vehicles.FuelModel
 import com.avirup.elmobd.vehicles.Garage
@@ -33,6 +34,9 @@ private fun costError(cost: String) = wrong(cost, cost.number().let { it != null
 internal data class FillInput(val date: String, val km: String, val litres: String, val cost: String, val full: Boolean,
                               val fuel: String, val station: String, val notes: String)
 
+internal fun FillInput.detailsSummary() = listOf(fuel.trim(), station.trim(), if (notes.isBlank()) "" else "Note added")
+    .filter { it.isNotEmpty() }.joinToString(" · ").ifBlank { "Optional details" }
+
 internal class FillCheck(garage: Garage, old: Fill?, input: FillInput, today: LocalDate) {
     private val others = if (old == null) garage.fills else garage.fills - old
     private val km = input.km.distance()
@@ -47,7 +51,6 @@ internal class FillCheck(garage: Garage, old: Fill?, input: FillInput, today: Lo
     val fill = if (km == null || litres == null || kmError != null || costError != null || input.date > today.toString()) null
         else Fill(input.date, km, litres, cost, input.full, input.fuel.trim(), input.station.trim(), input.notes.trim())
     val saved = fill?.let { garage.copy(fills = others + it) }
-    val tank = saved?.tanks()?.find { it.end == fill }
 }
 
 // The date of a reminder is kept as months, or as it is when it does not fit whole months.
@@ -66,6 +69,9 @@ internal data class Interval(val km: Int?, val months: Int?, val fixed: String? 
 
 internal data class ServiceInput(val date: String, val km: String, val items: Set<ServiceItem>, val notes: String, val cost: String,
                                  val remind: Boolean, val interval: Interval)
+
+// Keep previously logged work editable even if the chosen vehicle file changes.
+internal fun ServiceInput.taskOptions(energy: Energy?) = ServiceItem.entries.filter { it.fits(energy) || it in items }
 
 internal class ServiceCheck(garage: Garage, old: Service?, input: ServiceInput, today: LocalDate) {
     private val km = input.km.distance()

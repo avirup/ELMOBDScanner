@@ -117,14 +117,6 @@ internal fun ConfirmCar(scanner: ScannerRepository, cars: List<CarRecord>, files
 }
 
 @Composable
-internal fun RenameCar(before: String, close: () -> Unit, save: (String) -> Unit) {
-    var name by rememberSaveable { mutableStateOf(before) }
-    AlertDialog(onDismissRequest = close, title = { Text("Rename car") },
-        text = { Field("Name", name, hint = "Leave it empty to use the name of the vehicle file.", longest = 40) { name = it } },
-        confirmButton = { TextButton({ save(name); close() }) { Text("Save") } }, dismissButton = { TextButton(close) { Text("Cancel") } })
-}
-
-@Composable
 internal fun ForgetCar(name: String, close: () -> Unit, forget: () -> Unit) = AlertDialog(onDismissRequest = close, title = { Text("Forget $name?") },
     text = { Text("Its details, fuel and service logs and vehicle file choice are deleted from this phone. Recorded trips stay.") },
     confirmButton = { TextButton({ close(); forget() }) { Text("Forget", color = MaterialTheme.colorScheme.error) } },

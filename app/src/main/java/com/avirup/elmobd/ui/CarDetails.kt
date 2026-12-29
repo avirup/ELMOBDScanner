@@ -1,5 +1,6 @@
 package com.avirup.elmobd.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -21,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.R
@@ -39,61 +40,40 @@ import com.avirup.elmobd.vehicles.VehicleFile
 import java.time.LocalDate
 
 @Composable
-internal fun CarDetails(scanner: ScannerRepository, car: GarageCar, back: () -> Unit, open: (GarageView, Int) -> Unit) {
-    val connected = car.status == CarStatus.Connected
-    val selected by scanner.selectedFile.collectAsStateWithLifecycle()
-    DetailsPage(car, automatic = if (connected) selected?.byApp == true else car.record.file == null, back, open, { scanner.renameCar(car.record.id, it) },
-        // Choosing the automatic selection confirms it. Only the connected car can tell whether it fits.
-        confirm = if (connected) selected?.takeIf { it.byApp }?.let { { scanner.choose(it.file) } } else null) {
-        if (connected) ConnectedIdentity(scanner, car.record) else SavedIdentity(car.record)
-    }
-}
-
-@Composable
-internal fun DetailsPage(car: GarageCar, automatic: Boolean, back: () -> Unit, open: (GarageView, Int) -> Unit, rename: (String) -> Unit,
-                         confirm: (() -> Unit)?, identity: @Composable () -> Unit) = CardPage("Car details", back, car.name) {
-    var renaming by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
-        PlainCard {
-            CardLink("Name", car.name, R.drawable.ic_car_front) { renaming = true }
-            CardDivider()
-            CardLink("Registration", car.garage.registration.ifBlank { "Not added" }, R.drawable.ic_pencil) { open(GarageView.Odometer, -1) }
-            CardDivider()
-            CardLink("Odometer", car.garage.reading?.text(LocalDate.now()) ?: "Not entered", R.drawable.ic_gauge) { open(GarageView.Odometer, -1) }
-        }
-        CardTitle("Vehicle file")
-        PlainCard {
-            // The question needs two buttons. Otherwise the row itself is the way to change.
-            if (confirm == null) CardLink(car.file?.name ?: "None in use", if (car.file == null) "Standard readings work without one."
-                else if (automatic) "Selected automatically. Tap to change." else "Chosen by you. Tap to change.", R.drawable.ic_file) { open(GarageView.File, -1) }
-            else {
-                Row(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    Picture(R.drawable.ic_file, null, 22, MaterialTheme.colorScheme.primary)
-                    Column(Modifier.weight(1f)) {
-                        Text(car.file?.name.orEmpty(), style = MaterialTheme.typography.bodyMedium)
-                        Note("Selected automatically. Correct?")
+internal fun CarDetails(scanner: ScannerRepository, car: GarageCar, back: () -> Unit, edit: () -> Unit) =
+    CardPage("Car details", back, action = {
+        IconButton(edit) { Picture(R.drawable.ic_pencil, "Edit car", 22, MaterialTheme.colorScheme.primary) }
+    }) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
+            GlowCard {
+                Text(car.name, style = MaterialTheme.typography.titleLarge)
+                Note(car.statusText)
+                CarPicture(Modifier.padding(vertical = 14.dp))
+                VisitPair { slot ->
+                    Column(slot) {
+                        Note("Registration")
+                        Text(car.garage.registration.ifBlank { "Not added" }, style = MaterialTheme.typography.titleSmall)
+                    }
+                    Column(slot) {
+                        Note("Odometer")
+                        Text(car.garage.reading?.text(LocalDate.now()) ?: "Not entered", style = MaterialTheme.typography.titleSmall.digits)
                     }
                 }
-                Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), Arrangement.spacedBy(10.dp)) {
-                    Action("Yes, correct", Modifier.weight(1f), onClick = confirm)
-                    Action("Change", Modifier.weight(1f), secondary = true) { open(GarageView.File, -1) }
-                }
             }
+            if (car.status == CarStatus.Connected) ConnectedIdentity(scanner, car.record) else SavedIdentity(car.record)
         }
-        identity()
     }
-    if (renaming) RenameCar(car.record.name.orEmpty(), { renaming = false }, rename)
-}
 
 @Composable
 private fun Identity(rows: List<Pair<String, String>>, right: String? = null) {
-    CardTitle("Identity and ECUs", right)
+    CardTitle("Identity and ECUs")
     PlainCard {
+        right?.let { Note(it, Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp)) }
         rows.forEachIndexed { index, (name, value) ->
             if (index > 0) CardDivider()
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Text(name, Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                Text(value, Modifier.weight(1.25f), textAlign = TextAlign.End, style = MaterialTheme.typography.titleSmall)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Text(name, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                Text(value, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.titleSmall.digits)
             }
         }
     }
@@ -149,15 +129,49 @@ private fun words(gear: List<GearSource>) = gear.joinToString(", otherwise ") {
     }
 }.ifEmpty { "not known" }.replaceFirstChar { it.uppercase() }
 
+// No choice leaves automatic detection alone. An explicit null file declines the match.
+internal class FileEdit(val file: VehicleFile?)
+
 @Composable
-internal fun OdometerForm(car: GarageCar, back: () -> Unit, save: (Garage) -> Unit) {
+internal fun EditCarForm(car: GarageCar, files: List<VehicleFile>, automatic: Boolean, back: () -> Unit,
+                         save: (Garage, String, FileEdit?) -> Unit) {
+    var name by rememberSaveable { mutableStateOf(car.record.name.orEmpty()) }
     var registration by rememberSaveable { mutableStateOf(car.garage.registration) }
     var km by rememberSaveable { mutableStateOf(car.garage.currentKm?.toString().orEmpty()) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var changed by rememberSaveable { mutableStateOf(false) }
+    var fileId by rememberSaveable { mutableStateOf<String?>(null) }
+    val file = if (changed) files.find { it.id == fileId } else car.file
+    if (picking) {
+        BackHandler { picking = false }
+        FileScreen(files, file, { picking = false }) { fileId = it?.id; changed = true }
+        return
+    }
     val check = OdometerCheck(car.garage, registration, km, LocalDate.now())
-    FormPage("Registration and odometer", car.name, back, "Save", check.saved?.let { { save(it) } }) {
+    val missing = changed && fileId != null && file == null
+    FormPage("Edit car", null, back, "Save changes", check.saved?.takeUnless { missing }?.let { next ->
+        { save(next, name.trim(), if (changed) FileEdit(file) else null) }
+    }) {
+        Field("Name", name, hint = "Leave blank to use the vehicle file name.", longest = 40) { name = it }
         Field("Registration", registration, longest = 20) { registration = it }
         Field("Odometer", km, unit = "km", keyboard = KeyboardType.Number, error = check.error, longest = 7,
             hint = "Counts any higher fill-up or service reading too.") { km = it }
+        CardTitle("Vehicle file", above = 6.dp)
+        PlainCard {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(file?.name ?: if (missing) "File unavailable" else "None in use", style = MaterialTheme.typography.titleMedium)
+                Note(when {
+                    missing -> "Choose a file again before saving."
+                    file == null -> "Standard readings work without a vehicle file."
+                    changed || !automatic -> "Chosen by you"
+                    else -> "Selected automatically"
+                })
+                if (file != null && automatic && !changed && car.status == CarStatus.Connected) {
+                    Action("Confirm this file", Modifier.fillMaxWidth()) { fileId = file.id; changed = true }
+                }
+                Action("Change vehicle file", Modifier.fillMaxWidth(), secondary = true) { picking = true }
+            }
+        }
     }
 }
 

@@ -18,11 +18,11 @@ import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.Garage
 import com.avirup.elmobd.vehicles.VehicleFile
 
-internal enum class GarageView { Overview, Fuel, FillUp, FuelModel, Calibration, Services, Service, Details, Odometer, File, Trips;
-    val parent get() = when (this) {
-        FillUp, FuelModel, Calibration -> Fuel
+internal enum class GarageView { Overview, Fuel, FillUp, FuelModel, Calibration, Services, Service, Details, Edit, Trips;
+    fun parent(from: GarageView) = when (this) {
+        FillUp, Edit -> from
+        FuelModel, Calibration -> Fuel
         Service -> Services
-        Odometer, File -> Details
         else -> Overview
     }
 }
@@ -85,8 +85,8 @@ internal fun GarageScreen(app: ScannerApp, files: List<VehicleFile>, back: () ->
         view = next
         opened = record.id.takeIf { next != GarageView.Overview }
     }
-    // Adding a fill-up returns to where it began.
-    val up = { open(if (shown == GarageView.FillUp) from else shown.parent) }
+    // Return to the page that opened the form.
+    val up = { open(shown.parent(from)) }
     val save: (Garage) -> Unit = { next ->
         // The page stays open when it fails, so nothing typed is lost.
         if (scanner.updateGarage(record.id, record.garage, next)) up()
@@ -105,9 +105,14 @@ internal fun GarageScreen(app: ScannerApp, files: List<VehicleFile>, back: () ->
             GarageView.Calibration -> Calibration(app, car, up, save)
             GarageView.Services -> ServicesScreen(car, serviceList, up) { open(GarageView.Service, it) }
             GarageView.Service -> ServiceForm(car, index, up, save)
-            GarageView.Details -> CarDetails(scanner, car, up, ::open)
-            GarageView.Odometer -> OdometerForm(car, up, save)
-            GarageView.File -> FileScreen(files, car.file, up) { scanner.chooseFor(record.id, it) }
+            GarageView.Details -> CarDetails(scanner, car, up) { open(GarageView.Edit) }
+            GarageView.Edit -> EditCarForm(car, files, if (connected) selected?.byApp == true else record.file == null, up) { next, name, choice ->
+                if (scanner.updateGarage(record.id, record.garage, next)) {
+                    if (name != record.name.orEmpty()) scanner.renameCar(record.id, name)
+                    if (choice != null) scanner.chooseFor(record.id, choice.file)
+                    up()
+                } else Toast.makeText(app, "The car changed. Please try again.", Toast.LENGTH_SHORT).show()
+            }
             GarageView.Trips -> HistoryScreen(app, files, up, record.id)
         }
     }

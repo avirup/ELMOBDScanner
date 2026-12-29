@@ -62,17 +62,16 @@ internal fun GarageOverview(app: ScannerApp, car: GarageCar, note: String?, menu
     val trips = historyValue(car.record.id, trip.opened, trip.active) {
         if (trip.opened) runCatching { app.history.list().filter { it.car == car.record.id } }.getOrNull() else null
     }
-    OverviewPage(car, trips?.let { list -> list.size to list.firstOrNull()?.started }, note, menu, back, open,
-        { app.scanner.renameCar(car.record.id, it) }) {
-            app.scanner.forgetCar(car.record.id)
-            liveOrders(app).edit().remove(car.record.id).apply()
-        }
+    OverviewPage(car, trips?.let { list -> list.size to list.firstOrNull()?.started }, note, menu, back, open) {
+        app.scanner.forgetCar(car.record.id)
+        liveOrders(app).edit().remove(car.record.id).apply()
+    }
 }
 
 // "trips" is their number and the start of the last one. Null until they were read.
 @Composable
 internal fun OverviewPage(car: GarageCar, trips: Pair<Int, Long?>?, note: String?, menu: @Composable () -> Unit, back: () -> Unit,
-                          open: (GarageView, Int) -> Unit, rename: (String) -> Unit, forget: () -> Unit) =
+                          open: (GarageView, Int) -> Unit, forget: () -> Unit) =
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
         val wide = maxWidth > maxHeight
         val tile = ((maxHeight - 64.dp - (if (wide) 0.dp else cardHeight + gap) - gap - 20.dp) / 2).coerceIn(112.dp, 170.dp)
@@ -82,21 +81,20 @@ internal fun OverviewPage(car: GarageCar, trips: Pair<Int, Long?>?, note: String
             if (wide) Row(page, Arrangement.spacedBy(gap)) {
                 Column(Modifier.weight(1f)) {
                     note?.let { Note(it, Modifier.padding(bottom = gap)) }
-                    CarCard(car, open, rename, forget)
+                    CarCard(car, open, forget)
                 }
                 Tiles(car, trips, tile, Modifier.weight(1f), open)
             } else Column(page, Arrangement.spacedBy(gap)) {
                 note?.let { Note(it) }
-                CarCard(car, open, rename, forget)
+                CarCard(car, open, forget)
                 Tiles(car, trips, tile, Modifier, open)
             }
         }
     }
 
 @Composable
-private fun CarCard(car: GarageCar, open: (GarageView, Int) -> Unit, rename: (String) -> Unit, forget: () -> Unit) = GlowCard {
+private fun CarCard(car: GarageCar, open: (GarageView, Int) -> Unit, forget: () -> Unit) = GlowCard {
     var menu by rememberSaveable { mutableStateOf(false) }
-    var renaming by rememberSaveable { mutableStateOf(false) }
     var forgetting by rememberSaveable { mutableStateOf(false) }
     Row {
         Column(Modifier.weight(1f)) {
@@ -109,9 +107,9 @@ private fun CarCard(car: GarageCar, open: (GarageView, Int) -> Unit, rename: (St
             Text(car.statusText, color = color, style = MaterialTheme.typography.labelMedium)
         }
         Box(Modifier.offset(x = 12.dp, y = (-6).dp)) {
-            IconButton({ menu = true }) { Picture(R.drawable.ic_more, "Rename or forget", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            IconButton({ menu = true }) { Picture(R.drawable.ic_more, "Edit or forget", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text("Rename", style = MaterialTheme.typography.bodyMedium) }, { menu = false; renaming = true },
+                DropdownMenuItem({ Text("Edit car", style = MaterialTheme.typography.bodyMedium) }, { menu = false; open(GarageView.Edit, -1) },
                     leadingIcon = { Picture(R.drawable.ic_pencil, null, 20) })
                 val red = MaterialTheme.colorScheme.error
                 DropdownMenuItem({ Text("Forget car", color = red, style = MaterialTheme.typography.bodyMedium) }, { menu = false; forgetting = true },
@@ -121,7 +119,7 @@ private fun CarCard(car: GarageCar, open: (GarageView, Int) -> Unit, rename: (St
     }
     CarPicture(Modifier.padding(top = 6.dp, bottom = 14.dp))
     val reading = car.garage.reading
-    if (reading == null) AddOdometer { open(GarageView.Odometer, -1) } else Row(Modifier.height(IntrinsicSize.Min)) {
+    if (reading == null) AddOdometer { open(GarageView.Edit, -1) } else Row(Modifier.height(IntrinsicSize.Min)) {
         Stat(whole(reading.km), "km", reading.date?.let { "On ${dateText(it)}" } ?: "Odometer")
         VerticalDivider(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outline)
         val average = car.garage.averageEconomy()
@@ -133,7 +131,6 @@ private fun CarCard(car: GarageCar, open: (GarageView, Int) -> Unit, rename: (St
         }
     }
     Action("Add fill-up", Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 52.dp), icon = R.drawable.ic_fuel) { open(GarageView.FillUp, -1) }
-    if (renaming) RenameCar(car.record.name.orEmpty(), { renaming = false }, rename)
     if (forgetting) ForgetCar(car.name, { forgetting = false }, forget)
 }
 

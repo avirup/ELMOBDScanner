@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.avirup.elmobd.R
@@ -110,33 +113,37 @@ internal fun FillUpForm(car: GarageCar, index: Int, back: () -> Unit, save: (Gar
     var station by rememberSaveable { mutableStateOf(old?.station.orEmpty()) }
     var notes by rememberSaveable { mutableStateOf(old?.notes.orEmpty()) }
     var more by rememberSaveable { mutableStateOf(old != null) }
-    val check = FillCheck(garage, old, FillInput(date, km, litres, cost, full, fuel, station, notes), today)
+    val input = FillInput(date, km, litres, cost, full, fuel, station, notes)
+    val check = FillCheck(garage, old, input, today)
     FormPage(if (old == null) "Add fill-up" else "Edit fill-up", car.name, back, if (old == null) "Save fill-up" else "Save changes",
         check.saved?.let { { save(it) } }, old?.let { { save(garage.copy(fills = garage.fills - it)) } }) {
-        FieldRow {
-            DateField("Date", date, Modifier.weight(1f)) { date = it }
-            Field("Odometer", km, Modifier.weight(1f), "km", if (old == null) garage.currentKm?.let { "Last was ${kmText(it)}" } else null, check.kmError,
+        VisitPair { slot ->
+            DateField("Date", date, slot) { date = it }
+            Field("Odometer", km, slot, "km", if (old == null) garage.currentKm?.let { "Last was ${kmText(it)}" } else null, check.kmError,
                 KeyboardType.Number, longest = 7) { km = it }
         }
-        FieldRow {
-            Field("Fuel added", litres, Modifier.weight(1f), "L", error = check.litresError, keyboard = KeyboardType.Decimal, longest = 8) { litres = it }
-            Field("Paid (optional)", cost, Modifier.weight(1f), money.sign, error = check.costError, keyboard = KeyboardType.Decimal, longest = 10) { cost = it }
-        }
-        Tick("Filled to full", full, Modifier.fillMaxWidth(), if (full) null else "Economy waits for the next full tank.") { full = it }
-        val tank = check.tank
-        if (tank != null || check.pricePerLitre != null) PlainCard {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(listOfNotNull(tank?.let { "${economy(it.kmPerLitre)} km/L" }, check.pricePerLitre?.let { "${money.rate(it)} per litre" }).joinToString(" · "),
-                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium.digits)
-                if (tank != null) Note("${kmText(tank.distance)} since the last full tank" + (tank.cost?.takeIf { it > 0 }?.let { " · ${money.rate(it / tank.distance)} per km" } ?: ""))
+        GlowCard {
+            Text("Fuel and payment", style = MaterialTheme.typography.titleMedium)
+            Field("Fuel added", litres, Modifier.padding(top = 12.dp), "L", error = check.litresError,
+                keyboard = KeyboardType.Decimal, longest = 8) { litres = it }
+            Field("Amount paid (optional)", cost, Modifier.padding(top = 10.dp), money.sign, error = check.costError,
+                keyboard = KeyboardType.Decimal, longest = 10) { cost = it }
+            Row(Modifier.fillMaxWidth().toggleable(full, role = Role.Switch) { full = it }.padding(top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text("Full tank", style = MaterialTheme.typography.titleSmall)
+                    if (!full) Note("Economy updates at the next full tank.")
+                }
+                Switch(full, onCheckedChange = null)
             }
         }
-        if (!more) Action("Fuel type, station and notes", secondary = true, icon = null) { more = true }
-        else {
-            FieldRow {
-                Field("Fuel type", fuel, Modifier.weight(1f)) { fuel = it }
-                Field("Station (optional)", station, Modifier.weight(1f)) { station = it }
-            }
+        check.pricePerLitre?.let { price ->
+            Text("${money.rate(price)} per litre", Modifier.padding(horizontal = 4.dp),
+                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium.digits)
+        }
+        VisitOptions("Fuel type, station and notes", input.detailsSummary(), more, { more = !more }) {
+            Field("Fuel type", fuel) { fuel = it }
+            Field("Station (optional)", station) { station = it }
             Field("Notes (optional)", notes, lines = 2, longest = 500) { notes = it }
         }
     }
