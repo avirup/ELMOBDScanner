@@ -15,10 +15,9 @@ class CarStoreTest {
     // Invented.
     private val vin = "TESTCAR0000000001"
     private val firmware = Firmware("ELM327 v1.5", "1.5")
-    private val adapter = AdapterScope("AA:BB")
     private val car = CarRecord("one", vin, setOf("AA:BB"), "My car", CarRecord.FileDecision(null), "example.car", "7E8",
-        SavedFacts(Seen(Protocol.Can11Fast, 7, firmware, adapter), mapOf(
-            "7E8" to SavedEcu(Seen(vin, 8, firmware, adapter), Seen(setOf("A", "B"), 9), mapOf(0 to Seen(listOf(0, 255, 16, 1), 7), 0x20 to Seen(listOf(0, 0, 0, 0), 7))),
+        SavedFacts(Seen(Protocol.Can11Fast, 7, firmware), mapOf(
+            "7E8" to SavedEcu(Seen(vin, 8, firmware), Seen(setOf("A", "B"), 9), mapOf(0 to Seen(listOf(0, 255, 16, 1), 7), 0x20 to Seen(listOf(0, 0, 0, 0), 7))),
             "7E9" to SavedEcu())),
         Tuning(mapOf("engine.rpm" to GaugeLimits(high = 6500.0), "engine.coolant" to GaugeLimits(40.0, 120.0, 110.0)), 8000.0, listOf(140.0, 85.0)))
     private val adapters = listOf(AdapterRecord("AA:BB", "OBDII", "ELM327 v1.5", Protocol.Can11Fast, 7), AdapterRecord("CC:DD"))
@@ -48,6 +47,14 @@ class CarStoreTest {
         File(folder, "saved").mkdirs()
         path("car-old.json").writeText("""{"format":1,"id":"old","name":"Mine","mainEcu":"7E8"}""")
         assertEquals(CarRecord("old", name = "Mine", mainEcu = "7E8"), store.load().cars.single())
+    }
+
+    // Earlier versions stored the adapter's address with every fact.
+    @Test fun aFactWithAnAdapterAddressStillLoads() {
+        val old = RecordJson.text(car).replace("\"at\":7", "\"at\":7,\"adapter\":\"AA:BB\"")
+        assertTrue("\"adapter\"" in old)
+        assertEquals(car, RecordJson.car(old))
+        assertFalse("\"adapter\"" in RecordJson.text(RecordJson.car(old)))
     }
 
     // Now wins over saved, and a grown scale never shrinks.

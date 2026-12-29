@@ -2,7 +2,6 @@ package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.AdapterCommands
 import com.avirup.elmobd.core.AdapterError
-import com.avirup.elmobd.core.AdapterScope
 import com.avirup.elmobd.core.ReadCommand
 import com.avirup.elmobd.core.EcuAnswer
 import com.avirup.elmobd.core.ElmReply
@@ -31,7 +30,8 @@ sealed interface CarState {
 }
 
 // The car at the end of one explicit connection. Automatic reconnects keep it (R19).
-internal class VehicleSlot(val scope: VehicleScope = VehicleScope(), val adapter: AdapterScope? = null) {
+// "address" is that of the Bluetooth adapter.
+internal class VehicleSlot(val scope: VehicleScope = VehicleScope(), val address: String? = null) {
     val recording = MutableStateFlow(false)
 }
 

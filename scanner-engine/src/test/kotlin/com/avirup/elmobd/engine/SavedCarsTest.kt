@@ -115,16 +115,6 @@ class SavedCarsTest {
         }
     }
 
-    @Test fun changedSoftwareIsReadAgain() = runTest {
-        app { start(one) }
-        app {
-            start(replies + identity(CAR_ONE, "EXAMPLE-002") + ("0120" to "7E806412000000000"))
-            assertEquals(1, asked("0120"))
-            assertNull(source(fuel))
-        }
-        app { start(replies + identity(CAR_ONE, "EXAMPLE-002")); assertNull(source(fuel)) }
-    }
-
     @Test fun aCarWithoutAVinReturnsOnlyAfterTheDriverConfirmedIt() = runTest {
         app {
             start(plain)

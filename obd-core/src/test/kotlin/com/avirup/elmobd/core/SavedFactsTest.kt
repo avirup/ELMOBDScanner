@@ -8,23 +8,22 @@ class SavedFactsTest {
     private val car = VehicleScope()
     private val bus = Protocol.Can11Fast
     private val firmware = Firmware("ELM327 v1.5", "1.5")
-    private val adapter = AdapterScope("A")
     private val more = listOf(0x18, 0x18, 0, 1)
     private val last = listOf(0, 2, 0, 0)
 
     private fun DiscoveryResult.page(ecu: String, page: Int, bytes: List<Int>, at: Long = 5, on: Protocol = bus) =
-        with(on, page, listOf(EcuAnswer.Data(ecu, mapOf(page to bytes), RequestItem.standard(page))), at, firmware, adapter)
+        with(on, page, listOf(EcuAnswer.Data(ecu, mapOf(page to bytes), RequestItem.standard(page))), at, firmware)
     private fun DiscoveryResult.says(command: ReadCommand<*>, ecu: String, text: String) =
-        with(command, listOf(EcuAnswer.Data(ecu, mapOf(command.widths.keys.single() to text.map { it.code }), null)), 6, firmware, adapter)
+        with(command, listOf(EcuAnswer.Data(ecu, mapOf(command.widths.keys.single() to text.map { it.code }), null)), 6, firmware)
     private fun complete() = DiscoveryResult(car).page("7E8", 0, more).page("7E8", 0x20, last)
         .says(ObdCommands.vin, "7E8", vin).says(ObdCommands.calibration, "7E8", "EXAMPLE-001")
     private fun source(result: DiscoveryResult, page: Int) = result.page("7E8", page).origin?.source
 
     @Test fun factsSurviveStorageWithTheirOrigin() {
         val facts = complete().saved()
-        assertEquals(Seen(bus, 5, firmware, adapter), facts.protocol)
-        assertEquals(Seen(more, 5, firmware, adapter), facts.ecus.getValue("7E8").pages[0])
-        assertEquals(Seen(vin, 6, firmware, adapter), facts.ecus.getValue("7E8").vin)
+        assertEquals(Seen(bus, 5, firmware), facts.protocol)
+        assertEquals(Seen(more, 5, firmware), facts.ecus.getValue("7E8").pages[0])
+        assertEquals(Seen(vin, 6, firmware), facts.ecus.getValue("7E8").vin)
         val scope = VehicleScope()
         val back = facts.restored(scope)
         assertEquals(facts, back.saved())
@@ -59,23 +58,11 @@ class SavedFactsTest {
         assertEquals(Source.Connection, source(joined.page("7E8", 0x20, more), 0x20))
     }
 
-    @Test fun aChangedFirstPageDropsTheOthers() {
+    @Test fun aShorterListDropsTheSavedPagesAfterIt() {
         val saved = complete().saved().restored(car)
-        val changed = DiscoveryResult(car).page("7E8", 0, listOf(0x18, 0x10, 0, 1)).joined(saved)
-        assertEquals(listOf(0x20), changed.unresolved)
         val shorter = DiscoveryResult(car).page("7E8", 0, listOf(0x18, 0x18, 0, 0)).joined(saved)
         assertEquals(emptyList(), shorter.unresolved)
         assertSame(Evidence.NotAsked, shorter.page("7E8", 0x20))
-    }
-
-    // The order of the two reads must not matter.
-    @Test fun newSoftwareDropsTheOtherPages() {
-        val saved = complete().saved().restored(car)
-        val first = DiscoveryResult(car).page("7E8", 0, more)
-        val after = first.joined(saved).says(ObdCommands.calibration, "7E8", "EXAMPLE-002")
-        val before = first.says(ObdCommands.calibration, "7E8", "EXAMPLE-002").joined(saved)
-        for (result in listOf(after, before)) assertEquals(listOf(0x20), result.unresolved)
-        assertEquals(emptyList(), first.joined(saved).says(ObdCommands.calibration, "7E8", "EXAMPLE-001").unresolved)
     }
 
     @Test fun anotherBusOrCarBringsNothing() {

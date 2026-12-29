@@ -64,7 +64,7 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
                     val car = (reply as? ExchangeResult.Replied)?.exchange?.car ?: break
                     if (page != null) add(page, car)
                     else {
-                        found.update { it.with(command, car.answers, now(), session.firmware, session.slot.adapter) }
+                        found.update { it.with(command, car.answers, now(), session.firmware) }
                         identified()
                     }
                 }
@@ -116,7 +116,7 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
     }
 
     private fun add(page: Int, car: CarReply) {
-        found.update { it.with(car.protocol, page, car.answers, now(), session.firmware, session.slot.adapter) }
+        found.update { it.with(car.protocol, page, car.answers, now(), session.firmware) }
     }
 
     private companion object {

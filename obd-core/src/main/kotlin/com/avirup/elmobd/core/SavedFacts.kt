@@ -11,7 +11,7 @@ private fun Protocol.acceptsSource(ecu: String) = when (framing) {
 }.matches(ecu)
 
 // One known value with where and when it was seen.
-data class Seen<out T>(val value: T, val at: Long, val firmware: Firmware? = null, val adapter: AdapterScope? = null)
+data class Seen<out T>(val value: T, val at: Long, val firmware: Firmware? = null)
 
 // "pages" holds the bytes of each support page.
 data class SavedEcu(val vin: Seen<String>? = null, val calibrations: Seen<Set<String>>? = null, val pages: Map<Int, Seen<List<Int>>> = emptyMap())
@@ -33,7 +33,7 @@ data class SavedFacts(val protocol: Seen<Protocol>? = null, val ecus: Map<String
     // As facts about the car of this scope, known from an earlier connection.
     fun restored(vehicle: VehicleScope): DiscoveryResult {
         fun <T, R> Seen<T>.known(ecu: String?, id: String, change: (T) -> R): Evidence<R> =
-            Evidence.Known(change(value), Origin(Fact.Discovery(vehicle, ecu, id), Source.LocalCopy, at, firmware, adapter))
+            Evidence.Known(change(value), Origin(Fact.Discovery(vehicle, ecu, id), Source.LocalCopy, at, firmware))
         val vins = mutableMapOf<String, Evidence<String>>()
         val codes = mutableMapOf<String, Evidence<Set<String>>>()
         val pages = mutableMapOf<String, Map<Int, Evidence<SupportBitmap>>>()

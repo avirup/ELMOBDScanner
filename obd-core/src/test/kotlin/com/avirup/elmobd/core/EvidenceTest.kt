@@ -143,13 +143,11 @@ class EvidenceTest {
         assertFailsWith<IllegalArgumentException> { live.copy(source = Source.LocalCopy) }
     }
 
-    @Test fun vehicleWideFactsKeepTheirOriginalAdapter() {
-        val origin = connected.copy(fact = Fact.Discovery(car, null, "protocol"), adapterScope = AdapterScope("A"))
+    @Test fun vehicleWideFactsKeepTheirOrigin() {
+        val origin = connected.copy(fact = Fact.Discovery(car, null, "protocol"))
         val saved = Evidence.Known(Protocol.Can11Fast, origin).reopened().reopened()
         assertNull(saved.origin?.fact?.ecu)
-        assertSame(origin.adapterScope, saved.origin?.adapterScope)
         assertEquals(origin.copy(source = Source.LocalCopy), saved.origin)
-        assertNotEquals(origin, origin.copy(adapterScope = AdapterScope("B")))
     }
 
     @Test fun aNewConnectionKeepsWhatTheCarSaid() {

@@ -1,6 +1,5 @@
 package com.avirup.elmobd.vehicles
 
-import com.avirup.elmobd.core.AdapterScope
 import com.avirup.elmobd.core.Firmware
 import com.avirup.elmobd.core.Protocol
 import com.avirup.elmobd.core.SavedEcu
@@ -19,6 +18,7 @@ import kotlinx.serialization.json.jsonObject
 internal open class RecordError(message: String) : IllegalArgumentException(message)
 internal class NewerRecord : RecordError("Made by a newer version of the app")
 
+// "adapter" is no longer used or written, but earlier files hold it. Without it here they would count as damaged.
 @Serializable
 private class SeenJson<T>(val value: T, val at: Long, val firmware: String? = null, val elm: String? = null, val adapter: String? = null)
 
@@ -101,6 +101,6 @@ internal object RecordJson {
         require(length % 2 == 0)
         return chunked(2) { it.toString().toInt(16) }
     }
-    private fun <T, J> Seen<T>.json(change: (T) -> J) = SeenJson(change(value), at, firmware?.text, firmware?.elmVersion, adapter?.address)
-    private fun <J, T> SeenJson<J>.seen(change: (J) -> T) = Seen(change(value), at, firmware?.let { Firmware(it, elm) }, adapter?.let(::AdapterScope))
+    private fun <T, J> Seen<T>.json(change: (T) -> J) = SeenJson(change(value), at, firmware?.text, firmware?.elmVersion)
+    private fun <J, T> SeenJson<J>.seen(change: (J) -> T) = Seen(change(value), at, firmware?.let { Firmware(it, elm) })
 }

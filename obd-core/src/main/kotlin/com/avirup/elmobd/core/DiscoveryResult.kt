@@ -62,18 +62,8 @@ class DiscoveryResult private constructor(
         }
     }, identity.reopened())
 
-    fun with(command: ReadCommand<*>, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Long, adapter: Firmware?,
-             scope: AdapterScope? = null): DiscoveryResult {
-        val next = identity.with(command, answers, at, adapter, scope)
-        // An ECU with new software can support other readings, even if its first page is the same.
-        val renewed = next.calibrationsByEcu.filter { (ecu, codes) ->
-            next.calibrations(ecu).origin?.source == Source.Connection &&
-                identity.calibrationsByEcu[ecu]?.let { it != codes } == true
-        }.keys
-        return DiscoveryResult(vehicle, protocol, ecus, pages.mapValues { (ecu, replies) ->
-            if (ecu in renewed) replies.filterValues { it.origin?.source != Source.LocalCopy } else replies
-        }.filterValues { it.isNotEmpty() }, next)
-    }
+    fun with(command: ReadCommand<*>, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Long, adapter: Firmware?) =
+        DiscoveryResult(vehicle, protocol, ecus, pages, identity.with(command, answers, at, adapter))
 
     // The driver's car was recognised. Its saved facts fill in what this connection has not said. "saved" comes
     // from SavedFacts and has the same scope.
@@ -85,13 +75,7 @@ class DiscoveryResult private constructor(
             for (ecu in saved.pages.keys + pages.keys) {
                 val now = pages[ecu].orEmpty()
                 val old = saved.pages[ecu].orEmpty().toMutableMap()
-                val code = identity.calibrationsByEcu[ecu]
-                val oldCode = saved.identity.calibrationsByEcu[ecu]
-                if (code != null && oldCode != null && code != oldCode) old.clear()
-                for ((number, page) in now) if (page is Evidence.Known) {
-                    val before = old[number]
-                    if (page.value.nextPage == null || before != null && outdated(before, page.value)) old.keys.removeAll { it > number }
-                }
+                for ((number, page) in now) if (page is Evidence.Known && page.value.nextPage == null) old.keys.removeAll { it > number }
                 put(ecu, old + now.mapValues { (number, page) -> page.over(old[number] ?: Evidence.NotAsked) })
             }
         }
@@ -101,7 +85,7 @@ class DiscoveryResult private constructor(
     // Everything worth keeping for the next time.
     fun saved(): SavedFacts {
         fun <T, R> Evidence<T>.seen(change: (T) -> R): Seen<R>? = (this as? Evidence.Known)
-            ?.takeIf { it.origin.source.fromCar }?.let { Seen(change(it.value), it.origin.at!!, it.origin.adapter, it.origin.adapterScope) }
+            ?.takeIf { it.origin.source.fromCar }?.let { Seen(change(it.value), it.origin.at!!, it.origin.adapter) }
         val vins = identity.knownVins()
         val codes = identity.knownCalibrations()
         return SavedFacts(protocol.seen { it }, buildMap {
@@ -117,15 +101,10 @@ class DiscoveryResult private constructor(
     // The app has stopped asking who this is, so what is missing stays missing on this connection.
     fun identified() = if (identity.complete) this else DiscoveryResult(vehicle, protocol, ecus, pages, identity.completed())
 
-    // The same ECU can have got new software, so a list from an earlier connection is worth only as much as
-    // the one that announced it.
-    private fun outdated(before: Evidence<SupportBitmap>, now: SupportBitmap) = before is Evidence.Known &&
-        before.origin.source != Source.Connection && (before.value.pids != now.pids || before.value.nextPage != now.nextPage)
-
     fun with(protocol: Protocol, page: Int, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Long,
-             adapter: Firmware?, scope: AdapterScope? = null): DiscoveryResult {
+             adapter: Firmware?): DiscoveryResult {
         require(SupportBitmap.isPage(page))
-        fun origin(ecu: String?, id: String) = Origin(Fact.Discovery(vehicle, ecu, id), Source.Connection, at, adapter, scope)
+        fun origin(ecu: String?, id: String) = Origin(Fact.Discovery(vehicle, ecu, id), Source.Connection, at, adapter)
 
         val request = RequestItem.standard(page)
         val news = linkedMapOf<String, Evidence<SupportBitmap>>()
@@ -159,11 +138,7 @@ class DiscoveryResult private constructor(
                 put(ecu, buildMap<Int, Evidence<SupportBitmap>> {
                     prior.pages[ecu]?.let { putAll(it) }
                     // A newer terminal bitmap withdraws all later pages for this ECU.
-                    if (evidence is Evidence.Known) {
-                        if (evidence.value.nextPage == null) keys.removeAll { it > page }
-                        else if (outdated(prior.page(ecu, page), evidence.value))
-                            entries.removeAll { (number, old) -> number > page && old.origin?.source == Source.LocalCopy }
-                    }
+                    if (evidence is Evidence.Known && evidence.value.nextPage == null) keys.removeAll { it > page }
                     put(page, evidence.over(prior.page(ecu, page)))
                 })
             }

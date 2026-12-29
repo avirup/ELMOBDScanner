@@ -1,6 +1,5 @@
 package com.avirup.elmobd.engine
 
-import com.avirup.elmobd.core.AdapterScope
 import com.avirup.elmobd.core.DiscoveryResult
 import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.MainEcu
@@ -90,7 +89,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         // A choice made while disconnected belongs to this car.
         if (hasTarget) mine.clear() else mine.leave()
         hasTarget = true
-        slot = VehicleSlot(adapter = address?.let(::AdapterScope))
+        slot = VehicleSlot(address = address)
         adapterName = name
         searchCurrent = null
         car.value = CarIdentity.Unknown
@@ -116,7 +115,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     fun search() { synchronized(lock) { searchCurrent?.invoke() } }
 
     private fun decide(change: Choices) {
-        if (hasTarget) mine.decide(change, known.value, slot.adapter?.address)
+        if (hasTarget) mine.decide(change, known.value, slot.address)
         else mine.choices.value = change.or(mine.choices.value)
     }
 
@@ -139,7 +138,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     // "This is my car", for one without a VIN. It becomes a new saved car, or the existing one with this id.
     // False when the VIN belongs to another car, or when the car has not been asked yet.
     fun confirmCar(id: String? = null): Boolean = synchronized(lock) {
-        hasTarget && mine.confirm(known.value, mainEcuNow, slot.adapter?.address, id)
+        hasTarget && mine.confirm(known.value, mainEcuNow, slot.address, id)
     }
 
     // The driver's own limits of one gauge, for the connected car. Null returns to those of the vehicle file.
@@ -203,7 +202,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         if (found.identity.calibrationsByEcu.isEmpty() && saved.list.none { it.file?.id != null }) emptyList() else catalogue
 
     private fun rememberAdapter(found: DiscoveryResult) {
-        val address = slot.adapter?.address ?: return
+        val address = slot.address ?: return
         val bus = found.protocol as? Evidence.Known ?: return
         saved.put(AdapterRecord(address, adapterName, bus.origin.adapter?.text, bus.value, bus.origin.at ?: return))
     }
@@ -257,7 +256,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             if (!hasTarget || slot !== session.slot) return
             var found = discovery.result.value
             var ecu = MainEcu.of(found, mine.choices.value.mainEcu)
-            val record = mine.recognise(found, (ecu as? MainEcu.Found)?.ecu, slot.adapter?.address)
+            val record = mine.recognise(found, (ecu as? MainEcu.Found)?.ecu, slot.address)
             if (record != null) {
                 if (!joined) {
                     joined = true

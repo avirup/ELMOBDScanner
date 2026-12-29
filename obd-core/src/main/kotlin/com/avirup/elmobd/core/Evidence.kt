@@ -2,8 +2,6 @@ package com.avirup.elmobd.core
 
 // An opaque handle supplied by the owner. Reuse it only for the same car.
 class VehicleScope
-// Firmware does not tell two adapters apart, but the Bluetooth address does.
-data class AdapterScope(val address: String)
 
 sealed class Fact(address: String?) {
     abstract val vehicle: VehicleScope
@@ -34,10 +32,9 @@ enum class Source(private val priority: Int) {
 }
 
 // Time is for display. Firmware describes an adapter but does not identify it.
-data class Origin(val fact: Fact, val source: Source, val at: Long? = null, val adapter: Firmware? = null,
-                  val adapterScope: AdapterScope? = null) {
+data class Origin(val fact: Fact, val source: Source, val at: Long? = null, val adapter: Firmware? = null) {
     init {
-        require(if (source.fromCar) at != null else at == null && adapter == null && adapterScope == null)
+        require(if (source.fromCar) at != null else at == null && adapter == null)
         require(fact !is Fact.Live || source == Source.Connection)
     }
 

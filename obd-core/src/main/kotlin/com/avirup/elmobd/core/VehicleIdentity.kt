@@ -33,13 +33,13 @@ class VehicleIdentity private constructor(
     }
 
     internal fun with(command: ReadCommand<*>, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Long,
-                      adapter: Firmware?, scope: AdapterScope? = null): VehicleIdentity {
+                      adapter: Firmware?): VehicleIdentity {
         require(command.isIdentity)
         val item = command.widths.keys.single()
         fun <T : Any> Map<String, Evidence<T>>.plus(id: String, read: (List<Int>) -> T?) = buildMap<String, Evidence<T>> {
             putAll(this@plus)
             for (answer in answers) {
-                val origin = Origin(Fact.Discovery(vehicle, answer.ecu, id), Source.Connection, at, adapter, scope)
+                val origin = Origin(Fact.Discovery(vehicle, answer.ecu, id), Source.Connection, at, adapter)
                 val evidence: Evidence<T> = when (answer) {
                     is EcuAnswer.Data -> answer.value[item]?.let(read)?.let { Evidence.Known(it, origin) } ?: Evidence.Invalid
                     is EcuAnswer.Refused -> Evidence.of(answer, origin, RequestItem(ObdDecoder.VEHICLE_INFO, item))

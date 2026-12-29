@@ -152,20 +152,6 @@ class ScannerRepositoryTest {
         assertEquals(0, asked("2101"))
     }
 
-    // The adapter was moved to another car during the pause, or the ECU got new software.
-    @Test fun aChangedFirstListWithdrawsTheOldOnes() = bench {
-        scanner.connect(transports)
-        pass(5.seconds)
-        car(adapter, replies + mapOf("0100" to "7E806410008000001", "0120" to "7E806412000000000"))
-        adapter.unplug()
-        pass(1.seconds)
-        adapter.taken()
-        pass(6.seconds)
-        assertEquals(1, asked("0120"))
-        assertNull(source(fuel))
-        assertNull(source(rpm))
-    }
-
     @Test fun aChoiceFollowsAutomaticReconnectsOnly() = bench {
         scanner.choose(file())
         want(idle)
@@ -218,31 +204,6 @@ class ScannerRepositoryTest {
         // The wish stayed.
         assertEquals(1000.0, number(rpm))
         assertEquals(0, adapter.occupied)
-    }
-
-    // Whatever is running at that moment, nothing of the first car may reach the second.
-    @Test fun carsNeverMixWhenTheConnectionChanges() {
-        for (wait in 17L..19L) for (hops in 0..20) bench {
-            val seen = mutableListOf<DiscoveryResult>()
-            test.backgroundScope.launch(UnconfinedTestDispatcher(test.testScheduler)) { scanner.discovered.collect { seen += it } }
-            want(rpm, ValueKey("7E9", "engine.rpm"))
-            scanner.connect(transports)
-            // Stops between two steps of handling a reply, not only between two replies.
-            while ("0120" !in adapter.received) delay(1)
-            test.advanceTimeBy(wait)
-            delay(1)
-            repeat(hops) { yield() }
-            val other = SimulatedAdapter(test.backgroundScope).also {
-                car(it, mapOf("0100" to "7E906410000100000", "010C" to "7E904410C0FA0"))
-            }
-            scanner.connect(TransportFactory { other.transport() })
-            val second = scanner.discovered.value.vehicle
-            pass(6.seconds)
-            assertTrue(seen.filter { it.vehicle === second }.all { "7E8" !in it.ecus }, "$wait $hops")
-            assertTrue(seen.dropWhile { it.vehicle !== second }.all { it.vehicle === second }, "$wait $hops")
-            assertEquals(setOf(ValueKey("7E9", "engine.rpm")), scanner.readings.value.keys, "$wait $hops")
-            assertEquals(1000.0, number(ValueKey("7E9", "engine.rpm")), "$wait $hops")
-        }
     }
 
     @Test fun switchingTheIgnitionOnLaterNeedsOneSearch() = bench {
