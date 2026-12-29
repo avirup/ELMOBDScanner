@@ -159,16 +159,16 @@ class GearLearnerTest {
             pass(200.milliseconds)
         }
     }
-    private fun Bench.begin() {
+    private fun Bench.begin(address: String = "AA:BB") {
         pass(1.milliseconds)
         car(adapter, unnamed)
         at(850.0, 0.0)
         scanner.want(wishes)
-        scanner.connect(transports, "AA:BB")
+        scanner.connect(transports, address)
         pass(8.seconds)
     }
 
-    // Such a car is confirmed at every connection, often after driving off.
+    // A new adapter does not know the car, so it is confirmed again, often after driving off.
     @Test fun confirmingACarKeepsWhatItLearnedBefore() = runTest {
         var saved = emptyList<GearRun>()
         Bench(this, store = CarStore(folder)).run {
@@ -180,7 +180,7 @@ class GearLearnerTest {
             pass(3.seconds)
         }
         Bench(this, store = CarStore(folder)).run {
-            begin()
+            begin("CC:DD")
             assertNull(scanner.currentCar.value)
             drive(2, 1)
             val now = assertNotNull(scanner.tuning.value.progress).runs

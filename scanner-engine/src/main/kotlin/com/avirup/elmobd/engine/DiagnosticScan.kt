@@ -4,7 +4,7 @@ import com.avirup.elmobd.core.FaultKind
 import com.avirup.elmobd.core.Readiness
 
 enum class ScanEnd(val label: String) {
-    Complete("Complete"), Stopped("Stopped by you"), Lost("Connection lost"), Silent("The car stopped answering"), Changed("Different car")
+    Complete("Complete"), Stopped("Stopped by you"), Lost("Connection lost"), Silent("The car stopped answering")
 }
 
 // "complete" is false when a part was damaged or cut. Codes that were read still count.

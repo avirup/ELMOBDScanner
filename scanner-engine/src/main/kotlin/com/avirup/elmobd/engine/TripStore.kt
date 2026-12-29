@@ -21,7 +21,7 @@ data class SampleBatch(val sequence: Long, val connection: Int, val sentMs: Long
 
 enum class TripEnd(val label: String, val complete: Boolean = false) {
     Stopped("Stopped by driver", true), EngineOff("Engine off", true), Lost("Connection lost"),
-    // Keep Unconfirmed readable for trips recorded by build 2.
+    // Nothing sets Changed and Unconfirmed any more. Trips of builds 2 and 3 can hold them.
     Changed("Different car"), Unconfirmed("Car not confirmed"), Space("Low storage"), Overflow("Writer fell behind"),
     Failed("Storage failure"), Interrupted("Interrupted"), Permission("Bluetooth access lost")
 }

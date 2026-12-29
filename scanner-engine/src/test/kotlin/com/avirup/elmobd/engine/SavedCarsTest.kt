@@ -139,14 +139,9 @@ class SavedCarsTest {
             assertEquals(CarIdentity.Provisional, scanner.identity.value)
             assertEquals(false, selected?.byApp)
             val id = assertNotNull(scanner.currentCar.value)
-            // Another adapter, other software or another first page is not enough.
+            // Another adapter says nothing yet.
             start(plain, "CC:DD")
             assertNull(record)
-            start(replies + identity(null, "EXAMPLE-002"))
-            assertNull(record)
-            start(plain + ("0100" to "7E806410008000001"))
-            assertNull(record)
-            start(plain, "CC:DD")
             assertTrue(scanner.confirmCar(id))
             start(plain, "CC:DD")
             assertEquals(id, scanner.currentCar.value)
@@ -159,61 +154,33 @@ class SavedCarsTest {
         }
     }
 
-    @Test fun confirmingAgainRestoresTheFileEvenWhenTheRecordIsUnchanged() = runTest {
+    // One adapter stays with one car, so a missed reply must not cost the driver's choices.
+    @Test fun aMissedReplyDoesNotHideAConfirmedCar() = runTest {
         app(model) {
             start(plain)
             assertTrue(scanner.confirmCar())
             scanner.choose(model)
-            val id = assertNotNull(scanner.currentCar.value)
-            pass(1.seconds)
-            start(plain - "0904")
-            assertNull(record)
-            assertNull(selected)
-            assertTrue(scanner.confirmCar(id))
-            pass(1.seconds)
-            assertEquals(model, selected?.file)
-            assertEquals(false, selected?.byApp)
         }
-    }
-
-    @Test fun twoCarsThatLookTheSameAreAsked() = runTest {
         app(model) {
-            start(plain)
-            assertTrue(scanner.confirmCar())
-            scanner.choose(null)
-            start(plain)
-            assertNull(selected)
-            assertTrue(scanner.declineCar())
-            pass(1.seconds)
-            assertNull(record)
-            assertEquals(model, selected?.file)
-            assertTrue(scanner.confirmCar())
-            pass(1.seconds)
-            assertEquals(2, scanner.cars.value?.size)
+            start(plain - "0904")
+            assertNotNull(record)
+            assertEquals(SelectedFile(model, byApp = false, noticeDue = false), selected)
         }
-        app(model) { start(plain); assertNull(record) }
     }
 
-    @Test fun rejectingALookalikeDropsItsVinAndPagesBeforeConfirmation() = runTest {
+    // A second car that gives a VIN must not take over the first one's record.
+    @Test fun aCarWithAVinDoesNotTakeOverAConfirmedOne() = runTest {
         app {
-            start(one)
-            val original = assertNotNull(record).id
             start(plain)
-            assertTrue(scanner.confirmCar(original))
-            pass(1.seconds)
-            start(plain - "0120")
-            assertEquals(original, record?.id)
-            assertEquals(Source.LocalCopy, source(fuel))
-            val old = vehicle
-            assertTrue(scanner.declineCar())
-            assertNotSame(old, vehicle)
-            assertEquals(CarIdentity.Provisional, scanner.identity.value)
             assertTrue(scanner.confirmCar())
             pass(1.seconds)
-            assertNotEquals(original, record?.id)
-            assertNull(assertNotNull(record).vin)
-            assertNull(source(fuel))
-            assertEquals(CAR_ONE, scanner.cars.value?.get(original)?.vin)
+            val first = scanner.currentCar.value
+            start(replies + identity(CAR_TWO, "EXAMPLE-002"))
+            assertNotEquals(first, scanner.currentCar.value)
+            assertEquals(CAR_TWO, record?.vin)
+            start(plain)
+            assertEquals(first, scanner.currentCar.value)
+            assertNull(record?.vin)
         }
     }
 
@@ -234,7 +201,6 @@ class SavedCarsTest {
         app {
             assertFalse(scanner.confirmCar())
             start(one)
-            assertFalse(scanner.declineCar())
             val first = assertNotNull(scanner.currentCar.value)
             start(replies + identity(CAR_TWO))
             assertFalse(scanner.confirmCar(first))

@@ -13,11 +13,6 @@ sealed interface CarIdentity {
 }
 
 internal object IdentityResolver {
-    // Never for facts that already belong to a new scope.
-    fun isOtherCar(before: DiscoveryResult, found: DiscoveryResult, main: MainEcu) =
-        found.vehicle === before.vehicle && found.identity.conflictsWith(before.identity, (main as? MainEcu.Found)?.ecu)
-
-    // A VIN from before a reconnect counts until a complete reply says otherwise.
     fun identity(found: DiscoveryResult, main: MainEcu): CarIdentity {
         val vin = found.identity.carVin((main as? MainEcu.Found)?.ecu)
         return if (vin != null) CarIdentity.Known(vin)

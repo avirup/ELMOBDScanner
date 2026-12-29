@@ -179,7 +179,6 @@ internal class ScanReader(private val target: ScanTarget, private val stopped: (
         if (end == null) end = when {
             stopped() -> ScanEnd.Stopped
             session.lost.isCompleted -> ScanEnd.Lost
-            session.vehicle !== target.link.vehicle -> ScanEnd.Changed
             car !is CarState.Answering && car !is CarState.Searching -> ScanEnd.Silent
             else -> null
         }

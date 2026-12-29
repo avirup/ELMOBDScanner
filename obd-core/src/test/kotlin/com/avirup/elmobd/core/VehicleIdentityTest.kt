@@ -60,6 +60,11 @@ class VehicleIdentityTest {
         assertEquals(second, saved.vins("7E8" to second).carVin(null))
     }
 
+    @Test fun aReconnectKeepsWhetherTheCarWasAsked() {
+        assertFalse(nobody.vins("7E8" to first).reopened().complete)
+        assertTrue(nobody.vins("7E8" to first).completed().reopened().complete)
+    }
+
     @Test fun whatIsStillWorthAsking() {
         val refused = nobody.with(ObdCommands.vin, listOf(EcuAnswer.Refused("7E8", 0x12, 9, 2)), 6, null)
         assertFalse(refused.lacks(ObdCommands.vin))
@@ -67,35 +72,5 @@ class VehicleIdentityTest {
         assertTrue(nobody.with(ObdCommands.vin, emptyList(), 6, null).lacks(ObdCommands.vin))
         val busy = listOf(reply(ObdCommands.vin, "7E8", first), EcuAnswer.Waiting("7E9"))
         assertTrue(nobody.with(ObdCommands.vin, busy, 6, null).lacks(ObdCommands.vin))
-    }
-
-    @Test fun onlyAConflictingVinChangesTheCar() {
-        val before = nobody.vins("7E8" to first).codes("7E8" to "A")
-        val now = before.reopened().codes("7E8" to "B")
-        assertFalse(now.conflictsWith(before, null))
-        assertFalse(now.vins("7E8" to first).conflictsWith(before, null))
-        assertTrue(now.vins("7E8" to second).conflictsWith(before, null))
-    }
-
-    // Only the gearbox with a used part answers after the reconnect.
-    @Test fun aLostReplyOfTheMainEcuIsNotAnotherCar() {
-        val before = nobody.vins("7E8" to first, "7E9" to second)
-        assertFalse(before.reopened().vins("7E9" to second).conflictsWith(before, "7E8"))
-        assertTrue(before.reopened().vins("7E8" to second, "7E9" to second).conflictsWith(before, "7E8"))
-    }
-
-    @Test fun anotherCarKeepsOnlyWhatItSaid() {
-        val before = pages("7E8" to engine, "7E9" to gearbox).with(ObdCommands.calibration, listOf(reply(ObdCommands.calibration, "7E9", "A")), 5, null)
-        val now = pages("7E8" to gearbox, before = before.reopened()).with(ObdCommands.vin, listOf(reply(ObdCommands.vin, "7E8", second)), 5, null)
-        val other = VehicleScope()
-        val moved = now.movedTo(other)
-        assertSame(other, moved.identity.vehicle)
-        assertEquals(setOf("7E8"), moved.described)
-        assertEquals(second, moved.identity.carVin(null))
-        assertEquals(emptyMap(), moved.identity.calibrationsByEcu)
-        assertSame(other, moved.page("7E8", 0).origin?.fact?.vehicle)
-        assertSame(other, moved.protocol.origin?.fact?.vehicle)
-        // Later replies fit in.
-        assertIs<Evidence.Known<*>>(moved.with(Protocol.Can11Fast, 0, listOf(EcuAnswer.Data("7E8", mapOf(0 to engine), RequestItem.standard(0))), 6, null).page("7E8", 0))
     }
 }

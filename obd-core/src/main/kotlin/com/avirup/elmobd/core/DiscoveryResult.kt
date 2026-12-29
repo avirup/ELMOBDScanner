@@ -117,14 +117,6 @@ class DiscoveryResult private constructor(
     // The app has stopped asking who this is, so what is missing stays missing on this connection.
     fun identified() = if (identity.complete) this else DiscoveryResult(vehicle, protocol, ecus, pages, identity.completed())
 
-    // Another car gets its own scope and only what this connection said.
-    fun movedTo(other: VehicleScope) = DiscoveryResult(other, protocol.movedTo(other), ecus, buildMap {
-        for ((ecu, replies) in pages) {
-            val own = replies.filterValues { it.origin?.source != Source.LocalCopy }.mapValues { it.value.movedTo(other) }
-            if (own.isNotEmpty()) put(ecu, own)
-        }
-    }, identity.movedTo(other))
-
     // The same ECU can have got new software, so a list from an earlier connection is worth only as much as
     // the one that announced it.
     private fun outdated(before: Evidence<SupportBitmap>, now: SupportBitmap) = before is Evidence.Known &&

@@ -6,12 +6,10 @@ import com.avirup.elmobd.core.ObdCommands
 import com.avirup.elmobd.core.Protocol
 import com.avirup.elmobd.core.ReadCommand
 import com.avirup.elmobd.core.SavedFacts
-import com.avirup.elmobd.core.VehicleScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -36,13 +34,6 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
     // Counts for the whole connection. Another bus has other ECUs, so it starts again.
     private val identityAsked = mutableMapOf<ReadCommand<*>, Int>()
     private var identityBus: Protocol? = null
-
-    // A conflicting VIN or a rejected match invalidates inherited facts.
-    fun startOver(): DiscoveryResult {
-        val other = VehicleScope()
-        session.slot.scope = other
-        return found.updateAndGet { it.movedTo(other) }
-    }
 
     // The car was recognised.
     fun join(saved: SavedFacts) { found.update { it.joined(saved.restored(it.vehicle)) } }
@@ -89,6 +80,7 @@ internal class DiscoveryEngine(private val session: ScannerSession, known: Disco
     }
 
     private fun nextIdentity(): ReadCommand<*>? {
+        if (found.value.identity.complete) return null
         val bus = (found.value.protocol as? Evidence.Known)?.value
         if (bus != identityBus) identityAsked.clear()
         identityBus = bus

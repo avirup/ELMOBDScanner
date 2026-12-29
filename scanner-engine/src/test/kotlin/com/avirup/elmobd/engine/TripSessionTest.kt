@@ -173,16 +173,17 @@ class TripSessionTest {
         }
     }
 
-    @Test fun matchingCarResumesAndChangedCarEndsTrip() = runTest {
+    @Test fun aReconnectResumesTheTripWithoutAskingAgain() = runTest {
         val store = Store()
         with(Bench(this, tripStore = store)) {
             val same = engine + ("0902" to vinReply("7E8", CAR_ONE))
             start(same)
             replug(same)
             assertTrue(store.rows.any { it.connection == 2 && it.samples.isNotEmpty() })
-            replug(engine + ("0902" to vinReply("7E8", CAR_TWO)))
-            assertEquals(TripEnd.Changed, store.end)
-            assertFalse(store.rows.any { it.connection > 2 })
+            assertFalse(adapter.received.any { it.startsWith("09") })
+            scanner.trip.stop()
+            pass(1.seconds)
+            assertEquals(TripEnd.Stopped, store.end)
         }
     }
 

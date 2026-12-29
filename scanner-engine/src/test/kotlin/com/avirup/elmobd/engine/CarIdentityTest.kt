@@ -31,62 +31,32 @@ class CarIdentityTest {
         assertEquals(CarIdentity.Unknown, scanner.identity.value)
     }
 
-    @Test fun theSameVinKeepsTheCar() = bench {
-        car(adapter, replies + identity(CAR_ONE))
-        scanner.connect(transports)
-        pass(5.seconds)
-        val before = vehicle
-        // New software: other calibration and another first page.
-        replug(replies + identity(CAR_ONE, "EXAMPLE-002") + ("0100" to "7E806410008000001"))
-        assertSame(before, vehicle)
-        // The car is saved by now, so its VIN is asked first.
-        assertEquals(listOf("0902", "0904"), adapter.received.filter { it.startsWith("09") })
+    // Only an explicit connection asks again. A trip can then go on at once.
+    @Test fun aReconnectDoesNotAskWhoTheCarIs() {
+        for (vin in listOf(CAR_ONE, null)) bench {
+            car(adapter, replies + identity(vin))
+            scanner.connect(transports)
+            pass(8.seconds)
+            val car = vehicle
+            val who = scanner.identity.value
+            replug(replies + identity(vin))
+            assertSame(car, vehicle)
+            assertEquals(who, scanner.identity.value)
+            assertEquals(emptyList(), adapter.received.filter { it.startsWith("09") })
+            adapter.taken()
+            scanner.connect(transports)
+            pass(8.seconds)
+            assertTrue("0902" in adapter.received)
+        }
     }
 
-    @Test fun aLostVinKeepsTheCarToo() = bench {
+    // The link broke before the car had been asked.
+    @Test fun anUnfinishedCheckContinuesAfterAReconnect() = bench {
         car(adapter, replies + identity(CAR_ONE))
+        adapter.replies["0904"] = SimulatedAdapter.Answer("NO DATA", 5.seconds)
         scanner.connect(transports)
-        pass(5.seconds)
-        val before = vehicle
-        replug(replies)
-        assertSame(before, vehicle)
-        assertEquals(CarIdentity.Known(CAR_ONE), scanner.identity.value)
-    }
-
-    @Test fun anotherVinStartsOver() = bench {
-        car(adapter, replies + identity(CAR_ONE))
-        want(rpm, fuel, idle)
-        scanner.choose(file())
-        scanner.connect(transports)
-        pass(5.seconds)
-        assertNotNull(number(idle))
-        val before = vehicle
-        // The same model, so only the VIN and the values differ.
-        replug(replies + identity(CAR_TWO) + ("010C" to "7E804410C0FA0"))
-        assertNotSame(before, vehicle)
-        assertEquals(CarIdentity.Known(CAR_TWO), scanner.identity.value)
-        assertEquals(1000.0, number(rpm))
-        // Its own second page, not the one of the first car.
-        assertEquals(1, asked("0120"))
-        assertEquals(Source.Connection, source(fuel))
-        assertEquals(1, asked("0902"))
-        // The new car also keeps its scope over a reconnect.
-        val second = vehicle
-        replug(replies + identity(CAR_TWO))
-        assertSame(second, vehicle)
+        while ("0904" !in adapter.received) pass(1.seconds / 100)
         replug(replies + identity(CAR_ONE))
-        assertNotSame(second, vehicle)
-        assertNotSame(before, vehicle)
-    }
-
-    @Test fun updatedCapabilitiesKeepTheSameVehicleWithoutAVin() = bench {
-        car(adapter, replies + identity(null))
-        scanner.connect(transports)
-        pass(8.seconds)
-        val before = vehicle
-        replug(replies + identity(null, "EXAMPLE-002") + ("0100" to "7E806410008000001"))
-        assertSame(before, vehicle)
-        assertEquals(CarIdentity.Provisional, scanner.identity.value)
-        assertEquals(setOf("EXAMPLE-002"), scanner.discovered.value.identity.calibrationsByEcu["7E8"])
+        assertEquals(CarIdentity.Known(CAR_ONE), scanner.identity.value)
     }
 }

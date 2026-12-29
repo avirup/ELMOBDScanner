@@ -30,9 +30,8 @@ sealed interface CarState {
     data class Quiet(val protocol: Protocol) : CarState
 }
 
-// The car at the end of one explicit connection. Automatic reconnects keep it, unless they reach another car.
-// Facts about one car never reach another.
-internal class VehicleSlot(@Volatile var scope: VehicleScope = VehicleScope(), val adapter: AdapterScope? = null) {
+// The car at the end of one explicit connection. Automatic reconnects keep it (R19).
+internal class VehicleSlot(val scope: VehicleScope = VehicleScope(), val adapter: AdapterScope? = null) {
     val recording = MutableStateFlow(false)
 }
 

@@ -1,7 +1,7 @@
 package com.avirup.elmobd.core
 
 // What the ECUs say about which car this is. An immutable snapshot, one answer for each ECU. "complete" means
-// that the app has stopped asking on this connection.
+// that the app has stopped asking. An automatic reconnect keeps that, because it is the same car (R19).
 class VehicleIdentity private constructor(
     val vehicle: VehicleScope, private val vins: Map<String, Evidence<String>>,
     private val codes: Map<String, Evidence<Set<String>>>, val complete: Boolean
@@ -15,7 +15,7 @@ class VehicleIdentity private constructor(
     fun carVin(main: String?): String? = carVin(vins, main)
 
     // Only what this connection said.
-    fun freshVin(main: String?): String? = carVin(fresh(vins), main)
+    fun freshVin(main: String?): String? = carVin(vins.filterValues { it.origin?.source == Source.Connection }, main)
 
     private fun carVin(from: Map<String, Evidence<String>>, main: String?): String? {
         val all = buildSet { for (vin in from.values) if (vin is Evidence.Known) add(vin.value) }
@@ -66,31 +66,10 @@ class VehicleIdentity private constructor(
     internal fun knownVins() = known(vins) { it }
     internal fun knownCalibrations() = known(codes) { it }
 
-    internal fun reopened() = VehicleIdentity(vehicle, known(vins) { it.reopened() }, known(codes) { it.reopened() }, false)
-
-    // Only what this connection said, for a car that turned out to be another one.
-    internal fun movedTo(other: VehicleScope) =
-        VehicleIdentity(other, fresh(vins).mapValues { it.value.movedTo(other) },
-            fresh(codes).mapValues { it.value.movedTo(other) }, complete)
-
-    // Missing replies and changed software do not imply a vehicle change.
-    fun conflictsWith(before: VehicleIdentity, main: String?): Boolean {
-        val now = fresh(vins)
-        fun same(ecu: String?): Boolean? {
-            val vin = (now[ecu] as? Evidence.Known)?.value ?: return null
-            return (before.vins[ecu] as? Evidence.Known)?.let { it.value == vin }
-        }
-        same(main)?.let { return !it }
-        if (now.keys.any { same(it) == true }) return false
-        val vin = carVin(now, main)
-        val old = before.carVin(main)
-        return vin != null && old != null && vin != old
-    }
+    internal fun reopened() = VehicleIdentity(vehicle, known(vins) { it.reopened() }, known(codes) { it.reopened() }, complete)
 
     private fun <T> known(facts: Map<String, Evidence<T>>, change: (Evidence<T>) -> Evidence<T>) =
         facts.filterValues { it is Evidence.Known }.mapValues { change(it.value) }
-
-    private fun <T> fresh(facts: Map<String, Evidence<T>>) = facts.filterValues { it.origin?.source == Source.Connection }
 
     companion object {
         fun isVin(text: String) = vinPattern.matches(text) && text.toSet().size > 1

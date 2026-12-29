@@ -65,34 +65,17 @@ class ChoicesTest {
         start(replies + identity(CAR_ONE))
         val previous = assertNotNull(selected())
         scanner.noticeShown(previous)
-        replug(replies + identity(CAR_ONE, "OTHER"))
+        start(replies + identity(CAR_ONE, "OTHER"))
         assertNull(selected())
-        replug(replies + identity(CAR_ONE))
+        start(replies + identity(CAR_ONE))
         scanner.noticeShown(previous)
         assertEquals(true, selected()?.noticeDue)
-    }
-
-    @Test fun theOldCarsFileCannotSendWhileRecheckingIdentity() = bench {
-        scanner.choose(model)
-        want(idle)
-        start(replies + identity(CAR_ONE))
-        assertNotNull(number(idle))
-        replug(replies + identity(CAR_TWO))
-        assertEquals(0, asked("2101"))
-        assertNull(selected())
     }
 
     @Test fun aMissedNoticeStaysDue() = bench(model) {
         start(replies + identity(CAR_ONE))
         replug(replies + identity(CAR_ONE))
         assertEquals(true, selected()?.noticeDue)
-    }
-
-    @Test fun anotherCarGetsItsOwnNotice() = bench(model) {
-        start(replies + identity(CAR_ONE))
-        scanner.noticeShown(assertNotNull(selected()))
-        replug(replies + identity(CAR_TWO))
-        assertEquals(SelectedFile(model, byApp = true, noticeDue = true), selected())
     }
 
     @Test fun nothingIsGuessed() {
@@ -109,9 +92,10 @@ class ChoicesTest {
 
     @Test fun aLostCalibrationKeepsTheFileAndANewOneEndsIt() = bench(model) {
         start(replies + identity(CAR_ONE))
-        replug(replies + ("0902" to vinReply("7E8", CAR_ONE)))
+        pass(1.seconds)
+        start(replies + ("0902" to vinReply("7E8", CAR_ONE)))
         assertEquals(model, selected()?.file)
-        replug(replies + identity(CAR_ONE, "NEW-SOFTWARE"))
+        start(replies + identity(CAR_ONE, "NEW-SOFTWARE"))
         assertEquals(CarIdentity.Known(CAR_ONE), scanner.identity.value)
         assertNull(selected())
     }
@@ -160,16 +144,6 @@ class ChoicesTest {
         scanner.choose(model)
         start(replies + identity(CAR_ONE))
         assertEquals(SelectedFile(model, byApp = false, noticeDue = false), selected())
-    }
-
-    @Test fun choicesDoNotFollowToAnotherCar() = bench(own) {
-        start(replies + identity(CAR_ONE))
-        scanner.choose(own)
-        pass(1.seconds)
-        replug(replies + identity(CAR_TWO))
-        assertNull(selected())
-        replug(replies + identity(CAR_ONE))
-        assertEquals(own, selected()?.file)
     }
 
     // The gearbox answers first and reports the engine speed too.
@@ -225,7 +199,7 @@ class ChoicesTest {
         pass(8.seconds)
         assertEquals(MainEcu.Found("7E9", byDriver = true), scanner.mainEcu.value)
         assertEquals(1000.0, number(mainRpm))
-        replug(two + identity(CAR_TWO))
+        start(two + identity(CAR_TWO))
         assertEquals(MainEcu.Open(setOf("7E8", "7E9")), scanner.mainEcu.value)
         assertFalse(mainRpm in scanner.readings.value)
     }

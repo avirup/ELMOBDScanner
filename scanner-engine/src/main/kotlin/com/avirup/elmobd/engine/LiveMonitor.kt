@@ -2,7 +2,6 @@ package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.MeasuredValue
-import com.avirup.elmobd.core.VehicleScope
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -36,23 +35,15 @@ internal class LiveMonitor(private val session: ScannerSession,
     private val started = AtomicBoolean()
     private val start = time.markNow()
     private val lock = Any()
-    private var owner = session.vehicle
-    private var schedule = LiveSchedule()
+    private val schedule = LiveSchedule()
     private val shown = MutableStateFlow<Map<ValueKey, Reading>>(emptyMap())
     private val changed = Channel<Unit>(Channel.CONFLATED)
 
     val readings: StateFlow<Map<ValueKey, Reading>> = shown.asStateFlow()
 
     // Replaces the previous wishes. Values that are still wanted stay.
-    fun want(wanted: Map<Capability, Urgency>, vehicle: VehicleScope = session.vehicle) {
-        update {
-            if (vehicle !== session.vehicle) return@update
-            if (owner !== vehicle) {
-                owner = vehicle
-                schedule = LiveSchedule()
-            }
-            schedule.want(vehicle, wanted, start.elapsedNow())
-        }
+    fun want(wanted: Map<Capability, Urgency>) {
+        update { schedule.want(session.vehicle, wanted, start.elapsedNow()) }
         changed.trySend(Unit)
     }
 
@@ -74,7 +65,7 @@ internal class LiveMonitor(private val session: ScannerSession,
         } finally {
             update {
                 schedule.forget()
-                history?.cut(owner)
+                history?.cut(session.vehicle)
             }
         }
     }
@@ -82,11 +73,7 @@ internal class LiveMonitor(private val session: ScannerSession,
     private suspend fun read() {
         while (true) {
             val can = (session.car.value as? CarState.Answering)?.protocol?.isCan == true
-            val current: LiveSchedule
-            val plan = when (val next = synchronized(lock) {
-                current = schedule
-                current.next(start.elapsedNow(), can)
-            }) {
+            val plan = when (val next = synchronized(lock) { schedule.next(start.elapsedNow(), can) }) {
                 is LiveSchedule.Plan -> next
                 is LiveSchedule.Wait -> {
                     withTimeoutOrNull(next.duration) { changed.receive() }
@@ -98,10 +85,10 @@ internal class LiveMonitor(private val session: ScannerSession,
                 is ExchangeResult.LinkLost, is ExchangeResult.TimedOut -> return
                 // Nothing was sent. The session sends again once the driver has searched for the car.
                 ExchangeResult.NoCar -> {
-                    update { current.retry(plan) }
+                    update { schedule.retry(plan) }
                     session.car.first { it is CarState.Answering || it is CarState.Quiet }
                 }
-                ExchangeResult.Impossible -> update { current.impossible(plan) }
+                ExchangeResult.Impossible -> update { schedule.impossible(plan) }
                 // A restart gives no answers. Use the usual group fallback and single-request backoff.
                 ExchangeResult.Unavailable, ExchangeResult.Restarted, is ExchangeResult.Replied -> {
                     val exchange = (result as? ExchangeResult.Replied)?.takeUnless { it.restarted }?.exchange
@@ -110,11 +97,11 @@ internal class LiveMonitor(private val session: ScannerSession,
                     // When the reply arrived, on the clock of the history.
                     val arrived = history?.let { it.now - session.elapsed + (exchange?.received ?: session.elapsed) }
                     update {
-                        current.take(plan, answers, start.elapsedNow(), now(), session.firmware, { wish, value ->
+                        schedule.take(plan, answers, start.elapsedNow(), now(), session.firmware, { wish, value ->
                             if (arrived != null) remember(wish, value, arrived)
                         }) { wish, value, outcome, raw ->
                             val cap = wish.capability
-                            if (cap.vehicle === token?.link?.vehicle) samples?.add(TripSample(
+                            samples?.add(TripSample(
                                 TripChannel(cap.ecu, cap.protocol.code.toString(), cap.request.wire, cap.measurement,
                                     cap.confirmed, cap.file?.id, cap.file?.version, cap.source.name),
                                 value, outcome, raw, resumed = wish.firstCapture()))

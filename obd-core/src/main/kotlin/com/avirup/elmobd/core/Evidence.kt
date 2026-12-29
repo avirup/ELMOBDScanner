@@ -123,16 +123,6 @@ sealed interface Evidence<out T> {
     }
 }
 
-// The same finding about a car that got a new scope.
-internal fun <T> Evidence<T>.movedTo(other: VehicleScope): Evidence<T> {
-    val moved = origin?.let { it.copy(fact = (it.fact as Fact.Discovery).copy(vehicle = other)) } ?: return this
-    return when (this) {
-        is Evidence.Known -> Evidence.Known(value, moved)
-        is Evidence.Unsupported -> Evidence.Unsupported(moved, refusal)
-        else -> this
-    }
-}
-
 // Within a source, delivery order wins even if the phone clock moved backwards.
 fun <T> Evidence<T>.over(older: Evidence<T>): Evidence<T> {
     val before = older.origin ?: return if (this is Evidence.NotAsked) older else this

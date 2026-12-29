@@ -118,14 +118,7 @@ private fun ConnectedCar(scanner: ScannerRepository, files: List<VehicleFile>, c
             if (file?.byApp == true) Action("Correct") { scanner.choose(file.file) }
             Action("Change", secondary = true, onClick = chooseFile)
         }
-        if (cars != null && found.identity.complete) {
-            // The VIN that this car gave now settles it, so then there is no question.
-            if (record != null && found.identity.freshVin(engine) == null) {
-                Section("Is this ${carName(record, selected?.file, files)}?")
-                Note("The car gave no VIN this time. The app recognised it by its adapter and software.")
-                Action("This is another car", Modifier.padding(top = 10.dp), secondary = true) { scanner.declineCar() }
-            } else if (record == null) ConfirmCar(scanner, files, hasVin = identity is CarIdentity.Known)
-        }
+        if (cars != null && found.identity.complete && record == null) ConfirmCar(scanner, files, hasVin = identity is CarIdentity.Known)
     }
 }
 

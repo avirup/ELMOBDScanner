@@ -2,7 +2,6 @@ package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.MeasuredValue
 import com.avirup.elmobd.vehicles.FuelModel
-import com.avirup.elmobd.core.VehicleScope
 import java.util.UUID
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -27,10 +26,10 @@ data class TripState(val phase: TripPhase = TripPhase.Idle, val opened: Boolean 
     val opening get() = !opened && message == null
 }
 
-internal class TripLink(val session: ScannerSession, val search: Long, val vehicle: VehicleScope,
+internal class TripLink(val session: ScannerSession, val search: Long,
                         val carId: String?, val name: String, val mainEcu: String? = null,
                         val fuelModel: () -> FuelModel? = { null }) {
-    fun current() = session.vehicle === vehicle && !session.lost.isCompleted && session.pageZero.value?.search == search
+    fun current() = !session.lost.isCompleted && session.pageZero.value?.search == search
     fun live() = current() && session.car.value is CarState.Answering
 }
 
@@ -110,10 +109,6 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
             return
         }
         if (run.end != null || next == null || !next.live()) return
-        if (next.vehicle !== run.first.vehicle) {
-            stop(TripEnd.Changed)
-            return
-        }
         if (!run.writer) return
         val previous = run.capture?.link
         if (previous != null && previous.session === next.session && previous.search == next.search) {
@@ -125,7 +120,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
             link = next
             if (run.end != null) return
         }
-        // An automatic retry belongs to this trip even when the VIN is unavailable.
+        // An automatic retry belongs to this trip (R19).
         run.capture = Capture(next, run.start, ++run.connection)
         status.value = status.value.copy(phase = TripPhase.Recording)
         if (run.gap) closeGap(run)

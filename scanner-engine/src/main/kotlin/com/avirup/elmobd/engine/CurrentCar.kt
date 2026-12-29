@@ -17,7 +17,7 @@ internal class CurrentCar(private val cars: SavedCars) {
     val id = MutableStateFlow<String?>(null)
     val choices = MutableStateFlow(Choices())
     val inUse = MutableStateFlow<SelectedFile?>(null)
-    // The driver forgot this car or said that it is another one. Lasts until the next car or connection.
+    // The driver forgot this car. Lasts until the next connection.
     val refused = MutableStateFlow(false)
     // Limits and gearing. An unsaved car keeps them until it is disconnected.
     val tuning = MutableStateFlow(Tuning())
@@ -43,15 +43,18 @@ internal class CurrentCar(private val cars: SavedCars) {
         val vin = if (sure) found.identity.carVin(main) else found.identity.freshVin(main)
         if (vin != null) cars.byVin(vin)?.let { return it }
         if (!sure) return null
-        val here = record ?: lookalike(found, adapter)
+        val here = record ?: confirmed(found, adapter, vin)
         // A confirmed car can give its VIN later.
         return if (vin == null) here else here?.takeIf { it.vin == null }?.copy(vin = vin) ?: CarRecord(UUID.randomUUID().toString(), vin)
     }
 
-    // The only car confirmed with this adapter that gives the same facts.
-    private fun lookalike(found: DiscoveryResult, adapter: String?): CarRecord? {
+    // An adapter normally stays with one car (R19), so a lost reply does not matter. An unknown VIN may belong to
+    // a second car. Then the first one must agree on everything before it takes that VIN.
+    private fun confirmed(found: DiscoveryResult, adapter: String?, vin: String?): CarRecord? {
+        val here = cars.list.filter { adapter in it.confirmedWith }
+        if (vin == null && here.size == 1) return here.single()
         val now = found.saved()
-        return cars.list.singleOrNull { adapter in it.confirmedWith && it.facts.looksLike(now) }
+        return here.singleOrNull { it.facts.looksLike(now) }
     }
 
     fun restore(record: CarRecord, files: List<VehicleFile>) {
@@ -130,14 +133,6 @@ internal class CurrentCar(private val cars: SavedCars) {
             noticeShownFor = inUse.value?.takeIf { it.byApp && !it.noticeDue }?.file?.id ?: record.noticeShownFor))
         refused.value = false
         id.value = record.id
-        return true
-    }
-
-    // "This is another car". A VIN settles it, so then the answer is no.
-    fun decline(found: DiscoveryResult, main: String?): Boolean {
-        if (id.value == null || found.identity.freshVin(main) != null) return false
-        clear()
-        refused.value = true
         return true
     }
 
