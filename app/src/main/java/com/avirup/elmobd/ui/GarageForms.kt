@@ -6,13 +6,26 @@ import com.avirup.elmobd.vehicles.Garage
 import com.avirup.elmobd.vehicles.Service
 import com.avirup.elmobd.vehicles.ServiceItem
 import com.avirup.elmobd.vehicles.inOrder
+import java.text.DecimalFormatSymbols
 import java.time.LocalDate
 
 // What the driver typed, and what it means. An error is shown at its own field. An empty field is only not finished.
-// Any script's digits and decimal mark, because the keyboard may not match the phone's language.
-internal fun String.number() = trim().map { if (it == ',' || it == '\u066B') '.' else it.digitToIntOrNull()?.digitToChar() ?: it }
-    .joinToString("").toDoubleOrNull()?.takeIf { it.isFinite() }
-internal fun String.distance() = trim().toIntOrNull()?.takeIf { it >= 0 }
+internal fun String.number() = readable().toDoubleOrNull()?.takeIf { it.isFinite() }
+internal fun String.distance() = readable().toIntOrNull()?.takeIf { it >= 0 }
+
+// Thousands apart, also in the Indian way, as in 1,20,000. Always the same sign between the groups.
+private val grouped = Regex("-?[1-9][0-9]{0,2}([.,'\u2019\u066C \u00A0\u202F])(?:[0-9]{2,3}\\1)*[0-9]{3}")
+
+// "1,200" is 1200 or 1.2, depending on the phone's region. "21,4" can only be a decimal, and some keyboards have
+// only one of the two signs. Digits may come from any script.
+private fun String.readable(): String {
+    val mark = DecimalFormatSymbols.getInstance().decimalSeparator
+    val text = trim().map { if (it == '\u066B') mark else it.digitToIntOrNull()?.digitToChar() ?: it }.joinToString("")
+    val whole = text.substringBefore(mark)
+    val left = if (grouped.matches(whole)) whole.filter { it == '-' || it in '0'..'9' } else whole.replace(',', '.')
+    return if (mark in text) left + "." + text.substringAfter(mark) else left
+}
+
 internal fun Double.typed(): String = toBigDecimal().plain()
 private fun wrong(text: String, valid: Boolean, message: String) = if (text.isBlank() || valid) null else message
 private fun costError(cost: String) = wrong(cost, cost.number().let { it != null && it >= 0 }, "Check the amount")

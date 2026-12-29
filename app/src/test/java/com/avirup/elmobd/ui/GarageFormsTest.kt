@@ -137,6 +137,22 @@ class GarageFormsTest {
         assertEquals(21.45, "٢١٫٤٥".number())
     }
 
+    @Test fun separatorsFollowTheRegion() {
+        Locale.setDefault(Locale("en", "IN"))
+        for ((text, value) in listOf("1,200" to 1200.0, "1,200.50" to 1200.5, "1,20,000" to 120_000.0, "-1,200" to -1200.0,
+            "21,4" to 21.4, "21,40" to 21.4, "0,500" to 0.5, "1200.5" to 1200.5, "1,200.505" to 1200.505, ".5" to 0.5))
+            assertEquals(value, text.number(), text)
+        for (text in listOf("1.200,50", "1,2,3", "1,200,", "1.2.3", "a", "")) assertNull(text.number(), text)
+        assertEquals(49_018, "49,018".distance())
+        for (text in listOf("49.018", "21,4", "-5")) assertNull(text.distance(), text)
+
+        Locale.setDefault(Locale.GERMANY)
+        for ((text, value) in listOf("1.200" to 1200.0, "1.200,50" to 1200.5, "1,200" to 1.2, "21.4" to 21.4, "21,4" to 21.4))
+            assertEquals(value, text.number(), text)
+        assertNull("1,200.50".number())
+        assertEquals(49_018, "49.018".distance())
+    }
+
     @Test fun datesDropTheYearOnlyWhenItIsThisOne() {
         assertEquals("24 Dec", shortDate("2026-12-24", today))
         assertEquals("14 Jan 2027", shortDate("2027-01-14", today))

@@ -1108,7 +1108,7 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Build 6 | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 602 JVM tests passed (153 core, 320 engine, 44 vehicle files and 85 app), zero failed. One replay skipped because no real adapter report is available. Simulated only. Lint and phone tests were not run |
 | Garage at 360 dp | Changed after the owner saw build 6 on the phone, where text wrapped. Added tests for the economy hint and the last seen line. In a copy outside the project, the pages were drawn on the computer at 360 dp and one run went through odometer, fill-ups, a service and the vehicle file without a connection. On the phone, check the car card in each state, large text and landscape |
 | Build 7 | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 611 JVM tests passed (153 core, 320 engine, 44 vehicle files and 94 app), zero failed. One replay skipped because no real adapter report is available. This is the first compile and test run of the Trips and Live data refresh. The database tests for the phone compile and were not run. Simulated only. Lint and phone tests were not run |
-| Phone formats (R27) | Written after build 7. Tests added for the 12 and 24-hour clock, date order, language and decimal marks. **Not compiled, tests not run, no APK.** On the phone, switch between 12 and 24-hour time and another region, then return to an open Trips, Garage and Diagnostics page |
+| Phone formats (R27) | Written after build 7. Tests added for the 12 and 24-hour clock, date order, language, decimal marks and typed thousands separators. **Not compiled, tests not run, no APK.** On the phone, switch between 12 and 24-hour time and another region, then return to an open Trips, Garage and Diagnostics page. Type 1,200 as an amount paid |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -1347,7 +1347,7 @@ Decisions 001 to 032 belong to the old app. These replace them for the rebuild.
 | R24 | VIN wins over engine serial. A unique key can start recording. Format 5 can select only fixed read-only identity retries from `obd-core` | Owner approved simpler recognition and file-guided retries |
 | R25 | One service reminder for each car, whatever work was done. Replaces one for each kind of work | Agreed with the owner on 29 December 2026. One date and one distance are enough to act on |
 | R26 | The currency follows the phone's country and is never stored or asked | Asked for by the owner on 29 December 2026 |
-| R27 | Dates, times and numbers on every page and in the shared scan report follow the phone's language, region and 12 or 24-hour switch, always through `PhoneFormats` or the default locale. CSV exports, saved files and the connection log keep one fixed format, because other programs read them | Asked for by the owner on 29 December 2026 |
+| R27 | Dates, times and numbers on every page and in the shared scan report follow the phone's language, region and 12 or 24-hour switch, always through `PhoneFormats` or the default locale. Typed numbers are read the same way, so "1,200" is 1200 where a comma separates thousands. A mark that cannot separate thousands, as in "21,4", is a decimal mark. CSV exports, saved files and the connection log keep one fixed format, because other programs read them | Asked for by the owner on 29 December 2026 |
 
 ### Vehicle data
 
