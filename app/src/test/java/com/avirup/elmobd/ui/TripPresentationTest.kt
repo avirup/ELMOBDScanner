@@ -31,6 +31,11 @@ class TripPresentationTest {
         assertEquals("Today, 18:25", dayAndTime(start, start, ZoneOffset.UTC, formats(true)))
     }
 
+    @Test fun timesCanBeTypedIntoTheSearch() {
+        val narrow = PhoneFormats(false, Locale.ENGLISH) { "h:mm\u202Fa" }
+        assertEquals("6:25 PM", narrow.time(Instant.parse("2026-12-31T18:25:00Z").toEpochMilli(), ZoneOffset.UTC))
+    }
+
     @Test fun datesFollowTheOrderAndLanguageOfThePhone() {
         val american = PhoneFormats(false, Locale.US) { mapOf("yMMMd" to "MMM d, yyyy", "MMMd" to "MMM d").getValue(it) }
         val french = PhoneFormats(true, Locale.FRENCH) { mapOf("yMMMM" to "MMMM yyyy").getValue(it) }

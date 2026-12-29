@@ -25,7 +25,8 @@ internal class PhoneFormats(private val hours24: Boolean, private val locale: Lo
     private fun show(at: Long, zone: ZoneId, parts: String): String {
         val shape = shapes.getOrPut(parts) { SimpleDateFormat(best(parts), locale) }
         shape.timeZone = TimeZone.getTimeZone(zone)
-        return shape.format(Date(at))
+        // Android may put a narrow space before "pm", which nobody can type into the trip search.
+        return shape.format(Date(at)).replace('\u202F', ' ')
     }
 
     fun time(at: Long, zone: ZoneId) = show(at, zone, if (hours24) "Hm" else "hm")

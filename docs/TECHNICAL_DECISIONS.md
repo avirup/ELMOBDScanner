@@ -1108,7 +1108,8 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Build 6 | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 602 JVM tests passed (153 core, 320 engine, 44 vehicle files and 85 app), zero failed. One replay skipped because no real adapter report is available. Simulated only. Lint and phone tests were not run |
 | Garage at 360 dp | Changed after the owner saw build 6 on the phone, where text wrapped. Added tests for the economy hint and the last seen line. In a copy outside the project, the pages were drawn on the computer at 360 dp and one run went through odometer, fill-ups, a service and the vehicle file without a connection. On the phone, check the car card in each state, large text and landscape |
 | Build 7 | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 611 JVM tests passed (153 core, 320 engine, 44 vehicle files and 94 app), zero failed. One replay skipped because no real adapter report is available. This is the first compile and test run of the Trips and Live data refresh. The database tests for the phone compile and were not run. Simulated only. Lint and phone tests were not run |
-| Phone formats (R27) | Written after build 7. Tests added for the 12 and 24-hour clock, date order, language, decimal marks and typed thousands separators. **Not compiled, tests not run, no APK.** On the phone, switch between 12 and 24-hour time and another region, then return to an open Trips, Garage and Diagnostics page. Type 1,200 as an amount paid |
+| Phone formats (R27) | Tests cover the 12 and 24-hour clock, date order, language, decimal marks and typed thousands separators. In a copy outside the project, Android's own patterns were checked on the computer for India, the United States and Germany with the switch both ways, and an open page followed it. Not run on a phone. There, switch between 12 and 24-hour time and another region, then return to an open Trips, Garage and Diagnostics page. Type 1,200 as an amount paid |
+| Build 8 | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 616 JVM tests passed (153 core, 320 engine, 44 vehicle files and 99 app), zero failed. One replay skipped because no real adapter report is available. Simulated only. Lint and phone tests were not run |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -1423,6 +1424,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | 5 | `2.0.0-alpha08` | New Home screen, simplified vehicle recognition, and recording while the car is still being identified |
 | 6 | `2.0.0-alpha08` | New Garage, Fuel and Services screens. Saved cars can be edited without a connection |
 | 7 | `2.0.0-alpha08` | Clearer Garage card for a 360 dp phone, refreshed Trips and trip review, reorderable Live data with trends |
+| 8 | `2.0.0-alpha08` | Dates, times and numbers follow the phone's settings, also when typed |
 
 ## Lessons from the old app
 
