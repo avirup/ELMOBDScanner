@@ -9,8 +9,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
 class DiagnosticSessionTest {
-    private class Trips : TripStore {
-        override fun recover(): TripSummary? = null
+    private class Trips(private val broken: Boolean = false) : TripStore {
+        override fun recover(): TripSummary? = if (broken) throw IOException("Broken") else null
         override fun edit(id: String, note: String?): TripSummary? = null
         override fun freeBytes() = 200_000_000L
         override fun begin(header: TripHeader) {}
@@ -35,7 +35,7 @@ class DiagnosticSessionTest {
         "0600" to "7E806460080000000", "0601" to frames("7E8", listOf(0x46, 1, 1, 0x0B, 0x01, 0xF4, 0, 0, 0x03, 0xE8)),
         "0906" to "7E807490601" + "1234ABCD", "090A" to frames("7E8", listOf(0x49, 0x0A, 1) + "ECM".padEnd(20, '\u0000').map { it.code }))
 
-    private fun TestScope.bench(data: Map<String, String>, scans: ScanStore = Scans()) = Bench(this, tripStore = Trips(), scanStore = scans).apply {
+    private fun TestScope.bench(data: Map<String, String>, scans: ScanStore = Scans(), trips: TripStore = Trips()) = Bench(this, tripStore = trips, scanStore = scans).apply {
         car(adapter, data)
         scanner.connect(transports)
         assertFalse(scanner.diagnostics.start())
@@ -68,17 +68,13 @@ class DiagnosticSessionTest {
         }
     }
 
-    @Test fun infoAloneIsSavedAndScopedToTheConnection() = runTest {
+    @Test fun infoAloneIsSaved() = runTest {
         val store = Scans()
         with(bench(faulty.filterKeys { it in setOf("0100", "010C", "090A") }, store)) {
             val scan = scan()
             assertEquals(ScanVerdict.Incomplete, scan.verdict)
             assertEquals("ECM", scan.ecus.single().name)
             assertEquals(listOf(scan), store.saved)
-            assertEquals(scan.id, scanner.diagnostics.state.value.localScanId)
-            scanner.disconnect()
-            pass(1.seconds)
-            assertNull(scanner.diagnostics.state.value.localScanId)
         }
     }
 
@@ -133,6 +129,13 @@ class DiagnosticSessionTest {
         testScheduler.runCurrent()
         assertTrue(trip.hold())
         trip.release()
+    }
+
+    @Test fun recordingsThatCannotBeOpenedDoNotBlockAScan() = runTest {
+        with(bench(faulty, trips = Trips(broken = true))) {
+            assertEquals(ScanVerdict.Codes, scan().verdict)
+            assertFalse(scanner.trip.reserve())
+        }
     }
 
     @Test fun aScanAndATripExcludeEachOther() = runTest {

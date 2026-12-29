@@ -150,7 +150,7 @@ internal fun obstacle(scan: ScanState, trip: TripState, answering: Boolean, disc
     trip.phase == TripPhase.Waiting -> "The trip is waiting for the car. Stop recording first."
     trip.active -> "Stop recording first."
     !answering -> "Connect to the car first."
-    !trip.opened -> trip.message ?: "Opening trip history…"
+    trip.opening -> "Opening trip history…"
     scan.ready -> null
     !discovered -> "Discovering car…"
     else -> "Waiting for standard readings."

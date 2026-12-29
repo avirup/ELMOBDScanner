@@ -24,15 +24,10 @@ import com.avirup.elmobd.diagnostics.headline
 import com.avirup.elmobd.diagnostics.report
 import com.avirup.elmobd.engine.DiagnosticScan
 import com.avirup.elmobd.engine.before
-import com.avirup.elmobd.engine.ScannerState
 
-// An unidentified car can only show a scan made on this connection.
-internal fun latest(scans: List<DiagnosticScan>?, car: String?, connection: ScannerState, localId: String?): DiagnosticScan? =
-    when {
-        connection is ScannerState.Disconnected || connection is ScannerState.Failed -> scans?.firstOrNull()
-        car != null -> scans?.firstOrNull { it.carId == car }
-        else -> scans?.firstOrNull { it.id == localId }
-    }
+// Never the scan of another saved car. One without a car can come from before this car was saved.
+internal fun latest(scans: List<DiagnosticScan>?, car: String?): DiagnosticScan? =
+    scans?.firstOrNull { car == null || it.carId == null || it.carId == car }
 
 @Composable
 internal fun trips(app: ScannerApp, car: String?, from: Long?, to: Long): Driven? {
@@ -45,7 +40,6 @@ internal fun trips(app: ScannerApp, car: String?, from: Long?, to: Long): Driven
 internal fun DiagnosticsScreen(app: ScannerApp, back: () -> Unit, share: (String, String) -> Unit) {
     val state by app.scanner.diagnostics.state.collectAsStateWithLifecycle()
     val scans by app.scanner.diagnostics.scans.collectAsStateWithLifecycle()
-    val connection by app.scanner.connection.collectAsStateWithLifecycle()
     val car by app.scanner.currentCar.collectAsStateWithLifecycle()
     var history by rememberSaveable { mutableStateOf(false) }
     // The scan opened from the history, and the part of it that is open. See ScanPart.
@@ -54,7 +48,7 @@ internal fun DiagnosticsScreen(app: ScannerApp, back: () -> Unit, share: (String
     var deleting by remember { mutableStateOf(false) }
 
     val opened = older?.let { id -> scans?.find { it.id == id } }
-    val scan = opened ?: state.scan ?: latest(scans, car, connection, state.localScanId)
+    val scan = opened ?: state.scan ?: latest(scans, car)
     val before = remember(scan, scans) { if (scan?.end == null) null else scans?.before(scan) }
     val driven = trips(app, scan?.carId, before?.at, scan?.at ?: 0)
     val up: () -> Unit = {

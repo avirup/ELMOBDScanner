@@ -48,9 +48,9 @@ object DiagnosticCommands {
     })
 
     private fun codes(protocol: Protocol, body: List<Int>): List<Int>? = when {
-        // The count comes first, so a cut list is noticed.
+        // The count comes first, so a cut list is noticed. A repeated code is still a code, but zeros alone are none.
         protocol.isCan -> body.drop(1).takeIf {
-            body.isNotEmpty() && it.size == body[0] * CODE_BYTES && FaultCode.list(it).size == body[0]
+            body.isNotEmpty() && it.size == body[0] * CODE_BYTES && (it.isEmpty() || FaultCode.list(it).isNotEmpty())
         }
         // This length is checked by the bus itself.
         protocol.framing == Framing.Kwp -> body.takeIf { it.isNotEmpty() && it.size % CODE_BYTES == 0 }

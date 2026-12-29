@@ -22,6 +22,8 @@ data class TripState(val phase: TripPhase = TripPhase.Idle, val opened: Boolean 
                      val elapsed: Long = 0, val remaining: Long? = null, val scanning: Boolean = false) {
     val active get() = phase != TripPhase.Idle
     val polling get() = phase == TripPhase.Recording
+    // False again when the recordings cannot be opened. "message" then says why.
+    val opening get() = !opened && message == null
 }
 
 internal class TripLink(val session: ScannerSession, val search: Long, val vehicle: VehicleScope,
@@ -129,7 +131,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
 
     // False while a trip runs, recovers or is being saved. No trip can start until release.
     @Synchronized internal fun hold(): Boolean {
-        if (held || running != null || (store != null && !status.value.opened)) return false
+        if (held || running != null || (store != null && status.value.opening)) return false
         held = true
         ready(link)
         return true

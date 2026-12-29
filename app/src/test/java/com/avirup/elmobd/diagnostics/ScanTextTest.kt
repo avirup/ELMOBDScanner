@@ -9,7 +9,6 @@ import com.avirup.elmobd.engine.ScanEnd
 import com.avirup.elmobd.engine.ScanState
 import com.avirup.elmobd.engine.TripPhase
 import com.avirup.elmobd.engine.TripState
-import com.avirup.elmobd.engine.ScannerState
 import com.avirup.elmobd.ui.latest
 import kotlin.test.*
 
@@ -54,13 +53,13 @@ class ScanTextTest {
         assertEquals("1 on-board test failed", testSummary(scan(clean.copy(monitors = mapOf(1 to failed)))))
     }
 
-    @Test fun unknownCarsOnlyShowTheirOwnSession() {
+    @Test fun theLatestScanStaysVisible() {
         val saved = scan(clean)
-        val local = scan(misfire, at = 4).copy(carId = null)
-        val scans = listOf(saved, local)
-        assertNull(latest(scans, null, ScannerState.Connecting, null))
-        assertEquals(local, latest(scans, null, ScannerState.Connecting, local.id))
-        assertEquals(saved, latest(scans, null, ScannerState.Disconnected, null))
+        val unsaved = scan(misfire, at = 9).copy(carId = null)
+        // Without a recognised car, and also after the car was saved.
+        assertEquals(unsaved, latest(listOf(unsaved, saved), null))
+        assertEquals(unsaved, latest(listOf(unsaved, saved), saved.carId))
+        assertEquals(saved, latest(listOf(saved.copy(carId = "another"), saved), saved.carId))
         assertTrue(saved.name in homeNote(false, saved))
     }
 
@@ -81,6 +80,7 @@ class ScanTextTest {
         val ready = ScanState(ready = true)
         assertNotNull(obstacle(ready, TripState(), true, true))
         assertNull(obstacle(ready, TripState(opened = true), true, true))
+        assertNull(obstacle(ready, TripState(message = "Cannot open recordings"), true, true))
         assertEquals("Stop recording first.", obstacle(ready, TripState(TripPhase.Recording), true, true))
         assertNotNull(obstacle(ready, TripState(TripPhase.Waiting), true, true))
         assertEquals("Connect to the car first.", obstacle(ScanState(), TripState(), false, true))
