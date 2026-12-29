@@ -136,11 +136,11 @@ internal fun <T> ChoiceField(label: String, value: String, options: List<Pair<T,
 }
 
 @Composable
-internal fun Tick(label: String, on: Boolean, modifier: Modifier = Modifier, note: String? = null, change: (Boolean) -> Unit) =
-    Row(modifier.toggleable(on, role = Role.Checkbox, onValueChange = change).heightIn(min = 44.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+internal fun Tick(label: String, on: Boolean, modifier: Modifier = Modifier, note: String? = null, compact: Boolean = false, change: (Boolean) -> Unit) =
+    Row(modifier.toggleable(on, role = Role.Checkbox, onValueChange = change).heightIn(min = 44.dp), Arrangement.spacedBy(if (compact) 8.dp else 10.dp), Alignment.CenterVertically) {
         Checkbox(on, onCheckedChange = null)
         Column {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(label, style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium)
             note?.let { Note(it) }
         }
     }

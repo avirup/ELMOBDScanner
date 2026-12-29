@@ -8,7 +8,9 @@ import com.avirup.elmobd.vehicles.NextService
 import com.avirup.elmobd.vehicles.Odometer
 import com.avirup.elmobd.vehicles.Service
 import java.text.NumberFormat
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Currency
 import java.util.Locale
@@ -51,7 +53,15 @@ internal fun kmText(km: Int) = "${whole(km)} km"
 internal fun Odometer.text(today: LocalDate) = kmText(km) + (date?.let { " on ${shortDate(it, today)}" } ?: "")
 internal fun economy(kmPerLitre: Double): String = "%.1f".format(kmPerLitre)
 
-internal fun seen(at: Long?): String = at?.let { "Seen ${dayAndTime(it).replaceFirstChar(Char::lowercase)}" } ?: "Not seen yet"
+internal fun recentDate(date: String, today: LocalDate) = if (date == today.toString()) "Today" else shortDate(date, today)
+
+// The time matters only on the same day.
+internal fun seen(at: Long?, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+    if (at == null) return "Not seen yet"
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    return "Last seen " + if (date == today) dayAndTime(at, now, zone).replaceFirstChar(Char::lowercase) else shortDate(date.toString(), today)
+}
 
 // Number and unit apart, because the number is shown large.
 internal val NextService.left: Pair<String, String> get() {
@@ -65,6 +75,11 @@ internal val NextService.left: Pair<String, String> get() {
 internal val Service.limits get() = listOfNotNull(nextKm?.let(::kmText), nextDate?.let(::dateText)).joinToString(" or ")
 
 internal val Service.summary get() = items.joinToString { it.label.lowercase() }.replaceFirstChar(Char::uppercase)
+
+internal fun Garage.averageEconomy() = tanks().takeIf { it.isNotEmpty() }?.let { all -> all.sumOf { it.distance } / all.sumOf { it.litres } }
+
+// What is still needed for the first economy. One full tank starts it, the next one completes it.
+internal fun Garage.economyNeeds() = if (fills.any { it.full }) "1 more full tank" else "2 full tanks"
 
 // The newest first.
 internal fun Garage.fillsByDate() = fills.indices.sortedWith(compareByDescending<Int> { fills[it].km }.thenByDescending { fills[it].date })

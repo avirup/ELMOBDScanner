@@ -120,7 +120,7 @@ internal fun FillUpForm(car: GarageCar, index: Int, back: () -> Unit, save: (Gar
         }
         FieldRow {
             Field("Fuel added", litres, Modifier.weight(1f), "L", error = check.litresError, keyboard = KeyboardType.Decimal, longest = 8) { litres = it }
-            Field("Amount paid (optional)", cost, Modifier.weight(1f), money.sign, error = check.costError, keyboard = KeyboardType.Decimal, longest = 10) { cost = it }
+            Field("Paid (optional)", cost, Modifier.weight(1f), money.sign, error = check.costError, keyboard = KeyboardType.Decimal, longest = 10) { cost = it }
         }
         Tick("Filled to full", full, Modifier.fillMaxWidth(), if (full) null else "Economy waits for the next full tank.") { full = it }
         val tank = check.tank
@@ -160,7 +160,7 @@ internal fun FuelModelForm(car: GarageCar, back: () -> Unit, save: (Garage) -> U
         FieldRow { number("Engine size", cc, "cc") { cc = it } }
         CardTitle("Advanced", above = 6.dp)
         FieldRow {
-            number("Volumetric efficiency", efficiency, "%") { efficiency = it }
+            number("Vol. efficiency", efficiency, "%") { efficiency = it }
             number("Air/fuel ratio", air, null) { air = it }
         }
         FieldRow {

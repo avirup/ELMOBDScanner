@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
@@ -64,18 +63,21 @@ internal fun DetailsPage(car: GarageCar, automatic: Boolean, back: () -> Unit, o
         }
         CardTitle("Vehicle file")
         PlainCard {
-            Row(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Picture(R.drawable.ic_file, null, 22, MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f)) {
-                    Text(car.file?.name ?: "None in use", style = MaterialTheme.typography.bodyMedium)
-                    Note(if (car.file == null) "Standard readings work without one." else if (confirm != null) "Selected automatically. Is this your car?"
-                        else if (automatic) "Selected automatically" else "Chosen by you")
+            // The question needs two buttons. Otherwise the row itself is the way to change.
+            if (confirm == null) CardLink(car.file?.name ?: "None in use", if (car.file == null) "Standard readings work without one."
+                else if (automatic) "Selected automatically. Tap to change." else "Chosen by you. Tap to change.", R.drawable.ic_file) { open(GarageView.File, -1) }
+            else {
+                Row(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Picture(R.drawable.ic_file, null, 22, MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f)) {
+                        Text(car.file?.name.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                        Note("Selected automatically. Correct?")
+                    }
                 }
-                if (confirm == null) Action("Change", secondary = true) { open(GarageView.File, -1) }
-            }
-            if (confirm != null) Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), Arrangement.spacedBy(10.dp)) {
-                Action("Yes, correct", Modifier.weight(1f), onClick = confirm)
-                Action("Change", Modifier.weight(1f), secondary = true) { open(GarageView.File, -1) }
+                Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), Arrangement.spacedBy(10.dp)) {
+                    Action("Yes, correct", Modifier.weight(1f), onClick = confirm)
+                    Action("Change", Modifier.weight(1f), secondary = true) { open(GarageView.File, -1) }
+                }
             }
         }
         identity()
@@ -160,16 +162,26 @@ internal fun OdometerForm(car: GarageCar, back: () -> Unit, save: (Garage) -> Un
 }
 
 @Composable
-internal fun FileScreen(files: List<VehicleFile>, chosen: VehicleFile?, back: () -> Unit, choose: (VehicleFile?) -> Unit) = Page("Vehicle file", back) {
-    item { Note("A vehicle file adds readings that only this model has.", Modifier.padding(vertical = 16.dp)) }
-    items(files, key = { it.id }) { file -> Choice(file.name, chosen?.id == file.id) { choose(file); back() } }
-    item { Choice("None of these", chosen == null) { choose(null); back() } }
+internal fun FileScreen(files: List<VehicleFile>, chosen: VehicleFile?, back: () -> Unit, choose: (VehicleFile?) -> Unit) = CardPage("Vehicle file", back) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 20.dp), Arrangement.spacedBy(12.dp)) {
+        Note("It adds readings that only this model has.")
+        PlainCard {
+            for (file in files) {
+                Choice(file.name, null, chosen?.id == file.id) { choose(file); back() }
+                CardDivider()
+            }
+            Choice("None of these", "Standard readings still work", chosen == null) { choose(null); back() }
+        }
+    }
 }
 
 @Composable
-private fun Choice(label: String, chosen: Boolean, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(chosen, role = Role.RadioButton, onClick = onClick),
+private fun Choice(label: String, note: String?, chosen: Boolean, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
         RadioButton(chosen, onClick = null)
-        Text(label, Modifier.padding(start = 12.dp))
+        Column(Modifier.padding(start = 14.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            note?.let { Note(it) }
+        }
     }

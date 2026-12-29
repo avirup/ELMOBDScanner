@@ -119,11 +119,11 @@ internal fun ServiceForm(car: GarageCar, index: Int, back: () -> Unit, save: (Ga
             CardTitle("Work done", if (ticked.isEmpty()) "Tick or describe below" else "${ticked.size} selected", above = 4.dp)
             val items = ServiceItem.entries.filter { it.fits(car.file?.vehicle?.energy) || it.name in ticked }
             PlainCard {
-                Column(Modifier.padding(start = 14.dp, end = 8.dp, top = 2.dp, bottom = 2.dp)) {
+                Column(Modifier.padding(start = 12.dp, end = 8.dp, top = 2.dp, bottom = 2.dp)) {
                     // Large text needs the whole width.
-                    for (pair in items.chunked(if (LocalDensity.current.fontScale > 1.3f) 1 else 2)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+                    for (pair in items.chunked(if (LocalDensity.current.fontScale > 1.3f) 1 else 2)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
                         pair.forEachIndexed { side, item ->
-                            Tick(item.label, item.name in ticked, Modifier.weight(if (side == 0) 1.2f else 1f)) { on -> ticked = if (on) ticked + item.name else ticked - item.name }
+                            Tick(item.label, item.name in ticked, Modifier.weight(if (side == 0) 1.36f else 1f), compact = true) { on -> ticked = if (on) ticked + item.name else ticked - item.name }
                         }
                     }
                 }

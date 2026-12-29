@@ -71,7 +71,7 @@ internal fun NoCar(waiting: String?, note: String?, back: () -> Unit) = CardPage
         CarPicture(Modifier.alpha(0.45f).padding(top = 14.dp, bottom = 20.dp))
         Text(waiting ?: "No car saved yet", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
         if (waiting == null) {
-            Note("Connect to your car once and it appears here.", Modifier.fillMaxWidth().padding(top = 4.dp), TextAlign.Center)
+            Note("Connect once and your car appears here.", Modifier.fillMaxWidth().padding(top = 4.dp), TextAlign.Center)
             Action("Go to Home to connect", Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 52.dp), icon = R.drawable.ic_bluetooth, onClick = back)
         }
     }
@@ -94,7 +94,7 @@ internal fun ConfirmCar(scanner: ScannerRepository, cars: List<CarRecord>, files
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
             note?.let { Note(it) }
             GlowCard {
-                CarPicture(Modifier.padding(start = 32.dp, end = 32.dp, bottom = 14.dp))
+                CarPicture(Modifier.padding(bottom = 14.dp), 78.dp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Picture(R.drawable.ic_info, null, tint = MaterialTheme.colorScheme.tertiary)
                     Text(if (vin == null) "Which car is this?" else "Save this car?", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)

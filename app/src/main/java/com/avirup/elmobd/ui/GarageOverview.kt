@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,7 +53,7 @@ import java.time.ZoneId
 
 private val gap = 12.dp
 // The usual height of the car card. The tiles share what it leaves.
-private val cardHeight = 356.dp
+private val cardHeight = 326.dp
 
 @Composable
 internal fun GarageOverview(app: ScannerApp, car: GarageCar, note: String?, menu: @Composable () -> Unit, back: () -> Unit,
@@ -101,13 +100,13 @@ private fun CarCard(car: GarageCar, open: (GarageView, Int) -> Unit, rename: (St
     var forgetting by rememberSaveable { mutableStateOf(false) }
     Row {
         Column(Modifier.weight(1f)) {
-            Text(car.name, style = MaterialTheme.typography.titleLarge)
+            val here = car.status == CarStatus.Connected
+            val color = if (here) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val here = car.status == CarStatus.Connected
-                val color = if (here) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                Box(Modifier.size(8.dp).then(if (here) Modifier.background(color, CircleShape) else Modifier.border(1.5.dp, color, CircleShape)))
-                Text(car.statusText, Modifier.padding(start = 7.dp), color, style = MaterialTheme.typography.labelMedium)
+                Text(car.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge)
+                Box(Modifier.padding(start = 9.dp).size(9.dp).then(if (here) Modifier.background(color, CircleShape) else Modifier.border(1.5.dp, color, CircleShape)))
             }
+            Text(car.statusText, color = color, style = MaterialTheme.typography.labelMedium)
         }
         Box(Modifier.offset(x = 12.dp, y = (-6).dp)) {
             IconButton({ menu = true }) { Picture(R.drawable.ic_more, "Rename or forget", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -120,29 +119,46 @@ private fun CarCard(car: GarageCar, open: (GarageView, Int) -> Unit, rename: (St
             }
         }
     }
-    CarPicture(Modifier.padding(vertical = 16.dp))
-    Row(Modifier.height(IntrinsicSize.Min)) {
-        val reading = car.garage.reading
-        Stat(reading?.let { whole(it.km) }, "km", if (reading == null) "Odometer not entered" else reading.date?.let { "On ${dateText(it)}" } ?: "Odometer")
+    CarPicture(Modifier.padding(top = 6.dp, bottom = 14.dp))
+    val reading = car.garage.reading
+    if (reading == null) AddOdometer { open(GarageView.Odometer, -1) } else Row(Modifier.height(IntrinsicSize.Min)) {
+        Stat(whole(reading.km), "km", reading.date?.let { "On ${dateText(it)}" } ?: "Odometer")
         VerticalDivider(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outline)
         val average = car.garage.averageEconomy()
-        Stat(average?.let(::economy), "km/L", if (average == null) "Needs 2 full tanks" else "Average economy")
+        if (average != null) Stat(economy(average), "km/L", "Average economy")
+        // Not in the style of a number, so that it is not taken for one.
+        else Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.Center, Alignment.CenterHorizontally) {
+            Text(car.garage.economyNeeds(), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+            Text("to see economy", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
+        }
     }
-    Action("Add fill-up", Modifier.fillMaxWidth().padding(top = 18.dp).heightIn(min = 52.dp), icon = R.drawable.ic_fuel) { open(GarageView.FillUp, -1) }
+    Action("Add fill-up", Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 52.dp), icon = R.drawable.ic_fuel) { open(GarageView.FillUp, -1) }
     if (renaming) RenameCar(car.record.name.orEmpty(), { renaming = false }, rename)
     if (forgetting) ForgetCar(car.name, { forgetting = false }, forget)
 }
 
-internal fun Garage.averageEconomy() = tanks().takeIf { it.isNotEmpty() }?.let { all -> all.sumOf { it.distance } / all.sumOf { it.litres } }
+@Composable
+internal fun CarPicture(modifier: Modifier = Modifier, height: Dp = 92.dp) =
+    Image(painterResource(R.drawable.car_side), null, modifier.fillMaxWidth().height(height))
+
+// Asked for until something names the odometer. Every fill-up and service does too.
+@Composable
+private fun AddOdometer(onClick: () -> Unit) =
+    Surface(onClick, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.background.copy(alpha = 0.4f)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 14.dp, end = 10.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Picture(R.drawable.ic_gauge, null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text("Add odometer reading", style = MaterialTheme.typography.bodyMedium)
+                Text("Economy after 2 full tanks", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            }
+            Picture(R.drawable.ic_chevron_right, null, 18, MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 
 @Composable
-internal fun CarPicture(modifier: Modifier = Modifier) =
-    Image(painterResource(R.drawable.car_side), null, modifier.fillMaxWidth().aspectRatio(1115f / 342))
-
-@Composable
-private fun RowScope.Stat(value: String?, unit: String, note: String) = Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun RowScope.Stat(value: String, unit: String, note: String) = Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
     Row {
-        Text(value ?: "–", Modifier.alignByBaseline(), style = MaterialTheme.typography.headlineSmall.digits)
+        Text(value, Modifier.alignByBaseline(), style = MaterialTheme.typography.headlineSmall.digits)
         Note(unit, Modifier.alignByBaseline().padding(start = 4.dp))
     }
     Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
@@ -157,17 +173,17 @@ private fun Tiles(car: GarageCar, trips: Pair<Int, Long?>?, height: Dp, modifier
     val garage = car.garage
     val next = garage.nextService(today)
     val fill = garage.fillsByDate().firstOrNull()?.let { garage.fills[it] }
-    val lastTrip = trips?.second?.let { shortDate(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().toString(), today) }
+    val lastTrip = trips?.second?.let { recentDate(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().toString(), today) }
     Column(modifier, Arrangement.spacedBy(gap)) {
         Row(Modifier.heightIn(min = height).height(IntrinsicSize.Min), Arrangement.spacedBy(gap)) {
-            Tile("Services", R.drawable.ic_wrench, next?.left?.let { "${it.first} ${it.second}" } ?: if (garage.services.isEmpty()) "None logged yet" else "No reminder",
+            Tile("Services", R.drawable.ic_wrench, next?.left?.let { "${it.first} ${it.second}" } ?: if (garage.services.isEmpty()) "Log a service" else "No reminder",
                 next?.color()) { open(GarageView.Services, -1) }
-            Tile("Fuel", R.drawable.ic_fuel, fill?.let { "%.2f L · %s".format(it.litres, shortDate(it.date, today)) } ?: "No fill-ups yet") { open(GarageView.Fuel, -1) }
+            Tile("Fuel", R.drawable.ic_fuel, fill?.let { "%.2f L · %s".format(it.litres, recentDate(it.date, today)) } ?: "Log a fill-up") { open(GarageView.Fuel, -1) }
         }
         Row(Modifier.heightIn(min = height).height(IntrinsicSize.Min), Arrangement.spacedBy(gap)) {
-            Tile("Trips", R.drawable.ic_route, if (trips == null) "Recorded drives" else if (trips.first == 0) "None yet"
+            Tile("Trips", R.drawable.ic_route, if (trips == null) "Recorded drives" else if (trips.first == 0) "No trips yet"
                 else "${trips.first} ${if (trips.first == 1) "trip" else "trips"} · $lastTrip") { open(GarageView.Trips, -1) }
-            Tile("Car details", R.drawable.ic_car_front, garage.registration.ifBlank { "Registration & VIN" }) { open(GarageView.Details, -1) }
+            Tile("Car details", R.drawable.ic_car_front, garage.registration.ifBlank { "Add registration" }) { open(GarageView.Details, -1) }
         }
     }
 }

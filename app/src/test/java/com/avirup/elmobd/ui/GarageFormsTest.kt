@@ -6,6 +6,7 @@ import com.avirup.elmobd.vehicles.Service
 import com.avirup.elmobd.vehicles.ServiceItem
 import com.avirup.elmobd.vehicles.nextService
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.Locale
 import kotlin.test.*
 
@@ -128,8 +129,27 @@ class GarageFormsTest {
         assertEquals("24 Dec", shortDate("2026-12-24", today))
         assertEquals("14 Jan 2027", shortDate("2027-01-14", today))
         assertEquals("14 Jan 2027", dateText("2027-01-14"))
+        assertEquals("Today", recentDate("2026-12-29", today))
+        assertEquals("28 Dec", recentDate("2026-12-28", today))
+    }
+
+    @Test fun lastSeenHasATimeOnlyToday() {
+        fun at(date: LocalDate, hour: Int) = date.atTime(hour, 23).toInstant(ZoneOffset.UTC).toEpochMilli()
+        fun seen(date: LocalDate) = seen(at(date, 16), at(today, 18), ZoneOffset.UTC)
         assertEquals("Not seen yet", seen(null))
-        assertTrue(seen(System.currentTimeMillis()).startsWith("Seen today, "))
+        assertTrue(seen(today).startsWith("Last seen today, "))
+        assertEquals("Last seen 14 Dec", seen(LocalDate.of(2026, 12, 14)))
+        assertEquals("Last seen 14 Dec 2025", seen(LocalDate.of(2025, 12, 14)))
+    }
+
+    @Test fun theCardSaysWhatEconomyStillNeeds() {
+        val partial = fill.copy(km = 48_000, full = false)
+        assertEquals("2 full tanks", Garage(odometer = 49_000).economyNeeds())
+        assertEquals("2 full tanks", Garage(fills = listOf(partial)).economyNeeds())
+        assertEquals("1 more full tank", Garage(fills = listOf(partial, fill)).economyNeeds())
+        assertNull(Garage(fills = listOf(partial, fill)).averageEconomy())
+        val done = Garage(fills = listOf(fill, fill.copy(km = 49_416, litres = 21.4)))
+        assertEquals("18.6", economy(assertNotNull(done.averageEconomy())))
     }
 
     @Test fun historiesStartWithTheNewest() {

@@ -35,7 +35,7 @@ internal class GarageCar(val record: CarRecord, val name: String, val status: Ca
     val statusText get() = when (status) {
         CarStatus.Connected -> "Connected"
         CarStatus.Recognising -> "Checking which car is connected…"
-        CarStatus.Away -> "Not connected · ${seen(record.lastSeen)}"
+        CarStatus.Away -> seen(record.lastSeen)
     }
 }
 

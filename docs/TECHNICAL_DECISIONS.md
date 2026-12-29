@@ -479,12 +479,14 @@ Redesigned with the owner on 29 December 2026.
 Redesigned with the owner on 29 December 2026. Most drivers have one car, so that car fills the screen. Every page works without a connection. Only the values that the car reports right now need one.
 
 - **Which car:** the connected one, otherwise the one seen last. With two or more cars, a button beside the title lists them. It changes only which car is looked at, never the connection.
-- **Card:** name, connection, a drawing that resembles no model, the latest odometer with its date, the average economy, and **Add fill-up**. The menu renames and forgets.
-- **Tiles:** Services, Fuel, Trips and Car details, each with one line. Services turns amber in the last tenth of an interval and red when it is due.
+- **Card:** the name with a dot, filled when connected and hollow when not. Below it "Connected" or when the car was last seen, then a drawing that resembles no model, the latest odometer with its date, the average economy, and **Add fill-up**. The menu renames and forgets.
+- **Before there is data:** without any odometer reading, one row asks for it. With a reading but no economy, a hint says "2 full tanks" or "1 more full tank" to see it. It is not styled as a number. A dash is never shown here.
+- **Tiles:** Services, Fuel, Trips and Car details, each with one line. An empty one says what to do, such as "Log a service". Services turns amber in the last tenth of an interval and red when it is due.
 - **Fuel:** economy, the latest cost for each km, all fill-ups, and the fuel estimate with its calibration. The form shows economy and price before saving, and names a mistake at its field.
 - **Services:** the next service, and each visit with its work, note and cost. The form has a checklist for any combustion engine, a note for other work, and one reminder. Spark plugs are hidden for a diesel.
 - **Car details:** name, registration, odometer, vehicle file, and identity and ECUs. For a car that is not connected these are the saved values, with their time.
 - **No car or an unknown one:** without a saved car, the page leads to Home. A connected car that is not recognised is asked about before anything else. The driver can still look at a saved car from the button beside the title.
+- **Width:** the pages are laid out for a phone 360 dp wide, the width of the owner's phone.
 - **Money:** only the sign is shown, from the country of the SIM, the network or the phone's region, in that order. Amounts are stored as plain numbers (R26).
 
 A car can be added only by connecting to it. Adding one by hand and attaching invoices are left out.
@@ -1046,8 +1048,8 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 
 | Check | Result |
 |---|---|
-| Trips refresh | Source and diff review only. Tests and compilation not run. No APK or device run. Check overnight trips, graph inspection and both export entry points on a phone. |
-| Live data refresh | Source and diff review only. Tests and Kotlin compilation not run. No APK or device run. Check drag, edge scrolling, saved order, history gaps, inspection and trip controls on the phone. |
+| Trips refresh | Compiled and tested with [build 7](#version-numbers). Not run on a phone. Check overnight trips, graph inspection and both export entry points on a phone. |
+| Live data refresh | Compiled and tested with [build 7](#version-numbers). Not run on a phone. Check drag, edge scrolling, saved order, history gaps, inspection and trip controls on the phone. |
 | Automated tests after 5D review | 393 passed, 1 skipped, 0 failed. 132 passed in `obd-core`, 242 in `scanner-engine` and 19 in `vehicle-files`. The skipped replay needs a real adapter report. |
 | Simulated connection checks | Passed for late replies, independent ECU deadlines, false pending bytes, damaged frames, delayed Bluetooth release and failing log callbacks. |
 | Android | Debug Kotlin compilation passed after the 5D review with JDK 17 and SDK 35. No APK built. |
@@ -1103,6 +1105,8 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Build 5 | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 586 JVM tests passed (153 core, 319 engine, 39 vehicle files and 75 app), zero failed. One replay skipped because no real adapter report is available. Simulated only. Lint and phone tests were not run |
 | New Garage, fuel and services | Compiled and tested with [build 6](#version-numbers). Added tests for the next service, the single reminder, older records, input checks, wording, currency and choosing a file without a connection. In a copy outside the project, the pages were drawn on the computer and one run went through adding, editing and removing entries, the fuel estimate, Car details and forgetting, without a connection. Renaming could not be run there. **Not seen on a phone yet.** There, check renaming, the keyboard over the forms, the date picker, large text, landscape, the currency sign, a car that is not recognised, and that services logged earlier are still there |
 | Build 6 | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 602 JVM tests passed (153 core, 320 engine, 44 vehicle files and 85 app), zero failed. One replay skipped because no real adapter report is available. Simulated only. Lint and phone tests were not run |
+| Garage at 360 dp | Changed after the owner saw build 6 on the phone, where text wrapped. Added tests for the economy hint and the last seen line. In a copy outside the project, the pages were drawn on the computer at 360 dp and one run went through odometer, fill-ups, a service and the vehicle file without a connection. On the phone, check the car card in each state, large text and landscape |
+| Build 7 | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 611 JVM tests passed (153 core, 320 engine, 44 vehicle files and 94 app), zero failed. One replay skipped because no real adapter report is available. This is the first compile and test run of the Trips and Live data refresh. The database tests for the phone compile and were not run. Simulated only. Lint and phone tests were not run |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -1415,6 +1419,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | 4 | `2.0.0-alpha08` | Trip history (step 9), diagnostics (step 11), garage and fuel (step 12), simpler car checks, and recognition by VIN or engine ECU serial. Built from a side branch |
 | 5 | `2.0.0-alpha08` | New Home screen, simplified vehicle recognition, and recording while the car is still being identified |
 | 6 | `2.0.0-alpha08` | New Garage, Fuel and Services screens. Saved cars can be edited without a connection |
+| 7 | `2.0.0-alpha08` | Clearer Garage card for a 360 dp phone, refreshed Trips and trip review, reorderable Live data with trends |
 
 ## Lessons from the old app
 
