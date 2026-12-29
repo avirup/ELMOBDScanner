@@ -1,21 +1,43 @@
 package com.avirup.elmobd.ui
 
 import com.avirup.elmobd.recording.PlotPoint
+import com.avirup.elmobd.diagnostics.dayAndTime
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.Locale
 import kotlin.test.*
 
 class TripPresentationTest {
+    private fun formats(hours24: Boolean) = PhoneFormats(hours24, Locale.ENGLISH) { plainPatterns.getValue(it) }
+
     @Test fun endUsesDriveDurationBeforeRoundingToMinutes() {
         val start = Instant.parse("2026-12-29T16:25:55Z").toEpochMilli()
-        assertEquals("16:25 - 17:49", tripStamp(start, 5_034_000, ZoneOffset.UTC).range)
-        assertEquals("16:25 - 16:26", tripStamp(start, 5_000, ZoneOffset.UTC).range)
+        assertEquals("16:25 - 17:49", tripStamp(start, 5_034_000, ZoneOffset.UTC, formats(true)).range)
+        assertEquals("16:25 - 16:26", tripStamp(start, 5_000, ZoneOffset.UTC, formats(true)).range)
     }
 
     @Test fun midnightIsRelativeToThePhoneTimeZone() {
         val start = Instant.parse("2026-12-31T18:25:00Z").toEpochMilli()
-        val stamp = tripStamp(start, 600_000, ZoneOffset.ofHoursMinutes(5, 30))
+        val stamp = tripStamp(start, 600_000, ZoneOffset.ofHoursMinutes(5, 30), formats(true))
         assertEquals("23:55 - 00:05 (+1 day)", stamp.range)
+    }
+
+    @Test fun timesFollowTheTwelveHourSwitch() {
+        val start = Instant.parse("2026-12-31T18:25:00Z").toEpochMilli()
+        val stamp = tripStamp(start, 600_000, ZoneOffset.ofHoursMinutes(5, 30), formats(false))
+        assertEquals("11:55 PM - 12:05 AM (+1 day)", stamp.range)
+        assertEquals("Today, 6:25 PM", dayAndTime(start, start, ZoneOffset.UTC, formats(false)))
+        assertEquals("Today, 18:25", dayAndTime(start, start, ZoneOffset.UTC, formats(true)))
+    }
+
+    @Test fun datesFollowTheOrderAndLanguageOfThePhone() {
+        val american = PhoneFormats(false, Locale.US) { mapOf("yMMMd" to "MMM d, yyyy", "MMMd" to "MMM d").getValue(it) }
+        val french = PhoneFormats(true, Locale.FRENCH) { mapOf("yMMMM" to "MMMM yyyy").getValue(it) }
+        val date = LocalDate.of(2026, 12, 29)
+        assertEquals("Dec 29, 2026", american.date(date))
+        assertEquals("Dec 29", american.date(date, year = false))
+        assertEquals("décembre 2026", french.month(Instant.parse("2026-12-29T12:00:00Z").toEpochMilli(), ZoneOffset.UTC))
     }
 
     @Test fun inspectionSnapsToARealPointAcrossAGap() {

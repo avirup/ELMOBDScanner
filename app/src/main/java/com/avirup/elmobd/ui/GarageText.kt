@@ -11,7 +11,6 @@ import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Currency
 import java.util.Locale
 import kotlin.math.abs
@@ -39,14 +38,11 @@ internal class Money(country: String?, private val locale: Locale = Locale.getDe
     }
 }
 
-private val long = DateTimeFormatter.ofPattern("d MMM yyyy")
-private val short = DateTimeFormatter.ofPattern("d MMM")
-
-internal fun dateText(date: String): String = LocalDate.parse(date).format(long)
+internal fun dateText(date: String): String = phoneFormats.date(LocalDate.parse(date))
 
 // Without the year while it is this one.
 internal fun shortDate(date: String, today: LocalDate): String =
-    LocalDate.parse(date).let { it.format(if (it.year == today.year) short else long) }
+    LocalDate.parse(date).let { phoneFormats.date(it, year = it.year != today.year) }
 
 internal fun whole(number: Int): String = NumberFormat.getIntegerInstance().format(number)
 internal fun kmText(km: Int) = "${whole(km)} km"

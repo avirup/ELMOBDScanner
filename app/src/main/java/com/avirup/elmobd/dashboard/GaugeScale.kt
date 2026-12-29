@@ -2,7 +2,6 @@ package com.avirup.elmobd.dashboard
 
 import com.avirup.elmobd.core.Measurement
 import com.avirup.elmobd.vehicles.GaugeLimits
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -34,7 +33,7 @@ internal data class GaugeScale(val low: Double, val high: Double, val redFrom: D
         val apart = if (thousands) step / 1000 else step
         val decimals = if (apart > 0.999) 0 else if (apart > 0.0999) 1 else 2
         // A tiny negative value must not become "-0".
-        return "%.${decimals}f".format(Locale.ROOT, if (abs(scaled) < apart / 2) 0.0 else scaled)
+        return "%.${decimals}f".format(if (abs(scaled) < apart / 2) 0.0 else scaled)
     }
 
     companion object {

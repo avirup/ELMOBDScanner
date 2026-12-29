@@ -1,0 +1,51 @@
+package com.avirup.elmobd.ui
+
+import android.content.Context
+import android.text.format.DateFormat
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.math.BigDecimal
+import java.text.DecimalFormatSymbols
+import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+// Dates and times the way the phone's language, region and 12 or 24-hour switch want them. "best" turns the wanted
+// parts, such as "yMMMd", into a pattern. Android supplies it, because java.time does not promise to follow the switch.
+internal class PhoneFormats(private val hours24: Boolean, private val locale: Locale, private val best: (String) -> String) {
+    private val shapes = HashMap<String, SimpleDateFormat>()
+
+    // Synchronized because a SimpleDateFormat must not be shared between threads.
+    @Synchronized
+    private fun show(at: Long, zone: ZoneId, parts: String): String {
+        val shape = shapes.getOrPut(parts) { SimpleDateFormat(best(parts), locale) }
+        shape.timeZone = TimeZone.getTimeZone(zone)
+        return shape.format(Date(at))
+    }
+
+    fun time(at: Long, zone: ZoneId) = show(at, zone, if (hours24) "Hm" else "hm")
+    fun month(at: Long, zone: ZoneId) = show(at, zone, "yMMMM")
+    fun date(date: LocalDate, year: Boolean = true) =
+        show(date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), ZoneOffset.UTC, if (year) "yMMMd" else "MMMd")
+}
+
+// Only for tests, which run without Android.
+internal val plainPatterns = mapOf("Hm" to "HH:mm", "hm" to "h:mm a", "yMMMM" to "MMMM yyyy", "yMMMd" to "d MMM yyyy", "MMMd" to "d MMM")
+
+// State, so that an open page is written again when the driver comes back from the phone's settings.
+internal var phoneFormats by mutableStateOf(PhoneFormats(false, Locale.ENGLISH) { plainPatterns.getValue(it) })
+    private set
+
+internal fun readPhoneFormats(context: Context) {
+    val locale = Locale.getDefault()
+    phoneFormats = PhoneFormats(DateFormat.is24HourFormat(context), locale) { DateFormat.getBestDateTimePattern(locale, it) }
+}
+
+// Every decimal that matters, with the phone's decimal mark. No grouping, because it is also edited.
+internal fun BigDecimal.plain(locale: Locale = Locale.getDefault()): String = if (signum() == 0) "0" else
+    stripTrailingZeros().toPlainString().replace('.', DecimalFormatSymbols.getInstance(locale).decimalSeparator)

@@ -125,6 +125,18 @@ class GarageFormsTest {
         for (unknown in listOf(null, "", "xx", "abc")) assertEquals("5.70", Money(unknown, Locale.UK).rate(5.7))
     }
 
+    @Test fun numbersUseThePhonesDecimalMarkAndReadBackTheSame() {
+        for ((locale, text) in listOf(Locale.UK to "21.45", Locale.GERMANY to "21,45")) {
+            Locale.setDefault(locale)
+            assertEquals(text, 21.45.typed())
+            assertEquals(21.45, 21.45.typed().number())
+            assertEquals("0", 0.0.typed())
+            assertEquals("49000", 49_000.0.typed())
+            assertEquals(-20.5, (-20.5).typed().number())
+        }
+        assertEquals(21.45, "٢١٫٤٥".number())
+    }
+
     @Test fun datesDropTheYearOnlyWhenItIsThisOne() {
         assertEquals("24 Dec", shortDate("2026-12-24", today))
         assertEquals("14 Jan 2027", shortDate("2027-01-14", today))

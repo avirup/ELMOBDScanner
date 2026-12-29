@@ -29,6 +29,7 @@ import androidx.lifecycle.lifecycleScope
 import com.avirup.elmobd.check.prepareReport
 import com.avirup.elmobd.ui.PhonePages
 import com.avirup.elmobd.ui.ScannerScreens
+import com.avirup.elmobd.ui.readPhoneFormats
 import kotlinx.coroutines.launch
 import java.io.IOException
 
@@ -82,6 +83,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // The language or the 12 or 24-hour switch may have changed.
+        readPhoneFormats(this)
         // The permission or the paired adapters may have changed in Settings.
         app.bluetooth.refresh()
         app.connection.back()

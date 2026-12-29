@@ -15,14 +15,14 @@ import com.avirup.elmobd.engine.ScanState
 import com.avirup.elmobd.engine.TripPhase
 import com.avirup.elmobd.engine.TripState
 import com.avirup.elmobd.engine.ScanVerdict
+import com.avirup.elmobd.ui.PhoneFormats
 import com.avirup.elmobd.ui.numberText
+import com.avirup.elmobd.ui.phoneFormats
+import com.avirup.elmobd.ui.plain
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 // All words of a scan, for the screen and the shared report.
 internal fun headline(scan: DiagnosticScan): String = when (scan.verdict) {
@@ -131,18 +131,14 @@ internal fun resultText(result: MonitorResult): String {
     return "$verdict · ${short(result.value)} ${result.unitText ?: "(unit not known)"}, limits ${short(result.low)} to ${short(result.high)}"
 }
 
-private fun short(number: Double): String =
-    BigDecimal(number).setScale(4, RoundingMode.HALF_UP).stripTrailingZeros().let { if (it.signum() == 0) "0" else it.toPlainString() }
+private fun short(number: Double): String = BigDecimal(number).setScale(4, RoundingMode.HALF_UP).plain()
 
-internal fun dayAndTime(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
-    val moment = Instant.ofEpochMilli(at).atZone(zone)
-    val time = moment.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
-    return (if (moment.toLocalDate() == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) "Today" else day(moment.toLocalDate())) + ", $time"
+internal fun dayAndTime(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), formats: PhoneFormats = phoneFormats): String {
+    val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    return (if (date == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) "Today" else formats.date(date)) + ", ${formats.time(at, zone)}"
 }
 
-internal fun day(at: Long, zone: ZoneId = ZoneId.systemDefault()) = day(Instant.ofEpochMilli(at).atZone(zone).toLocalDate())
-
-private fun day(date: LocalDate) = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+internal fun day(at: Long, zone: ZoneId = ZoneId.systemDefault()) = phoneFormats.date(Instant.ofEpochMilli(at).atZone(zone).toLocalDate())
 
 // Why no scan can start. Null when one can.
 internal fun obstacle(scan: ScanState, trip: TripState, answering: Boolean, discovered: Boolean): String? = when {

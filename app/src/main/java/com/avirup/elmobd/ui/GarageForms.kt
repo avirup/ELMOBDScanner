@@ -9,9 +9,11 @@ import com.avirup.elmobd.vehicles.inOrder
 import java.time.LocalDate
 
 // What the driver typed, and what it means. An error is shown at its own field. An empty field is only not finished.
-internal fun String.number() = trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+// Any script's digits and decimal mark, because the keyboard may not match the phone's language.
+internal fun String.number() = trim().map { if (it == ',' || it == '\u066B') '.' else it.digitToIntOrNull()?.digitToChar() ?: it }
+    .joinToString("").toDoubleOrNull()?.takeIf { it.isFinite() }
 internal fun String.distance() = trim().toIntOrNull()?.takeIf { it >= 0 }
-internal fun Double.typed(): String = toBigDecimal().stripTrailingZeros().toPlainString()
+internal fun Double.typed(): String = toBigDecimal().plain()
 private fun wrong(text: String, valid: Boolean, message: String) = if (text.isBlank() || valid) null else message
 private fun costError(cost: String) = wrong(cost, cost.number().let { it != null && it >= 0 }, "Check the amount")
 

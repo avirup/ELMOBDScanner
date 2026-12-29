@@ -15,12 +15,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.ScannerApp
+import com.avirup.elmobd.diagnostics.dayAndTime
 import com.avirup.elmobd.recording.*
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
 
+// For searching and comparing. Pages show tripStamp or dayAndTime.
 internal val Journey.date get() = Instant.ofEpochMilli(started).atZone(ZoneId.systemDefault())
     .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
 
@@ -95,18 +97,18 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
     }
 
     val cars = remember(all) { all.distinctBy { it.car } }
-    val stamps = remember(all, ZoneId.systemDefault(), java.util.Locale.getDefault()) {
+    val stamps = remember(all, ZoneId.systemDefault(), phoneFormats) {
         all.associate { it.id to tripStamp(it.started, it.duration) }
     }
     val months = remember(all, stamps, query, car, id) {
         val term = query.trim()
         all.filter { it.id != id && (car == null || it.car.orEmpty() == car) &&
-            (term.isEmpty() || "${it.name} ${stamps.getValue(it.id).fullDate} ${it.date} ${it.note}"
+            (term.isEmpty() || "${it.name} ${stamps.getValue(it.id).run { "$fullDate $range" }} ${it.date} ${it.note}"
                 .contains(term, ignoreCase = true)) }
             .groupBy { stamps.getValue(it.id).month }
     }
     if (choose) Picker("Filter by car", listOf("All cars") + cars.map {
-        if (it.car == null) "Unassigned" else it.name + "  " + it.date
+        if (it.car == null) "Unassigned" else "${it.name} · ${dayAndTime(it.started)}"
     }, { choose = false }) { car = if (it == 0) null else cars[it - 1].car.orEmpty() }
     CardPage(if (selected == null) "Trips" else "Compare with", up, action = {
         if (garageCar == null && cars.size > 1) IconButton({ choose = true }) {

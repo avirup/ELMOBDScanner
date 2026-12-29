@@ -24,20 +24,21 @@ import com.avirup.elmobd.engine.RED_ZONE_RPM
 import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.gaugeLimits
 import com.avirup.elmobd.ui.Note
+import com.avirup.elmobd.ui.number
+import com.avirup.elmobd.ui.typed
 import com.avirup.elmobd.vehicles.GaugeLimits
 
 // Blank means not known. Null when the text is no limit at all.
 internal fun limitsFrom(low: String, high: String, red: String): GaugeLimits? {
-    fun number(text: String) = text.trim().replace(',', '.').toDoubleOrNull()
-    if (listOf(low, high, red).any { it.isNotBlank() && number(it) == null }) return null
-    return GaugeLimits(number(low), number(high), number(red)).takeIf { it.possible }
+    if (listOf(low, high, red).any { it.isNotBlank() && it.number() == null }) return null
+    return GaugeLimits(low.number(), high.number(), red.number()).takeIf { it.possible }
 }
 
 internal fun automaticHigh(id: String, red: String): Double? =
-    if (id == ENGINE_SPEED) red.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }?.plus(RED_ZONE_RPM)
+    if (id == ENGINE_SPEED) red.number()?.plus(RED_ZONE_RPM)
     else null
 
-private fun words(value: Double?) = value?.let { if (it % 1.0 == 0.0) "%.0f".format(java.util.Locale.ROOT, it) else it.toString() }.orEmpty()
+private fun words(value: Double?) = value?.typed().orEmpty()
 
 // Saved with the connected car, not with the tile, because all cars share the layouts.
 @Composable
