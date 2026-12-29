@@ -42,6 +42,7 @@ Useful parts of the old documentation:
 | 11 | Read-only diagnostics. See the [step 11 plan](#step-11-plan) | One scan reads codes, checks, freeze frames and test results, is compared with the last one, and never calls an incomplete reply "no codes". Checked in the car | 11A through 11J implemented. See the automated checks below. Phone and car checks pending |
 | 12 | Garage and fuel analysis | Review fills, date and distance reminders, live economy, trip estimates and tank calibration | Implemented, with the [new Garage screens](#the-garage-screens). Compiles and automated tests pass. Phone checks pending |
 | Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Restore on either key, retry missing keys once and prefer VIN | Format 5, confirmed-car history, adapter fallback and file preferences implemented. Compiles and automated tests pass. Vehicle validation pending |
+| Live data refresh | Larger readings with a one-minute trend, drag handles and Trend, Gauge and Inspect views | Implemented. Phone checks pending. |
 
 ### Files
 
@@ -53,6 +54,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (discovery and polling for the app), `AdapterCheck` (temporary), `PollingDemand`, `TripSession` (start eligibility and stop timer) and `TripStore` (includes `SampleBatch` and `TripSummary`), `LiveHistory` (the last five minutes for graphs), `ReadingPriority` (the one priority list), `CarGauges` (limits of a gauge from the driver or the vehicle file), `GearResolver`, `GearLearner`, `DiagnosticSession` (one scan at a time), `ScanReader` (what a scan asks), `DiagnosticScan` (the result, its verdict and `ScanStore`) and `ScanComparison` | |
 | `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `HomeCard`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`) and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen`. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls`. History uses `TripHistory`, `TripGraph`, `TripAnalysis`, `TripExport`, `TripFiles`, `HistoryScreen`, `HistoryValue` (shared background reads), `TripReview` and `TripChart`. The package `dashboard` holds `DashGrid`, `Presets`, `TileValue`, `DashboardFile`, `DashboardStore`, `GaugeScale`, `TileState`, `FaceInk` (shared drawing), `DialFace`, `BarFace`, `NumberFace`, `TrendFace`, `InstrumentFace`, `DashTile`, `DashboardScreen`, `DashboardHeader`, `DashboardEditor`, `TileSettings` and `LimitsDialog`. `LiveWishes` (what a visible screen asks) and `GraphScreen` are in `ui`. The package `diagnostics` holds `ScanFiles`, `ScanText`, `ScanReport` and `Driven`, and its screens `DiagnosticsScreen` and `ScanContent` are in `ui` | |
 | Identity patch | `Commands`, `VehicleIdentity`, `VehicleFile`, `VehicleFileReader`, `DiscoveryEngine`, `CarMatch`, `IdentityResolver`, `CurrentCar`, `ScannerRepository`, `SavedCars`, `HomeScreen`, `GarageCars`, `TripSession`, `TripStore`, `TripDatabase`, `ScanContent`, `CarRecord` | |
+| Live data refresh | `LiveOrder`, `LiveScreen`, `GraphScreen`, `RecordingControls`, `ScannerScreens`, `GarageOverview`, `LiveOrderTest` and `GraphTest` | |
 | Garage and fuel | `Garage`, `Service` (the checklist and the next service), `GarageTest` and car JSON format 7 in vehicle-files, `ScannerRepository.updateGarage` and `chooseFor`, `TripSession` and `TripStore` in scanner-engine, `GarageScreen` (which page and which car), `GarageOverview`, `GarageCars` (car menu, unknown and no car, rename and forget), `CarDetails`, `FuelScreen`, `ServicesScreen`, `GarageForms` (input checks), `GarageText` (words, dates and money), `Cards`, `Fields`, `GarageFormsTest`, the drawing `car_side`, `LiveFuel`, `Calibration`, `FuelReview`, `TripFuel`, `TripFiles`, `TripHistory`, `TripDatabase`, `TripDatabaseTest` and `TripFuelTest` in app | |
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, `SafeFile` (writing for car records, dashboards and scans), the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
 
@@ -505,7 +507,7 @@ One function turns states into a title, a note and one main button. Screens hold
 
 #### Live data
 
-- **What is listed:** every value the car offers now, in the order of the formula file. The car's special values follow. An unconfirmed one is marked.
+- **What is listed:** every value the car offers now, initially in formula file order. Hold the grip and drag within an ECU, or use the Move up and Move down accessibility actions. Each saved car keeps its order locally until forgotten. Numeric rows show one minute of history with breaks for missing samples. An unconfirmed one is marked.
 - **What is asked:** only rows on the screen, and only while the list is open. Engine speed, road speed, throttle and manifold pressure are wanted twice a second, everything else every two seconds. The schedule already copes when an adapter is slower.
 - **Every row has one state:** waiting, value, old value (dimmed), not available, or asked rarely because it keeps failing. A real zero is shown as zero, and missing data never is.
 - **Main ECU:** values of the main ECU come first. If the app cannot tell which it is, the list asks once, with the ECU addresses and what each one reports.
@@ -895,7 +897,7 @@ One file `dashboards.json` in the app's folder, format 1, with the chosen style,
 
 #### Graph page
 
-A tap on a row in Live data opens the value in large. Dashboard tiles do not open it. The page shows the last one or five minutes, lowest and highest, the current value, its ECU and source, whether it is confirmed, and the pace reached. No average is shown, because the points are not evenly spaced. The scale follows the visible points, with round numbers. Drawing uses Compose, without a chart library. Trip review can later use the same drawing.
+A tap on a row in Live data opens the value in large. Dashboard tiles do not open it. The page shows the last one or five minutes, lowest and highest, the current value, its ECU and source, whether it is confirmed, and the pace reached. Average is weighted by elapsed time along the drawn segments. Gaps are excluded and a dash means no covered interval. Gauge uses the dashboard dial and vehicle limits. Inspect freezes the visible window and snaps to an actual sample. Trend returns to the changing graph. The scale follows the visible points, with round numbers. Drawing uses Compose, without a chart library. Trip review can later use the same drawing.
 
 #### Not in this step
 
@@ -1040,6 +1042,7 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 
 | Check | Result |
 |---|---|
+| Live data refresh | Source and diff review only. Tests and Kotlin compilation not run. No APK or device run. Check drag, edge scrolling, saved order, history gaps, inspection and trip controls on the phone. |
 | Automated tests after 5D review | 393 passed, 1 skipped, 0 failed. 132 passed in `obd-core`, 242 in `scanner-engine` and 19 in `vehicle-files`. The skipped replay needs a real adapter report. |
 | Simulated connection checks | Passed for late replies, independent ECU deadlines, false pending bytes, damaged frames, delayed Bluetooth release and failing log callbacks. |
 | Android | Debug Kotlin compilation passed after the 5D review with JDK 17 and SDK 35. No APK built. |
@@ -1269,6 +1272,7 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | Moving and resizing tiles, undo and reset | [`DashboardEditor.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/DashboardEditor.kt) |
 | Settings of a tile and choosing a reading | [`TileSettings.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/TileSettings.kt) |
 | The driver's limits for this car | [`LimitsDialog.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/LimitsDialog.kt) |
+| Saved reading order and drag handles | [`LiveOrder.kt`](../app/src/main/java/com/avirup/elmobd/ui/LiveOrder.kt) |
 | The large graph of one value | [`GraphScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/GraphScreen.kt) |
 | Keeping wishes while the phone turns, and the screen on | [`LiveWishes.kt`](../app/src/main/java/com/avirup/elmobd/ui/LiveWishes.kt) |
 | Which live values are asked, and the main ECU question | [`LiveScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/LiveScreen.kt) |

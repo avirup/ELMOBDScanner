@@ -1,9 +1,11 @@
 package com.avirup.elmobd.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
@@ -18,30 +20,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.avirup.elmobd.core.MainEcu
+import com.avirup.elmobd.dashboard.GaugeScale
+import com.avirup.elmobd.dashboard.TREND_SPAN
+import com.avirup.elmobd.dashboard.generalScale
+import com.avirup.elmobd.dashboard.line
+import com.avirup.elmobd.dashboard.lineRange
+import com.avirup.elmobd.dashboard.liveTrace
 import com.avirup.elmobd.engine.Capability
 import com.avirup.elmobd.engine.CarState
 import com.avirup.elmobd.engine.Pace
 import com.avirup.elmobd.engine.Reading
 import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.ValueKey
+import com.avirup.elmobd.vehicles.VehicleFile
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-// A list key must be something Android can save.
-private val Capability.listKey get() = "$ecu ${measurement.id}"
-
 @Composable
-internal fun LiveScreen(scanner: ScannerRepository, list: LazyListState, back: () -> Unit, record: () -> Unit, graph: (ValueKey) -> Unit) {
+internal fun LiveScreen(scanner: ScannerRepository, files: List<VehicleFile>, list: LazyListState, back: () -> Unit, record: () -> Unit, graph: (ValueKey) -> Unit) {
     val connection by scanner.connection.collectAsStateWithLifecycle()
     val capabilities by scanner.capabilities.collectAsStateWithLifecycle()
     val readings by scanner.readings.collectAsStateWithLifecycle()
@@ -54,6 +62,11 @@ internal fun LiveScreen(scanner: ScannerRepository, list: LazyListState, back: (
     // The main ECU first, each in the order of the formula file.
     val groups = remember(capabilities, engine) {
         capabilities.distinctBy { it.listKey }.groupBy { it.ecu }.toList().sortedBy { (ecu, _) -> ecu != engine }
+    }
+
+    val context = LocalContext.current
+    val orders = remember(context, current, list, groups) {
+        groups.map { (ecu, values) -> ecu to LiveOrder(context, current, list, values) }
     }
 
     // Only what is on the screen is asked, once scrolling has settled.
@@ -74,7 +87,8 @@ internal fun LiveScreen(scanner: ScannerRepository, list: LazyListState, back: (
     }
     KeepScreenOn()
 
-    Page("Live data", back, list, header = { RecordingControls(scanner, record) }) {
+    Page("Live data", back, list, header = { LiveStatus(scanner, files) },
+        action = { LiveRecord(scanner, record) }) {
         item { MainEcuQuestion(scanner) }
         if (fuel.keys.isNotEmpty()) item("fuel") { fuel.Show(readings) }
         if (groups.isEmpty()) item {
@@ -82,32 +96,50 @@ internal fun LiveScreen(scanner: ScannerRepository, list: LazyListState, back: (
             Text(panel.title, Modifier.padding(top = 24.dp), style = MaterialTheme.typography.titleMedium)
             Note(if (connection.car is CarState.Answering) "No readings yet." else panel.note, Modifier.padding(top = 4.dp))
         }
-        for ((ecu, values) in groups) {
+        for ((ecu, order) in orders) {
             if (groups.size > 1) item("ECU $ecu") { Section(if (ecu == engine) "Main ECU $ecu" else "ECU $ecu") }
-            items(values, key = { it.listKey }) { ValueRow(it, readings[it.key]) { graph(it.key) } }
+            items(order.rows, key = { it.listKey }) { value ->
+                MovableReading(order, value) {
+                    ValueRow(scanner, value, readings[value.key], Modifier.weight(1f)) { graph(value.key) }
+                }
+                HorizontalDivider()
+            }
         }
     }
 }
 
 @Composable
-private fun ValueRow(capability: Capability, reading: Reading?, graph: () -> Unit) {
-    val shown = readingText(capability.measurement, reading?.sample, reading?.stale ?: false, reading?.pace ?: Pace.Normal)
-    val color = if (shown.old || !shown.isValue) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
-    Column {
-        // Only a number has a line.
-        val touch = if (capability.measurement.unit == null) Modifier else Modifier.clickable(onClickLabel = "Show graph", onClick = graph)
-        Row(Modifier.fillMaxWidth().then(touch).heightIn(min = 60.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(capability.measurement.name, style = MaterialTheme.typography.bodyMedium)
-                if (!capability.confirmed) Note("Not checked against a known value")
-                shown.note?.let { Note(it) }
-                if (shown.old) Note("Old value")
-            }
-            Text(shown.text, Modifier.weight(0.7f), color, textAlign = TextAlign.End,
+private fun ValueRow(scanner: ScannerRepository, capability: Capability, reading: Reading?, modifier: Modifier, graph: () -> Unit) {
+    val measurement = capability.measurement
+    val shown = readingText(measurement, reading?.sample, reading?.stale ?: false, reading?.pace ?: Pace.Normal)
+    val colors = MaterialTheme.colorScheme
+    val color = if (shown.old || !shown.isValue) colors.onSurfaceVariant else colors.onSurface
+    val numeric = measurement.unit != null
+    val touch = if (numeric) Modifier.clickable(onClickLabel = "Show graph", onClick = graph) else Modifier
+    Column(modifier.then(touch).heightIn(min = if (numeric) 108.dp else 64.dp).padding(vertical = 12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(measurement.name, Modifier.weight(1f).padding(end = 6.dp), style = MaterialTheme.typography.bodyLarge)
+            Text(shown.text, Modifier.weight(.72f), color, textAlign = TextAlign.End,
                 style = if (shown.unit != null) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleSmall)
-            shown.unit?.let { Note(it, Modifier.padding(start = 6.dp)) }
+            shown.unit?.let { Note(it, Modifier.padding(start = 5.dp)) }
         }
-        HorizontalDivider()
+        if (!capability.confirmed) Note("Not checked against a known value")
+        shown.note?.let { Note(it) }
+        if (shown.old) Note("Old value")
+        if (numeric) {
+            val trace by liveTrace(scanner.history, capability.key, TREND_SPAN)
+            val scale = remember(measurement) {
+                generalScale(measurement.id, measurement).let { GaugeScale(it.start, it.endInclusive) }
+            }
+            val ink = if (shown.old || !shown.isValue) colors.onSurfaceVariant else colors.primary
+            Canvas(Modifier.fillMaxWidth().padding(top = 8.dp).height(40.dp)) {
+                val history = trace
+                val range = lineRange(history.points.map { it.value }, scale)
+                val pad = 3.dp.toPx()
+                line(history.points, history.now, TREND_SPAN, range.start, range.endInclusive,
+                    Rect(pad, pad, size.width - pad, size.height - pad), ink, 1.7.dp.toPx())
+            }
+        }
     }
 }
 

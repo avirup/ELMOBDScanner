@@ -1,6 +1,7 @@
 package com.avirup.elmobd.ui
 
 import com.avirup.elmobd.dashboard.GaugeScale
+import com.avirup.elmobd.dashboard.Trace
 import com.avirup.elmobd.engine.HistoryPoint
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
@@ -30,5 +31,27 @@ class GraphTest {
         // Only the latest, after the pace has changed.
         val slower = points + (1..21).map { point(10_000 + it * 2000) }
         assertEquals(2.seconds, reached(slower))
+    }
+
+    @Test fun averageUsesElapsedTimeAndSkipsBrokenSegments() {
+        val points = listOf(
+            HistoryPoint(0.seconds, 0.0, false),
+            HistoryPoint(1.seconds, 20.0, true),
+            HistoryPoint(4.seconds, 20.0, true),
+            HistoryPoint(50.seconds, 90.0, false)
+        )
+        assertEquals(17.5, coveredAverage(points))
+        assertNull(coveredAverage(points.take(1)))
+        assertNull(coveredAverage(points.takeLast(2)))
+        assertNull(coveredAverage(emptyList()))
+    }
+
+    @Test fun inspectionSnapsToActualSamplesEvenAcrossAGap() {
+        val a = HistoryPoint(5.seconds, 0.0, false)
+        val b = HistoryPoint(55.seconds, 37.0, false)
+        val trace = Trace(listOf(a, b), 60.seconds)
+        assertSame(a, nearestPoint(trace, 60.seconds, .2f))
+        assertSame(b, nearestPoint(trace, 60.seconds, .9f))
+        assertNull(nearestPoint(Trace(), 60.seconds, 0f))
     }
 }

@@ -64,7 +64,10 @@ internal fun GarageOverview(app: ScannerApp, car: GarageCar, note: String?, menu
         if (trip.opened) runCatching { app.history.list().filter { it.car == car.record.id } }.getOrNull() else null
     }
     OverviewPage(car, trips?.let { list -> list.size to list.firstOrNull()?.started }, note, menu, back, open,
-        { app.scanner.renameCar(car.record.id, it) }) { app.scanner.forgetCar(car.record.id) }
+        { app.scanner.renameCar(car.record.id, it) }) {
+            app.scanner.forgetCar(car.record.id)
+            liveOrders(app).edit().remove(car.record.id).apply()
+        }
 }
 
 // "trips" is their number and the start of the last one. Null until they were read.

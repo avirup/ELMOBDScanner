@@ -1,13 +1,11 @@
 package com.avirup.elmobd.ui
 
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -15,42 +13,40 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.engine.CarState
 import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.TripPhase
 import com.avirup.elmobd.engine.TripState
+import com.avirup.elmobd.vehicles.VehicleFile
 
 @Composable
-internal fun RecordingControls(scanner: ScannerRepository, record: () -> Unit) {
-    val trip = scanner.trip
-    val state by trip.state.collectAsStateWithLifecycle()
+internal fun LiveRecord(scanner: ScannerRepository, record: () -> Unit) {
+    val state by scanner.trip.state.collectAsStateWithLifecycle()
+    val connection by scanner.connection.collectAsStateWithLifecycle()
+    if (state.active || connection.car is CarState.Answering) RecordButton(scanner, state, record)
+}
+
+@Composable
+internal fun LiveStatus(scanner: ScannerRepository, files: List<VehicleFile>) {
+    val state by scanner.trip.state.collectAsStateWithLifecycle()
     val connection by scanner.connection.collectAsStateWithLifecycle()
     val discovery by scanner.discovered.collectAsStateWithLifecycle()
+    val current by scanner.currentCar.collectAsStateWithLifecycle()
+    val cars by scanner.cars.collectAsStateWithLifecycle()
+    val selected by scanner.selectedFile.collectAsStateWithLifecycle()
     val answering = connection.car is CarState.Answering
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val hint = recordingHint(state, answering, discovery.identity.complete)
-    Column(Modifier.fillMaxWidth().padding(vertical = if (landscape) 0.dp else 10.dp)) {
-        if (landscape && (state.active || answering)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    if (state.active) {
-                        Text(recordingStatus(state))
-                        countdown(state)?.let { Note(it) }
-                    } else hint?.let { Note(it) }
-                }
-                RecordButton(scanner, state, record)
-            }
-        } else if (state.active) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        if (state.active) {
             Text(recordingStatus(state), style = MaterialTheme.typography.titleMedium)
             countdown(state)?.let { Note(it) }
-            if (state.phase != TripPhase.Saving)
-                Action("Stop recording", Modifier.fillMaxWidth()) { trip.stop() }
         } else {
-            if (answering) Button(onClick = record, enabled = state.ready, modifier = Modifier.fillMaxWidth()) { Text("Record") }
-            hint?.let { Note(it) }
+            if (answering) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Note(carName(current?.let { cars?.get(it) }, selected?.file, files), Modifier.weight(1f).padding(end = 8.dp))
+                Text("ECU connected", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+            }
+            recordingHint(state, answering, discovery.identity.complete)?.let { Note(it) }
         }
     }
 }
