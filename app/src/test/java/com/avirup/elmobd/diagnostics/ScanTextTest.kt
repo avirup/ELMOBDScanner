@@ -60,7 +60,6 @@ class ScanTextTest {
         assertEquals(unsaved, latest(listOf(unsaved, saved), null))
         assertEquals(unsaved, latest(listOf(unsaved, saved), saved.carId))
         assertEquals(saved, latest(listOf(saved.copy(carId = "another"), saved), saved.carId))
-        assertTrue(saved.name in homeNote(false, saved))
     }
 
     @Test fun descriptionsAreNeverInvented() {

@@ -35,7 +35,7 @@ Useful parts of the old documentation:
 | 4 | Vehicle files, discovery and live readings. See the [step 4 plan](#step-4-plan) | Live readings appear while discovery continues, and what the car reports replaces what its file says | 4A through 4G are built and reviewed together. Simulated checks pass. Real adapter checks follow in step 7 |
 | 5 | Vehicle identity and main ECU. See the [step 5 plan](#step-5-plan) | Known, provisional and multi-ECU cars are handled | 5A through 5D are built. The 5D review and simulated checks are complete. Real car checks follow in step 7 |
 | 6 | Local vehicle copies, storage and reconnection. See the [step 6 plan](#step-6-plan) | Saved facts are reused and never move between cars. What a car reports replaces what its file says | 6A through 6D reviewed with step 7. Tests cover rejected matches, immediate disconnects and file failures. Real car checks pending |
-| 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | 7A through 7E compile and unit tests pass. Phone and car checks are pending. The adapter check is in Settings |
+| 7 | Finished screens. See the [step 7 plan](#step-7-plan) | Checked on the phone and in the car | 7A through 7E compile and unit tests pass. The [new Home screen](#the-home-screen) is written with tests, but not compiled or run. Phone and car checks are pending. The adapter check is in Settings |
 | 8 | Offline trip recording. See the [step 8 plan](#step-8-plan) | One trip survives screen changes and automatic reconnects. After a crash, committed samples can be reopened without mixing cars | Recording can start on a provisional match. Zero RPM or connection loss starts one five-minute countdown. R19 removes the confirmation prompt on recovery. Compiles and simulated tests pass. Phone and car checks pending |
 | 9 | [Trip history, review and export](#step-9-trip-history-review-and-export) | Reopen and compare saved trips, inspect gaps and save filtered files on the phone | Implemented with schema 3, bounded graph queries and label recovery. Phone and car checks pending |
 | 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
@@ -51,7 +51,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 |---|---|---|
 | `obd-core` | `Commands` (typed reads), `ElmDecoder`, `Adapter` (firmware only), `Protocol`, `CanDecoder`, `SerialDecoder`, `ObdDecoder`, `SupportBitmap`, `Measurement`, `MeasurementField`, `MeasurementCatalogue`, `Evidence`, `DiscoveryResult`, `VehicleIdentity`, `MainEcu`, `SavedFacts`, for diagnostics `DiagnosticCommands`, `DiagnosticDecoder`, `FaultCode`, `Readiness`, `MonitorResult` and `EcuInfo`, and the data files `standard-measurements.json` and `fault-codes.json` | |
 | `scanner-engine` | `Transport`, `CommandExecutor`, `Exchange`, `RequestQueue` (one worker per connection), `AdapterConfigurator` (per-connection settings and fault handoff), `ScannerSession` (search and page-zero updates), `ReadingReplies` (per-ECU deadlines and reply validation), `ConnectionEngine`, `EventLog`, `Recovery`, `ScannerState`, `Timing`, `DiscoveryEngine` (shared discovery pass, then the identity), `IdentityResolver`, `Choices` (driver decisions and automatic selection notices), `CurrentCar`, `SavedCars`, `CapabilityResolver` (reuses unchanged ECUs), `LiveMonitor` (one worker per monitor) and `LiveSchedule` (per-connection polling and refusals), `ScannerRepository` (discovery and polling for the app), `AdapterCheck` (temporary), `PollingDemand`, `TripSession` (start eligibility and stop timer) and `TripStore` (includes `SampleBatch` and `TripSummary`), `LiveHistory` (the last five minutes for graphs), `ReadingPriority` (the one priority list), `CarGauges` (limits of a gauge from the driver or the vehicle file), `GearResolver`, `GearLearner`, `DiagnosticSession` (one scan at a time), `ScanReader` (what a scan asks), `DiagnosticScan` (the result, its verdict and `ScanStore`) and `ScanComparison` | |
-| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`), `CarScreen`, `SavedCar` and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen`. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls`. History uses `TripHistory`, `TripGraph`, `TripAnalysis`, `TripExport`, `TripFiles`, `HistoryScreen`, `HistoryValue` (shared background reads), `TripReview` and `TripChart`. The package `dashboard` holds `DashGrid`, `Presets`, `TileValue`, `DashboardFile`, `DashboardStore`, `GaugeScale`, `TileState`, `FaceInk` (shared drawing), `DialFace`, `BarFace`, `NumberFace`, `TrendFace`, `InstrumentFace`, `DashTile`, `DashboardScreen`, `DashboardHeader`, `DashboardEditor`, `TileSettings` and `LimitsDialog`. `LiveWishes` (what a visible screen asks) and `GraphScreen` are in `ui`. The package `diagnostics` holds `ScanFiles`, `ScanText`, `ScanReport` and `Driven`, and its screens `DiagnosticsScreen` and `ScanContent` are in `ui` | |
+| `app` | `ScannerApp` (shared application scope), `MainActivity`, `BluetoothEnvironment`, `BluetoothTransport` (asynchronous socket release), `PhoneClock`, `PhoneConnection`, `ConnectionLog`, and in `ui` `ScannerScreens`, `Theme`, `ConnectionPresentation`, `HomeScreen`, `HomeCard`, `AdapterPicker`, `ReadingText`, `LiveScreen`, `SelectionNotice` (includes `NoticeTimer`), `CarScreen`, `SavedCar` and `SettingsScreens`. Font, icons and their licences come from the old app. Temporary files are `CheckRunner` and `CheckScreen`. Recording uses `TripDatabase`, `RecordingService` and `RecordingControls`. History uses `TripHistory`, `TripGraph`, `TripAnalysis`, `TripExport`, `TripFiles`, `HistoryScreen`, `HistoryValue` (shared background reads), `TripReview` and `TripChart`. The package `dashboard` holds `DashGrid`, `Presets`, `TileValue`, `DashboardFile`, `DashboardStore`, `GaugeScale`, `TileState`, `FaceInk` (shared drawing), `DialFace`, `BarFace`, `NumberFace`, `TrendFace`, `InstrumentFace`, `DashTile`, `DashboardScreen`, `DashboardHeader`, `DashboardEditor`, `TileSettings` and `LimitsDialog`. `LiveWishes` (what a visible screen asks) and `GraphScreen` are in `ui`. The package `diagnostics` holds `ScanFiles`, `ScanText`, `ScanReport` and `Driven`, and its screens `DiagnosticsScreen` and `ScanContent` are in `ui` | |
 | Identity patch | `Commands`, `VehicleIdentity`, `VehicleFile`, `VehicleFileReader`, `DiscoveryEngine`, `CarMatch`, `IdentityResolver`, `CurrentCar`, `ScannerRepository`, `SavedCars`, `HomeScreen`, `CarScreen`, `TripSession`, `TripStore`, `TripDatabase`, `ScanContent`, `CarRecord` | |
 | Garage and fuel | `Garage`, `GarageTest` and car JSON format 6 in vehicle-files, `ScannerRepository.updateGarage`, `TripSession` and `TripStore` in scanner-engine, `GaragePage`, `GarageEditor`, `LiveFuel`, `Calibration`, `FuelReview`, `TripFuel`, `TripFiles`, `TripHistory`, `TripDatabase`, `TripDatabaseTest` and `TripFuelTest` in app | |
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, `SafeFile` (writing for car records, dashboards and scans), the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
@@ -450,13 +450,25 @@ The old Home screen stays as the model: dark colours, Barlow font, the connectio
 
 | Screen | Shows |
 |---|---|
-| Home | Car name, connection card, entries for Live data, Car and Settings |
+| Home | Car name, one card for the connection and the trip, six tiles and the last trip. See [below](#the-home-screen) |
 | Choose adapter | Paired adapters, the last used one marked, and a way to the phone's Bluetooth page |
 | Live data | The readings of this car |
 | Car | Name, VIN, protocol, ECUs, vehicle file and main ECU of the connected car, and the list of saved cars |
-| Settings | Connection log, app version and font and icon licences. The adapter check stays here until it is retired |
+| Settings | Adapter, connection log, app version and font and icon licences. The adapter check stays here until it is retired |
 
 No navigation library is needed for five screens. Rotation and a theme change keep the screen and the connection.
+
+#### The Home screen
+
+Redesigned with the owner on 29 December 2026.
+
+- **Title:** the name of the connected car, otherwise "No car connected". It never shows the last car. Choosing a car on Home is left for later.
+- **Card:** connection and recording share one card (`HomeCard`). Its usual height is the same in every state, so the tiles stay in place. Long or large text makes it taller, and then the page scrolls.
+  - *Not connected:* the state, its buttons and the row Bluetooth → Adapter → ECU. **Change adapter** stands beside **Connect** and **Try again**. The adapter is also in Settings.
+  - *Connected:* **Disconnect** and **Record trip**. "Selected automatically" stands under "ECU connected". A car that is not recognised is asked about here, and **Confirm** opens Garage.
+  - *Recording:* the phase, time, countdown and **Stop recording**. Disconnect is left out, so that a trip does not end by accident. If the car is lost, the card says why and offers only what can help, such as **Open Bluetooth**.
+- **Tiles:** Dashboard, Live data, Diagnostics, Trips, Garage and Settings. They fill the height that is left. In landscape they stand beside the card.
+- **Last trip:** opens that trip, and Back returns to Home. How it ended is shown only if it did not end normally.
 
 #### What the connection card says
 
@@ -466,7 +478,7 @@ One function turns states into a title, a note and one main button. Screens hold
 |---|---|---|
 | No permission, Bluetooth off, no adapter paired or chosen | What is missing | Allow, Open Bluetooth, Pair, Choose |
 | Android refuses Bluetooth although the app has permission | Bluetooth cannot be used right now | Try again. This answers an [open question](#still-open) |
-| Disconnected | Adapter name | Connect |
+| Disconnected | Adapter name. Home says "Ready to connect" | Connect |
 | Connecting | Adapter name | Cancel |
 | Adapter connected, looking for the car | Looking for the car. This can take half a minute | Cancel |
 | Car silent | The car does not answer. Is the ignition on? | Search again |
@@ -489,7 +501,7 @@ One function turns states into a title, a note and one main button. Screens hold
 - **The name** is the driver's own, otherwise the vehicle file's name, otherwise "Unknown car". The mark "Selected automatically" follows [telling the driver](#telling-the-driver).
 - **The popup** lies over any screen for 8 s, counted only while it is visible. `noticeShown` receives the selection that was displayed.
 - **Change** opens the list of bundled files, with "None of these".
-- **Garage** shows the identifiers, labels saved values and offers confirmation. Home links to Garage when a decision is needed.
+- **Garage** shows the identifiers, labels saved values and offers confirmation. The card on Home links to Garage when a decision is needed.
 - **Saved cars** can be renamed and forgotten. Forgetting asks first.
 
 #### Leaving the app
@@ -673,7 +685,7 @@ Steps 9 to 11 are implemented. Vehicle records remain a suggestion.
 
 ### Step 9. Trip history, review and export
 
-Open **Trip history** on Home. Search by local date, recorded car name or note. The filter groups recordings by saved car ID. Trips without an ID appear under Unassigned. Only finished trips are listed, including recovered ones. Compare two summaries side by side.
+Open **Trips** on Home. Search by local date, recorded car name or note. The filter groups recordings by saved car ID. Trips without an ID appear under Unassigned. Only finished trips are listed, including recovered ones. Compare two summaries side by side.
 
 Schema 2 added an optional main ECU at recording start, a private note and an index for dates. Schema 3 removes the large channel index if present and records when a screen-only reading resumes. The migration runs in a transaction and preserves samples and notes. Readers use separate query-only snapshots with write-ahead logging. Only the recording writer changes notes and deletes finished trips, while idle. It deletes samples in one primary-key range before deleting the trip in the same transaction, then refreshes Last trip. SQLite reuses freed pages.
 
@@ -762,7 +774,7 @@ Each part is one commit with its tests.
 - **States and flags,** such as the fuel system, are shown as words. Dial, bar and trend are offered for numbers only.
 - **A clean dashboard.** Tiles carry no marks for unconfirmed or calculated values. The owner decided this. Live data and its graph page say where a value comes from and whether it is confirmed.
 - **Tiles do not respond to touch** for now, except while editing. Graphs on the dashboard are the trend tiles. Large graphs open from Live data only.
-- **Recording.** The header shows the phase and elapsed time. During automatic stop it replaces the car name with the countdown. Recording results and errors appear below the header for eight seconds and remain available on Home. In landscape, Home and Live data put the action beside the status with at least a 48 dp touch target.
+- **Recording.** The header shows the phase and elapsed time. During automatic stop it replaces the car name with the countdown. Recording results and errors appear below the header for eight seconds and remain available on Home. In landscape, Live data puts the action beside the status with at least a 48 dp touch target.
 - **Main ECU.** Tiles ask for the main ECU unless the driver picked another one. While the app cannot tell which it is, the header offers the existing question.
 - **Each tile has its own spoken description,** and colour is never the only sign.
 
@@ -932,7 +944,7 @@ CHECKS
   Park with the ignition on. Only reads.
 ```
 
-- Opening it sends nothing to the car. Offline, the last scan names its car. With a recognised car it shows the latest scan of that car, or a newer one made before the car was saved. Otherwise it shows the latest scan of all, so a result stays when the ignition goes off (R19). Before the first scan there is only the button with its instruction. Home has a line that names the last scan.
+- Opening it sends nothing to the car. Offline, the last scan names its car. With a recognised car it shows the latest scan of that car, or a newer one made before the car was saved. Otherwise it shows the latest scan of all, so a result stays when the ignition goes off (R19). Before the first scan there is only the button with its instruction.
 - The button stays below the scrolling results. During a scan it becomes a progress line with **Stop**, and results appear on the same screen as they arrive. Stopping, losing the link or a car that goes silent keeps what was read, as an incomplete scan. If nothing was read, nothing is kept.
 - When no scan can start, the button is disabled and says why.
 - A code opens its description, the ECU that reported it, and the freeze frame when it belongs to that code. The summary flags failed on-board tests. **More details** holds software, check values and the results of the car's own tests, with **Share report** and **Delete scan**.
@@ -1062,6 +1074,7 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Rest of the R19 cleanup | Removed the search for ECUs with new software, the adapter address stored with each fact, and the tests for both and for an adapter swapped at 63 moments. Car files that hold the address still open, which a new test checks. JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 568 JVM tests passed (152 core, 308 engine, 37 vehicle files and 71 app), zero failed. One replay skipped because no real adapter report is available. Simulated only. Phone tests, lint and an APK were not run or built |
 | Simplified identity | Updated checks for request order, bounded retries, format 5, VIN priority, adapter fallback and a late VIN during recording. Debug app and all four modules’ JVM test sources compiled with Gradle 8.9, JDK 17 and SDK 35. Tests and hardware checks not run. No APK built. Verify serial stability and addressed reads on the parked car. |
 | Identity follow-up | Added or updated checks for delayed VIN, notices, no file, marked retries, history continuity, shared adapters, early readings and trip ownership. Static review only. Compilation, automated tests and vehicle checks were not run for this patch. No APK built. |
+| New Home screen | Static review only. Added tests for the buttons that Home offers, the help offered during a trip and rounded trip lengths. **No tests or Kotlin compilation run.** No APK built. On the phone, check every state of the card, large text, landscape, that the tiles stay in place, and Bluetooth turned off during a trip |
 | Phone, real adapter and car | **Not done** |
 
 ### Reply regression checks (pending)
@@ -1222,7 +1235,8 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | Which screens exist and where Back leads | [`ScannerScreens.kt`](../app/src/main/java/com/avirup/elmobd/ui/ScannerScreens.kt) |
 | Colours, fonts and shared parts of a screen | [`Theme.kt`](../app/src/main/java/com/avirup/elmobd/ui/Theme.kt) |
 | The words and buttons of the connection card, protocol names and the car's name | [`ConnectionPresentation.kt`](../app/src/main/java/com/avirup/elmobd/ui/ConnectionPresentation.kt) |
-| Home and what its buttons do | [`HomeScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/HomeScreen.kt) |
+| Home, its tiles and what its buttons do | [`HomeScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/HomeScreen.kt) |
+| The card on Home, with the connection and the trip | [`HomeCard.kt`](../app/src/main/java/com/avirup/elmobd/ui/HomeCard.kt) |
 | Choosing the adapter | [`AdapterPicker.kt`](../app/src/main/java/com/avirup/elmobd/ui/AdapterPicker.kt) |
 | Dashboard styles, tiles and grid rules | [`DashGrid.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/DashGrid.kt) |
 | The six original layouts | [`Presets.kt`](../app/src/main/java/com/avirup/elmobd/dashboard/Presets.kt) |

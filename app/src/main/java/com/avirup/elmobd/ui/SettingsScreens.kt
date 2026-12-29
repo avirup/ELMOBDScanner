@@ -18,7 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.BuildConfig
+import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.engine.WireEvent
 import com.avirup.elmobd.scanner.ConnectionLog
 import com.avirup.elmobd.scanner.line
@@ -29,11 +31,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun SettingsScreen(back: () -> Unit, open: (Screen) -> Unit) = Page("Settings", back) {
-    item { LinkRow("Connection log", "What was said over the last connection") { open(Screen.Log) } }
-    item { LinkRow("Adapter check", "Tests the adapter and ends the connection first") { open(Screen.Check) } }
-    item { LinkRow("Licences", "Font, icons and vehicle files") { open(Screen.Licences) } }
-    item { Note("ELM OBD 2 · $version", Modifier.padding(top = 16.dp)) }
+internal fun SettingsScreen(app: ScannerApp, back: () -> Unit, open: (Screen) -> Unit) {
+    val chosen by app.connection.chosen.collectAsStateWithLifecycle()
+    Page("Settings", back) {
+        item { LinkRow("Adapter", chosen?.let { it.name ?: "Without a name" } ?: "None chosen") { open(Screen.Adapter) } }
+        item { LinkRow("Connection log", "What was said over the last connection") { open(Screen.Log) } }
+        item { LinkRow("Adapter check", "Tests the adapter and ends the connection first") { open(Screen.Check) } }
+        item { LinkRow("Licences", "Font, icons and vehicle files") { open(Screen.Licences) } }
+        item { Note("ELM OBD 2 · $version", Modifier.padding(top = 16.dp)) }
+    }
 }
 
 private val version = "${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE} · ${BuildConfig.COMMIT}"

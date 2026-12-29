@@ -20,7 +20,7 @@ internal val Journey.date get() = Instant.ofEpochMilli(started).atZone(ZoneId.sy
     .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
 
 @Composable
-internal fun HistoryScreen(app: ScannerApp, back: () -> Unit, garageCar: String? = null) {
+internal fun HistoryScreen(app: ScannerApp, back: () -> Unit, garageCar: String? = null, last: Boolean = false) {
     val session = app.scanner.trip
     val state by session.state.collectAsStateWithLifecycle()
     val busy by app.tripFiles.busy.collectAsStateWithLifecycle()
@@ -32,6 +32,8 @@ internal fun HistoryScreen(app: ScannerApp, back: () -> Unit, garageCar: String?
     var car by rememberSaveable { mutableStateOf<String?>(null) }
     var choose by remember { mutableStateOf(false) }
     var id by rememberSaveable { mutableStateOf<String?>(null) }
+    // Home opens its last trip directly, once.
+    var openLast by rememberSaveable { mutableStateOf(last) }
     var compare by rememberSaveable { mutableStateOf<String?>(null) }
     var version by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -43,6 +45,8 @@ internal fun HistoryScreen(app: ScannerApp, back: () -> Unit, garageCar: String?
             val (items, size) = withContext(Dispatchers.IO) { app.history.list() to app.history.storage() }
             trips = items
             bytes = size
+            if (openLast) id = items.find { it.started == state.last?.started }?.id
+            openLast = false
             if (garageCar == null && items.none { it.car.orEmpty() == car }) car = null
             error = null
         } catch (failure: Exception) {
@@ -54,7 +58,7 @@ internal fun HistoryScreen(app: ScannerApp, back: () -> Unit, garageCar: String?
     val selected = all.find { it.id == id }
     val other = all.find { it.id == compare }
     val up: () -> Unit = {
-        if (compare != null) compare = null else if (id != null) id = null else back()
+        if (compare != null) compare = null else if (id != null && !last) id = null else back()
     }
     BackHandler(id != null) { up() }
     if (error != null) AlertDialog(onDismissRequest = { error = null }, text = { Text(error.orEmpty()) },
@@ -91,7 +95,7 @@ internal fun HistoryScreen(app: ScannerApp, back: () -> Unit, garageCar: String?
     if (choose) Picker("Filter by car", listOf("All cars") + cars.map {
         if (it.car == null) "Unassigned" else "${it.name} · ${it.date}"
     }, { choose = false }) { car = if (it == 0) null else cars[it - 1].car.orEmpty() }
-    Page(if (selected == null) "Trip history" else "Compare with", up,
+    Page(if (selected == null) "Trips" else "Compare with", up,
         if (selected == null) list else rememberLazyListState()) {
         item {
             Note(if (garageCar == null) "${all.size} trips · %.2f MB in use".format(bytes / 1e6) else "${all.size} trips for this car", Modifier.padding(vertical = 12.dp))

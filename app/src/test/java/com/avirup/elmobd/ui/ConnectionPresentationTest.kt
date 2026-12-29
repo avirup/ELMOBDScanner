@@ -56,6 +56,26 @@ class ConnectionPresentationTest {
         assertEquals("Mine", connected(CarState.Answering(bus), "Mine").note)
     }
 
+    @Test fun homeOffersAnotherAdapterOnlyWhenNothingRuns() {
+        fun home(phone: PhoneState, state: ScannerState) = homePanel(phone, state, adapterNote("OBDII"), null)
+        val ready = home(PhoneState.Ready, ScannerState.Disconnected)
+        assertEquals(Panel("Ready to connect", "Adapter OBDII", PanelAction.Connect, PanelAction.Change), ready)
+        val failed = home(PhoneState.Ready, ScannerState.Failed(LinkLoss.Unreachable))
+        assertEquals(PanelAction.TryAgain to PanelAction.Change, failed.action to failed.second)
+        assertNull(home(PhoneState.Off, ScannerState.Disconnected).second)
+        assertNull(home(PhoneState.Ready, ScannerState.Connecting).second)
+        assertEquals("Adapter", adapterNote(null))
+    }
+
+    @Test fun aTripOffersOnlyWhatCanHelpIt() {
+        val lost = ScannerState.Reconnecting(LinkLoss.Disconnected)
+        assertNull(shown(PhoneState.Ready, lost).duringTrip)
+        assertEquals(PanelAction.OpenBluetooth, shown(PhoneState.Off, lost).duringTrip)
+        assertNull(shown(PhoneState.Ready, ScannerState.Failed(LinkLoss.Unreachable)).duringTrip)
+        assertEquals(PanelAction.Search, connected(CarState.Silent(null), null).duringTrip)
+        assertNull(connected(CarState.Quiet(Protocol.Can11Fast), null).duringTrip)
+    }
+
     @Test fun liveScreenKnowsWhenAConnectionIsActive() {
         assertTrue(ScannerState.Connecting.active && ScannerState.Reconnecting(LinkLoss.Asleep).active)
         assertFalse(ScannerState.Failed(LinkLoss.Unstable).active || ScannerState.Disconnected.active || ScannerState.Closing.active)

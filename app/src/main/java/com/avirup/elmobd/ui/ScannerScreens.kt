@@ -22,7 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // Back always leads to the parent.
-internal enum class Screen { Home, History, Diagnostics, Adapter, Dashboard, Live, Graph, Car, File, Settings, Log, Licences, Check;
+internal enum class Screen { Home, History, LastTrip, Diagnostics, Adapter, Dashboard, Live, Graph, Car, File, Settings, Log, Licences, Check;
     val parent get() = when (this) {
         Graph -> Live
         File -> Car
@@ -42,6 +42,8 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
     // Here, so that Live data is at the same place after a graph.
     val list = rememberLazyListState()
     val files by produceState(emptyList<VehicleFile>()) { value = withContext(Dispatchers.IO) { BundledFiles.all } }
+    // Home and Settings both lead to the adapters.
+    var adapterFrom by rememberSaveable { mutableStateOf(Screen.Home) }
     val open: (Screen) -> Unit = navigate@{ next ->
         if ((next == Screen.Adapter || next == Screen.Check) && app.scanner.trip.state.value.active) {
             android.widget.Toast.makeText(app, "Stop recording first", android.widget.Toast.LENGTH_SHORT).show()
@@ -54,15 +56,17 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
         // Both use the adapter, and it serves only one at a time.
         if (next == Screen.Check) app.connection.disconnect()
         if (screen == Screen.Check) app.check.stop()
+        if (next == Screen.Adapter) adapterFrom = screen
         screen = next
     }
-    val back = { open(screen.parent) }
+    val back = { open(if (screen == Screen.Adapter) adapterFrom else screen.parent) }
     BackHandler(screen != Screen.Home) { back() }
     ScannerTheme {
         Box(Modifier.fillMaxSize()) {
             when (screen) {
                 Screen.Home -> HomeScreen(app, files, refused, pages, open)
                 Screen.History -> HistoryScreen(app, back)
+                Screen.LastTrip -> HistoryScreen(app, back, last = true)
                 Screen.Diagnostics -> DiagnosticsScreen(app, back, pages.share)
                 Screen.Adapter -> AdapterPicker(app, pages, back)
                 Screen.Dashboard -> DashboardScreen(app, files, back, pages.record)
@@ -73,7 +77,7 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
                 Screen.Graph -> GraphScreen(app.scanner, ValueKey(graph.first, graph.second), back)
                 Screen.Car -> CarScreen(app, files, back) { open(Screen.File) }
                 Screen.File -> FileScreen(app.scanner, files, back)
-                Screen.Settings -> SettingsScreen(back, open)
+                Screen.Settings -> SettingsScreen(app, back, open)
                 Screen.Log -> LogScreen(app.log, back, pages.share)
                 Screen.Licences -> LicenceScreen(files, back)
                 Screen.Check -> CheckScreen(app.bluetooth, app.check, refused, pages.allow, pages.appSettings, pages.bluetooth) {

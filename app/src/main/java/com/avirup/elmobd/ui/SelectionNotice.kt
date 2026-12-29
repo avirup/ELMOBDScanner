@@ -1,5 +1,6 @@
 package com.avirup.elmobd.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -74,8 +75,10 @@ internal fun SelectionNotice(scanner: ScannerRepository, timer: NoticeTimer, mod
     Surface(modifier.safeDrawingPadding().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
         shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 8.dp) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${shown.file.name} was selected automatically. Check that this is your car.",
-                Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium)
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("${shown.file.name} was selected automatically", style = MaterialTheme.typography.bodyMedium)
+                Note("Check that this is your car.")
+            }
             Action("Change", secondary = true) {
                 scanner.noticeShown(shown)
                 change()

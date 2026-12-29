@@ -19,6 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Shapes
@@ -46,7 +47,8 @@ private val colors = darkColorScheme(
     secondary = Color(0xFFB5D4CF), onSecondary = Color(0xFF132C29), secondaryContainer = Color(0xFF22433D), onSecondaryContainer = Color(0xFFCCF6EC),
     surfaceVariant = Color(0xFF243335), onSurfaceVariant = Color(0xFFA4B6B8), surfaceTint = Color(0xFF80E8CA),
     surfaceContainerLow = Color(0xFF131F21), surfaceContainer = Color(0xFF192729), surfaceContainerHigh = Color(0xFF1C2D30),
-    surfaceContainerHighest = Color(0xFF26393B), outline = Color(0xFF526262), outlineVariant = Color(0xFF293536), error = Color(0xFFFF998B)
+    surfaceContainerHighest = Color(0xFF26393B), outline = Color(0xFF526262), outlineVariant = Color(0xFF293536), error = Color(0xFFFF998B),
+    errorContainer = Color(0xFF43231F), onErrorContainer = Color(0xFFFFC2B8), tertiary = Color(0xFFFFC66D)
 )
 private val body = FontFamily(Font(R.font.barlow_medium))
 private val heading = FontFamily(Font(R.font.barlow_semibold))
@@ -58,6 +60,7 @@ private val type = Typography(
     bodyLarge = style(18), bodyMedium = style(16), bodySmall = style(15),
     labelLarge = style(17, true), labelMedium = style(14), labelSmall = style(13)
 )
+internal val buttonShape = RoundedCornerShape(10.dp)
 private val shapes = Shapes(small = RoundedCornerShape(8.dp), medium = RoundedCornerShape(12.dp), large = RoundedCornerShape(16.dp))
 
 @Composable
@@ -66,13 +69,15 @@ internal fun ScannerTheme(content: @Composable () -> Unit) = MaterialTheme(color
 }
 
 @Composable
-internal fun Action(label: String, modifier: Modifier = Modifier, secondary: Boolean = false, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
+internal fun Action(label: String, modifier: Modifier = Modifier, secondary: Boolean = false, icon: Int? = null, onClick: () -> Unit) {
     val padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
     val size = modifier.heightIn(min = 48.dp)
-    if (secondary) OutlinedButton(onClick, size, shape = shape, contentPadding = padding) {
+    if (secondary) OutlinedButton(onClick, size, shape = buttonShape, contentPadding = padding) {
         Text(label, color = MaterialTheme.colorScheme.onSurface)
-    } else Button(onClick, size, shape = shape, contentPadding = padding) { Text(label) }
+    } else Button(onClick, size, shape = buttonShape, contentPadding = padding) {
+        icon?.let { Picture(it, null, 20, LocalContentColor.current) }
+        Text(label, if (icon == null) Modifier else Modifier.padding(start = 8.dp))
+    }
 }
 
 @Composable
@@ -80,8 +85,8 @@ internal fun Section(text: String) =
     Text(text, Modifier.padding(top = 22.dp, bottom = 8.dp), MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
 
 @Composable
-internal fun Note(text: String, modifier: Modifier = Modifier) =
-    Text(text, modifier, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+internal fun Note(text: String, modifier: Modifier = Modifier, align: TextAlign? = null) =
+    Text(text, modifier, MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align, style = MaterialTheme.typography.bodySmall)
 
 @Composable
 internal fun InfoRow(label: String, value: String) = Column {

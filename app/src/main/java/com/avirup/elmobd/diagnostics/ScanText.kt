@@ -155,7 +155,3 @@ internal fun obstacle(scan: ScanState, trip: TripState, answering: Boolean, disc
     !discovered -> "Discovering car…"
     else -> "Waiting for standard readings."
 }
-
-// For Home. The scan is the latest one, or null when there is none.
-internal fun homeNote(running: Boolean, latest: DiagnosticScan?) =
-    if (running) "Scanning…" else if (latest == null) "Read fault codes and emission checks" else "Last scan ${day(latest.at)} · ${latest.name} · ${headline(latest)}"

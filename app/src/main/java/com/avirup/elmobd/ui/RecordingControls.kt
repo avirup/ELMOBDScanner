@@ -13,9 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -24,13 +21,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.engine.CarState
 import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.TripPhase
-import com.avirup.elmobd.engine.TripSummary
 import com.avirup.elmobd.engine.TripState
-import java.text.DateFormat
-import java.util.Date
 
 @Composable
-internal fun RecordingControls(scanner: ScannerRepository, record: () -> Unit, summary: Boolean = false) {
+internal fun RecordingControls(scanner: ScannerRepository, record: () -> Unit) {
     val trip = scanner.trip
     val state by trip.state.collectAsStateWithLifecycle()
     val connection by scanner.connection.collectAsStateWithLifecycle()
@@ -58,7 +52,6 @@ internal fun RecordingControls(scanner: ScannerRepository, record: () -> Unit, s
             if (answering) Button(onClick = record, enabled = state.ready, modifier = Modifier.fillMaxWidth()) { Text("Record") }
             hint?.let { Note(it) }
         }
-        if (!state.active && summary) state.last?.let { LastTrip(it) }
     }
 }
 
@@ -90,20 +83,13 @@ internal fun RecordButton(scanner: ScannerRepository, state: TripState, record: 
     }
 }
 
-@Composable
-private fun LastTrip(trip: TripSummary) {
-    var expanded by rememberSaveable(trip.started) { mutableStateOf(false) }
-    val date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(trip.started))
-    LinkRow("Last trip · ${trip.name}", "$date · ${elapsed(trip.durationMs)} · ${trip.reason.label}") {
-        expanded = !expanded
-    }
-    if (expanded) {
-        Note("${if (trip.reason.complete) "Complete" else "Partial"} · ${trip.channels.values.sum()} samples · ${trip.gaps} gaps")
-        for ((channel, count) in trip.channels) InfoRow(channel, count.toString())
-    }
-}
-
 internal fun elapsed(ms: Long): String {
     val seconds = ms / 1000
     return "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
+}
+
+// For a glance. The trip itself shows the seconds.
+internal fun roughly(ms: Long): String {
+    val minutes = ms / 60_000
+    return if (minutes == 0L) "${ms / 1000} s" else if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
 }
