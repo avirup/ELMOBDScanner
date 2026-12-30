@@ -18,17 +18,23 @@ class TripReviewTest {
         assertNull(reviewModel(null, null, false))
     }
 
+    @Test fun lockedTripsAllowReadingExistingNotesOnly() {
+        assertTrue(canOpenNote("Saved", false))
+        assertFalse(canOpenNote(" ", false))
+        assertTrue(canOpenNote("", true))
+    }
+
     @Test fun failedNoteRetainsTextUntilSuccessfulRetry() = runBlocking {
         val edit = TripEdit()
         edit.change("draft")
-        assertFalse(edit.submit("draft") { throw java.io.IOException() })
+        assertFalse(edit.submit { throw java.io.IOException() })
         assertEquals("draft", edit.draft)
         assertTrue(edit.failed)
         assertFalse(edit.saving)
-        assertTrue(edit.submit("draft") { text ->
-            assertEquals("draft", text)
+        assertTrue(edit.submit {
+            assertEquals("draft", edit.draft)
             assertTrue(edit.saving)
-            assertFalse(edit.submit("other") { error("duplicate write") })
+            assertFalse(edit.submit { error("duplicate write") })
         })
         assertFalse(edit.failed)
         assertNull(edit.draft)

@@ -47,7 +47,7 @@ internal fun tripMonths(trips: List<Journey>, stamps: Map<String, TripStamp>, qu
         if (term.isEmpty()) return@filter true
         val stamp = stamps.getValue(trip.id)
         listOf(trip.carLabel, trip.name, "${stamp.fullDate} ${stamp.range}", "${stamp.day} ${stamp.range}",
-            trip.date, trip.note).any { it.contains(term, ignoreCase = true) }
+            stamp.searchDate, trip.note).any { it.contains(term, ignoreCase = true) }
     }.groupBy { stamps.getValue(it.id).month }
 }
 

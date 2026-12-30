@@ -44,6 +44,10 @@ internal class FillCheck(garage: Garage, old: Fill?, input: FillInput, today: Lo
     private val cost = input.cost.number()
     val kmError = wrong(input.km, km != null, "Whole kilometres")
         ?: others.find { it.km == km }?.let { "Used on ${shortDate(it.date, today)}" }
+        ?: km?.let { reading ->
+            others.find { it.date < input.date && it.km > reading || it.date > input.date && it.km < reading }
+                ?.let { "Check date and distance. ${kmText(it.km)} on ${shortDate(it.date, today)}" }
+        }
     val litresError = wrong(input.litres, litres != null, "Check the litres")
     val costError = costError(input.cost)
     val pricePerLitre = if (cost != null && cost > 0 && litres != null) cost / litres else null

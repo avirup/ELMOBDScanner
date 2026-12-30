@@ -2,6 +2,8 @@ package com.avirup.elmobd.diagnostics
 
 import com.avirup.elmobd.engine.DiagnosticScan
 import com.avirup.elmobd.recording.TripHistory
+import com.avirup.elmobd.ui.fixed
+import com.avirup.elmobd.ui.whole
 
 // The recorded trips of one car in a span of time. "km" is null when no trip had a usable speed, and "whole" is false
 // when only some had one.
@@ -15,9 +17,9 @@ internal fun driven(history: TripHistory, carId: String?, from: Long, to: Long):
 }.getOrNull()
 
 internal fun words(driven: Driven): String {
-    val trips = if (driven.trips == 0) "no recorded trip" else if (driven.trips == 1) "1 trip" else "${driven.trips} trips"
+    val trips = if (driven.trips == 0) "no recorded trip" else if (driven.trips == 1) "1 trip" else "${whole(driven.trips)} trips"
     val km = driven.km ?: return trips
-    return "$trips, ${if (driven.whole) "" else "at least "}${if (km < 10) "%.1f".format(km) else "%.0f".format(km)} km"
+    return "$trips, ${if (driven.whole) "" else "at least "}${km.fixed(if (km < 10) 1 else 0)} km"
 }
 
 internal fun since(before: DiagnosticScan, driven: Driven?) = listOfNotNull(day(before.at), driven?.let { words(it) }).joinToString(" · ")

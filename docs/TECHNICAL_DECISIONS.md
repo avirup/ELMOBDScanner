@@ -62,6 +62,8 @@ Useful parts of the old documentation:
 | UI 24 | Shared components, spacing and formatting | Home, Garage and Car details share a responsive layout. Lists share card edges, dividers and row spacing. Counts and measurement values use common display formats. Dashboard layout stays separate. | Implemented locally. Device checks pending. |
 | UI 25 | Trip history queries and cleanup | Garage reads count and latest start. Garage Trips, Calibration and Diagnostics filter in SQLite. Trips reads storage in the same snapshot. Reuse tank and adapter lookups and one car edit path. | Implemented locally. Checks pending. |
 | UI 26 | Accessibility, responsive layouts and regression | Larger chart controls, accessible sample inspection, spoken comparisons, responsive trip headers, tabs and dates, and higher recording icon contrast. Dashboard excluded. | Implemented locally. Phone checks pending. |
+| UI 27 | Everyday corrections | Keep Reload available if the first history read fails. Allow same-day and historical fill-ups with consistent odometer readings. Explain reversed calibration dates. Allow reading existing notes while edits are locked. | Implemented. Phone checks pending. |
+| UI 28 | Simplification and efficiency | Prepare searchable times with trip labels, reuse Garage calculations and number formatting, and separate note saving from trip deletion. Dashboard excluded. | Implemented. Phone checks pending. |
 
 ### Files
 
@@ -94,6 +96,8 @@ About 35 production files are planned for connection and discovery. A file is ad
 | UI 24 | AppTheme, Cards, Theme, NavigationTile, HomeScreen, VehicleCard, LiveOrder, Calibration, Fields, SettingsScreens, PhoneFormats, ReadingText and their screen callers. Removed the unused duration helper from RecordingControls. | AppDesignTest, TripPresentationTest, GarageFormsTest and RecordingControlsTest |
 | UI 25 | TripHistory, HistoryScreen, GarageOverview, Calibration, Driven, AdapterPicker, FuelScreen, GarageText and ScannerRepository | TripDatabaseTest, GarageFormsTest, ConnectionPresentationTest and SavedCarsTest |
 | UI 26 | Cards, TripCards, TripChart, TripReview, GraphScreen, MeasurementComponents, VisitFields, VehicleCard, AppTheme and Calibration | AppDesignTest, GraphTest and TripPresentationTest |
+| UI 27 | HistoryScreen, GarageForms, Calibration, TripActions and TripReview | GarageFormsTest and TripReviewTest |
+| UI 28 | TripCards, TripBrowser, HistoryScreen, TripActions, TripSession, GarageOverview, GarageText, FuelScreen, Calibration and Driven | TripBrowserTest, TripPresentationTest, TripReviewTest, GarageFormsTest and ScanTextTest |
 
 ### Step 2 plan
 
@@ -1736,6 +1740,8 @@ First to build: **13A1**, then 13A2.
 | UI 24 | Static call-site and whitespace checks only. Compilation and tests not run. No APK, emulator, phone or vehicle run. Verify split layouts at large font scales, group corners, drag and checkbox behavior, and decimal-comma values on a phone. |
 | UI 25 | Static references and whitespace checked. Production Kotlin size compared against UI 20 and UI 24. Compilation and tests not run. No APK, emulator, phone, vehicle or performance measurements. Verify large histories, mixed cars and local day boundaries. |
 | UI 26 | UI 22–26 debug Kotlin compilation and whitespace checks passed. JVM reports show 644 passed, one real adapter report test skipped, zero failures. Gradle reused up-to-date library results. No APK, emulator, phone or vehicle run. Check TalkBack actions, 320–840 dp, landscape, 1–2× text, keyboard, picker and touch targets on a phone. |
+| UI 27 | Checked with UI 28. On a phone verify initial read failure and Reload, conflicting dates, and both note actions during recording and export. |
+| UI 28 | Debug Kotlin compilation and whitespace checks passed. JVM reports show 646 passed, one real adapter report test skipped, zero failures. Gradle reused unchanged results. No APK, emulator, phone or vehicle run. Production Kotlin across modules grew by 22 lines and 1,175 bytes from UI 26. |
 
 ### Reply regression checks (pending)
 

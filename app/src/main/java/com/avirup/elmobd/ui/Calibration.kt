@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -43,11 +44,12 @@ internal fun tankWindow(first: LocalDate, last: LocalDate, zone: ZoneId): LongRa
 internal fun Calibration(app: ScannerApp, car: GarageCar, back: () -> Unit, save: (Garage) -> Unit) {
     val garage = car.garage
     val model = garage.model
-    val tank = garage.tanks().lastOrNull()
+    val tank = remember(garage.fills) { garage.tanks().lastOrNull() }
     val start = tank?.let { garage.fills.singleOrNull { fill -> fill.full && fill.km == it.end.km - it.distance } }
+    val reversed = start != null && start.date > tank.end.date
     val zone = ZoneId.systemDefault()
     val result = historyValue(car.record.id, start, tank, model, zone) {
-        if (model == null || tank == null || start == null) null else runCatching {
+        if (model == null || tank == null || start == null || reversed) null else runCatching {
             val window = tankWindow(LocalDate.parse(start.date), LocalDate.parse(tank.end.date), zone)
             val baseline = model.copy(correction = 1.0)
             app.history.list(car.record.id, window).map { trip ->
@@ -81,6 +83,7 @@ internal fun Calibration(app: ScannerApp, car: GarageCar, back: () -> Unit, save
                     })
                 }
                 when {
+                    reversed -> Note("Check the fill-up dates. The higher odometer reading has an earlier date.")
                     result == null -> Note("Reading trips…")
                     result.isFailure -> Note("Could not read trip data.")
                     rows.isEmpty() -> Note("No trips found for this car on those dates.")

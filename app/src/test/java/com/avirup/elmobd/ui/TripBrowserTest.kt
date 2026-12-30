@@ -11,7 +11,7 @@ class TripBrowserTest {
     private val trips = listOf(first, second, third)
     private val stamps = trips.associate {
         val month = if (it == third) "Jan" else "Feb"
-        it.id to TripStamp(month, "3 $month", "3 $month 2026", "10:00 - 10:05")
+        it.id to TripStamp(month, "3 $month", "3 $month 2026", "10:00 - 10:05", "2026-02-03 10:00:03")
     }
     private fun matches(term: String = "", car: String? = null, exclude: String? = null) =
         tripMonths(trips, stamps, term, car, exclude)
@@ -53,6 +53,7 @@ class TripBrowserTest {
     @Test fun matchingUsesBothDisplayedDatesAndTimeRanges() {
         assertEquals(listOf(first, second), matches("3 Feb 2026").values.flatten())
         assertEquals(listOf(third), matches("3 Jan 10:00").values.flatten())
+        assertEquals(trips, matches("2026-02-03 10:00:03").values.flatten())
         assertEquals(trips, matches("10:05").values.flatten())
     }
 }

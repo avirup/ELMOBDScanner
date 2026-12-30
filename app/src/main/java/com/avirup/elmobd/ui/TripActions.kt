@@ -11,6 +11,8 @@ import androidx.compose.ui.Modifier
 import com.avirup.elmobd.R
 import com.avirup.elmobd.recording.Journey
 
+internal fun canOpenNote(note: String, editable: Boolean) = editable || note.isNotBlank()
+
 @Composable
 internal fun TripMenu(trip: Journey, note: () -> Unit, editable: Boolean, delete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
@@ -18,7 +20,8 @@ internal fun TripMenu(trip: Journey, note: () -> Unit, editable: Boolean, delete
     Box {
         IconButton({ menu = true }) { Picture(R.drawable.ic_more, "Trip options") }
         DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem({ Text("Private note") }, { menu = false; note() })
+            DropdownMenuItem({ Text("Private note") }, { menu = false; note() },
+                enabled = canOpenNote(trip.note, editable))
             DropdownMenuItem({ Text("Delete trip", color = MaterialTheme.colorScheme.error) },
                 { menu = false; confirming = true }, enabled = editable)
         }
@@ -50,12 +53,12 @@ internal class TripEdit(initial: String? = null, initialFailed: Boolean = false)
         failed = false
     }
 
-    suspend fun submit(note: String?, write: suspend (String?) -> Unit): Boolean {
+    suspend fun submit(write: suspend () -> Unit): Boolean {
         if (saving) return false
         saving = true
         failed = false
         try {
-            write(note)
+            write()
             draft = null
             return true
         } catch (failure: Exception) {

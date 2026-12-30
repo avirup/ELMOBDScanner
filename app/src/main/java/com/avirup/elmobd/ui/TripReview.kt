@@ -110,7 +110,7 @@ internal fun ReviewTrip(app: ScannerApp, files: List<VehicleFile>, trip: Journey
                                     Row(horizontalArrangement = Arrangement.spacedBy(Layout.gap)) {
                                         Action("Compare", Modifier.weight(1f), secondary = true, onClick = compare)
                                         Action(if (trip.note.isBlank()) "Add note" else if (editable) "Edit note" else "View note", Modifier.weight(1f),
-                                            secondary = true, onClick = openNote)
+                                            secondary = true, enabled = canOpenNote(trip.note, editable), onClick = openNote)
                                     }
                                     if (trip.note.isNotBlank()) Note(trip.note, Modifier.padding(top = Layout.gap))
                                 }

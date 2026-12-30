@@ -15,14 +15,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.recording.*
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
-
-// For searching. Pages show tripStamp or dayAndTime.
-internal val Journey.date get() = Instant.ofEpochMilli(started).atZone(ZoneId.systemDefault())
-    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
 
 @Composable
 internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -> Unit, garageCar: String? = null) {
@@ -66,7 +60,7 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
         if (parent == null) back() else route = parent
     }
     BackHandler(id != null) { up() }
-    if (error != null) AlertDialog(onDismissRequest = { error = null }, text = { Text(error.orEmpty()) },
+    if (error != null && trips != null) AlertDialog(onDismissRequest = { error = null }, text = { Text(error.orEmpty()) },
         confirmButton = { TextButton({ error = null; version++ }) { Text("Reload") } })
 
     if (selected != null && route !is TripRoute.Candidates) {
@@ -76,24 +70,29 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
             return
         }
         val available = !state.active && !busy
-        fun submit(note: String?) {
+        fun submit(write: suspend () -> Unit, saved: () -> Unit) {
             if (edit.saving || !available) return
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                if (edit.submit(note) { session.editHistory(selected.id, it) }) {
-                    trips = trips?.let { items ->
-                        if (note == null) items.filterNot { it.id == selected.id }
-                        else items.map { if (it.id == selected.id) it.copy(note = note) else it }
-                    }
-                    if (note == null && route.primary == selected.id) route = TripRoute.Trips
+                if (edit.submit(write)) {
+                    saved()
                     version++
-                } else if (note == null) error = "Could not delete this trip."
+                } else if (edit.draft == null) error = "Could not delete this trip."
             }
         }
         ReviewTrip(app, files, selected, up, pick, available && !edit.saving,
-            openNote = { edit.change(selected.note) }, delete = { submit(null) })
+            openNote = { edit.change(selected.note) }, delete = {
+                submit({ session.deleteTrip(selected.id) }) {
+                    trips = trips?.filterNot { it.id == selected.id }
+                    if (route.primary == selected.id) route = TripRoute.Trips
+                }
+            })
         edit.draft?.let { text ->
             NoteEditor(text, selected.note, edit.saving, available, edit.failed,
-                change = edit::change, cancel = { edit.change(null) }, save = { submit(text) })
+                change = edit::change, cancel = { edit.change(null) }, save = {
+                    submit({ session.saveNote(selected.id, text) }) {
+                        trips = trips?.map { if (it.id == selected.id) it.copy(note = text) else it }
+                    }
+                })
         }
         return
     }
@@ -133,6 +132,10 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
             if (months.isEmpty()) item {
                 when {
                     !state.opened -> Note(state.message ?: "Opening recordings…")
+                    trips == null && error != null -> GlowCard {
+                        Text(error.orEmpty())
+                        Action("Reload", secondary = true) { error = null; version++ }
+                    }
                     trips == null -> Note("Loading trips…")
                     all.isEmpty() -> TripMessage(if (garageCar == null) "No saved trips yet." else "No saved trips for this car.")
                     selected != null && all.size == 1 -> TripMessage("Record another trip to compare.")

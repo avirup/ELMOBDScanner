@@ -78,6 +78,7 @@ internal fun List<Tank>.averageEconomy() = takeIf { it.isNotEmpty() }?.let { all
 internal fun Garage.economyNeeds() = if (fills.any { it.full }) "1 more full tank" else "2 full tanks"
 
 // The newest first.
+internal val Garage.latestFill get() = fills.maxByOrNull { it.km }
 internal fun Garage.fillsByDate() = fills.indices.sortedWith(compareByDescending<Int> { fills[it].km }.thenByDescending { fills[it].date })
 internal fun Garage.servicesByDate() = services.indices.sortedWith(compareByDescending<Int> { services[it].date }.thenByDescending { services[it].km })
 

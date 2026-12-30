@@ -21,6 +21,7 @@ class TripPresentationTest {
         val start = Instant.parse("2026-12-31T18:25:00Z").toEpochMilli()
         val stamp = tripStamp(start, 600_000, ZoneOffset.ofHoursMinutes(5, 30), formats(true))
         assertEquals("23:55 - 00:05 (+1 day)", stamp.range)
+        assertEquals("2026-12-31 23:55:00", stamp.searchDate)
     }
 
     @Test fun timesFollowTheTwelveHourSwitch() {

@@ -54,6 +54,15 @@ class GarageFormsTest {
         assertTrue(listOf(empty.kmError, empty.litresError, empty.costError, empty.fill).all { it == null })
     }
 
+    @Test fun fillDatesFollowDistanceButAllowSameDayAndBackdatedEntries() {
+        val earlier = typed.copy(date = "2026-12-23")
+        assertNull(check(earlier).saved)
+        assertNull(check(typed.copy(km = "49000")).saved)
+        assertNotNull(check(earlier.copy(km = "49000")).saved)
+        assertNotNull(check(typed.copy(date = fill.date)).saved)
+        assertNotNull(check(earlier, old = fill).saved)
+    }
+
     private val july = Service("2026-07-14", km = 44_100, nextKm = 49_100, cost = 3850.0, nextDate = "2027-01-14", items = listOf(ServiceItem.EngineOil))
     private val serviced = Garage(services = listOf(july))
     private val visit = ServiceInput("2026-12-29", "49018", setOf(ServiceItem.WheelAlignment, ServiceItem.EngineOil), "", "", true, Interval.usual)
@@ -292,6 +301,8 @@ class GarageFormsTest {
     @Test fun historiesStartWithTheNewest() {
         val garage = Garage(fills = listOf(fill.copy(km = 1), fill, fill.copy(km = 5)), services = listOf(july.copy(date = "2025-01-01"), july))
         assertEquals(listOf(1, 2, 0), garage.fillsByDate())
+        assertEquals(fill, garage.latestFill)
+        assertNull(Garage().latestFill)
         assertEquals(listOf(1, 0), garage.servicesByDate())
     }
 }

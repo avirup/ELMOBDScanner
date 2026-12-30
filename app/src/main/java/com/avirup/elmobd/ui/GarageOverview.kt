@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -12,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -73,7 +73,7 @@ private fun CarCard(car: GarageCar, open: (GarageView, Int) -> Unit, forget: () 
         else VehicleMetrics(first = {
             Stat(whole(reading.km), "km", reading.date?.let { "On ${dateText(it)}" } ?: "Odometer")
         }, second = {
-            val average = car.garage.tanks().averageEconomy()
+            val average = remember(car.garage.fills) { car.garage.tanks().averageEconomy() }
             if (average != null) Stat(economy(average), "km/L", "Average economy")
             else Note("${car.garage.economyNeeds()} to see economy")
         })
@@ -101,8 +101,8 @@ internal fun NextService.color() = if (due) MaterialTheme.colorScheme.error else
 private fun GarageTiles(car: GarageCar, trips: Pair<Int, Long?>?, available: Dp, open: (GarageView) -> Unit) {
     val today = LocalDate.now()
     val garage = car.garage
-    val next = garage.nextService(today)
-    val fill = garage.fillsByDate().firstOrNull()?.let { garage.fills[it] }
+    val next = remember(garage, today) { garage.nextService(today) }
+    val fill = garage.latestFill
     val lastTrip = trips?.second?.let { recentDate(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().toString(), today) }
     val count = when (trips?.first) {
         null -> "Recorded drives"

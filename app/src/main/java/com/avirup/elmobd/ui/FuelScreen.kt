@@ -104,7 +104,7 @@ internal fun FillUpForm(car: GarageCar, index: Int, back: () -> Unit, save: (Gar
     var litres by rememberSaveable { mutableStateOf(old?.litres?.typed().orEmpty()) }
     var cost by rememberSaveable { mutableStateOf(old?.cost?.typed().orEmpty()) }
     var full by rememberSaveable { mutableStateOf(old?.full ?: true) }
-    var fuel by rememberSaveable { mutableStateOf(old?.fuel ?: garage.fillsByDate().firstOrNull()?.let { garage.fills[it].fuel } ?: car.file?.vehicle?.energy?.name.orEmpty()) }
+    var fuel by rememberSaveable { mutableStateOf(old?.fuel ?: garage.latestFill?.fuel ?: car.file?.vehicle?.energy?.name.orEmpty()) }
     var station by rememberSaveable { mutableStateOf(old?.station.orEmpty()) }
     var notes by rememberSaveable { mutableStateOf(old?.notes.orEmpty()) }
     var more by rememberSaveable { mutableStateOf(old != null) }

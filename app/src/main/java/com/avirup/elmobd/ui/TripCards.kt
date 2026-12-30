@@ -20,17 +20,20 @@ import com.avirup.elmobd.ui.design.Layout
 import com.avirup.elmobd.recording.*
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal data class TripStamp(val month: String, val day: String, val fullDate: String, val range: String)
+private val searchFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+internal data class TripStamp(val month: String, val day: String, val fullDate: String, val range: String, val searchDate: String)
 
 // The automatic stop countdown is part of the graph, but not the drive.
 internal fun tripStamp(started: Long, duration: Long, zone: ZoneId = ZoneId.systemDefault(),
                        formats: PhoneFormats = phoneFormats): TripStamp {
     val ended = started + duration
-    val date = Instant.ofEpochMilli(started).atZone(zone).toLocalDate()
+    val start = Instant.ofEpochMilli(started).atZone(zone)
+    val date = start.toLocalDate()
     val days = ChronoUnit.DAYS.between(date, Instant.ofEpochMilli(ended).atZone(zone).toLocalDate())
     val suffix = when (days) {
         0L -> ""
@@ -38,7 +41,7 @@ internal fun tripStamp(started: Long, duration: Long, zone: ZoneId = ZoneId.syst
         else -> " (+$days days)"
     }
     return TripStamp(formats.month(started, zone), formats.date(date, year = false), formats.date(date),
-        "${formats.time(started, zone)} - ${formats.time(ended, zone)}$suffix")
+        "${formats.time(started, zone)} - ${formats.time(ended, zone)}$suffix", searchFormat.format(start))
 }
 
 @Composable
