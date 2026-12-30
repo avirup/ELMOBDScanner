@@ -49,22 +49,29 @@ class ConnectionPresentationTest {
         val bus = Protocol.Can11Fast
         assertEquals(PanelAction.Cancel, connected(CarState.Searching, null).action)
         val silent = connected(CarState.Silent(null), null)
-        assertEquals(PanelAction.Search, silent.action)
-        assertEquals(PanelAction.Disconnect, silent.second)
+        assertEquals(PanelAction.Disconnect, silent.action)
+        assertNull(silent.second)
         assertEquals(PanelAction.Disconnect, connected(CarState.Quiet(bus), null).action)
         assertEquals(PanelAction.Disconnect, connected(CarState.Unreadable(null), null).action)
         assertEquals("Mine", connected(CarState.Answering(bus), "Mine").note)
     }
 
-    @Test fun homeOffersAnotherAdapterOnlyWhenNothingRuns() {
+    @Test fun homeKeepsOneConnectionAction() {
         fun home(phone: PhoneState, state: ScannerState) = homePanel(phone, state, adapterNote("OBDII"), null)
         val ready = home(PhoneState.Ready, ScannerState.Disconnected)
-        assertEquals(Panel("Ready to connect", "Adapter OBDII", PanelAction.Connect, PanelAction.Change), ready)
+        assertEquals(Panel("Ready to connect", "Adapter OBDII", PanelAction.Connect), ready)
         val failed = home(PhoneState.Ready, ScannerState.Failed(LinkLoss.Unreachable))
-        assertEquals(PanelAction.TryAgain to PanelAction.Change, failed.action to failed.second)
+        assertEquals(PanelAction.TryAgain to null, failed.action to failed.second)
         assertNull(home(PhoneState.Off, ScannerState.Disconnected).second)
         assertNull(home(PhoneState.Ready, ScannerState.Connecting).second)
         assertEquals("Adapter", adapterNote(null))
+    }
+
+    @Test fun pickerShowsLikelyAdaptersOnly() {
+        for (name in listOf("OBDII", "obd 2", "OBDLink LX", "Mini ELM-327", "Veepeak", "vLinker MC+"))
+            assertTrue(likelyObd(name), name)
+        for (name in listOf(null, "", "Headphones", "Speaker", "Car audio", "Phone"))
+            assertFalse(likelyObd(name), name)
     }
 
     @Test fun aTripOffersOnlyWhatCanHelpIt() {
@@ -72,7 +79,7 @@ class ConnectionPresentationTest {
         assertNull(shown(PhoneState.Ready, lost).duringTrip)
         assertEquals(PanelAction.OpenBluetooth, shown(PhoneState.Off, lost).duringTrip)
         assertNull(shown(PhoneState.Ready, ScannerState.Failed(LinkLoss.Unreachable)).duringTrip)
-        assertEquals(PanelAction.Search, connected(CarState.Silent(null), null).duringTrip)
+        assertNull(connected(CarState.Silent(null), null).duringTrip)
         assertNull(connected(CarState.Quiet(Protocol.Can11Fast), null).duringTrip)
     }
 

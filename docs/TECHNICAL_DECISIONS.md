@@ -47,6 +47,7 @@ Useful parts of the old documentation:
 | Trips refresh | Trip cards grouped by month and tabbed review with whole-trip export | Implemented. Phone checks pending. |
 | Live data refresh | Larger readings with a one-minute trend, drag handles and Trend, Gauge and Inspect views | Implemented. Phone checks pending. |
 | UI 11 | App design foundation | Mint preset, shared page title, actions, flat cards and destination tiles. Instrument screens retain their original theme. | Implemented. Phone checks pending. |
+| UI 12 | Home and adapter selection | Adaptive six-tile Home, adapter name, recording controls, automatic silent ECU retry and likely OBD devices in the picker. | Implemented. Phone checks pending. |
 
 ### Files
 
@@ -66,6 +67,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Garage and fuel | `Garage`, `Service` (the checklist and the next service), `GarageTest` and car JSON format 7 in vehicle-files, `ScannerRepository.updateGarage` and `chooseFor`, `TripSession` and `TripStore` in scanner-engine, `GarageScreen` (which page and which car), `GarageOverview`, `GarageCars` (car menu, unknown and no car, rename and forget), `CarDetails`, `FuelScreen`, `ServicesScreen`, `GarageForms` (input checks), `GarageText` (words, dates and money), `Cards`, `Fields`, `GarageFormsTest`, the drawing `car_side`, `LiveFuel`, `Calibration`, `FuelReview`, `TripFuel`, `TripFiles`, `TripHistory`, `TripDatabase`, `TripDatabaseTest` and `TripFuelTest` in app | |
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, `SafeFile` (writing for car records, dashboards and scans), the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
 | App design foundation | ui/design/AppTheme, Theme, Cards, NavigationTile, ScannerScreens, ComponentPreviews and AppDesignTest | Phone checks |
+| Home and adapter selection | HomeScreen, HomeCard, HomePreviews, ConnectionPresentation, AdapterPicker, ScannerScreens, HistoryScreen, ScannerRepository and their tests | Phone checks |
 
 ### Step 2 plan
 
@@ -461,7 +463,7 @@ The old Home screen stays as the model: dark colours, Barlow font, the connectio
 
 | Screen | Shows |
 |---|---|
-| Home | Car name, one card for the connection and the trip, six tiles and the last trip. See [below](#the-home-screen) |
+| Home | Car name, one card for the connection and the trip, six tiles. See [below](#the-home-screen) |
 | Choose adapter | Paired adapters, the last used one marked, and a way to the phone's Bluetooth page |
 | Live data | The readings of this car |
 | Garage | One car at a time: its picture, odometer and economy, and tiles for services, fuel, trips and details. See [below](#the-garage-screens) |
@@ -475,11 +477,11 @@ Redesigned with the owner on 29 December 2026.
 
 - **Title:** the name of the connected car, otherwise "No car connected". It never shows the last car. Choosing a car on Home is left for later.
 - **Card:** connection and recording share one card (`HomeCard`). Its usual height is the same in every state, so the tiles stay in place. Long or large text makes it taller, and then the page scrolls.
-  - *Not connected:* the state, its buttons and the row Bluetooth → Adapter → ECU. **Change adapter** stands beside **Connect** and **Try again**. The adapter is also in Settings.
-  - *Connected:* **Disconnect** and **Record trip**. "Selected automatically" stands under "ECU connected". A car that is not recognised is asked about here, and **Confirm** opens Garage.
+  - *Not connected:* the state, its buttons and the row Bluetooth → Adapter → ECU. Use Settings to change adapters. Initial selection stays available on Home. The picker filters paired devices by likely OBD names and warns about missed devices. Android controls the full pairing list.
+  - *Connected:* **Disconnect** and **Record trip**. The adapter name stands under "ECU connected". A car that is not recognised is asked about here, and **Confirm** opens Garage.
   - *Recording:* the phase, time, countdown and **Stop recording**. Disconnect is left out, so that a trip does not end by accident. If the car is lost, the card says why and offers only what can help, such as **Open Bluetooth**.
 - **Tiles:** Dashboard, Live data, Diagnostics, Trips, Garage and Settings. They fill the height that is left. In landscape they stand beside the card.
-- **Last trip:** opens that trip, and Back returns to Home. How it ended is shown only if it did not end normally.
+- Open saved drives from Trips. No last-trip shortcut appears on Home.
 
 #### The Garage screens
 
@@ -509,7 +511,7 @@ One function turns states into a title, a note and one main button. Screens hold
 | Disconnected | Adapter name. Home says "Ready to connect" | Connect |
 | Connecting | Adapter name | Cancel |
 | Adapter connected, looking for the car | Looking for the car. This can take half a minute | Cancel |
-| Car silent | The car does not answer. Is the ignition on? | Search again |
+| Car silent | Waiting for the car. Retry discovery after 15 s of silence while the adapter remains connected. | Disconnect |
 | Car went quiet | The car stopped answering. Readings return by themselves | Disconnect |
 | Protocol unreadable | The app cannot read this car yet | Disconnect |
 | Car answers | Connected, with the car's name | Disconnect |
@@ -1052,7 +1054,6 @@ Live data uses the standard fuel rate when supported. Otherwise a configured car
 Calibration recalculates the selected drives at factor 1 and divides the latest full tank’s replacement litres by the resulting estimate. The driver checks which trips fell between the fills and applies the factor explicitly. Initial safeguards require completed trips without gaps, at least 95% paired time per trip and distance within 5% of the tank distance. These thresholds need field validation.
 
 ### What has been checked
-| Build 11 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 309 passed in scanner-engine, 44 passed in vehicle-files, 104 passed in app. No emulator, physical phone or vehicle run. |
 
 | Check | Result |
 |---|---|
@@ -1121,7 +1122,9 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Build 9 | JDK 21, Gradle 8.9 and SDK 35. The APK was built from a clean checkout of `rebuild`. **Tests were not run** after the Garage forms refresh. The last full run is build 8. Lint and phone tests were not run |
 | Settings refresh | Compiled and tested in build 10. All of these pages were drawn on the computer at the width of a small phone, in a copy outside the project, with made-up devices. On the phone, check choosing an adapter from Home and from Settings, a long connection log, sharing it, each licence, large text and landscape |
 | Build 10 | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled and 608 JVM tests passed (153 core, 309 engine, 44 vehicle files and 102 app), zero failed. Eleven tests went with the adapter check. One replay skipped because no real log is available. The database tests for the phone compile and were not run. Simulated only. Lint and phone tests were not run |
+| Build 11 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 309 passed in scanner-engine, 44 passed in vehicle-files, 104 passed in app. No emulator, physical phone or vehicle run. |
 | Phone, real adapter and car | **Not done** |
+| Build 12 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 310 passed in scanner-engine, 44 passed in vehicle-files, 105 passed in app. No emulator, physical phone or vehicle run. |
 
 ### Reply regression checks (pending)
 
@@ -1436,6 +1439,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | 9 | `2.0.0-alpha08` | Simpler fill-up and service forms, one Edit car page and a silver car drawing |
 | 10 | `2.0.0-alpha08` | Settings, connection log, licences and adapter choice in the card style. Adapter check removed |
 | 11 | `2.0.0-alpha08` | Mint preset, shared page title, actions, flat cards and destination tiles. Instrument screens retain their original theme. |
+| 12 | `2.0.0-alpha08` | Adaptive six-tile Home, adapter name, recording controls, automatic silent ECU retry and likely OBD devices in the picker. |
 
 ## Lessons from the old app
 

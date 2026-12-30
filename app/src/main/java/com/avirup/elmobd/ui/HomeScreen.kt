@@ -1,6 +1,5 @@
 package com.avirup.elmobd.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,11 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,17 +25,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.R
 import com.avirup.elmobd.ScannerApp
-import com.avirup.elmobd.diagnostics.dayAndTime
 import com.avirup.elmobd.engine.CarState
-import com.avirup.elmobd.engine.TripSummary
 import com.avirup.elmobd.scanner.BluetoothState
+import com.avirup.elmobd.ui.design.Layout
 import com.avirup.elmobd.vehicles.VehicleFile
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
@@ -61,6 +55,7 @@ internal fun HomeScreen(app: ScannerApp, files: List<VehicleFile>, refused: Bool
     val cars by app.scanner.cars.collectAsStateWithLifecycle()
     val current by app.scanner.currentCar.collectAsStateWithLifecycle()
     val trip by app.scanner.trip.state.collectAsStateWithLifecycle()
+    val discovery by app.scanner.discovered.collectAsStateWithLifecycle()
 
     val adapter = (bluetooth as? BluetoothState.Ready)?.paired?.find { it.address == chosen?.address }
     val adapterName = adapter?.name ?: chosen?.name
@@ -74,74 +69,57 @@ internal fun HomeScreen(app: ScannerApp, files: List<VehicleFile>, refused: Bool
             PanelAction.AppSettings -> pages.appSettings()
             PanelAction.CheckAgain -> app.bluetooth.refresh()
             PanelAction.OpenBluetooth, PanelAction.Pair -> pages.bluetooth()
-            PanelAction.Choose, PanelAction.Change -> open(Screen.Adapter)
+            PanelAction.Choose -> open(Screen.Adapter)
             PanelAction.Connect, PanelAction.TryAgain -> adapter?.let(app.connection::connect)
-            PanelAction.Search -> app.scanner.search()
             PanelAction.Cancel, PanelAction.Disconnect -> app.connection.disconnect()
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-        val wide = maxWidth > maxHeight
-        // The tiles share what the usual card leaves. A taller card scrolls the page and never shrinks them.
-        val room = if (wide) maxHeight else maxHeight - homeCardHeight - 160.dp
-        val tile = (room / 3).coerceIn(100.dp, 160.dp)
-        val title: @Composable () -> Unit = {
-            Box(Modifier.heightIn(min = 64.dp), contentAlignment = Alignment.CenterStart) {
-                Text(if (answering) name else "No car connected", style = MaterialTheme.typography.headlineMedium)
+    HomeLayout(if (answering) name else "No car connected", open) {
+        HomeCard(trip, panel, phone, adapterName, connection.car,
+            discoveryComplete = discovery.identity.complete, hasCar = current != null,
+            run = run, record = pages.record, stop = { app.scanner.trip.stop() }) { open(Screen.Car) }
+    }
+}
+
+@Composable
+internal fun HomeLayout(title: String, open: (Screen) -> Unit, card: @Composable () -> Unit) {
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Layout.inset)) {
+        val half = (maxWidth - Layout.gap) / 2
+        val wide = maxWidth >= 568.dp && maxWidth > maxHeight && half >= 280.dp * scale
+        val tileArea = if (wide) half else maxWidth
+        val columns = if (tileArea >= Layout.tileWidth * (2 * scale) + Layout.gap) 2 else 1
+        val available = maxHeight - Layout.inset - if (wide) Layout.inset else Layout.header + homeCardHeight + Layout.gap
+        val rows = tiles.size / columns
+        val height = ((available - Layout.gap * (rows - 1)) / rows).coerceIn(Layout.tile, 176.dp)
+        val summary: @Composable () -> Unit = {
+            Box(Modifier.heightIn(min = Layout.header), contentAlignment = Alignment.CenterStart) {
+                Text(title, style = MaterialTheme.typography.headlineMedium)
             }
-        }
-        val card: @Composable () -> Unit = {
-            HomeCard(app.scanner, panel, phone, adapterName, run, pages.record) { open(Screen.Car) }
-        }
-        val last: @Composable () -> Unit = { trip.last?.let { LastTrip(it) { open(Screen.LastTrip) } } }
-        val page = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
-        if (wide) Row(page, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Column(Modifier.weight(1f).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                title()
-                card()
-                last()
-            }
-            Tiles(tile, Modifier.weight(1f), open)
-        } else Column(page) {
-            title()
             card()
-            Tiles(tile, Modifier.padding(vertical = 8.dp), open)
-            last()
+        }
+        val page = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = Layout.inset)
+        if (wide) Row(page, horizontalArrangement = Arrangement.spacedBy(Layout.gap)) {
+            Column(Modifier.weight(1f)) { summary() }
+            Tiles(columns, height, Modifier.weight(1f).padding(top = Layout.inset), open)
+        } else Column(page) {
+            summary()
+            Tiles(columns, height, Modifier.padding(top = Layout.gap), open)
         }
     }
 }
 
 @Composable
-private fun Tiles(height: Dp, modifier: Modifier, open: (Screen) -> Unit) = Column(modifier) {
-    tiles.chunked(2).forEachIndexed { index, pair ->
-        if (index > 0) HorizontalDivider()
-        // As tall as the taller one of both, so that large text fits.
-        Row(Modifier.heightIn(min = height).height(IntrinsicSize.Min)) {
-            for ((side, tile) in pair.withIndex()) {
-                if (side > 0) VerticalDivider(Modifier.padding(vertical = 18.dp))
-                Column(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Button) { open(tile.screen) }.padding(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Picture(tile.icon, null, 38, MaterialTheme.colorScheme.primary)
-                    Text(tile.title, Modifier.padding(top = 8.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
+private fun Tiles(columns: Int, height: Dp, modifier: Modifier, open: (Screen) -> Unit) =
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Layout.gap)) {
+        for (group in tiles.chunked(columns)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = height).height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(Layout.gap)) {
+                for (tile in group) {
+                    NavigationTile(tile.title, tile.icon, Modifier.weight(1f).fillMaxHeight()) { open(tile.screen) }
                 }
             }
-        }
-    }
-}
-
-// The reason is shown only when the trip did not end as it should.
-@Composable
-private fun LastTrip(trip: TripSummary, open: () -> Unit) =
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
-        Row(Modifier.clickable(onClickLabel = "Open trip", role = Role.Button, onClick = open).padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Picture(R.drawable.ic_route, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text("Last trip", style = MaterialTheme.typography.titleSmall)
-                Note(dayAndTime(trip.started) + if (trip.reason.complete) "" else " · ${trip.reason.label}")
-            }
-            Text(roughly(trip.durationMs), style = MaterialTheme.typography.labelLarge)
         }
     }
 
@@ -162,6 +140,6 @@ private fun phoneState(state: BluetoothState, adapterFound: Boolean): PhoneState
         BluetoothState.NeedsPermission -> PhoneState.NeedsPermission
         BluetoothState.Off -> PhoneState.Off
         is BluetoothState.Ready -> if (adapterFound) PhoneState.Ready
-            else if (state.paired.isEmpty()) PhoneState.NothingPaired else PhoneState.NothingChosen
+            else if (state.paired.none { likelyObd(it.name) }) PhoneState.NothingPaired else PhoneState.NothingChosen
     }
 }

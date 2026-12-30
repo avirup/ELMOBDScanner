@@ -12,8 +12,7 @@ enum class PhoneState { Checking, Refused, NoBluetooth, NeedsPermission, Off, No
 
 enum class PanelAction(val label: String) {
     Allow("Allow"), AppSettings("App settings"), CheckAgain("Try again"), OpenBluetooth("Open Bluetooth"), Pair("Pair"), Choose("Choose"),
-    Connect("Connect"), TryAgain("Try again"), Cancel("Cancel"), Search("Search again"), Disconnect("Disconnect"),
-    Change("Change adapter")
+    Connect("Connect"), TryAgain("Try again"), Cancel("Cancel"), Disconnect("Disconnect")
 }
 
 // "second" is a less prominent button beside the main one.
@@ -41,19 +40,25 @@ fun panel(phone: PhoneState, scanner: ScannerState, adapter: String, car: String
 
 fun adapterNote(name: String?) = if (name == null) "Adapter" else "Adapter $name"
 
-// Home knows what the phone still needs, and is where another adapter can be chosen.
+// Bluetooth names are only a hint. Keep the saved identity independent of filtering.
+internal fun likelyObd(name: String?): Boolean {
+    val key = name.orEmpty().uppercase().filter { it.isLetterOrDigit() }
+    return key.startsWith("OBD") || "ELM327" in key || "OBDII" in key || "OBD2" in key ||
+        "OBDLINK" in key || key.startsWith("VLINKER") || key.startsWith("VEEPEAK") || key.startsWith("VIECAR")
+}
+
 fun homePanel(phone: PhoneState, scanner: ScannerState, adapter: String, car: String?, refused: Boolean = false): Panel {
     val panel = panel(phone, scanner, adapter, car, refused)
     return when {
+        scanner.car is CarState.Silent -> Panel("Waiting for the car", "Check the ignition. We’ll keep trying.", PanelAction.Disconnect)
         phone != PhoneState.Ready -> panel
-        scanner == ScannerState.Disconnected -> panel.copy(title = "Ready to connect", second = PanelAction.Change)
-        scanner is ScannerState.Failed -> panel.copy(second = PanelAction.Change)
+        scanner == ScannerState.Disconnected -> panel.copy(title = "Ready to connect")
         else -> panel
     }
 }
 
 // The only buttons that can help a running trip. Everything else must wait until it is stopped.
-private val tripHelp = setOf(PanelAction.Allow, PanelAction.AppSettings, PanelAction.CheckAgain, PanelAction.OpenBluetooth, PanelAction.Search)
+private val tripHelp = setOf(PanelAction.Allow, PanelAction.AppSettings, PanelAction.CheckAgain, PanelAction.OpenBluetooth)
 internal val Panel.duringTrip get() = listOfNotNull(action, second).firstOrNull { it in tripHelp }
 
 private fun blocked(phone: PhoneState, refused: Boolean): Panel? = when (phone) {
@@ -71,7 +76,7 @@ private fun blocked(phone: PhoneState, refused: Boolean): Panel? = when (phone) 
 
 internal fun connected(state: CarState, car: String?) = when (state) {
     CarState.Searching -> Panel("Looking for the car", "This can take half a minute.", PanelAction.Cancel)
-    is CarState.Silent -> Panel("The car does not answer", "Is the ignition on?", PanelAction.Search, PanelAction.Disconnect)
+    is CarState.Silent -> Panel("The car does not answer", "Is the ignition on?", PanelAction.Disconnect)
     is CarState.Quiet -> Panel("The car stopped answering", "Readings return by themselves.", PanelAction.Disconnect)
     is CarState.Unreadable -> Panel("Car not supported", "The app cannot read the protocol of this car yet.", PanelAction.Disconnect)
     is CarState.Answering -> Panel("Connected", car ?: UNKNOWN_CAR, PanelAction.Disconnect)

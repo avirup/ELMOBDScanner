@@ -23,7 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // Back always leads to the parent.
-internal enum class Screen { Home, History, LastTrip, Diagnostics, Adapter, Dashboard, Live, Graph, Car, File, Settings, Log, Licences;
+internal enum class Screen { Home, History, Diagnostics, Adapter, Dashboard, Live, Graph, Car, File, Settings, Log, Licences;
     val parent get() = when (this) {
         Graph -> Live
         File -> Car
@@ -60,7 +60,6 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
             when (screen) {
                 Screen.Home -> HomeScreen(app, files, refused, pages, open)
                 Screen.History -> HistoryScreen(app, files, back)
-                Screen.LastTrip -> HistoryScreen(app, files, back, last = true)
                 Screen.Diagnostics -> DiagnosticsScreen(app, back, pages.share)
                 Screen.Adapter -> AdapterPicker(app, pages, back)
                 Screen.Dashboard -> DashboardScreen(app, files, back, pages.record)

@@ -37,7 +37,6 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                         store: CarStore? = null, tripStore: TripStore? = null, scanStore: ScanStore? = null,
                         private val now: () -> Long = System::currentTimeMillis) {
     private val lock = Any()
-    private var searchCurrent: (() -> Unit)? = null
     private val engine = ConnectionEngine(scope, time, logDispatcher, log)
     private val offered = MutableStateFlow<List<Capability>>(emptyList())
     private val shown = MutableStateFlow<Map<ValueKey, Reading>>(emptyMap())
@@ -94,7 +93,6 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         hasTarget = true
         slot = VehicleSlot(address = address)
         adapterName = name
-        searchCurrent = null
         car.value = CarIdentity.Unknown
         main.value = MainEcu.Open(emptySet())
         shown.value = emptyMap()
@@ -115,12 +113,8 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         discoveryLost()
         hasTarget = false
         mine.clear()
-        searchCurrent = null
         engine.disconnect()
     }
-
-    // A search belongs to the session on which it was requested.
-    fun search() { synchronized(lock) { searchCurrent?.invoke() } }
 
     private fun decide(change: Choices) {
         if (hasTarget) mine.decide(change, known.value, slot.address)
@@ -317,7 +311,6 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
 
         try {
             coroutineScope {
-                publish { searchCurrent = { launch { discovery.run() } } }
                 launch { monitor.run() }
                 launch {
                     combine(monitor.readings, wishes) { _, _ -> }.collect {
@@ -350,9 +343,11 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                 launch {
                     session.car.collectLatest { state ->
                         if (state is CarState.Silent || state is CarState.Searching || state is CarState.Unreadable) {
-                            while (session.slot.recording.value) {
+                            // A silent car may wake when the ignition turns on. Stay in this session.
+                            fun retry() = state is CarState.Silent || session.slot.recording.value
+                            while (retry()) {
                                 delay(Timing.RETRY)
-                                if (session.slot.recording.value) workers.launch { discovery.run() }
+                                if (retry() && session.car.value == state) workers.launch { discovery.run() }
                             }
                         }
                     }
@@ -366,7 +361,6 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             publish {
                 trip.lost(true)
                 discoveryLost()
-                searchCurrent = null
                 offered.value = emptyList()
                 known.value = discovery.result.value.reopened()
                 show()

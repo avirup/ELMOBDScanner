@@ -20,33 +20,31 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.R
 import com.avirup.elmobd.engine.CarState
-import com.avirup.elmobd.engine.ScannerRepository
-import com.avirup.elmobd.engine.ScannerState
 import com.avirup.elmobd.engine.TripPhase
 import com.avirup.elmobd.engine.TripState
+import com.avirup.elmobd.ui.design.Layout
+import com.avirup.elmobd.ui.design.connectedInk
+import com.avirup.elmobd.ui.design.recordInk
 
 // The usual height of the card in every state, so that the tiles below it stay in place. Long text makes it taller.
 internal val homeCardHeight = 220.dp
-private val recordRed = Color(0xFFC8372B)
 
 // The connection and the trip. While one is recorded, the card shows only what the trip needs.
 @Composable
-internal fun HomeCard(scanner: ScannerRepository, panel: Panel, phone: PhoneState, adapter: String?,
-                      run: (PanelAction) -> Unit, record: () -> Unit, confirm: () -> Unit) {
-    val trip by scanner.trip.state.collectAsStateWithLifecycle()
-    val connection by scanner.connection.collectAsStateWithLifecycle()
-    val answering = connection.car is CarState.Answering
+internal fun HomeCard(trip: TripState, panel: Panel, phone: PhoneState, adapter: String?,
+                      car: CarState?, discoveryComplete: Boolean, hasCar: Boolean,
+                      run: (PanelAction) -> Unit, record: () -> Unit, stop: () -> Unit, confirm: () -> Unit) {
+    val answering = car is CarState.Answering
     val edge = when {
         trip.active -> MaterialTheme.colorScheme.error
         answering -> MaterialTheme.colorScheme.primary
@@ -54,11 +52,11 @@ internal fun HomeCard(scanner: ScannerRepository, panel: Panel, phone: PhoneStat
     }
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface,
         border = edge?.let { BorderStroke(1.dp, it.copy(alpha = 0.4f)) }) {
-        Column(Modifier.heightIn(min = homeCardHeight).padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.heightIn(min = homeCardHeight).padding(Layout.inset), verticalArrangement = Arrangement.SpaceBetween) {
             when {
-                trip.active -> Recording(trip, panel, answering, run) { scanner.trip.stop() }
-                answering -> Connected(scanner, trip, adapter, run, record, confirm)
-                else -> NotConnected(panel, phone, adapter, connection is ScannerState.Connected, recordingHint(trip, false, false), run)
+                trip.active -> Recording(trip, panel, answering, run, stop)
+                answering -> Connected(trip, adapter, discoveryComplete, discoveryComplete && !hasCar, run, record, confirm)
+                else -> NotConnected(panel, phone, adapter, car != null, recordingHint(trip, false, false), run)
             }
         }
     }
@@ -67,15 +65,16 @@ internal fun HomeCard(scanner: ScannerRepository, panel: Panel, phone: PhoneStat
 @Composable
 private fun NotConnected(panel: Panel, phone: PhoneState, adapter: String?, linked: Boolean, hint: String?, run: (PanelAction) -> Unit) {
     Column {
-        Text(panel.title, style = MaterialTheme.typography.headlineSmall)
+        Text(panel.title, style = MaterialTheme.typography.titleLarge)
         Note(panel.note)
         hint?.let { Note(it, Modifier.padding(top = 4.dp)) }
     }
     panel.action?.let { action ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Action(action.label, Modifier.weight(1f), secondary = action == PanelAction.Cancel || action == PanelAction.Disconnect,
+        Column(Modifier.fillMaxWidth().padding(vertical = Layout.gap), verticalArrangement = Arrangement.spacedBy(Layout.related)) {
+            val full = Modifier.fillMaxWidth().heightIn(min = Layout.action)
+            Action(action.label, full, secondary = action == PanelAction.Cancel || action == PanelAction.Disconnect,
                 icon = if (action == PanelAction.OpenBluetooth) R.drawable.ic_bluetooth else null) { run(action) }
-            panel.second?.let { Action(it.label, secondary = true) { run(it) } }
+            panel.second?.let { Action(it.label, full, secondary = true) { run(it) } }
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -89,34 +88,32 @@ private fun NotConnected(panel: Panel, phone: PhoneState, adapter: String?, link
 }
 
 @Composable
-private fun Connected(scanner: ScannerRepository, trip: TripState, adapter: String?,
+private fun Connected(trip: TripState, adapter: String?, identified: Boolean, unknown: Boolean,
                       run: (PanelAction) -> Unit, record: () -> Unit, confirm: () -> Unit) {
-    val discovery by scanner.discovered.collectAsStateWithLifecycle()
-    val current by scanner.currentCar.collectAsStateWithLifecycle()
-    val selected by scanner.selectedFile.collectAsStateWithLifecycle()
-    val unknown = discovery.identity.complete && current == null
-    val hint = recordingHint(trip, true, discovery.identity.complete)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Dot(MaterialTheme.colorScheme.primary)
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text("ECU connected", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
-            Note(if (selected?.byApp == true) "Selected automatically" else adapterNote(adapter))
-        }
+    val hint = recordingHint(trip, true, identified)
+    val large = LocalDensity.current.fontScale > 1.2f
+    val disconnect: @Composable () -> Unit = {
         Action(PanelAction.Disconnect.label, secondary = true) { run(PanelAction.Disconnect) }
     }
-    if (unknown) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Picture(R.drawable.ic_info, null, tint = MaterialTheme.colorScheme.tertiary)
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text("Which car is this?", style = MaterialTheme.typography.bodyMedium)
-            Note("Links trips to your car.")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Dot(connectedInk)
+        Column(Modifier.weight(1f).padding(horizontal = Layout.related)) {
+            Text("ECU connected", color = connectedInk, style = MaterialTheme.typography.titleMedium)
+            Note(if (adapter == null) "Unnamed adapter" else adapterNote(adapter))
         }
-        Action("Confirm", secondary = true, onClick = confirm)
+        if (!large) disconnect()
     }
-    Button(record, Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = if (unknown) 54.dp else 64.dp), enabled = trip.ready, shape = buttonShape) {
-        Picture(R.drawable.ic_record, null, 22, if (trip.ready) recordRed else LocalContentColor.current)
+    if (large) disconnect()
+    if (unknown) Column(Modifier.padding(top = Layout.gap)) {
+        Text("Which car is this?", style = MaterialTheme.typography.titleMedium)
+        Note("Links trips to your car.")
+        Action("Confirm", Modifier.fillMaxWidth().padding(top = Layout.related), secondary = true, onClick = confirm)
+    }
+    Button(record, Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = Layout.action), enabled = trip.ready, shape = buttonShape) {
+        Picture(R.drawable.ic_record, null, 22, if (trip.ready) recordInk else LocalContentColor.current)
         Text("Record trip", Modifier.padding(start = 10.dp))
     }
-    if (hint != null || !unknown) Note(hint ?: "Recording goes on with the screen off.", Modifier.fillMaxWidth().padding(top = 8.dp), TextAlign.Center)
+    if (hint != null || !unknown) Note(hint ?: "Recording continues with the screen off.", Modifier.fillMaxWidth().padding(top = 8.dp), TextAlign.Center)
 }
 
 @Composable
@@ -124,21 +121,21 @@ private fun Recording(trip: TripState, panel: Panel, answering: Boolean, run: (P
     Row(verticalAlignment = Alignment.CenterVertically) {
         Dot(MaterialTheme.colorScheme.error)
         Text(trip.phase.label, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyMedium)
-        if (answering) Text("ECU connected", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+        if (answering && LocalDensity.current.fontScale <= 1.2f) Text("ECU connected", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
     }
     Column(Modifier.padding(vertical = 6.dp)) {
         // Digits of one width, so that the time does not shake.
-        Text(elapsed(trip.elapsed), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 52.sp, lineHeight = 57.sp, fontFeatureSettings = "tnum"))
+        Text(elapsed(trip.elapsed), style = MaterialTheme.typography.headlineLarge.copy(fontSize = (52 / LocalDensity.current.fontScale.coerceIn(1f, 2f)).sp, lineHeight = 57.sp, fontFeatureSettings = "tnum"))
         countdown(trip)?.let { Note(it) }
         if (!answering) Note("${panel.title}. ${panel.note}")
     }
-    if (trip.phase != TripPhase.Saving) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (trip.phase != TripPhase.Saving) Column(verticalArrangement = Arrangement.spacedBy(Layout.related)) {
         val help = if (answering) null else panel.duringTrip
-        Button(stop, Modifier.weight(1f).heightIn(min = 56.dp), shape = buttonShape, colors = ButtonDefaults.buttonColors(
+        Button(stop, Modifier.fillMaxWidth().heightIn(min = Layout.action), shape = buttonShape, colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer)) {
             Text("Stop recording")
         }
-        help?.let { Action(it.label, Modifier.heightIn(min = 56.dp), secondary = true) { run(it) } }
+        help?.let { Action(it.label, Modifier.fillMaxWidth().heightIn(min = Layout.action), secondary = true) { run(it) } }
     }
 }
 

@@ -206,7 +206,7 @@ class ScannerRepositoryTest {
         assertEquals(0, adapter.occupied)
     }
 
-    @Test fun switchingTheIgnitionOnLaterNeedsOneSearch() = bench {
+    @Test fun switchingTheIgnitionOnLaterResumesWithoutATap() = bench {
         adapter.replies.clear()
         adapter.car = false
         want(rpm)
@@ -216,13 +216,23 @@ class ScannerRepositoryTest {
         assertEquals(emptyList(), scanner.capabilities.value)
         adapter.car = true
         car(adapter, replies)
-        adapter.taken()
-        pass(30.seconds)
-        assertEquals(emptyList(), adapter.taken())
-        scanner.search()
-        pass(3.seconds)
+        pass(20.seconds)
         assertEquals(1726.0, number(rpm))
         assertEquals(emptyList(), scanner.discovered.value.unresolved)
+    }
+
+    @Test fun disconnectCancelsSilentCarRetry() = bench {
+        adapter.replies.clear()
+        adapter.car = false
+        scanner.connect(transports)
+        pass(30.seconds)
+        assertIs<CarState.Silent>(assertIs<ScannerState.Connected>(scanner.connection.value).car)
+        scanner.disconnect()
+        pass(1.seconds)
+        adapter.taken()
+        pass(45.seconds)
+        assertEquals(emptyList(), adapter.taken())
+        assertEquals(ScannerState.Disconnected, scanner.connection.value)
     }
 
     @Test fun aMissingListIsAskedAgainWhenTheCarComesBack() = bench {
@@ -263,7 +273,6 @@ class ScannerRepositoryTest {
         assertSame(Evidence.NotAsked, scanner.readings.value.getValue(rpm).sample)
         assertEquals(0, adapter.occupied)
         adapter.taken()
-        scanner.search()
         pass(60.seconds)
         assertEquals(emptyList(), adapter.taken())
     }
