@@ -82,8 +82,8 @@ internal fun LiveScreen(scanner: ScannerRepository, list: LazyListState, back: (
         item { MainEcuQuestion(scanner) }
         if (groups.isEmpty()) item {
             val panel = panel(PhoneState.Ready, connection, if (connection.active) "One moment." else "Connect on the Home screen first.", null)
-            Text(panel.title, Modifier.padding(top = 24.dp), style = MaterialTheme.typography.titleMedium)
-            Note(if (connection.car is CarState.Answering) "No readings yet." else panel.note, Modifier.padding(top = 4.dp))
+            Text(panel.title, Modifier.padding(top = Layout.section), style = MaterialTheme.typography.titleMedium)
+            Note(if (connection.car is CarState.Answering) "No readings yet." else panel.note, Modifier.padding(top = Layout.fine))
         }
         for ((ecu, order) in orders) {
             item("ECU $ecu") { CardTitle(if (ecu == engine) "Main ECU $ecu" else "ECU $ecu", above = Layout.related) }
@@ -126,10 +126,10 @@ internal fun MainEcuQuestion(scanner: ScannerRepository) {
     val capabilities by scanner.capabilities.collectAsStateWithLifecycle()
     val candidates = (main as? MainEcu.Open)?.candidates.orEmpty().sorted()
     if (candidates.size < 2) return
-    Column(Modifier.padding(vertical = 12.dp)) {
+    Column(Modifier.padding(vertical = Layout.gap)) {
         Text("Which ECU runs the engine?", style = MaterialTheme.typography.titleMedium)
         Note("The app cannot tell. The one with the most readings usually does.")
-        for (ecu in candidates) Action("$ecu · ${capabilities.count { it.ecu == ecu }} readings", Modifier.padding(top = 8.dp), secondary = true) {
+        for (ecu in candidates) Action("$ecu · ${capabilities.count { it.ecu == ecu }} readings", Modifier.padding(top = Layout.related), secondary = true) {
             scanner.chooseMainEcu(ecu)
         }
     }

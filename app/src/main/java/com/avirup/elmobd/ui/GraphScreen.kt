@@ -107,7 +107,7 @@ internal fun GraphScreen(scanner: ScannerRepository, key: ValueKey, back: () -> 
             CardTitle("About this reading")
             PlainCard {
                 Column(Modifier.padding(horizontal = Layout.inset)) {
-                    reached(trace.points)?.let { InfoRow("Read every", "%.1f s".format(it.toDouble(DurationUnit.SECONDS))) }
+                    reached(trace.points)?.let { InfoRow("Read every", "${it.toDouble(DurationUnit.SECONDS).fixed(1)} s") }
                     InfoRow("ECU", capability.ecu)
                     val source = if (capability.request.isStandard) "Standard reading" else "Vehicle file"
                     InfoRow("Source", "$source ${capability.request.wire}")
@@ -139,7 +139,7 @@ internal fun MeasurementTrend(measurement: Measurement, shown: ReadingText, trac
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val density = LocalDensity.current
-            val width = rememberTextMeasurer().measure(shown.text, style.digits, softWrap = false).size.width
+            val width = rememberTextMeasurer().measure(metricLabel(shown.text, shown.unit), style.digits, softWrap = false).size.width
             if (width + with(density) { 198.sp.toPx() } > constraints.maxWidth) {
                 Column(verticalArrangement = Arrangement.spacedBy(Layout.related)) {
                     MetricValue(shown.text, shown.unit, style = style, color = ink)
@@ -159,6 +159,18 @@ internal fun MeasurementTrend(measurement: Measurement, shown: ReadingText, trac
     }
 }
 
+internal fun trendDescription(points: List<HistoryPoint>, minutes: Int): String {
+    if (points.isEmpty()) return "Trend, no readings yet"
+    val gaps = (1 until points.size).count { !points[it].joined }
+    val span = if (minutes == 1) "1 minute" else "$minutes minutes"
+    val count = if (points.size == 1) "1 reading" else "${whole(points.size)} readings"
+    return "Trend over $span, $count" + when (gaps) {
+        0 -> ""
+        1 -> ", 1 gap"
+        else -> ", ${whole(gaps)} gaps"
+    }
+}
+
 @Composable
 internal fun TrendChart(measurement: Measurement, trace: Trace, minutes: Int, from: String = "$minutes min ago", to: String = "Now") {
     val context = LocalContext.current
@@ -172,7 +184,7 @@ internal fun TrendChart(measurement: Measurement, trace: Trace, minutes: Int, fr
         })
     }
     val general = remember(measurement) { generalScale(measurement.id, measurement).let { GaugeScale(it.start, it.endInclusive) } }
-    val spoken = if (trace.points.isEmpty()) "Trend, no readings yet" else "Trend over $minutes min"
+    val spoken = trendDescription(trace.points, minutes)
     Canvas(Modifier.fillMaxWidth().height(254.dp).semantics { contentDescription = spoken }) {
         val left = 52.dp.toPx()
         val rightPx = 4.dp.toPx()

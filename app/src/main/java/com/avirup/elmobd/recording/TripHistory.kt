@@ -29,10 +29,34 @@ internal data class ReadingRow(val time: Long, val connection: Long, val channel
 internal class TripHistory(private val file: File) {
     private fun <T> read(action: (SQLiteConnection) -> T): T = snapshot(file, action)
 
-    fun list() = read { db ->
-        db.prepare("""SELECT trip,id,car,name,started,duration,elapsed,reason,values_saved,
+    fun summary(car: String) = read { db ->
+        db.prepare("SELECT count(*),max(started) FROM trips WHERE car=? AND reason IS NOT NULL").use { row ->
+            row.bindText(1, car)
+            check(row.step())
+            row.getLong(0).toInt() to if (row.isNull(1)) null else row.getLong(1)
+        }
+    }
+
+    // Read the footer and the displayed trips from one snapshot. Garage has no storage footer.
+    fun browse(car: String?) = read { db ->
+        db.journeys(car, null) to if (car == null) db.storage() else 0L
+    }
+
+    fun list(car: String? = null, window: LongRange? = null) = read { it.journeys(car, window) }
+
+    // Keep the started predicate directly on the indexed column. Bind all driver data.
+    private fun SQLiteConnection.journeys(car: String?, window: LongRange?): List<Journey> {
+        val vehicle = if (car == null) "" else " AND car=?"
+        val dates = if (window == null) "" else " AND started BETWEEN ? AND ?"
+        return prepare("""SELECT trip,id,car,name,started,duration,elapsed,reason,values_saved,
             (SELECT count(*) FROM events WHERE trip=trips.trip AND kind='Gap'),main_ecu,note,fuel_model
-            FROM trips WHERE reason IS NOT NULL ORDER BY started DESC,trip DESC""").use { row ->
+            FROM trips WHERE reason IS NOT NULL$vehicle$dates ORDER BY started DESC,trip DESC""").use { row ->
+            var param = 1
+            if (car != null) row.bindText(param++, car)
+            if (window != null) {
+                row.bindLong(param++, window.first)
+                row.bindLong(param, window.last)
+            }
             buildList {
                 while (row.step()) add(Journey(row.getLong(0), row.getText(1), row.optional(2), row.getText(3),
                     row.getLong(4), row.getLong(5), row.getLong(6), TripEnd.valueOf(row.getText(7)),
@@ -43,9 +67,9 @@ internal class TripHistory(private val file: File) {
     }
 
     // SQLite retains freed pages for reuse. Report occupied pages rather than the file length.
-    fun storage(): Long = read { db ->
-        fun number(sql: String) = db.prepare(sql).use { check(it.step()); it.getLong(0) }
-        (number("PRAGMA page_count") - number("PRAGMA freelist_count")) * number("PRAGMA page_size")
+    private fun SQLiteConnection.storage(): Long {
+        fun number(sql: String) = prepare(sql).use { check(it.step()); it.getLong(0) }
+        return (number("PRAGMA page_count") - number("PRAGMA freelist_count")) * number("PRAGMA page_size")
     }
 
     fun interruptions(trip: Journey) = read { db ->
@@ -117,7 +141,8 @@ internal class TripHistory(private val file: File) {
                         cut = true
                         more = gaps.step()
                     }
-                    val state = TripOutcome.entries.first { it.code.toLong() == row.getLong(5) }
+                    val outcome = row.getLong(5)
+                    val state = TripOutcome.entries.first { it.code.toLong() == outcome }
                     accept(ReadingRow(row.getLong(1), row.getLong(2), row.getLong(3),
                         if (state == TripOutcome.Value && !row.isNull(4)) row.getDouble(4) else null, state, cut, row.getLong(0)))
                 }

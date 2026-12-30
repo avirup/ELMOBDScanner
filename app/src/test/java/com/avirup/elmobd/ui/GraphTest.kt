@@ -45,6 +45,15 @@ class GraphTest {
         assertNull(coveredAverage(emptyList()))
     }
 
+    @Test fun chartDescriptionSkipsTheInitialBreakAndCountsActualGaps() {
+        val a = HistoryPoint(1.seconds, 0.0, false)
+        val b = HistoryPoint(2.seconds, 1.0, true)
+        val c = HistoryPoint(30.seconds, 2.0, false)
+        assertEquals("Trend, no readings yet", trendDescription(emptyList(), 1))
+        assertFalse(trendDescription(listOf(a, b), 1).contains("gap"))
+        assertTrue(trendDescription(listOf(a, b, c), 5).endsWith("1 gap"))
+    }
+
     @Test fun trendShowsAllThreeStatisticsWithoutInventingSamples() {
         val empty = trendStatistics(emptyList())
         assertEquals(listOf("Minimum", "Average", "Maximum"), empty.map { it.first })

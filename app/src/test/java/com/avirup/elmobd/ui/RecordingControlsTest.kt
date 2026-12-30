@@ -22,13 +22,4 @@ class RecordingControlsTest {
         assertEquals("Wait for the diagnostic scan", recordingHint(TripState(opened = true, scanning = true), true, true))
         assertEquals("The Playground is running", recordingHint(TripState(opened = true, exploring = true), true, true))
     }
-
-    @Test fun aRoughLengthDropsTheSeconds() {
-        assertEquals("0 s", roughly(0))
-        assertEquals("59 s", roughly(59_999))
-        assertEquals("1 min", roughly(60_000))
-        assertEquals("59 min", roughly(3_599_999))
-        assertEquals("1 h 29 min", roughly(5_382_000))
-        assertEquals("2 h 0 min", roughly(7_200_000))
-    }
 }

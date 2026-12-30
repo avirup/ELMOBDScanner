@@ -92,9 +92,3 @@ internal fun elapsed(ms: Long): String {
     val seconds = ms / 1000
     return "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
 }
-
-// For a glance. The trip itself shows the seconds.
-internal fun roughly(ms: Long): String {
-    val minutes = ms / 60_000
-    return if (minutes == 0L) "${ms / 1000} s" else if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
-}

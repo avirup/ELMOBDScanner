@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import java.math.BigDecimal
 import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
+import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -50,3 +51,18 @@ internal fun readPhoneFormats(context: Context) {
 // Every decimal that matters, with the phone's decimal mark. No grouping, because it is also edited.
 internal fun BigDecimal.plain(locale: Locale = Locale.getDefault()): String = if (signum() == 0) "0" else
     stripTrailingZeros().toPlainString().replace('.', DecimalFormatSymbols.getInstance(locale).decimalSeparator)
+
+internal fun whole(number: Int) = whole(number.toLong())
+internal fun whole(number: Long, locale: Locale = Locale.getDefault()): String =
+    NumberFormat.getIntegerInstance(locale).format(number)
+
+// Fixed precision for displayed measurements. Keep editing and file formats separate.
+internal fun Double.fixed(decimals: Int, locale: Locale = Locale.getDefault(), grouped: Boolean = false): String {
+    val pattern = if (grouped) "%,.${decimals}f" else "%.${decimals}f"
+    val text = pattern.format(locale, this)
+    // Tiny negative readings should not appear as negative zero.
+    return if (text.startsWith('-') && isFinite() && text.none { it.digitToIntOrNull() in 1..9 })
+        pattern.format(locale, 0.0) else text
+}
+
+internal fun litresText(litres: Double, decimals: Int = 2) = "${litres.fixed(decimals)} L"

@@ -2,6 +2,7 @@ package com.avirup.elmobd.scanner
 
 import com.avirup.elmobd.engine.WireEvent
 import com.avirup.elmobd.engine.WireEvent.Kind
+import java.util.Locale
 
 // What was said over the last connection, in memory only.
 class ConnectionLog {
@@ -62,10 +63,10 @@ internal fun WireEvent.line(): String {
     val shown = text.map { c -> when {
         c == '\r' -> "\\r"
         c == '\n' -> "\\n"
-        kind != Kind.Note && c !in ' '..'~' -> "\\x%02X".format(c.code)
+        kind != Kind.Note && c !in ' '..'~' -> "\\x%02X".format(Locale.ROOT, c.code)
         else -> c.toString()
     } }.joinToString("")
-    return "%7d %s %s".format(at.inWholeMilliseconds, sign, shown)
+    return "%7d %s %s".format(Locale.ROOT, at.inWholeMilliseconds, sign, shown)
 }
 
 // The adapter's address and the saved car are never part of it.

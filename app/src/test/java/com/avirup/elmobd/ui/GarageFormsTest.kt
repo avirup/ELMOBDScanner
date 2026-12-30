@@ -54,6 +54,15 @@ class GarageFormsTest {
         assertTrue(listOf(empty.kmError, empty.litresError, empty.costError, empty.fill).all { it == null })
     }
 
+    @Test fun fillDatesFollowDistanceButAllowSameDayAndBackdatedEntries() {
+        val earlier = typed.copy(date = "2026-12-23")
+        assertNull(check(earlier).saved)
+        assertNull(check(typed.copy(km = "49000")).saved)
+        assertNotNull(check(earlier.copy(km = "49000")).saved)
+        assertNotNull(check(typed.copy(date = fill.date)).saved)
+        assertNotNull(check(earlier, old = fill).saved)
+    }
+
     private val july = Service("2026-07-14", km = 44_100, nextKm = 49_100, cost = 3850.0, nextDate = "2027-01-14", items = listOf(ServiceItem.EngineOil))
     private val serviced = Garage(services = listOf(july))
     private val visit = ServiceInput("2026-12-29", "49018", setOf(ServiceItem.WheelAlignment, ServiceItem.EngineOil), "", "", true, Interval.usual)
@@ -94,10 +103,68 @@ class GarageFormsTest {
         assertNull(check(visit.copy(km = "2147483647", interval = Interval(5000, null))).service)
     }
 
-    @Test fun correctionAcceptsTheModelLimitsAndLocalDecimalInput() {
-        for (text in listOf("0.1", "1,25", "10", "0", "", "10.1")) {
-            val valid = fuelModel("1000", "80", "14.7", "740", text) != null
-            assertEquals(valid, text.rangeError(0.1..10.0) == null)
+    @Test fun fuelValidationUsesInclusiveBoundsAndNamesTheInvalidField() {
+        assertNotNull(FuelCheck("1", "1", "1", "100", "0.1").model)
+        assertNotNull(FuelCheck("100000", "300", "100", "2000", "10").model)
+        for (cc in listOf("", "0", "100001", "1.5")) {
+            val check = FuelCheck(cc, "80", "14.7", "740", "1")
+            assertNotNull(check.engineError)
+            assertNull(check.advancedError)
+            assertNull(check.model)
+        }
+        for (check in listOf(
+            FuelCheck("1000", "0.9", "14", "740", "1"),
+            FuelCheck("1000", "301", "14", "740", "1"),
+            FuelCheck("1000", "80", "0", "740", "1"),
+            FuelCheck("1000", "80", "101", "740", "1"),
+            FuelCheck("1000", "80", "14", "99", "1"),
+            FuelCheck("1000", "80", "14", "2001", "1"),
+            FuelCheck("1000", "80", "14", "740", "0.09"),
+            FuelCheck("1000", "80", "14", "740", "10.1"),
+            FuelCheck("1000", "80", "14", "740", "")
+        )) {
+            assertNull(check.model)
+            assertTrue(check.summary.contains(assertNotNull(check.advancedError)))
+        }
+    }
+
+    @Test fun litresKeepThePrecisionOfEachScreen() {
+        assertEquals("0.00 L", litresText(0.0))
+        Locale.setDefault(Locale.GERMANY)
+        assertEquals("12,34 L", litresText(12.344))
+        assertEquals("12,344 L", litresText(12.344, 3))
+    }
+
+    @Test fun longCorrectionsStayEditableAndOnlySummariesRound() {
+        Locale.setDefault(Locale.GERMANY)
+        val exact = 10.0 / 9
+        val text = exact.typed()
+        assertTrue(text.length > 11)
+        assertTrue(acceptsEdit(text, text.dropLast(1), 10))
+        assertFalse(acceptsEdit(text, text + "1", 10))
+        val check = FuelCheck("1000", "80", "14,7", "740", text)
+        assertEquals(exact, assertNotNull(check.model).correction)
+        assertTrue(check.summary.endsWith("×1,1111"))
+        assertEquals(1.25, FuelCheck("1000", "80", "14,7", "740", "1,25").model?.correction)
+    }
+
+    @Test fun calibrationIncludesBothLocalDatesAcrossMidnight() {
+        val zone = ZoneOffset.ofHoursMinutes(5, 30)
+        val window = tankWindow(today.minusDays(1), today, zone)
+        val start = today.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        assertFalse(start - 1 in window)
+        assertTrue(start in window)
+        assertTrue(end - 1 in window)
+        assertFalse(end in window)
+    }
+
+    @Test fun tankWindowFollowsClockChanges() {
+        val zone = java.time.ZoneId.of("Europe/Berlin")
+        for ((date, hours) in listOf("2025-03-30" to 23, "2025-10-26" to 25)) {
+            val day = LocalDate.parse(date)
+            val range = tankWindow(day, day, zone)
+            assertEquals(hours * 3600000L, range.last - range.first + 1)
         }
     }
 
@@ -226,14 +293,16 @@ class GarageFormsTest {
         assertEquals("2 full tanks", Garage(odometer = 49_000).economyNeeds())
         assertEquals("2 full tanks", Garage(fills = listOf(partial)).economyNeeds())
         assertEquals("1 more full tank", Garage(fills = listOf(partial, fill)).economyNeeds())
-        assertNull(Garage(fills = listOf(partial, fill)).averageEconomy())
+        assertNull(Garage(fills = listOf(partial, fill)).tanks().averageEconomy())
         val done = Garage(fills = listOf(fill, fill.copy(km = 49_416, litres = 21.4)))
-        assertEquals("18.6", economy(assertNotNull(done.averageEconomy())))
+        assertEquals("18.6", economy(assertNotNull(done.tanks().averageEconomy())))
     }
 
     @Test fun historiesStartWithTheNewest() {
         val garage = Garage(fills = listOf(fill.copy(km = 1), fill, fill.copy(km = 5)), services = listOf(july.copy(date = "2025-01-01"), july))
         assertEquals(listOf(1, 2, 0), garage.fillsByDate())
+        assertEquals(fill, garage.latestFill)
+        assertNull(Garage().latestFill)
         assertEquals(listOf(1, 0), garage.servicesByDate())
     }
 }

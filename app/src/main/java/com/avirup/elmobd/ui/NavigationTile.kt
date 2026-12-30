@@ -1,6 +1,8 @@
 package com.avirup.elmobd.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -15,6 +17,29 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.avirup.elmobd.ui.design.Layout
+
+internal fun splitSummary(width: Dp, height: Dp, fontScale: Float) =
+    width > height && (width - Layout.gap) / 2 >= Layout.paneWidth * fontScale.coerceAtLeast(1f)
+
+// Both panes scroll together. The estimate only sizes tiles, never the summary itself.
+@Composable
+internal fun SummaryLayout(modifier: Modifier, estimatedHeight: Dp, wideInset: Dp = 0.dp,
+                           summary: @Composable () -> Unit, body: @Composable (Dp) -> Unit) {
+    BoxWithConstraints(modifier) {
+        val page = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = Layout.inset)
+        val available = maxHeight - Layout.inset
+        if (splitSummary(maxWidth, maxHeight, LocalDensity.current.fontScale)) {
+            Row(page, horizontalArrangement = Arrangement.spacedBy(Layout.gap)) {
+                Column(Modifier.weight(1f)) { summary() }
+                Column(Modifier.weight(1f).padding(top = wideInset)) { body(available - wideInset) }
+            }
+        } else Column(page) {
+            summary()
+            Spacer(Modifier.height(Layout.gap))
+            body(available - estimatedHeight - Layout.gap)
+        }
+    }
+}
 
 @Composable
 internal fun NavigationTile(title: String, icon: Int, modifier: Modifier = Modifier, detail: String? = null,
@@ -39,8 +64,8 @@ internal data class Destination<T>(val title: String, val icon: Int, val screen:
                                    val detail: String? = null, val alert: Color? = null)
 
 @Composable
-internal fun <T> NavigationGrid(tiles: List<Destination<T>>, available: Dp, modifier: Modifier, open: (T) -> Unit) =
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+internal fun <T> NavigationGrid(tiles: List<Destination<T>>, available: Dp, open: (T) -> Unit) =
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val columns = if (maxWidth >= Layout.tileWidth * (2 * scale) + Layout.gap) 2 else 1
         val rows = tiles.chunked(columns)

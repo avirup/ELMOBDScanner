@@ -44,7 +44,6 @@ import com.avirup.elmobd.ui.VisitHint
 import com.avirup.elmobd.ui.design.Layout
 import com.avirup.elmobd.ui.elapsed
 import com.avirup.elmobd.ui.phoneFormats
-import com.avirup.elmobd.ui.roughly
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 
@@ -106,7 +105,7 @@ internal fun RecordingList(saved: List<BlockRecording>?, message: String?, back:
                 itemsIndexed(entries, key = { _, item -> item.header.id }) { index, item ->
                     ListCard(index, entries.size, { open(item.header.id) }) {
                         Text(item.title, style = MaterialTheme.typography.titleMedium)
-                        Note("${item.header.name} · ${phoneFormats.time(item.header.started, zone)} · ${roughly(item.durationMs)}")
+                        Note("${item.header.name} · ${phoneFormats.time(item.header.started, zone)} · ${elapsed(item.durationMs)}")
                     }
                 }
             }

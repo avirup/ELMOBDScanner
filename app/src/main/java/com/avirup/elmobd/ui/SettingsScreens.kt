@@ -4,9 +4,7 @@ import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,11 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.BuildConfig
 import com.avirup.elmobd.R
@@ -48,8 +44,8 @@ import kotlinx.coroutines.withContext
 internal fun SettingsScreen(app: ScannerApp, preset: AppPreset, scroll: ScrollState, back: () -> Unit, open: (Screen) -> Unit) {
     val chosen by app.connection.chosen.collectAsStateWithLifecycle()
     CardPage("Settings", back) {
-        Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 20.dp)) {
-            CardTitle("Connection", above = 6.dp)
+        Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = Layout.section)) {
+            CardTitle("Connection", above = Layout.related)
             PlainCard {
                 CardLink("Adapter", chosen?.let { it.name ?: "Without a name" } ?: "None chosen", R.drawable.ic_cable) { open(Screen.Adapter) }
                 CardDivider()
@@ -61,13 +57,7 @@ internal fun SettingsScreen(app: ScannerApp, preset: AppPreset, scroll: ScrollSt
             }
             CardTitle("About")
             PlainCard {
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Picture(R.drawable.ic_info, null, 22, MaterialTheme.colorScheme.primary)
-                    Column(Modifier.padding(start = 14.dp)) {
-                        Text("ELM OBD 2", style = MaterialTheme.typography.bodyMedium)
-                        Note(version)
-                    }
-                }
+                CardRow(icon = R.drawable.ic_info) { RowLabel("ELM OBD 2", version) }
                 CardDivider()
                 CardLink("Licences", "Font, icons and vehicle files", R.drawable.ic_file) { open(Screen.Licences) }
             }
@@ -135,7 +125,7 @@ internal fun LicenceScreen(files: List<VehicleFile>, back: () -> Unit) {
     val all = files.map { Licence("vehicle:${it.id}", it.name, "Vehicle file · ${it.licence.substringBefore(',')}", "${it.source}\n\n${it.licence}") } + texts
     var shown by rememberSaveable { mutableStateOf<String?>(null) }
     CardPage("Licences", back) {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = Layout.related, bottom = Layout.section), verticalArrangement = Arrangement.spacedBy(Layout.gap)) {
             items(all, key = { it.id }) { licence ->
                 val open = licence.id == shown
                 VisitOptions(licence.name, licence.kind, open, { shown = if (open) null else licence.id }) { Note(licence.text) }

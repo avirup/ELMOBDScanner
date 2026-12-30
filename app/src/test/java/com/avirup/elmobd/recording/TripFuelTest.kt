@@ -73,15 +73,4 @@ class TripFuelTest {
         assertNull(tank.correctionFor(listOf(row.copy(trip = trip.copy(gaps = 1)))))
         assertNull(tank.correctionFor(listOf(row.copy(litres = 0.0))))
     }
-
-    @Test fun exportSeparatesZeroFromUnavailable() {
-        val readings = mutableListOf<Double?>()
-        val fuel = TripFuel(listOf(rate), "A", null) { _, source, value, _ ->
-            assertEquals("ecu", source)
-            readings.add(value)
-        }
-        fuel.sample(0, 1, 0.0)
-        fuel.sample(1000, 1, null)
-        assertEquals(listOf(0.0, null), readings)
-    }
 }

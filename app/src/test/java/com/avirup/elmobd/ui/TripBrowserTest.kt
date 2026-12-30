@@ -11,10 +11,24 @@ class TripBrowserTest {
     private val trips = listOf(first, second, third)
     private val stamps = trips.associate {
         val month = if (it == third) "Jan" else "Feb"
-        it.id to TripStamp(month, "3 $month", "3 $month 2026", "10:00 - 10:05")
+        it.id to TripStamp(month, "3 $month", "3 $month 2026", "10:00 - 10:05", "2026-02-03 10:00:03")
     }
     private fun matches(term: String = "", car: String? = null, exclude: String? = null) =
         tripMonths(trips, stamps, term, car, exclude)
+
+    @Test fun backFromResultsKeepsTheFirstTripAndReturnsThroughThePicker() {
+        val review = TripRoute.Review(first.id)
+        val picker = TripRoute.Candidates(first.id)
+        val results = TripRoute.Results(first.id, second.id)
+        assertEquals<TripRoute?>(picker, results.parent())
+        assertEquals<TripRoute?>(review, picker.parent())
+        assertEquals<TripRoute?>(TripRoute.Trips, review.parent())
+        assertNull(TripRoute.Trips.parent())
+        assertEquals<TripRoute>(results, results.restored(trips))
+        assertEquals<TripRoute>(picker, results.restored(trips - second))
+        assertEquals<TripRoute>(TripRoute.Trips, results.restored(trips - first))
+        assertEquals<TripRoute>(picker, TripRoute.Results(first.id, first.id).restored(trips))
+    }
 
     @Test fun noteIsSearchableWithoutChangingTheCardLabel() {
         val trip = matches("  detOUR ").values.flatten().single()
@@ -39,6 +53,7 @@ class TripBrowserTest {
     @Test fun matchingUsesBothDisplayedDatesAndTimeRanges() {
         assertEquals(listOf(first, second), matches("3 Feb 2026").values.flatten())
         assertEquals(listOf(third), matches("3 Jan 10:00").values.flatten())
+        assertEquals(trips, matches("2026-02-03 10:00:03").values.flatten())
         assertEquals(trips, matches("10:05").values.flatten())
     }
 }

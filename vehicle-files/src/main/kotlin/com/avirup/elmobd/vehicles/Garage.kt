@@ -11,9 +11,17 @@ data class Fill(val date: String, val km: Int, val litres: Double, val cost: Dou
 @Serializable
 data class FuelModel(val displacementCc: Int, val efficiencyPercent: Double, val airFuelRatio: Double,
                      val gramsPerLitre: Double, val correction: Double) {
+    companion object {
+        val displacementRange = 1..100000
+        val efficiencyRange = 1.0..300.0
+        val airFuelRange = 1.0..100.0
+        val densityRange = 100.0..2000.0
+        val correctionRange = 0.1..10.0
+    }
+
     init {
-        require(displacementCc in 1..100000 && efficiencyPercent in 1.0..300.0 &&
-            airFuelRatio in 1.0..100.0 && gramsPerLitre in 100.0..2000.0 && correction in 0.1..10.0)
+        require(displacementCc in displacementRange && efficiencyPercent in efficiencyRange &&
+            airFuelRatio in airFuelRange && gramsPerLitre in densityRange && correction in correctionRange)
     }
 
     // Four-stroke intake volume and ideal gas density. No enrichment or fuel cut model.

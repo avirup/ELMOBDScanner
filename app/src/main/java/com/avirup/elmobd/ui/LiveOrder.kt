@@ -2,11 +2,9 @@ package com.avirup.elmobd.ui
 
 import android.content.Context
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
@@ -21,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -136,12 +133,9 @@ internal fun MovableReading(order: LiveOrder, value: Capability, index: Int, cou
             order.follow(edge)
         }
     }
-    val colors = MaterialTheme.colorScheme
-    val shape = if (active) MaterialTheme.shapes.large else groupShape(index, count)
     val lift = if (active) Modifier.zIndex(1f).graphicsLayer { translationY = order.translation(key) }
-        .border(1.dp, colors.primary, shape) else Modifier
-    Column(lift.clip(shape).background(if (active) colors.surfaceContainerHigh else colors.surface)) {
-        if (index > 0) CardDivider()
+        .border(1.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large) else Modifier
+    GroupedItem(index, count, lift, lifted = active) {
         GripRow(order, value, active, content)
     }
 }
@@ -152,7 +146,7 @@ private fun GripRow(order: LiveOrder, value: Capability, active: Boolean, conten
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         val ink = if (active) colors.primary else colors.onSurfaceVariant
-        Canvas(Modifier.size(Layout.target, 56.dp).semantics {
+        Canvas(Modifier.size(Layout.target, Layout.action).semantics {
             contentDescription = "Reorder ${value.measurement.name}"
             customActions = listOf(
                 CustomAccessibilityAction("Move up") { order.step(key, -1) },

@@ -35,8 +35,7 @@ private enum class Input(val field: String, val unit: String, val age: Long) {
 }
 
 // Integrate only intervals bounded by fuel readings (RPM for the model).
-internal class TripFuel(signals: List<Signal>, main: String?, private val model: FuelModel?,
-                        private val output: ((Long, String, Double?, Double?) -> Unit)? = null) {
+internal class TripFuel(signals: List<Signal>, main: String?, private val model: FuelModel?) {
     val reported = FuelTotal()
     val estimated = FuelTotal()
     private val inputs = buildMap<Long, Input> {
@@ -79,7 +78,6 @@ internal class TripFuel(signals: List<Signal>, main: String?, private val model:
         }
         fun value(key: Input) = latest[key]?.takeIf { row.time - it.time in 0..key.age }?.value
         fun integrate(total: FuelTotal, before: Point?, rate: Double?): Point? {
-            output?.invoke(row.time, if (input == Input.Rate) "ecu" else "estimate", rate, value(Input.Speed))
             if (rate == null || !rate.isFinite() || rate < 0) return null
             val speed = value(Input.Speed)
             if (before != null && row.time > before.time) {
@@ -100,9 +98,8 @@ internal class TripFuel(signals: List<Signal>, main: String?, private val model:
     }
 }
 
-internal fun TripHistory.fuel(trip: Journey, signals: List<Signal>, model: FuelModel?,
-                              output: ((Long, String, Double?, Double?) -> Unit)? = null): TripFuel {
-    val fuel = TripFuel(signals, trip.main, model, output)
+internal fun TripHistory.fuel(trip: Journey, signals: List<Signal>, model: FuelModel?): TripFuel {
+    val fuel = TripFuel(signals, trip.main, model)
     val parts = fuel.channels
     if (parts.isNotEmpty()) channelRows(trip, parts) {
         if (it.time <= trip.duration) fuel.add(it)
@@ -126,7 +123,7 @@ internal fun com.avirup.elmobd.vehicles.Tank.calibrationIssue(rows: List<Calibra
     if (rows.sumOf { it.km } / distance !in 0.95..1.05) return CalibrationIssue.Distance
     val estimated = rows.sumOf { it.litres }
     if (estimated <= 0) return CalibrationIssue.NoFuel
-    return if (litres / estimated in 0.1..10.0) null else CalibrationIssue.Range
+    return if (litres / estimated in FuelModel.correctionRange) null else CalibrationIssue.Range
 }
 
 internal fun com.avirup.elmobd.vehicles.Tank.correctionFor(rows: List<CalibrationTrip>): Double? =

@@ -25,7 +25,7 @@ Park before you start. Pair a Bluetooth Classic adapter in Android’s settings,
 
 After discovery finishes, tap **Record** on Home or Live data. Recording continues with the screen off. Tap **Stop** in the notification or on either screen. Zero RPM or a lost connection starts a five-minute countdown. Fresh positive RPM from the same engine ECU cancels it. The saved trip is then the first in **Trips**.
 
-Open **Trips** on Home to search by car, date or note. Select a trip to see Overview, Readings and Fuel. Use Overview to inspect interruptions or compare two summaries. Distance and average speed depend on speed coverage. Save all readings as CSV or choose ZIP to include a summary. Notes and car details stay on the phone. Stop recording before adding notes or deleting trips.
+Open **Trips** on Home to search by car, date or note. Select a trip to see Overview, Readings and Fuel. Use Overview to inspect interruptions or compare two summaries. Distance and average speed depend on speed coverage. Use Export on any tab to save one ZIP with all readings and the trip summary. Notes and car details stay on the phone. Stop recording before adding notes or deleting trips.
 
 ## Licence
 

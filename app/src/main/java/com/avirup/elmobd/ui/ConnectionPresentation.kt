@@ -111,9 +111,13 @@ fun protocolName(protocol: Protocol) = when (protocol) {
 
 const val UNKNOWN_CAR = "Unknown car"
 
-// The driver's own name comes first. "used" is the file in use, for a connected car.
+// A decision with a null id explicitly rejects the automatic file.
+internal fun CarRecord.savedFile(files: List<VehicleFile>): VehicleFile? {
+    val decision = file
+    val id = if (decision == null) noticeShownFor else decision.id
+    return files.find { it.id == id }
+}
+
 fun carName(record: CarRecord?, used: VehicleFile?, files: List<VehicleFile> = emptyList()): String {
-    // For a car that is not connected, the last file is known only by its id.
-    val saved = record?.let { it.file?.id ?: it.noticeShownFor }
-    return record?.name ?: used?.name ?: files.find { it.id == saved }?.name ?: UNKNOWN_CAR
+    return record?.name ?: used?.name ?: record?.savedFile(files)?.name ?: UNKNOWN_CAR
 }

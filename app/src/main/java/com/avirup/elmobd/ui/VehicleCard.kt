@@ -3,8 +3,6 @@ package com.avirup.elmobd.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,24 +20,11 @@ import com.avirup.elmobd.R
 import com.avirup.elmobd.ui.design.Layout
 import com.avirup.elmobd.ui.design.connectedInk
 
-// Both halves scroll together when a short screen or large text needs more room.
 @Composable
 internal fun VehiclePage(title: String, back: () -> Unit, action: @Composable () -> Unit,
                          summary: @Composable () -> Unit, body: @Composable (Dp) -> Unit) =
     CardPage(title, back, action = action) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val wide = maxWidth > maxHeight && maxWidth >= 568.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val page = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = Layout.inset)
-            val available = maxHeight - Layout.inset
-            if (wide) Row(page, horizontalArrangement = Arrangement.spacedBy(Layout.gap)) {
-                Column(Modifier.weight(1f)) { summary() }
-                Column(Modifier.weight(1f)) { body(available) }
-            } else Column(page, verticalArrangement = Arrangement.spacedBy(Layout.gap)) {
-                summary()
-                // Estimate the card only for tile sizing. Never constrain its actual height.
-                body(available - 340.dp - Layout.gap)
-            }
-        }
+        SummaryLayout(Modifier.weight(1f).fillMaxWidth(), 340.dp, summary = summary, body = body)
     }
 
 @Composable
@@ -63,7 +48,8 @@ internal fun VehicleCard(car: GarageCar, subtitle: String, action: @Composable (
 @Composable
 internal fun VehicleName(name: String, status: CarStatus, compact: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Layout.related)) {
+    Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Layout.related)) {
         Text(name, Modifier.weight(1f, fill = false),
             style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.headlineSmall)
         Canvas(Modifier.size(Layout.gap).semantics { contentDescription = status.description }) {

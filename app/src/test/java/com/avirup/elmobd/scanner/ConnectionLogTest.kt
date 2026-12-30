@@ -6,6 +6,16 @@ import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
 
 class ConnectionLogTest {
+    @Test fun wireTimestampsKeepAsciiDigitsAcrossLocales() {
+        val previous = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("ar-EG-u-nu-arab"))
+            assertEquals("    123 → 010C", WireEvent(123.milliseconds, Kind.Sent, "010C").line())
+        } finally {
+            java.util.Locale.setDefault(previous)
+        }
+    }
+
 
     @Test fun privateUdsRepliesAndTheirLateFragmentsStayLocal() {
         for (wire in listOf("22F190", "22F18C")) {

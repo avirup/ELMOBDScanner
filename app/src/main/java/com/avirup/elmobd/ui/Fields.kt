@@ -1,5 +1,6 @@
 package com.avirup.elmobd.ui
 
+import com.avirup.elmobd.ui.design.Layout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,13 +53,13 @@ import java.time.ZoneOffset
 
 // Two fields beside each other. A message below one of them does not move the other.
 @Composable
-internal fun FieldRow(content: @Composable RowScope.() -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), content = content)
+internal fun FieldRow(content: @Composable RowScope.() -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Layout.gap), content = content)
 
 @Composable
 private fun FieldBox(label: String, modifier: Modifier = Modifier, edge: Color = MaterialTheme.colorScheme.outline, strong: Boolean = false,
                      icon: Int? = null, content: @Composable () -> Unit) = MaterialTheme.shapes.medium.let { shape ->
-    Row(modifier.fillMaxWidth().heightIn(min = 60.dp).background(MaterialTheme.colorScheme.surfaceContainerLow, shape)
-        .border(if (strong) 2.dp else 1.dp, edge, shape).padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = Layout.field).background(MaterialTheme.colorScheme.surfaceContainerLow, shape)
+        .border(if (strong) 2.dp else 1.dp, edge, shape).padding(horizontal = Layout.inset, vertical = Layout.related), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             content()
@@ -66,6 +67,10 @@ private fun FieldBox(label: String, modifier: Modifier = Modifier, edge: Color =
         icon?.let { Picture(it, null, 20, MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
+
+// Allow backspace even for a prefilled value longer than the current limit.
+internal fun acceptsEdit(previous: String, next: String, limit: Int) =
+    next.length <= limit || next.length < previous.length
 
 @Composable
 internal fun Field(label: String, value: String, modifier: Modifier = Modifier, unit: String? = null, hint: String? = null, error: String? = null,
@@ -76,7 +81,7 @@ internal fun Field(label: String, value: String, modifier: Modifier = Modifier, 
     val focused by touch.collectIsFocusedAsState()
     val edge = if (error != null) MaterialTheme.colorScheme.error else if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
     Column(modifier) {
-        BasicTextField(value, { if (it.length <= longest) change(it) }, Modifier.fillMaxWidth().semantics { if (error != null) error(error) },
+        BasicTextField(value, { if (acceptsEdit(value, it, longest)) change(it) }, Modifier.fillMaxWidth().semantics { if (error != null) error(error) },
             textStyle = MaterialTheme.typography.bodyMedium.digits.copy(color = MaterialTheme.colorScheme.onSurface),
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, keyboardType = keyboard,
                 imeAction = imeAction),
@@ -84,15 +89,15 @@ internal fun Field(label: String, value: String, modifier: Modifier = Modifier, 
             FieldBox(label, edge = edge, strong = focused || error != null, icon = icon) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { input() }
-                    unit?.let { Note(it, Modifier.padding(start = 6.dp)) }
+                    unit?.let { Note(it, Modifier.padding(start = Layout.related)) }
                 }
             }
         }
-        if (error != null) Row(Modifier.padding(start = 2.dp, top = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        if (error != null) Row(Modifier.padding(start = 2.dp, top = Layout.fine), Arrangement.spacedBy(Layout.related), Alignment.CenterVertically) {
             Picture(R.drawable.ic_warning, null, 15, MaterialTheme.colorScheme.error)
             Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
         } else hint?.let {
-            Text(it, Modifier.padding(start = 2.dp, top = 4.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            Text(it, Modifier.padding(start = 2.dp, top = Layout.fine), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -139,7 +144,7 @@ internal fun <T> ChoiceField(label: String, value: String, options: List<Pair<T,
 
 @Composable
 internal fun Tick(label: String, on: Boolean, modifier: Modifier = Modifier, note: String? = null, compact: Boolean = false, change: (Boolean) -> Unit) =
-    Row(modifier.toggleable(on, role = Role.Checkbox, onValueChange = change).heightIn(min = 44.dp), Arrangement.spacedBy(if (compact) 8.dp else 10.dp), Alignment.CenterVertically) {
+    Row(modifier.toggleable(on, role = Role.Checkbox, onValueChange = change).heightIn(min = Layout.target), Arrangement.spacedBy(if (compact) Layout.related else Layout.gap), Alignment.CenterVertically) {
         Checkbox(on, onCheckedChange = null)
         Column {
             Text(label, style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium)

@@ -1,5 +1,6 @@
 package com.avirup.elmobd.ui
 
+import com.avirup.elmobd.ui.design.Layout
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import com.avirup.elmobd.R
@@ -14,14 +15,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.recording.*
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
-
-// For searching and comparing. Pages show tripStamp or dayAndTime.
-internal val Journey.date get() = Instant.ofEpochMilli(started).atZone(ZoneId.systemDefault())
-    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
 
 @Composable
 internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -> Unit, garageCar: String? = null) {
@@ -34,21 +29,22 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
     var bytes by remember { mutableLongStateOf(0) }
     val previews = remember(app.history) { LruCache<String, TripPreview>(32) }
     var choose by rememberSaveable { mutableStateOf(false) }
-    var id by rememberSaveable { mutableStateOf<String?>(null) }
-    var compare by rememberSaveable { mutableStateOf<String?>(null) }
+    var route by rememberSaveable { mutableStateOf<TripRoute>(TripRoute.Trips) }
+    val id = route.primary
     val candidates = key(id) { rememberTripBrowser() }
     var version by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
-    var editing by remember { mutableStateOf(false) }
+    val edit = rememberSaveable(id, saver = TripEdit.saver) { TripEdit() }
 
-    LaunchedEffect(state.opened, state.active, version) {
+    LaunchedEffect(state.opened, state.active, version, garageCar) {
         if (!state.opened) return@LaunchedEffect
         try {
-            val (items, size) = withContext(Dispatchers.IO) { app.history.list() to app.history.storage() }
-            trips = items
+            val (visible, size) = withContext(Dispatchers.IO) { app.history.browse(garageCar) }
+            route = route.restored(visible)
+            trips = visible
             bytes = size
             for (browser in listOf(history, candidates)) {
-                if (items.none { it.car.orEmpty() == browser.car }) browser.car = null
+                if (visible.none { it.car.orEmpty() == browser.car }) browser.car = null
             }
             error = null
         } catch (failure: Exception) {
@@ -56,35 +52,47 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
             error = "Could not read trip history."
         }
     }
-    val all = remember(trips, garageCar) { trips.orEmpty().filter { garageCar == null || it.car == garageCar } }
+    val all = trips.orEmpty()
     val selected = all.find { it.id == id }
-    val other = all.find { it.id == compare }
+    val other = (route as? TripRoute.Results)?.let { result -> all.find { it.id == result.second } }
     val up: () -> Unit = {
-        if (compare != null) compare = null else if (id != null) id = null else back()
+        val parent = route.parent()
+        if (parent == null) back() else route = parent
     }
     BackHandler(id != null) { up() }
-    if (error != null) AlertDialog(onDismissRequest = { error = null }, text = { Text(error.orEmpty()) },
+    if (error != null && trips != null) AlertDialog(onDismissRequest = { error = null }, text = { Text(error.orEmpty()) },
         confirmButton = { TextButton({ error = null; version++ }) { Text("Reload") } })
 
-    if (selected != null && compare != "") {
-        if (other != null) CompareTrips(app.history, selected, other, up) { compare = "" }
-        else ReviewTrip(app, files, selected, up, { compare = "" }, !state.active && !busy && !editing) { note ->
-            editing = true
-            scope.launch {
-                try {
-                    session.editHistory(selected.id, note)
-                    trips = if (note == null) all - selected else all.map {
-                        if (it.id == selected.id) it.copy(note = note) else it
-                    }
-                    if (note == null) id = null
+    if (selected != null && route !is TripRoute.Candidates) {
+        val pick = { route = TripRoute.Candidates(selected.id) }
+        if (other != null) {
+            CompareTrips(app.history, selected, other, up, pick)
+            return
+        }
+        val available = !state.active && !busy
+        fun submit(write: suspend () -> Unit, saved: () -> Unit) {
+            if (edit.saving || !available) return
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                if (edit.submit(write)) {
+                    saved()
                     version++
-                } catch (failure: Exception) {
-                    if (failure is CancellationException) throw failure
-                    error = "Could not update this trip."
-                } finally {
-                    editing = false
-                }
+                } else if (edit.draft == null) error = "Could not delete this trip."
             }
+        }
+        ReviewTrip(app, files, selected, up, pick, available && !edit.saving,
+            openNote = { edit.change(selected.note) }, delete = {
+                submit({ session.deleteTrip(selected.id) }) {
+                    trips = trips?.filterNot { it.id == selected.id }
+                    if (route.primary == selected.id) route = TripRoute.Trips
+                }
+            })
+        edit.draft?.let { text ->
+            NoteEditor(text, selected.note, edit.saving, available, edit.failed,
+                change = edit::change, cancel = { edit.change(null) }, save = {
+                    submit({ session.saveNote(selected.id, text) }) {
+                        trips = trips?.map { if (it.id == selected.id) it.copy(note = text) else it }
+                    }
+                })
         }
         return
     }
@@ -117,13 +125,17 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
             Picture(R.drawable.ic_search, if (browser.searching) "Close search" else "Search trips")
         }
     }) {
-        if (selected != null) TripTime(selected, Modifier.padding(bottom = 4.dp))
+        if (selected != null) TripTime(selected, Modifier.padding(bottom = Layout.fine))
         TripCriteria(browser, cars, ::resetPosition)
         if (state.active) Note("The current trip will appear when saved.")
         LazyColumn(Modifier.weight(1f), browser.list) {
             if (months.isEmpty()) item {
                 when {
                     !state.opened -> Note(state.message ?: "Opening recordings…")
+                    trips == null && error != null -> GlowCard {
+                        Text(error.orEmpty())
+                        Action("Reload", secondary = true) { error = null; version++ }
+                    }
                     trips == null -> Note("Loading trips…")
                     all.isEmpty() -> TripMessage(if (garageCar == null) "No saved trips yet." else "No saved trips for this car.")
                     selected != null && all.size == 1 -> TripMessage("Record another trip to compare.")
@@ -131,19 +143,19 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
                 }
             }
             for ((month, entries) in months) {
-                item(key = "month:$month") { CardTitle(month, if (entries.size == 1) "1 trip" else "${entries.size} trips", above = 8.dp) }
+                item(key = "month:$month") { CardTitle(month, if (entries.size == 1) "1 trip" else "${whole(entries.size)} trips", above = Layout.related) }
                 items(entries, key = { it.id }) { trip ->
                     TripCard(trip, stamps.getValue(trip.id), load = {
                         previews.get(trip.id) ?: app.history.preview(trip, app.history.signals(trip)).also {
                             previews.put(trip.id, it)
                         }
                     }) {
-                        if (selected == null) id = trip.id else compare = trip.id
+                        route = if (selected == null) TripRoute.Review(trip.id) else TripRoute.Results(selected.id, trip.id)
                     }
                 }
             }
             if (garageCar == null && trips != null && selected == null)
-                item { Note("%.2f MB in use".format(bytes / 1e6), Modifier.padding(bottom = 12.dp)) }
+                item { Note("${(bytes / 1e6).fixed(2)} MB in use", Modifier.padding(bottom = Layout.gap)) }
         }
     }
 }

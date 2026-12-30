@@ -1,6 +1,9 @@
 package com.avirup.elmobd.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -86,15 +89,29 @@ internal fun ReadingNotes(shown: ReadingText) {
 @Composable
 internal fun SegmentedControl(options: List<String>, selected: Int, equalWidths: Boolean = false, select: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.selectableGroup().background(if (equalWidths) colors.surface else colors.background, MaterialTheme.shapes.medium).padding(Layout.fine)) {
-        options.forEachIndexed { index, label ->
-            val on = selected == index
-            val cell = if (equalWidths) Modifier.weight(1f) else Modifier
-            Box(cell.background(if (on) colors.primaryContainer else Color.Transparent, MaterialTheme.shapes.small)
-                .selectable(on, role = Role.RadioButton) { select(index) }
-                .sizeIn(minWidth = Layout.target, minHeight = Layout.target).padding(horizontal = Layout.related),
-                contentAlignment = Alignment.Center) {
-                Text(label, textAlign = TextAlign.Center, color = if (on) colors.onPrimaryContainer else colors.onSurface, style = MaterialTheme.typography.titleSmall)
+    val style = MaterialTheme.typography.titleSmall
+    val measure = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val widest = options.maxOfOrNull { measure.measure(it, style, softWrap = false).size.width } ?: 0
+    BoxWithConstraints {
+        val cellWidth = with(density) { maxOf(Layout.target, widest.toDp() + Layout.related * 2) }
+        val scroll = cellWidth * options.size + Layout.fine * 2 > maxWidth
+        val row = if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+        Row(Modifier.selectableGroup().background(if (equalWidths) colors.surface else colors.background,
+            MaterialTheme.shapes.medium).then(row).padding(Layout.fine)) {
+            options.forEachIndexed { index, label ->
+                val on = selected == index
+                val cell = when {
+                    !equalWidths -> Modifier
+                    scroll -> Modifier.width(cellWidth)
+                    else -> Modifier.weight(1f)
+                }
+                Box(cell.background(if (on) colors.primaryContainer else Color.Transparent, MaterialTheme.shapes.small)
+                    .selectable(on, role = Role.RadioButton) { select(index) }
+                    .sizeIn(minWidth = Layout.target, minHeight = Layout.target).padding(horizontal = Layout.related),
+                    contentAlignment = Alignment.Center) {
+                    Text(label, textAlign = TextAlign.Center, color = if (on) colors.onPrimaryContainer else colors.onSurface, style = style)
+                }
             }
         }
     }
@@ -105,7 +122,7 @@ internal fun StatisticsRow(entries: List<Pair<String, String>>) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = Layout.inset)) {
         val stacked = maxWidth < 258.dp * LocalDensity.current.fontScale
         @Composable fun cell(entry: Pair<String, String>, modifier: Modifier) {
-            Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(modifier.semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(entry.second, style = MaterialTheme.typography.titleLarge.digits, textAlign = TextAlign.Center)
                 Note(entry.first, align = TextAlign.Center)
             }

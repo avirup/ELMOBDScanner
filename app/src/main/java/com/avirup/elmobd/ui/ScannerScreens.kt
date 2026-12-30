@@ -5,6 +5,22 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import com.avirup.elmobd.engine.StorageProblem
+import com.avirup.elmobd.ui.design.Layout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -81,7 +97,7 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
     val reply by app.sharedReply.collectAsStateWithLifecycle()
     LaunchedEffect(reply != null) { if (reply != null) screen = Screen.Playground }
     ScannerTheme(dashboard = screen == Screen.Dashboard, preset = appearance.preset) {
-        Box(Modifier.fillMaxSize()) {
+        StorageFrame(app, screen) {
             if (exploring && screen in liveScreens) PlaygroundRunning(if (screen == Screen.Dashboard) "Dashboard" else "Live data", back,
                 { open(Screen.Playground) }) { app.scanner.playground.stop() }
             else when (screen) {
@@ -109,5 +125,27 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
             }
             SelectionNotice(app.scanner, app.noticeTimer, Modifier.align(Alignment.BottomCenter)) { open(Screen.File) }
         }
+    }
+}
+
+@Composable
+private fun StorageFrame(app: ScannerApp, screen: Screen, content: @Composable BoxScope.() -> Unit) {
+    val problem by app.scanner.storageProblem.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize()) {
+        if (screen != Screen.Dashboard && problem == StorageProblem.NotSaved) {
+            StorageWarning(app.scanner::retryStorage)
+        }
+        Box(Modifier.fillMaxSize(), content = content)
+    }
+}
+
+@Composable
+private fun StorageWarning(retry: () -> Unit) {
+    Row(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+        .padding(horizontal = Layout.inset).semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("Changes to cars or adapters are unsaved. Check phone storage.", Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        Action("Retry", secondary = true, onClick = retry)
     }
 }

@@ -21,6 +21,7 @@ class TripPresentationTest {
         val start = Instant.parse("2026-12-31T18:25:00Z").toEpochMilli()
         val stamp = tripStamp(start, 600_000, ZoneOffset.ofHoursMinutes(5, 30), formats(true))
         assertEquals("23:55 - 00:05 (+1 day)", stamp.range)
+        assertEquals("2026-12-31 23:55:00", stamp.searchDate)
     }
 
     @Test fun timesFollowTheTwelveHourSwitch() {
@@ -45,9 +46,22 @@ class TripPresentationTest {
         assertEquals("décembre 2026", french.month(Instant.parse("2026-12-29T12:00:00Z").toEpochMilli(), ZoneOffset.UTC))
     }
 
+    @Test fun countsAndReadingsUseTheSameLocaleAndHideNegativeZero() {
+        assertEquals("1.234.567", whole(1234567L, Locale.GERMANY))
+        assertEquals("1.234,50", 1234.5.fixed(2, Locale.GERMANY, grouped = true))
+        assertEquals("1234.50", 1234.5.fixed(2, Locale.US))
+        assertEquals("0,00", (-0.001).fixed(2, Locale.GERMANY))
+        assertEquals("-0.01", (-0.01).fixed(2, Locale.US))
+    }
+
+    @Test fun comparisonSpeechIncludesBothTripsAndMissingValues() {
+        assertEquals("Distance. Trip A, 0 km. Trip B, unavailable.", spokenComparison("Distance", "0 km", "—"))
+    }
+
     @Test fun inspectionSnapsToARealPointAcrossAGap() {
         val points = listOf(PlotPoint(0, 0.0, 1), PlotPoint(9000, 50.0, 2))
-        assertEquals(points.last(), tripSample(points, 5000))
-        assertNull(tripSample(emptyList(), 5000))
+        assertEquals(1, tripSampleIndex(points, 5000))
+        assertEquals(0, tripSampleIndex(points, 4000))
+        assertNull(tripSampleIndex(emptyList(), 5000))
     }
 }

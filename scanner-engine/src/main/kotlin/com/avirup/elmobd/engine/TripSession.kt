@@ -155,7 +155,10 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
     private var editing = false
 
     // Serialize history writes with recording without holding the scanner lock during disk I/O.
-    suspend fun editHistory(id: String, note: String?) = withContext(io) {
+    suspend fun saveNote(id: String, note: String) = editHistory(id, note)
+    suspend fun deleteTrip(id: String) = editHistory(id, null)
+
+    private suspend fun editHistory(id: String, note: String?) = withContext(io) {
         synchronized(this@TripSession) {
             check(status.value.opened && running == null && !editing)
             editing = true

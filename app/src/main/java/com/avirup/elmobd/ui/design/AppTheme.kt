@@ -45,17 +45,20 @@ internal object Layout {
     val related = 8.dp
     val gap = 12.dp
     val inset = 16.dp
+    val heading = 20.dp
     val section = 24.dp
     val target = 48.dp
     val action = 56.dp
+    val field = 60.dp
     val header = 64.dp
     val footer = 64.dp
     val tile = 112.dp
     val measurement = 112.dp
     val tileWidth = 144.dp
+    val paneWidth = 280.dp
 }
 
-internal val recordInk = Color(0xFFC8372B)
+internal val recordInk = Color(0xFFAF241F)
 internal val connectedInk = Color(0xFF80E8CA)
 
 internal enum class AppPreset(val key: String, val description: String, accent: Color, ink: Color,
