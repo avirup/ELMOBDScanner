@@ -1087,9 +1087,11 @@ flowchart LR
 | Where does it live? | It is a separate part of the app. It shares the polling engine, recording and export, but not the screens |
 | What happens to the rest of the app while it runs? | Dashboard and Live data are blocked |
 | Must the car be parked? | That depends on the test. Each test names its condition, such as idle or moving |
+| Does a moving test count as a trip? | No. Tests have their own list |
+| May the first scan for blocks run while moving? | No, only while standing. A moving test reads only blocks that have already answered |
 | May the app read blocks that no vehicle file lists? | Yes, started by the driver and after a clear warning. This widens [step 4](#approved-by-the-owner), which allows manufacturer reads only from a matching file |
 | Can an LLM raise a score by itself? | No. Only a test on the car's own data can |
-| Can a finding become Known? | Yes, it can be promoted |
+| Can a finding become Known? | Yes, when the driver promotes it. The app offers this once the finding is Likely, and never does it alone |
 | Can a finding be used on the dashboard? | Not for now. That comes later, as its own step |
 | Where does the gear come from? | From the ECU, through the vehicle file. It is derived from measurements only if the ECU's gear is not available. This is R22, which is already built |
 | What does the export leave out? | Only private IDs such as the VIN. All other data goes in, also bytes that never change |
@@ -1159,6 +1161,7 @@ The search and scores are plain Kotlin in `scanner-engine`, with tests. Only `ap
 | Parked, revving | Engine speed, throttle, manifold pressure | Engine runs, road speed is zero |
 | Moving | Road speed, gears, load, fuel cut | Nothing stops it. The recording holds the speed |
 
+- The block scan always runs while standing. It pauses if the car moves.
 - The test states its condition before it starts. If the car leaves a standing condition, the test pauses and says why.
 - A moving test is set up and started while standing. On the move the screen asks for nothing and shows nothing to tap except **Stop**. It is judged afterwards.
 
@@ -1230,7 +1233,7 @@ The export leaves out private IDs and nothing else. This follows the existing [p
 
 - "All data" means all that the ECU gives without unlocking, in the ranges that were checked.
 - ABS, airbag and other modules need further adapter settings and are not included. Neither are manufacturer blocks on protocols 1 to 5, see the [conditions](#conditions-for-later-steps).
-- Finding speed and gears needs a moving test.
+- Finding speed and gears needs a moving test. Its distance is missing from trips and from the [tank calibration](#step-12-garage-and-fuel-analysis).
 - The polling benchmarks of the old app are left out. They describe the adapter, not the car.
 
 #### How it is checked
@@ -1245,10 +1248,7 @@ The export leaves out private IDs and nothing else. This follows the existing [p
 
 | Question | Proposed |
 |---|---|
-| Who promotes a finding to Known? | The driver, once it is Likely. The app offers it and never does it alone |
-| May the scan of unlisted blocks run while moving? | No. Find the blocks while standing. A moving test then reads only blocks that have already answered |
-| Does a moving test count as a trip? | No, it has its own list. Its distance is then missing from trips and from the tank calibration in step 12 |
-| How many blocks may one test read? | Up to four, beside the known readings. More blocks make each one slower |
+| How many blocks may one test read? | Left out for now, at the owner's request. More blocks make each one slower, so this is settled before 13C |
 | What about a car that reports no speed? | The driver confirms that the car stands. The scan of unlisted blocks is not offered |
 | May vehicle files be exported from findings and imported from others? | Later, as its own step |
 
