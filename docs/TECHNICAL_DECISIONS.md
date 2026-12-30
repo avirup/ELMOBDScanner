@@ -55,6 +55,7 @@ Useful parts of the old documentation:
 | UI 17 | Trip review and comparison | One export action, shared tabs, chart controls, fuel summaries and matching trip cards | Implemented. Phone checks pending. |
 | UI 18 | Fuel, Services and Calibration | Shared visit controls, estimate settings, reminders and calibration feedback | Implemented. Phone checks pending. |
 | UI 19 | Diagnostics and scan results | Shared summary, ECU-specific fault details, checks, history and saved report actions | Implemented. Phone checks pending. |
+| UI 20 | Settings, Appearance and support | Built-in themes with live previews, adapter choices, connection log and licences | Implemented. Phone checks pending. |
 
 ### Files
 
@@ -80,6 +81,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Trips browser | HistoryScreen, TripBrowser, TripCards, Fields and TripBrowserTest | Check large text, search, rotation and return position on a phone |
 | Fuel and service UI | VisitFields, Cards, GarageOverview, GarageForms, FuelScreen, ServicesScreen, Calibration, TripFuel, GarageFormsTest and TripFuelTest | Check full and partial fills, reminder changes, large fonts and drive selection after rotation on a phone |
 | Diagnostics UI | DiagnosticsScreen, ScanContent, ScanDetails, ScanText and ScanTextTest | Check scan cancellation, history scroll, share and delete on a phone |
+| Appearance and support | ScannerApp, ScannerScreens, SettingsScreens, AdapterPicker, HomeCard, ThemePicker, ic_palette, AppTheme, ThemeStore, ConnectionLog, ThemeStoreTest and ConnectionLogTest | Check rotation, restart, large text and theme changes while connected on a phone |
 | Trip review UI | TripReview, MeasurementComponents, TripChart, TripActions, FuelReview, HistoryScreen, TripCards and TripReviewTest | Check small screens, chart gestures, rotation and picker cancellation on a phone |
 
 ### Step 2 plan
@@ -480,7 +482,9 @@ The old Home screen stays as the model: dark colours, Barlow font, the connectio
 | Choose adapter | Paired adapters, the last used one marked, and a way to the phone's Bluetooth page |
 | Live data | The readings of this car |
 | Garage | One car at a time: its picture, odometer and economy, and tiles for services, fuel, trips and details. See [below](#the-garage-screens) |
-| Settings | Two cards. Connection holds the adapter and the connection log. About holds the version and the licences, which open one at a time. |
+| Settings | Connection holds the adapter and connection log. Appearance opens App theme. About holds the version and licences, which open one at a time. Refresh shows the newest event first. An empty log cannot be shared. |
+
+Settings offers Mint (default), Glacier and Iris only. Each option shows the same illustrative pressure trace. Selection immediately changes the app accent and selected controls without restarting the activity. The private appearance preference holds one stable key. Missing or unknown keys use Mint. One background writer saves changes. A failed save restores the last saved choice with a message unless a newer selection has superseded it. Connection status, warning, error and recording colours stay fixed. Dashboard and its editor keep their own colours, typography and saved layouts.
 
 No navigation library is needed for five screens. Rotation and a theme change keep the screen and the connection.
 
@@ -1491,6 +1495,7 @@ Proposed on 30 December 2026 after reading the code. Nothing was built or run fo
 | UI 16 after build 18 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 114 passed in app. Includes private-note matching, duplicate names, unassigned cars, comparison exclusion and date searches. No APK, emulator, phone or vehicle run. |
 | UI 18 | Kotlin debug compilation passed. JVM results include 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 116 passed in app. Checked reminder replacement, correction input and calibration limits. No APK, emulator, phone or vehicle run. |
 | UI 19 | Debug Kotlin compiled. JVM results include 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 118 passed in app. Covers pending and partial replies, repeated fault codes, comparison and report privacy. No APK, emulator, phone or vehicle run. |
+| UI 20 | Debug Kotlin compiled. JVM results include 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 123 passed in app. Checked preset keys, contrast, Dashboard isolation, failed and overlapping saves, and shared log redaction. No APK, emulator, phone or vehicle run. |
 
 ### Reply regression checks (pending)
 

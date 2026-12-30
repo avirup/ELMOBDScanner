@@ -67,3 +67,11 @@ internal fun WireEvent.line(): String {
     } }.joinToString("")
     return "%7d %s %s".format(at.inWholeMilliseconds, sign, shown)
 }
+
+// The adapter's address and the saved car are never part of it.
+internal fun connectionReport(events: List<WireEvent>, version: String, phone: String) = buildString {
+    appendLine("Connection log · $version")
+    appendLine("Phone $phone")
+    appendLine("Milliseconds since the app started")
+    for (line in shareable(events)) appendLine(line)
+}

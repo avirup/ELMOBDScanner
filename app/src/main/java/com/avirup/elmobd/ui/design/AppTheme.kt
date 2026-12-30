@@ -58,15 +58,26 @@ internal object Layout {
 internal val recordInk = Color(0xFFC8372B)
 internal val connectedInk = Color(0xFF80E8CA)
 
-internal enum class AppPreset(val colors: androidx.compose.material3.ColorScheme) {
-    Mint(originalColors.copy(
-        primary = connectedInk, primaryContainer = Color(0xFF1C5145),
-        onSurfaceVariant = Color(0xFFAFC0C3), surfaceContainerHigh = Color(0xFF1E3032),
+internal enum class AppPreset(val key: String, val description: String, accent: Color, ink: Color,
+                              selected: Color, selectedInk: Color) {
+    Mint("mint", "Default", connectedInk, Color(0xFF09231D), Color(0xFF1C5145), Color(0xFFA6F6E0)),
+    Glacier("glacier", "Cool blue", Color(0xFF93CFFF), Color(0xFF092336), Color(0xFF163F60), Color(0xFFCBE8FF)),
+    Iris("iris", "Violet", Color(0xFFC4B1FF), Color(0xFF23173D), Color(0xFF423266), Color(0xFFE9DFFF));
+
+    val colors = originalColors.copy(
+        primary = accent, onPrimary = ink, primaryContainer = selected, onPrimaryContainer = selectedInk,
+        surfaceTint = accent, onSurfaceVariant = Color(0xFFAFC0C3), surfaceContainerHigh = Color(0xFF1E3032),
         outline = Color(0xFF849899), outlineVariant = Color(0xFF314143),
         errorContainer = Color(0xFF482826), onErrorContainer = Color(0xFFFFBBB0),
         tertiary = Color(0xFFFFCA80)
-    ))
+    )
+
+    companion object {
+        fun resolve(key: String?) = entries.firstOrNull { it.key == key } ?: Mint
+    }
 }
+
+internal fun AppPreset.scheme(dashboard: Boolean) = if (dashboard) originalColors else colors
 
 private val appType = originalType.copy(
     headlineLarge = style(32, true).copy(lineHeight = 38.sp),
@@ -80,7 +91,7 @@ private val appType = originalType.copy(
 @Composable
 internal fun ScannerTheme(dashboard: Boolean = false, preset: AppPreset = AppPreset.Mint, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (dashboard) originalColors else preset.colors,
+        colorScheme = preset.scheme(dashboard),
         typography = if (dashboard) originalType else appType,
         shapes = shapes
     ) {

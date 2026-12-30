@@ -1,6 +1,9 @@
 package com.avirup.elmobd.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -23,11 +26,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // Back always leads to the parent.
-internal enum class Screen { Home, History, Diagnostics, Adapter, Dashboard, Live, Graph, Car, File, Settings, Log, Licences;
+internal enum class Screen { Home, History, Diagnostics, Adapter, Dashboard, Live, Graph, Car, File, Settings, Appearance, Log, Licences;
     val parent get() = when (this) {
         Graph -> Live
         File -> Car
-        Log, Licences -> Settings
+        Appearance, Log, Licences -> Settings
         else -> Home
     }
 }
@@ -55,7 +58,15 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
     }
     val back = { open(if (screen == Screen.Adapter) adapterFrom else screen.parent) }
     BackHandler(screen != Screen.Home) { back() }
-    ScannerTheme(dashboard = screen == Screen.Dashboard) {
+    val appearance by app.themes.state.collectAsStateWithLifecycle()
+    val settingsScroll = rememberScrollState()
+    LaunchedEffect(appearance.failed) {
+        if (appearance.failed) {
+            Toast.makeText(app, "Could not save theme. Restored ${appearance.preset.name}.", Toast.LENGTH_LONG).show()
+            app.themes.acknowledge()
+        }
+    }
+    ScannerTheme(dashboard = screen == Screen.Dashboard, preset = appearance.preset) {
         Box(Modifier.fillMaxSize()) {
             when (screen) {
                 Screen.Home -> HomeScreen(app, files, refused, pages, open)
@@ -74,7 +85,8 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
                     val selected by app.scanner.selectedFile.collectAsStateWithLifecycle()
                     FileScreen(files, selected?.file, back, app.scanner::choose)
                 }
-                Screen.Settings -> SettingsScreen(app, back, open)
+                Screen.Settings -> SettingsScreen(app, appearance.preset, settingsScroll, back, open)
+                Screen.Appearance -> ThemePicker(appearance.preset, back, app.themes::choose)
                 Screen.Log -> LogScreen(app.log, back, pages.share)
                 Screen.Licences -> LicenceScreen(files, back)
             }

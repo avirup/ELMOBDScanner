@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,7 +39,7 @@ internal fun AdapterPicker(app: ScannerApp, pages: PhonePages, back: () -> Unit)
                 val names = adapters.map { it.name?.trim() ?: "Without a name" }
                 CardTitle(if (all) "Paired devices" else "Paired OBD adapters", above = Layout.related)
                 if (adapters.isEmpty()) Note(if (state.paired.isEmpty()) "Nothing is paired yet." else "No paired device has the name of an OBD adapter.")
-                else PlainCard {
+                else PlainCard(Modifier.selectableGroup()) {
                     adapters.forEachIndexed { index, adapter ->
                         if (index > 0) CardDivider()
                         // Cheap adapters often share a name, so the end of the address tells them apart.
@@ -51,7 +52,7 @@ internal fun AdapterPicker(app: ScannerApp, pages: PhonePages, back: () -> Unit)
                     }
                 }
                 if (adapters.size < state.paired.size) {
-                    Note("Some adapters have other names.", Modifier.padding(top = Layout.inset))
+                    Note("The list uses Bluetooth names and may miss some adapters.", Modifier.padding(top = Layout.inset))
                     Action("Show all paired devices", Modifier.fillMaxWidth().padding(top = Layout.related).heightIn(min = Layout.action),
                         secondary = true) { all = true }
                 }

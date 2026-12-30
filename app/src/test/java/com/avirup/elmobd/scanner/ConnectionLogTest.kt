@@ -60,6 +60,18 @@ class ConnectionLogTest {
         assertHidden(shared(Kind.Sent to "0100", Kind.Note to "3 events lost", Kind.Received to second))
     }
 
+    @Test fun sharedFileRedactsPrivateRepliesWithoutChangingTheVisibleLog() {
+        val log = ConnectionLog()
+        log.add(WireEvent(1.milliseconds, Kind.Sent, "0902"))
+        log.add(WireEvent(2.milliseconds, Kind.Received, "private reply"))
+        log.add(WireEvent(3.milliseconds, Kind.Sent, "010C"))
+        val report = connectionReport(log.all(), "test build", "test phone")
+        assertTrue("Left out for privacy" in report)
+        assertFalse("private reply" in report)
+        assertTrue("010C" in report)
+        assertEquals("private reply", log.all()[1].text)
+    }
+
     @Test fun theLogKeepsTheNewestEvents() {
         val log = ConnectionLog()
         for (i in 0..ConnectionLog.LIMIT) log.add(WireEvent(i.milliseconds, Kind.Note, "$i"))

@@ -12,6 +12,7 @@ import com.avirup.elmobd.scanner.ConnectionLog
 import com.avirup.elmobd.scanner.PhoneClock
 import com.avirup.elmobd.scanner.PhoneConnection
 import com.avirup.elmobd.ui.NoticeTimer
+import com.avirup.elmobd.ui.design.ThemeStore
 import com.avirup.elmobd.ui.readPhoneFormats
 import com.avirup.elmobd.vehicles.CarStore
 import java.io.File
@@ -32,6 +33,12 @@ class ScannerApp : Application() {
     internal val history by lazy { TripHistory(File(filesDir, "trips.db")) }
     internal val tripFiles by lazy { TripFiles(this, history, scope) }
     val dashboards by lazy { DashboardStore(scope, File(filesDir, "dashboards.json")) }
+    internal val themes by lazy {
+        val prefs = getSharedPreferences("appearance", MODE_PRIVATE)
+        ThemeStore(scope, prefs.all["preset"] as? String) { key ->
+            prefs.edit().putString("preset", key).commit()
+        }
+    }
     val connection by lazy { PhoneConnection(getSharedPreferences("connection", MODE_PRIVATE), scanner, log) }
 
     override fun onCreate() {

@@ -47,7 +47,7 @@ internal fun HomeCard(trip: TripState, panel: Panel, phone: PhoneState, adapter:
     val answering = car is CarState.Answering
     val edge = when {
         trip.active -> MaterialTheme.colorScheme.error
-        answering -> MaterialTheme.colorScheme.primary
+        answering -> connectedInk
         else -> null
     }
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface,
@@ -121,7 +121,7 @@ private fun Recording(trip: TripState, panel: Panel, answering: Boolean, run: (P
     Row(verticalAlignment = Alignment.CenterVertically) {
         Dot(MaterialTheme.colorScheme.error)
         Text(trip.phase.label, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyMedium)
-        if (answering && LocalDensity.current.fontScale <= 1.2f) Text("ECU connected", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+        if (answering && LocalDensity.current.fontScale <= 1.2f) Text("ECU connected", color = connectedInk, style = MaterialTheme.typography.labelMedium)
     }
     Column(Modifier.padding(vertical = 6.dp)) {
         // Digits of one width, so that the time does not shake.
@@ -148,11 +148,11 @@ private val PhoneState.radioOn get() = this == PhoneState.Ready || this == Phone
 
 @Composable
 private fun Link(ready: Boolean, modifier: Modifier) = HorizontalDivider(modifier.padding(bottom = 24.dp),
-    color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+    color = if (ready) connectedInk else MaterialTheme.colorScheme.outline)
 
 @Composable
 private fun Stage(name: String, icon: Int, ready: Boolean) = Stage(name, icon, if (ready) "Ready" else "Waiting",
-    if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    if (ready) connectedInk else MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun Stage(name: String, icon: Int, state: String, color: Color) =
