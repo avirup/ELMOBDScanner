@@ -1,5 +1,6 @@
 package com.avirup.elmobd.engine
 
+import com.avirup.elmobd.vehicles.ValuePlace
 import com.avirup.elmobd.vehicles.VehicleFile
 
 enum class HiddenResult { Found, OtherPlace, NotFound, NotTested }

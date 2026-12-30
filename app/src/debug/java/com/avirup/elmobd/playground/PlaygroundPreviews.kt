@@ -23,9 +23,17 @@ import com.avirup.elmobd.engine.RecordedRequest
 import com.avirup.elmobd.engine.RecordingHeader
 import com.avirup.elmobd.engine.TripEnd
 import com.avirup.elmobd.engine.TripOutcome
-import com.avirup.elmobd.engine.ValuePlace
 import com.avirup.elmobd.engine.profiles
 import com.avirup.elmobd.ui.design.ScannerTheme
+import com.avirup.elmobd.vehicles.Condition
+import com.avirup.elmobd.vehicles.FoundValue
+import com.avirup.elmobd.vehicles.GuidedTest
+import com.avirup.elmobd.vehicles.Meaning
+import com.avirup.elmobd.vehicles.PlaygroundActions
+import com.avirup.elmobd.vehicles.Reply
+import com.avirup.elmobd.vehicles.StepKind
+import com.avirup.elmobd.vehicles.TestStep
+import com.avirup.elmobd.vehicles.ValuePlace
 import kotlin.math.sin
 import kotlinx.coroutines.runBlocking
 
@@ -41,7 +49,7 @@ private val gearbox = MapEcu("7E9", null, main = false, answered = false, comple
 @Preview(widthDp = 360, heightDp = 760)
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
 @Composable
-private fun HomePreview() = ScannerTheme { PlaygroundHome("My car", true, CarMap(listOf(engine, gearbox)), 3, {}, {}, {}, {}, {}, {}) }
+private fun HomePreview() = ScannerTheme { PlaygroundHome("My car", true, CarMap(listOf(engine, gearbox)), 3, {}, {}) {} }
 
 @Preview(widthDp = 360, heightDp = 760)
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
@@ -50,7 +58,7 @@ private fun EcuPreview() = ScannerTheme { CarMapScreen(engine, true) {} }
 
 @Preview(widthDp = 360, heightDp = 760)
 @Composable
-private fun EmptyPreview() = ScannerTheme { PlaygroundHome("My car", false, CarMap(emptyList()), 0, {}, {}, {}, {}, {}, {}) }
+private fun EmptyPreview() = ScannerTheme { PlaygroundHome("My car", false, CarMap(emptyList()), 0, {}, {}) {} }
 
 private val blocks = listOf(1, 2).map { Block(Protocol.Can11Fast, "7E8", RequestItem(0x21, it), 38) }
 private val bytes = mapOf(blocks[0] to LiveBlock(List(38) { it * 7 % 256 }, TripOutcome.Value, setOf(3, 4, 9, 17, 30), setOf(4, 17)))
@@ -90,7 +98,7 @@ private val studied by lazy {
         listOf(RecordedReply(1, i * 400L, i * 400L + 90, "7E8", "2101", TripOutcome.Value, listOf(rpm / 256, rpm % 256, i / 40 % 2, i % 200)),
             RecordedReply(1, i * 400L + 100, i * 400L + 190, "7E8", "010C", TripOutcome.Value, listOf(rpm / 256, rpm % 256)))
     }
-    Studied(runBlocking { profiles(CandidateValues.of(listOf(replies))) }, 1, setOf("7E8" to "2101"))
+    Studied(runBlocking { profiles(CandidateValues.of(listOf(replies))) }, listOf(replies), setOf("7E8" to "2101"))
 }
 
 @Preview(widthDp = 360, heightDp = 760)
@@ -111,4 +119,24 @@ private fun HiddenPreview() = ScannerTheme {
     HiddenPage(listOf(HiddenValue("engine.rpm", "Engine speed", place, place, null, HiddenResult.Found),
         HiddenValue("intake.map", "Manifold absolute pressure", ValuePlace("7E8", "2101", 32, 16, true), ValuePlace("7E8", "2101", 48, 8), null, HiddenResult.OtherPlace),
         HiddenValue("vehicle.speed", "Vehicle speed", ValuePlace("7E8", "2102", 16, 8), null, null, HiddenResult.NotTested)), 2) {}
+}
+
+@Preview(widthDp = 360, heightDp = 760)
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
+@Composable
+private fun AskPreview() = ScannerTheme { AskPage("# Playground export, format 1, id 7f3a\n7E8 2101 bit=0 width=16 | Smooth | raw 3600 to 10800", 12, {}, {}) {} }
+
+@Preview(widthDp = 360, heightDp = 760)
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
+@Composable
+private fun ReplyEntryPreview() = ScannerTheme { ReplyEntry(true, "The reply does not belong to an export of this car", {}, {}) {} }
+
+private val blower = GuidedTest("7f3a-1", Condition.Idle, 3, listOf(TestStep(StepKind.Select, "blower", listOf("0", "1", "2")), TestStep(StepKind.Switch, "highBeam")), emptyList())
+private val beam = FoundValue(ValuePlace("7E8", "2103", 43, 1), listOf(Meaning("beam", "High beam", 60, "On or off, only while standing"), Meaning("fan", "Cooling fan", 20)))
+
+@Preview(widthDp = 360, heightDp = 900)
+@Preview(widthDp = 320, heightDp = 900, fontScale = 1.5f)
+@Composable
+private fun ReplyPreviewPreview() = ScannerTheme {
+    ReplyPreview(Reply("7f3a", listOf(beam), listOf(blower), listOf("Test 2: Step 1: \"airbag\" is not in the list of actions")), PlaygroundActions.all, {}) {}
 }

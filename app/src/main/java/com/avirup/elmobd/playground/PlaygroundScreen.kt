@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -40,7 +41,7 @@ import com.avirup.elmobd.vehicles.VehicleFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class Part { Home, Watch, Recordings, Values, Hidden }
+internal enum class Part { Home, Watch, Recordings, Values, Hidden, Ask, Reply }
 
 // The connected car, otherwise the saved one that was seen last. Opening it asks the car nothing.
 @Composable
@@ -57,6 +58,8 @@ internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: (
     // A running recording is always the first thing to see.
     var part by rememberSaveable { mutableStateOf(if (scanner.playground.state.value.recording) Part.Watch else Part.Home) }
     BackHandler(part != Part.Home) { part = Part.Home }
+    val shared by app.sharedReply.collectAsStateWithLifecycle()
+    LaunchedEffect(shared != null) { if (shared != null) part = Part.Reply }
 
     val live = connection.car is CarState.Answering
     val record = if (live) current?.let { cars?.get(it) } else cars?.values?.maxByOrNull { it.lastSeen ?: 0L }
@@ -65,13 +68,15 @@ internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: (
         return
     }
     if (part == Part.Home && !live && record == null) {
-        NoCarMap(cars == null, recordings?.size, back) { part = Part.Recordings }
+        NoCarMap(cars == null, recordings?.size, back) { part = it }
         return
     }
-    if (part == Part.Values || part == Part.Hidden) {
-        val file = if (live) selected?.file else record?.savedFile(files)
-        ValuesScreen(scanner, record?.id, file, part == Part.Hidden) { part = Part.Home }
-        return
+    val file = if (live) selected?.file else record?.savedFile(files)
+    when (part) {
+        Part.Values, Part.Hidden -> return ValuesScreen(scanner, record?.id, file, part == Part.Hidden) { part = Part.Home }
+        Part.Ask -> return AskScreen(scanner, record, file, { part = Part.Home }, share)
+        Part.Reply -> return ReplyScreen(app, record, file, { part = Part.Home }) { part = Part.Home }
+        else -> {}
     }
     // A map must never stay on the screen under the name of another car.
     val map = key(if (live) found.vehicle else record?.id) {
@@ -90,42 +95,45 @@ internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: (
     val ecu = map?.ecus?.find { it.address == opened }
     BackHandler(ecu != null) { opened = null }
     if (ecu != null) CarMapScreen(ecu, live) { opened = null }
-    else PlaygroundHome(carName(record, selected?.file.takeIf { live }, files), live, map, recordings?.size, back,
-        { part = Part.Watch }, { part = Part.Recordings }, { part = Part.Values }, { part = Part.Hidden }) { opened = it }
+    else PlaygroundHome(carName(record, selected?.file.takeIf { live }, files), live, map, recordings?.size, back, { part = it }) { opened = it }
 }
 
 @Composable
-private fun NoCarMap(loading: Boolean, saved: Int?, back: () -> Unit, recordings: () -> Unit) = CardPage("Playground", back) {
+private fun NoCarMap(loading: Boolean, saved: Int?, back: () -> Unit, go: (Part) -> Unit) = CardPage("Playground", back) {
     if (loading) Note("Reading your cars…")
     else VisitHint(R.drawable.ic_flask, "No car yet", "Connect to a car once. Then you can explore everything it offers, also without a connection.")
-    if (saved != null && saved > 0) Explore(0, saved, {}, recordings, null, null)
+    if (saved != null && saved > 0) Explore(0, saved, false, go)
 }
 
+// "known" is false without a car. Then only the recordings can be opened.
 @Composable
-private fun Explore(blocks: Int, saved: Int?, watch: () -> Unit, recordings: () -> Unit, values: (() -> Unit)?, hidden: (() -> Unit)?) {
+private fun Explore(blocks: Int, saved: Int?, known: Boolean, go: (Part) -> Unit) {
     CardTitle("Explore")
     PlainCard {
         if (blocks > 0) {
-            CardLink("Watch blocks", "See live bytes and record them. ${counted(blocks, "block")} known", R.drawable.ic_activity, watch)
+            CardLink("Watch blocks", "See live bytes and record them. ${counted(blocks, "block")} known", R.drawable.ic_activity) { go(Part.Watch) }
             CardDivider()
         }
-        CardLink("Recordings", saved?.let { if (it == 0) "None yet" else "$it saved" }, R.drawable.ic_file, recordings)
-        if (saved != null && saved > 0) {
-            if (values != null) {
-                CardDivider()
-                CardLink("Values", "What each value does, and which known reading it follows", R.drawable.ic_search, values)
-            }
-            if (hidden != null) {
-                CardDivider()
-                CardLink("Check the method", "Hides the vehicle file and looks for its values", R.drawable.ic_check, hidden)
-            }
+        CardLink("Recordings", saved?.let { if (it == 0) "None yet" else "$it saved" }, R.drawable.ic_file) { go(Part.Recordings) }
+        if (known && saved != null && saved > 0) {
+            CardDivider()
+            CardLink("Values", "What each value does, and which known reading it follows", R.drawable.ic_search) { go(Part.Values) }
         }
+    }
+    if (!known || saved == null || saved == 0) return
+    CardTitle("Find meanings")
+    PlainCard {
+        CardLink("Ask an LLM", "Share what was measured. It suggests meanings and tests", R.drawable.ic_route) { go(Part.Ask) }
+        CardDivider()
+        CardLink("Read a reply", "Paste, open or share it to this app", R.drawable.ic_download) { go(Part.Reply) }
+        CardDivider()
+        CardLink("Check the method", "Hides the vehicle file and looks for its values", R.drawable.ic_check) { go(Part.Hidden) }
     }
 }
 
 @Composable
 internal fun PlaygroundHome(name: String, live: Boolean, map: CarMap?, saved: Int?, back: () -> Unit,
-                            watch: () -> Unit, recordings: () -> Unit, values: () -> Unit, hidden: () -> Unit, open: (String) -> Unit) =
+                            go: (Part) -> Unit, open: (String) -> Unit) =
     CardPage("Playground", back, "$name · ${if (live) "Connected" else "Not connected"}") {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Layout.inset)) {
             if (map == null) Note("Reading…")
@@ -145,6 +153,6 @@ internal fun PlaygroundHome(name: String, live: Boolean, map: CarMap?, saved: In
                     }
                 }
             }
-            Explore(map?.ecus.orEmpty().sumOf { it.blocks.size }, saved, watch, recordings, values, hidden)
+            Explore(map?.ecus.orEmpty().sumOf { it.blocks.size }, saved, true, go)
         }
     }

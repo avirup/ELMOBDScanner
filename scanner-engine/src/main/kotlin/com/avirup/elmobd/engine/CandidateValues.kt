@@ -3,13 +3,9 @@ package com.avirup.elmobd.engine
 import com.avirup.elmobd.core.MeasuredValue
 import com.avirup.elmobd.core.Measurement
 import com.avirup.elmobd.core.MeasurementCatalogue
+import com.avirup.elmobd.vehicles.ValuePlace
 import kotlin.math.abs
 import kotlin.math.sqrt
-
-// Where a value sits, in the words of a vehicle file. Bit 0 is the highest bit of the first byte.
-data class ValuePlace(val ecu: String, val wire: String, val bit: Int, val width: Int, val littleEndian: Boolean = false) {
-    val byte get() = bit / 8
-}
 
 enum class Behaviour { OnOff, Steps, Smooth, Counter, Irregular }
 

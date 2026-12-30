@@ -44,6 +44,7 @@ class CarStore(private val folder: File) {
     fun delete(id: String) {
         val name = nameOf(id)
         if (name !in lockedFiles) Files.deleteIfExists(File(folder, name).toPath())
+        FindingsStore.delete(folder, id)
     }
 
     private fun nameOf(id: String): String {

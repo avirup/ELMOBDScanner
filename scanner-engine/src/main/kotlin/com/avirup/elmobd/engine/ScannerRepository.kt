@@ -9,6 +9,7 @@ import com.avirup.elmobd.vehicles.BundledFiles
 import com.avirup.elmobd.vehicles.AdapterRecord
 import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.CarStore
+import com.avirup.elmobd.vehicles.FindingsStore
 import com.avirup.elmobd.vehicles.GaugeLimits
 import com.avirup.elmobd.vehicles.Garage
 import com.avirup.elmobd.vehicles.Tuning
@@ -35,7 +36,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                         logDispatcher: CoroutineDispatcher = Dispatchers.IO, log: ((WireEvent) -> Unit)? = null,
                         files: () -> List<VehicleFile> = { BundledFiles.all },
                         store: CarStore? = null, tripStore: TripStore? = null, scanStore: ScanStore? = null,
-                        playgroundStore: PlaygroundStore? = null,
+                        playgroundStore: PlaygroundStore? = null, findingsStore: FindingsStore? = null,
                         private val now: () -> Long = System::currentTimeMillis) {
     private val lock = Any()
     private val engine = ConnectionEngine(scope, time, logDispatcher, log)
@@ -56,6 +57,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     val trip = TripSession(scope, logDispatcher, time, tripStore, now)
     val diagnostics = DiagnosticSession(scope, logDispatcher, trip, scanStore, now)
     val playground = PlaygroundSession(scope, logDispatcher, time, trip, playgroundStore, now)
+    val findings = FindingsBook(scope, logDispatcher, findingsStore, saved.all)
     // A trip or a recording of the Playground. It keeps the connection when the driver leaves the app.
     val recording get() = trip.state.value.active || playground.state.value.recording
     val connection: StateFlow<ScannerState> = engine.state

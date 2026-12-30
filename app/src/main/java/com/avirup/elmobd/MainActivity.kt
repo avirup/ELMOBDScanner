@@ -24,12 +24,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import com.avirup.elmobd.playground.readShared
 import com.avirup.elmobd.ui.PhonePages
 import com.avirup.elmobd.ui.ScannerScreens
 import com.avirup.elmobd.ui.readPhoneFormats
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
 class MainActivity : ComponentActivity() {
@@ -37,6 +41,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // After a rotation the same intent comes again.
+        if (savedInstanceState == null) receive(intent)
         // The app is always dark, so the system icons must be light in the phone's light mode too.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
@@ -66,6 +72,22 @@ class MainActivity : ComponentActivity() {
                 bluetooth = { openPage(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
                 share = { name, text -> share(name, text) },
                 explore = { start(it) }))
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receive(intent)
+    }
+
+    // Another app shared the reply of an LLM. Reading a file can take a moment.
+    private fun receive(intent: Intent) {
+        if (intent.action != Intent.ACTION_SEND) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+        val file = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+        lifecycleScope.launch {
+            val found = if (file == null) text else withContext(Dispatchers.IO) { readShared(contentResolver, file) }
+            if (found.isNullOrBlank()) say("The shared text could not be read") else app.sharedReply.value = found
         }
     }
 

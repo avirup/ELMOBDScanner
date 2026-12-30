@@ -1,6 +1,7 @@
 package com.avirup.elmobd.playground
 
 import com.avirup.elmobd.engine.*
+import com.avirup.elmobd.vehicles.ValuePlace
 import java.util.Locale
 import kotlin.test.*
 

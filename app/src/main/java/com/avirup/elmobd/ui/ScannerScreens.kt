@@ -76,6 +76,9 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
             app.themes.acknowledge()
         }
     }
+    // A shared reply goes straight to its page.
+    val reply by app.sharedReply.collectAsStateWithLifecycle()
+    LaunchedEffect(reply != null) { if (reply != null) screen = Screen.Playground }
     ScannerTheme(dashboard = screen == Screen.Dashboard, preset = appearance.preset) {
         Box(Modifier.fillMaxSize()) {
             if (exploring && screen in liveScreens) PlaygroundRunning(if (screen == Screen.Dashboard) "Dashboard" else "Live data", back,

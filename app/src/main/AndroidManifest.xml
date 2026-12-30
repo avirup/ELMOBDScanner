@@ -15,10 +15,17 @@
         android:theme="@style/AppTheme">
         <service android:name=".recording.RecordingService" android:exported="false"
             android:foregroundServiceType="connectedDevice" />
-        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- The reply of an LLM, shared from its app. The driver sees and confirms it first. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
         <!-- Lets another app read a report the user shares. Nothing else is reachable. -->

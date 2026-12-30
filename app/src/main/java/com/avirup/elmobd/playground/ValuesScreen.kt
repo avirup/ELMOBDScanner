@@ -27,6 +27,7 @@ import com.avirup.elmobd.engine.HiddenResult
 import com.avirup.elmobd.engine.HiddenValue
 import com.avirup.elmobd.engine.PlaygroundSession
 import com.avirup.elmobd.engine.Profiles
+import com.avirup.elmobd.engine.RecordedReply
 import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.hiddenCheck
 import com.avirup.elmobd.engine.profiles
@@ -53,26 +54,27 @@ private const val NEWEST = 8
 private class Loaded(val studied: Studied?)
 
 // What the recordings of one car say.
-internal class Studied(val profiles: Profiles, val recordings: Int, val recorded: Set<Pair<String, String>>)
+internal class Studied(val profiles: Profiles, val replies: List<List<RecordedReply>>, val recorded: Set<Pair<String, String>>) {
+    val recordings get() = replies.size
+}
 
 internal suspend fun study(session: PlaygroundSession, recordings: List<BlockRecording>): Studied? {
     // The oldest first, so that the lines end with the newest.
     val replies = session.replies(recordings.asReversed()) ?: return null
     return withContext(Dispatchers.Default) {
-        Studied(profiles(CandidateValues.of(replies)), recordings.size,
+        Studied(profiles(CandidateValues.of(replies)), replies,
             recordings.flatMap { it.requests }.filter { it.answers > 0 }.map { it.ecu to it.wire }.toSet())
     }
 }
 
 internal fun List<BlockRecording>.of(car: String) = filter { it.header.carId == car }.take(NEWEST)
 
-// Works on saved recordings, so it needs no car. "hidden" opens the check of the method instead.
+// Works on saved recordings, so it needs no connection. Shows a page of its own until they are compared.
 @Composable
-internal fun ValuesScreen(scanner: ScannerRepository, car: String?, file: VehicleFile?, hidden: Boolean, back: () -> Unit) {
+internal fun WithStudy(scanner: ScannerRepository, car: String?, title: String, back: () -> Unit, content: @Composable (String, Studied) -> Unit) {
     val saved by scanner.playground.recordings.collectAsStateWithLifecycle()
     val used = remember(saved, car) { if (car == null) emptyList() else saved.orEmpty().of(car) }
-    val title = if (hidden) "Check the method" else "Values"
-    if (saved == null || used.isEmpty()) {
+    if (car == null || saved == null || used.isEmpty()) {
         CardPage(title, back) {
             when {
                 saved == null -> Note("Reading…")
@@ -84,24 +86,28 @@ internal fun ValuesScreen(scanner: ScannerRepository, car: String?, file: Vehicl
     }
     val result = historyValue(used.map { it.header.id }) { Loaded(study(scanner.playground, used)) }
     val studied = result?.studied
-    if (studied == null) {
-        CardPage(title, back) {
-            if (result == null) Note("Comparing ${counted(used.size, "recording")}…") else TripMessage("The recordings could not be read.")
-        }
-        return
+    if (studied != null) content(car, studied)
+    else CardPage(title, back) {
+        if (result == null) Note("Comparing ${counted(used.size, "recording")}…") else TripMessage("The recordings could not be read.")
     }
-    if (hidden) {
-        val found = remember(studied, file) { file?.let { hiddenCheck(it, studied.profiles, studied.recorded) }.orEmpty() }
-        HiddenPage(found, studied.recordings, back)
-        return
-    }
-    var opened by rememberSaveable { mutableStateOf<String?>(null) }
-    val list = rememberLazyListState()
-    val profile = studied.profiles.values.find { it.value.place.toString() == opened }
-    BackHandler(profile != null) { opened = null }
-    if (profile != null) ValueScreen(profile) { opened = null }
-    else ValueList(studied, back, list) { opened = it }
 }
+
+// "hidden" opens the check of the method instead.
+@Composable
+internal fun ValuesScreen(scanner: ScannerRepository, car: String?, file: VehicleFile?, hidden: Boolean, back: () -> Unit) =
+    WithStudy(scanner, car, if (hidden) "Check the method" else "Values", back) { _, studied ->
+        if (hidden) {
+            val found = remember(studied, file) { file?.let { hiddenCheck(it, studied.profiles, studied.recorded) }.orEmpty() }
+            HiddenPage(found, studied.recordings, back)
+        } else {
+            var opened by rememberSaveable { mutableStateOf<String?>(null) }
+            val list = rememberLazyListState()
+            val profile = studied.profiles.values.find { it.value.place.toString() == opened }
+            BackHandler(profile != null) { opened = null }
+            if (profile != null) ValueScreen(profile) { opened = null }
+            else ValueList(studied, back, list) { opened = it }
+        }
+    }
 
 @Composable
 internal fun ValueList(studied: Studied, back: () -> Unit, list: LazyListState = rememberLazyListState(), open: (String) -> Unit) {

@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "items": [
+    { "id": "parkingLights", "name": "Parking lights", "steps": ["switch"], "conditions": ["engineOff", "idle"] },
+    { "id": "lowBeam", "name": "Low beam", "steps": ["switch"], "conditions": ["engineOff", "idle"] },
+    { "id": "highBeam", "name": "High beam", "steps": ["switch"], "conditions": ["engineOff", "idle"] },
+    { "id": "fogLights", "name": "Fog lights", "steps": ["switch"], "conditions": ["engineOff", "idle"] },
+    { "id": "hazardLights", "name": "Hazard lights", "steps": ["switch"], "conditions": ["engineOff", "idle"] },
+    { "id": "indicators", "name": "Indicators", "steps": ["select"], "conditions": ["engineOff", "idle"], "options": ["off", "left", "right"] },
+    { "id": "wipers", "name": "Front wipers", "steps": ["select"], "conditions": ["engineOff", "idle"], "options": ["off", "slow", "fast"], "note": "Wet the glass first, so that it is not scratched." },
+    { "id": "rearWiper", "name": "Rear wiper", "steps": ["switch"], "conditions": ["engineOff", "idle"], "note": "Wet the glass first, so that it is not scratched." },
+    { "id": "washer", "name": "Windscreen washer", "steps": ["switch"], "conditions": ["engineOff", "idle"], "on": "Pull the washer lever and hold it", "off": "Release the washer lever" },
+    { "id": "blower", "name": "Blower", "steps": ["select"], "conditions": ["engineOff", "idle"], "options": ["0", "1", "2", "3", "4"] },
+    { "id": "airConditioning", "name": "Air conditioning", "steps": ["switch"], "conditions": ["idle"], "note": "Leave the blower on, otherwise it does not start." },
+    { "id": "heatedWindow", "name": "Heated rear window", "steps": ["switch"], "conditions": ["idle"] },
+    { "id": "driverWindow", "name": "Driver's window", "steps": ["switch"], "conditions": ["engineOff", "idle"], "on": "Open the driver's window", "off": "Close the driver's window", "note": "Keep hands clear of the window." },
+    { "id": "mirrors", "name": "Mirrors", "steps": ["switch"], "conditions": ["engineOff", "idle"], "on": "Fold the mirrors in", "off": "Fold the mirrors out" },
+    { "id": "driverDoor", "name": "Driver's door", "steps": ["switch"], "conditions": ["engineOff"], "on": "Open the driver's door", "off": "Close the driver's door", "note": "Look for traffic first." },
+    { "id": "passengerDoor", "name": "Passenger's door", "steps": ["switch"], "conditions": ["engineOff"], "on": "Open the passenger's door", "off": "Close the passenger's door", "note": "Look for traffic first." },
+    { "id": "tailgate", "name": "Tailgate", "steps": ["switch"], "conditions": ["engineOff"], "on": "Open the tailgate", "off": "Close the tailgate" },
+    { "id": "brake", "name": "Brake pedal", "steps": ["switch"], "conditions": ["engineOff", "idle"], "on": "Press the brake pedal and hold it", "off": "Release the brake pedal", "note": "The handbrake must be on." },
+    { "id": "clutch", "name": "Clutch pedal", "steps": ["switch"], "conditions": ["engineOff", "idle"], "on": "Press the clutch pedal and hold it", "off": "Release the clutch pedal", "note": "The gear lever must be in neutral and the handbrake on." },
+    { "id": "accelerator", "name": "Accelerator pedal", "steps": ["switch"], "conditions": ["engineOff"], "on": "Press the accelerator to the floor and hold it", "off": "Release the accelerator" },
+    { "id": "gearLever", "name": "Gear lever", "steps": ["select"], "conditions": ["engineOff"], "options": ["neutral", "1", "2", "3", "4", "5", "6", "reverse"], "note": "The handbrake must be on. Put it back to neutral before you start the engine." },
+    { "id": "tyrePressure", "name": "Tyre pressure", "steps": ["change", "enter"], "conditions": ["engineOff"], "unit": "psi", "min": 15, "max": 50, "change": 5, "note": "Set it back to the value on the door frame afterwards." },
+    { "id": "fuelLevel", "name": "Fuel level", "steps": ["enter"], "conditions": ["engineOff"], "unit": "%", "min": 0, "max": 100 }
+  ]
+}

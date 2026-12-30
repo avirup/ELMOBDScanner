@@ -1,6 +1,7 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.vehicles.BundledFiles
+import com.avirup.elmobd.vehicles.ValuePlace
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin

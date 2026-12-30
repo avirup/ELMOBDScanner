@@ -16,10 +16,12 @@ import com.avirup.elmobd.ui.NoticeTimer
 import com.avirup.elmobd.ui.design.ThemeStore
 import com.avirup.elmobd.ui.readPhoneFormats
 import com.avirup.elmobd.vehicles.CarStore
+import com.avirup.elmobd.vehicles.FindingsStore
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 
 // Owns everything that must outlive a screen being recreated.
 // Lazy because Android is not ready while this class is being built.
@@ -31,9 +33,12 @@ class ScannerApp : Application() {
     val scanner by lazy { ScannerRepository(scope, PhoneClock, log = log::add, store = CarStore(File(filesDir, "cars")),
         tripStore = TripDatabase(File(filesDir, "trips.db"), BuildConfig.VERSION_CODE),
         scanStore = ScanFiles(File(filesDir, "scans")),
-        playgroundStore = PlaygroundDatabase(File(filesDir, "playground.db"), BuildConfig.VERSION_CODE)) }
+        playgroundStore = PlaygroundDatabase(File(filesDir, "playground.db"), BuildConfig.VERSION_CODE),
+        findingsStore = FindingsStore(File(filesDir, "cars"))) }
     internal val history by lazy { TripHistory(File(filesDir, "trips.db")) }
     internal val tripFiles by lazy { TripFiles(this, history, scope) }
+    // The text that another app shared, until the Playground has read it.
+    internal val sharedReply = MutableStateFlow<String?>(null)
     val dashboards by lazy { DashboardStore(scope, File(filesDir, "dashboards.json")) }
     internal val themes by lazy {
         val prefs = getSharedPreferences("appearance", MODE_PRIVATE)

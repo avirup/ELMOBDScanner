@@ -32,6 +32,16 @@ internal class PrivateBytes(ids: Collection<String>) {
         return raw.mapIndexed { i, byte -> byte.takeIf { !hidden[i] } }
     }
 
+    private val whole = ids.map { it.uppercase() }.filter { it.length >= SHORTEST }
+
+    // The last check of a finished text. Pieces without a letter do not count, because a measured number can look the same.
+    fun isIn(text: String): Boolean {
+        val upper = text.uppercase()
+        return pieces.any { piece -> piece.any { it.isLetter() } && piece.length >= PIECE && piece in upper } ||
+            whole.any { Regex("(?<![A-Z0-9])" + Regex.escape(it) + "(?![A-Z0-9])").containsMatchIn(upper) } ||
+            vin.findAll(upper).any { match -> match.value.any(Char::isDigit) && match.value.any(Char::isLetter) }
+    }
+
     private companion object {
         const val PIECE = 6
         const val SHORTEST = 4

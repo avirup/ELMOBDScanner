@@ -6,9 +6,9 @@ import com.avirup.elmobd.engine.Follows
 import com.avirup.elmobd.engine.Formula
 import com.avirup.elmobd.engine.HiddenResult
 import com.avirup.elmobd.engine.HiddenValue
-import com.avirup.elmobd.engine.ValuePlace
 import com.avirup.elmobd.engine.ValueProfile
 import com.avirup.elmobd.ui.plain
+import com.avirup.elmobd.vehicles.ValuePlace
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Locale
