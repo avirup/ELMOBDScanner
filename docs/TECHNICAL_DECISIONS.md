@@ -41,6 +41,7 @@ Useful parts of the old documentation:
 | 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
 | 11 | Read-only diagnostics. See the [step 11 plan](#step-11-plan) | One scan reads codes, checks, freeze frames and test results, is compared with the last one, and never calls an incomplete reply "no codes". Checked in the car | 11A through 11J implemented. See the automated checks below. Phone and car checks pending |
 | 12 | Garage and fuel analysis | Review fills, date and distance reminders, fuel history, trip estimates and tank calibration | Implemented, with the [new Garage screens](#the-garage-screens). Compiles and automated tests pass. Phone checks pending |
+| 13 | Explore this car. See the [step 13 plan](#step-13-plan) | The app finds the known values of the Eon again without help, and an LLM's suggestions are tested on the car's own data | Draft plan, being refined with the owner. Nothing is built |
 | Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Restore on either key, retry missing keys once and prefer VIN | Format 5, confirmed-car history, adapter fallback and file preferences implemented. Compiles and automated tests pass. Vehicle validation pending |
 | Settings refresh | Settings, connection log, licences and adapter choice in the card style of Garage. The adapter check is gone | Implemented. Compiles and tests pass. Phone checks pending. |
 | Garage forms refresh | Free-text service entry, grouped fill-up fields, silver car illustration and unified Edit car page | Implemented. Phone checks pending. |
@@ -1061,6 +1062,155 @@ Live data includes standard ECU fuel rate among the discovered readings. The sep
 
 Calibration recalculates the selected drives at factor 1 and divides the latest full tank’s replacement litres by the resulting estimate. The driver checks which trips fell between the fills and applies the factor explicitly. Initial safeguards require completed trips without gaps, at least 95% paired time per trip and distance within 5% of the tank distance. These thresholds need field validation.
 
+### Step 13 plan
+
+**Draft of 30 December 2026. Nothing is built.** The owner asked for this plan and will refine it. The binding rules and the [decision table](#decisions) do not change until the plan is approved.
+
+The goal is a playground called **Explore this car**, on the car's Garage page. The driver scans the ECU, plays with the car while parked, and sees what the app knows, what it suspects and how strong the evidence is. The findings can be given to any LLM on the phone, and its reply can be imported.
+
+```mermaid
+flowchart LR
+  A["Scan the ECU"] --> B["Play: switches, revs, drives"]
+  B --> C["Findings and evidence score"]
+  C --> D["Export to an LLM"]
+  D --> E["Import its reply"]
+  E --> F["Test each suggestion on the car's data"]
+  F --> C
+```
+
+**The LLM suggests and the car decides.** A suggestion changes a score only after the app has tested it on data from this car.
+
+#### Agreed so far
+
+| Question | Agreed on 30 December 2026 |
+|---|---|
+| Can an LLM raise a score by itself? | No. Only a test on the car's own data can |
+| May the app read blocks that no vehicle file lists? | Yes, only while parked, started by the driver and after a clear warning. This widens [step 4](#approved-by-the-owner), which allows manufacturer reads only from a matching file |
+| May raw bytes leave the phone in the LLM export? | Only bytes that have changed. A constant byte is exported as "constant, value hidden". The driver sees a preview first |
+
+#### How cars organise their data
+
+| Layer | Layout | Meaning |
+|---|---|---|
+| Service `01` | One code for each reading. The ECU lists what it supports | Standard, in `standard-measurements.json` |
+| Service `21`, older cars | At most 256 blocks, each with many values | Chosen by the maker. Known only from a file or a test |
+| Service `22`, newer cars | 65,536 IDs, often with one or a few values each | A few ranges are standard, most are the maker's own |
+
+Ranges of service `22` that help. They come from secondary sources, because ISO 14229-1 is not free.
+
+| IDs | Use |
+|---|---|
+| `F180` to `F19F` | Identity, such as the VIN and serial. Stays excluded from this scan, as in `ManufacturerReads` |
+| `F400` to `F4FF` | The standard readings under new numbers. Known answers for testing the match finder |
+| `FD00` to `FEFF` | The supplier of the ECU |
+| Most others | The car maker |
+
+What the old app found on the owner's Eon: ten of the 256 service `21` blocks gave data, in the clusters `2101` to `2105` and `2110` to `2114`. Two of the ten were blank. All 104 service `22` requests that were tried were refused with `11`, "service not supported". Engine speed fills two whole bytes, on/off states are single bits, and the formulas are simple.
+
+#### Parts, in the proposed order
+
+| Part | What it does | Main work |
+|---|---|---|
+| 13A | **Car map.** Every ECU and every standard reading that the car announces, also those the app cannot decode | Discovery already has them, but `CapabilityResolver` leaves out PIDs without a formula. No new request |
+| 13B | **More standard readings**, such as ambient temperature and fuel trims of bank 2 | New entries in `standard-measurements.json`. They then also appear in Live data and trips |
+| 13C | **Live bytes.** Each block of the vehicle file as a card. Bytes light up when they change | Exclusive use of the queue, sessions and their storage |
+| 13D | **Switch test.** The driver turns something on and off when asked. The app shows which bits followed | First test: the unconfirmed high beam bit in `2103` of the Eon |
+| 13E | **Match finder and evidence score.** Compares bytes with known readings and tries simple formulas | First test: it must find the engine speed in `2101` again without being told |
+| 13F | **LLM export and import** | Two text formats, the preview and the tests of each suggestion |
+| 13G | **Block scan** for blocks that no file lists | A read for a block of unknown length. After a real adapter has proved reliable |
+| 13H | **Use a finding** in Live data, on the dashboard and in trips, always marked Unconfirmed | Readings made by the driver, saved with the car |
+
+The search and scores are plain Kotlin in `scanner-engine`, with tests. Only `app` knows about files and sharing.
+
+#### Block scan
+
+1. Read the standard pages first, then service `21`, then service `22`, from one ECU at a time. Only CAN and only the addresses that [step 4](#limits) allows.
+2. Refusal `11` for several different IDs ends that service. Refusals `12` and `31` count only for the ID. Silence proves nothing.
+3. Service `21` is read in full, except the identity blocks. At the six requests a second measured on the Eon this takes about a minute.
+4. All of service `22` would take about three hours. Sample each range, then look closely around every ID that answers. Isolated blocks can be missed, so the rest is "not checked" and never "nothing there".
+5. Keep what was read when a scan stops, and continue from there later.
+
+#### Safety
+
+- Only services `01`, `21` and `22`. No session change, unlocking, write or test of an actuator, also when a reply from an LLM asks for it.
+- A scan or test has exclusive use, like a [diagnostic scan](#step-11-plan). It excludes trips and diagnostic scans.
+- Parked only. Speed is read again every few requests. The test stops when the car moves, the speed is missing or the ECU goes silent.
+- Before the first scan of unlisted blocks the app warns that even a read can upset a poorly designed ECU.
+
+#### Evidence score
+
+| Shown as | Score | Needs |
+|---|---|---|
+| Known | None | A standard reading, or a value confirmed in the vehicle file |
+| Likely | 75 to 95 | Fits in at least two sessions, also on data that was not used to find it |
+| Possible | 40 to 74 | Fits in one session, or is known from another car of the same maker and fits here |
+| Idea | Below 40 | A pattern, or a suggestion that was not tested yet |
+| Unknown | None | The bytes arrive, but nothing explains them |
+
+- Each score opens its reasons, such as "followed the headlights 5 of 5 times", and what would raise it.
+- It is called an evidence score, not a probability, until it has been compared with values that are already known. The limits above are a first proposal.
+- Contradicting data lowers a score. A missing reply does not.
+- **Coincidence.** A bit that changes at random follows three on/off rounds in 1 of 32 cases, and five rounds in 1 of 512. A block of 38 bytes has 304 bits, so the switch test uses five rounds with uneven pauses.
+- The match finder tries whole bytes, pairs in both byte orders and simple scales first. It searches one part of the data and checks on another. A reading that hardly changed proves nothing.
+
+#### LLM round trip
+
+1. **Export.** One text file holds instructions, engine type, blocks, findings with their evidence, a sample of changed bytes beside known readings, and the exact format of the reply.
+2. **Send.** Android's share menu offers the installed apps. **Copy text** helps when an LLM app does not accept files. The app itself stays offline and gets no `INTERNET` permission.
+3. **Return.** Android cannot bring the reply back by itself. The driver pastes it, opens a file or shares it to the app.
+4. **Check.** The reply must name the export it belongs to. Unknown entries, impossible positions and blocks outside that export are refused, and a preview shows the rest. Text from the LLM is only shown, never followed.
+5. **Test.** Each suggestion is replayed on saved data and becomes **Supported**, **Contradicted** or **Needs a test**. The LLM's own confidence is shown but not counted.
+
+A reply can also propose the next test from a fixed list, or a block to read. A block must pass the approved list and each one needs the driver's consent.
+
+An invented reply. Positions and scales use the words of the [vehicle file format](#vehicle-file-format).
+
+```json
+{
+  "format": 1,
+  "export": "7f3a",
+  "suggestions": [
+    { "ecu": "7E8", "request": "2101", "bit": 56, "width": 16, "littleEndian": true, "divisor": 4,
+      "name": "Engine speed", "unit": "rpm", "confidence": 80, "why": "Follows the known engine speed",
+      "test": "rev" }
+  ]
+}
+```
+
+#### Privacy
+
+- An unknown block can hold a VIN or serial. Those never change, so a byte keeps its value hidden until complete replies have shown it changing.
+- The export also leaves out the Bluetooth address, locations, wall dates, the car's name and names typed by the driver. The usual [VIN check](#privacy) runs on the finished text.
+- After sharing, the LLM's provider has the data. The preview says so.
+- Leaving the app ends the connection (R11), so export and import work on saved data.
+
+#### Limits
+
+- "All data" means all that the ECU gives without unlocking, in the ranges that were checked.
+- ABS, airbag and other modules need further adapter settings and are not included. Neither are manufacturer blocks on protocols 1 to 5, see the [conditions](#conditions-for-later-steps).
+- Speed and gears need a drive. Trips now record a manufacturer block only while a screen shows one of its values.
+- The polling benchmarks of the old app are left out. They describe the adapter, not the car.
+
+#### How it is checked
+
+| Where | What |
+|---|---|
+| On a computer | Simulated blocks with known answers, noise and constants. Wrong matches must stay low. Damaged and hostile LLM replies are refused. No VIN placed in a block reaches an export |
+| In the parked Eon | The six confirmed values are found again without help. High beam and air conditioning by switch test. The scan finds the ten known blocks |
+| On the phone | Sharing to the owner's LLM apps, and paste, file and share on the way back |
+
+#### Questions for the owner
+
+| Question | Proposed |
+|---|---|
+| May a finding appear on the dashboard? | Yes, always marked Unconfirmed. The Eon's gear is [shown without a mark](#decided-by-the-owner-2), and that stays as it is |
+| Can a finding ever become Known? | Only when the driver confirms it after it was Likely |
+| May a trip record chosen blocks in the background, for speed and gears? | Yes, a few at a time and only when switched on for that trip |
+| What about a car that reports no speed? | No scan of unlisted blocks. Listed blocks after the driver confirms that the car is parked |
+| May the export name make, model and engine? | Yes, from the vehicle file. It helps the LLM most |
+| Engine running or off during the block scan? | Off, with the ignition on. Switch and rev tests need it running |
+| May vehicle files be exported from findings and imported from others? | Later, as its own step |
+
 ### What has been checked
 
 | Check | Result |
@@ -1108,6 +1258,7 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | R19 follow-up | Static review only. Updated tests for automatic recovery without a VIN, capability changes, saved choices, repeated finalisation and summary failure. No tests or compilation run. On the phone, check Stop while scrolling and recovery after a Bluetooth interruption. |
 | Step 8 review fixes | Fixed starved values on a slow adapter during a trip and live values that went blank during discovery. Made the trip tables smaller and removed duplicated logic. 459 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 271 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `app` and its phone tests compile with JDK 21 and SDK 35. The four tests in `TripDatabaseTest` also passed on a computer in a copy outside the project, with the same SQLite library. **Not run on a phone or in a car. No APK built.** A model of the polling order at 100 to 700 ms a request left no value unasked. The SQL statements passed on SQLite on a computer: duplicates and orphans refused, empty trips dropped, an interrupted trip recovered once. Added tests for the polling order and for stored refusals |
 | Step 8 implementation | Static review, manifest XML and Git whitespace checks only at the owner’s request. Added simulated trip and Android SQLite recovery tests. No tests or Kotlin compilation run. Android library compatibility, phone behaviour and parked-car checks are unverified. No APK built |
+| Step 13 plan | Documentation only, a draft. Compared with the scanner code, the old app's Eon records and public descriptions of service `22`. No tests or Kotlin compilation run |
 | Step 10 plan | Documentation only. Read the old dashboard code and requirements. Recalculated its six presets on a computer: each fills its grid without overlap. Ran a model of the polling rule at 0.17 to 0.7 s a request, outside the project. It is not the real schedule. No project tests or Kotlin compilation run |
 | Step 8 plan | Documentation only. Reviewed the discovery gate and countdown rules against the scanner design. Checked document links and tables. No project tests or Kotlin compilation run for this plan. The library trial ran outside the project. All recording checks remain pending |
 | Step 10 (10A to 10J) | Written with tests at the owner's request. **No tests or Kotlin compilation run.** Whitespace, JSON and document links checked. The learning of gears was tried in a model outside the project with simulated drives, 100 for each case. Manual gearboxes got the right numbers, and skipped gears, starts in second and gearboxes without fixed gears taught nothing. No APK built |
