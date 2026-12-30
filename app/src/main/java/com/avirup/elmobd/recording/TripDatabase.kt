@@ -27,35 +27,9 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
         closed = true
     }
 
-    private fun execute(sql: String, vararg args: Any?) {
-        db.prepare(sql).use { statement ->
-            for ((offset, item) in args.withIndex()) {
-                val i = offset + 1
-                when (item) {
-                    null -> statement.bindNull(i)
-                    is String -> statement.bindText(i, item)
-                    is ByteArray -> statement.bindBlob(i, item)
-                    is Double -> statement.bindDouble(i, item)
-                    is Number -> statement.bindLong(i, item.toLong())
-                    else -> error("Unsupported trip field")
-                }
-            }
-            statement.step()
-        }
-    }
-
-    private fun number(sql: String) = db.prepare(sql).use { check(it.step()); it.getLong(0) }
-
-    private fun transaction(action: () -> Unit) {
-        execute("BEGIN IMMEDIATE")
-        try {
-            action()
-            execute("COMMIT")
-        } catch (failure: Exception) {
-            runCatching { execute("ROLLBACK") }
-            throw failure
-        }
-    }
+    private fun execute(sql: String, vararg args: Any?) = db.run(sql, *args)
+    private fun number(sql: String) = db.number(sql)
+    private fun transaction(action: () -> Unit) = db.transaction(action)
 
     override fun recover(): TripSummary? = try {
         openAndRecover()
@@ -69,11 +43,7 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
         val version = try {
             number("PRAGMA user_version")
         } catch (failure: Exception) {
-            // A malformed SQLite header is distinct from a transient open or I/O failure.
-            if (file.length() in 1L..15L || file.length() >= 16 && file.inputStream().use { input ->
-                    val bytes = ByteArray(16)
-                    input.read(bytes) == 16 && bytes.decodeToString() != "SQLite format 3\u0000"
-                }) damaged()
+            if (malformed(file)) damaged()
             throw failure
         }
         check(version in 0L..4L) { "Recordings require a newer app" }
@@ -98,7 +68,7 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
             }
             // The check reads every trip, so it runs only after an interrupted one.
             if (number("SELECT count(*) FROM trips WHERE reason IS NULL") > 0) {
-                if (!healthy()) damaged()
+                if (!db.healthy()) damaged()
                 interrupt()
             }
             return latest()
@@ -107,8 +77,6 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
             throw failure
         }
     }
-
-    private fun healthy() = db.prepare("PRAGMA quick_check").use { it.step() && it.getText(0) == "ok" }
 
     private fun interrupt() = transaction {
         execute("DELETE FROM trips WHERE reason IS NULL AND values_saved=0")
@@ -119,11 +87,7 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
 
     private fun damaged(): Nothing {
         close()
-        val target = File(file.parentFile, "trips-${System.currentTimeMillis()}.damaged")
-        if (!file.renameTo(target)) throw IOException("Cannot open recordings. Original kept.")
-        for (suffix in listOf("-wal", "-shm", "-journal")) {
-            File(file.path + suffix).renameTo(File(target.path + suffix))
-        }
+        setAside(file)
         throw IOException("Damaged recordings set aside. Restart the app.")
     }
 

@@ -2,7 +2,6 @@ package com.avirup.elmobd.recording
 
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.avirup.elmobd.engine.TripEnd
 import com.avirup.elmobd.engine.TripOutcome
 import java.io.File
@@ -28,14 +27,7 @@ internal data class ReadingRow(val time: Long, val connection: Long, val channel
 
 // Every operation gets its own read snapshot. The recorder alone opens and migrates the database.
 internal class TripHistory(private val file: File) {
-    private fun <T> read(action: (SQLiteConnection) -> T): T {
-        check(file.isFile)
-        return BundledSQLiteDriver().open(file.absolutePath).use { db ->
-            db.prepare("PRAGMA query_only=ON").use { it.step() }
-            db.prepare("BEGIN").use { it.step() }
-            action(db)
-        }
-    }
+    private fun <T> read(action: (SQLiteConnection) -> T): T = snapshot(file, action)
 
     fun list() = read { db ->
         db.prepare("""SELECT trip,id,car,name,started,duration,elapsed,reason,values_saved,
