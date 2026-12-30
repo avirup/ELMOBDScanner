@@ -53,4 +53,16 @@ class ReadingTextTest {
         assertTrue(shown(rpm, MeasuredValue.Number(0.0), stale = true).old)
         assertNotNull(readingText(rpm, known(MeasuredValue.Number(1.0)), true, Pace.Slow).note)
     }
+
+    @Test fun liveUnitsStayBesideLocalizedNumbers() {
+        val speed = known(MeasuredValue.Number(2650.0))
+        fun label(locale: Locale): String {
+            val shown = readingText(rpm, speed, false, Pace.Normal, locale, grouped = true)
+            return metricLabel(shown.text, shown.unit).text
+        }
+        assertEquals("2,650\u00a0rpm", label(Locale.US))
+        assertEquals("2.650\u00a0rpm", label(Locale.GERMANY))
+        assertEquals("Waiting", metricLabel("Waiting", null).text)
+        assertEquals("2650", shown(rpm, MeasuredValue.Number(2650.0)).text)
+    }
 }

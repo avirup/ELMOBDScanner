@@ -1,7 +1,6 @@
 package com.avirup.elmobd.ui
 
 import com.avirup.elmobd.dashboard.GaugeScale
-import com.avirup.elmobd.dashboard.Trace
 import com.avirup.elmobd.engine.HistoryPoint
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
@@ -46,12 +45,12 @@ class GraphTest {
         assertNull(coveredAverage(emptyList()))
     }
 
-    @Test fun inspectionSnapsToActualSamplesEvenAcrossAGap() {
+    @Test fun trendShowsAllThreeStatisticsWithoutInventingSamples() {
+        val empty = trendStatistics(emptyList())
+        assertEquals(listOf("Minimum", "Average", "Maximum"), empty.map { it.first })
+        assertTrue(empty.all { it.second == null })
         val a = HistoryPoint(5.seconds, 0.0, false)
         val b = HistoryPoint(55.seconds, 37.0, false)
-        val trace = Trace(listOf(a, b), 60.seconds)
-        assertSame(a, nearestPoint(trace, 60.seconds, .2f))
-        assertSame(b, nearestPoint(trace, 60.seconds, .9f))
-        assertNull(nearestPoint(Trace(), 60.seconds, 0f))
+        assertEquals(listOf(0.0, null, 37.0), trendStatistics(listOf(a, b)).map { it.second })
     }
 }

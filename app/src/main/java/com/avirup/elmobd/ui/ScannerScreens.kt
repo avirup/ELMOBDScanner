@@ -63,11 +63,11 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
                 Screen.Diagnostics -> DiagnosticsScreen(app, back, pages.share)
                 Screen.Adapter -> AdapterPicker(app, pages, back)
                 Screen.Dashboard -> DashboardScreen(app, files, back, pages.record)
-                Screen.Live -> LiveScreen(app.scanner, files, list, back, pages.record) { key ->
+                Screen.Live -> LiveScreen(app.scanner, list, back, pages.record) { key ->
                     graph = key.ecu.orEmpty() to key.id
                     open(Screen.Graph)
                 }
-                Screen.Graph -> GraphScreen(app.scanner, ValueKey(graph.first, graph.second), files, back, pages.record)
+                Screen.Graph -> GraphScreen(app.scanner, ValueKey(graph.first, graph.second), back, pages.record)
                 Screen.Car -> GarageScreen(app, files, back) { open(Screen.File) }
                 // For the connected car. Garage has its own page for any saved one.
                 Screen.File -> {

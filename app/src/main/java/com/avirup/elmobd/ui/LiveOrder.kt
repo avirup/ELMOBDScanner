@@ -6,11 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.avirup.elmobd.engine.Capability
+import com.avirup.elmobd.ui.design.Layout
 import org.json.JSONArray
 
 internal val Capability.listKey get() = "$ecu ${measurement.id}"
@@ -124,7 +126,7 @@ internal class LiveOrder(context: Context, private val car: String?, private val
 }
 
 @Composable
-internal fun MovableReading(order: LiveOrder, value: Capability, content: @Composable RowScope.() -> Unit) {
+internal fun MovableReading(order: LiveOrder, value: Capability, index: Int, count: Int, content: @Composable RowScope.() -> Unit) {
     val key = value.listKey
     val active = order.active == key
     val edge = with(LocalDensity.current) { 36.dp.toPx() }
@@ -135,12 +137,22 @@ internal fun MovableReading(order: LiveOrder, value: Capability, content: @Compo
         }
     }
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
+    val shape = if (active) MaterialTheme.shapes.large else groupShape(index, count)
     val lift = if (active) Modifier.zIndex(1f).graphicsLayer { translationY = order.translation(key) }
-        .background(colors.surfaceContainerHigh, shape).border(1.dp, colors.primary, shape) else Modifier
-    Row(lift, verticalAlignment = Alignment.CenterVertically) {
+        .border(1.dp, colors.primary, shape) else Modifier
+    Column(lift.clip(shape).background(if (active) colors.surfaceContainerHigh else colors.surface)) {
+        if (index > 0) CardDivider()
+        GripRow(order, value, active, content)
+    }
+}
+
+@Composable
+private fun GripRow(order: LiveOrder, value: Capability, active: Boolean, content: @Composable RowScope.() -> Unit) {
+    val key = value.listKey
+    val colors = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
         val ink = if (active) colors.primary else colors.onSurfaceVariant
-        Canvas(Modifier.size(40.dp, 64.dp).semantics {
+        Canvas(Modifier.size(Layout.target, 56.dp).semantics {
             contentDescription = "Reorder ${value.measurement.name}"
             customActions = listOf(
                 CustomAccessibilityAction("Move up") { order.step(key, -1) },
@@ -160,7 +172,7 @@ internal fun MovableReading(order: LiveOrder, value: Capability, content: @Compo
                 if (order.active == key) order.finish(true)
             }
         }) {
-            for (x in listOf(9, 16)) for (y in -1..1)
+            for (x in listOf(20, 27)) for (y in -1..1)
                 drawCircle(ink, 1.8.dp.toPx(), Offset(x.dp.toPx(), center.y + y * 7.dp.toPx()))
         }
         content()

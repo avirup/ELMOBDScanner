@@ -51,6 +51,7 @@ internal object Layout {
     val header = 64.dp
     val footer = 64.dp
     val tile = 112.dp
+    val measurement = 112.dp
     val tileWidth = 144.dp
 }
 

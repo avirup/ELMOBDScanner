@@ -98,11 +98,15 @@ internal fun GlowCard(modifier: Modifier = Modifier, content: @Composable Column
     PlainCard(modifier) { Column(Modifier.padding(Layout.inset), content = content) }
 
 // One row of a long list that looks like a single card.
+internal fun groupShape(index: Int, size: Int): RoundedCornerShape {
+    val top = if (index == 0) Layout.inset else 0.dp
+    val bottom = if (index == size - 1) Layout.inset else 0.dp
+    return RoundedCornerShape(top, top, bottom, bottom)
+}
+
 @Composable
 internal fun ListCard(index: Int, size: Int, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val top = if (index == 0) 16.dp else 0.dp
-    val bottom = if (index == size - 1) 16.dp else 0.dp
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(top, top, bottom, bottom), color = MaterialTheme.colorScheme.surface) {
+    Surface(Modifier.fillMaxWidth(), shape = groupShape(index, size), color = MaterialTheme.colorScheme.surface) {
         Column {
             if (index > 0) CardDivider()
             Row(Modifier.clickable(role = Role.Button, onClick = onClick).padding(start = 16.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),

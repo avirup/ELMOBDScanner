@@ -40,15 +40,16 @@ Useful parts of the old documentation:
 | 9 | [Trip history, review and export](#step-9-trip-history-review-and-export) | Reopen and compare saved trips, inspect gaps and save filtered files on the phone | Implemented with schema 3, bounded graph queries and label recovery. Phone and car checks pending |
 | 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
 | 11 | Read-only diagnostics. See the [step 11 plan](#step-11-plan) | One scan reads codes, checks, freeze frames and test results, is compared with the last one, and never calls an incomplete reply "no codes". Checked in the car | 11A through 11J implemented. See the automated checks below. Phone and car checks pending |
-| 12 | Garage and fuel analysis | Review fills, date and distance reminders, live economy, trip estimates and tank calibration | Implemented, with the [new Garage screens](#the-garage-screens). Compiles and automated tests pass. Phone checks pending |
+| 12 | Garage and fuel analysis | Review fills, date and distance reminders, fuel history, trip estimates and tank calibration | Implemented, with the [new Garage screens](#the-garage-screens). Compiles and automated tests pass. Phone checks pending |
 | Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Restore on either key, retry missing keys once and prefer VIN | Format 5, confirmed-car history, adapter fallback and file preferences implemented. Compiles and automated tests pass. Vehicle validation pending |
 | Settings refresh | Settings, connection log, licences and adapter choice in the card style of Garage. The adapter check is gone | Implemented. Compiles and tests pass. Phone checks pending. |
 | Garage forms refresh | Free-text service entry, grouped fill-up fields, silver car illustration and unified Edit car page | Implemented. Phone checks pending. |
 | Trips refresh | Trip cards grouped by month and tabbed review with whole-trip export from one download icon on every tab | Implemented. Phone checks pending. |
-| Live data refresh | Larger readings with a one-minute trend, drag handles and Trend, Gauge and Inspect views | Implemented. Phone checks pending. |
+| Live data refresh | Inline values and units with a one-minute trend, drag handles and a trend-only measurement page | Implemented. Phone checks pending. |
 | UI 11 | App design foundation | Mint preset, shared page title, actions, flat cards and destination tiles. Instrument screens retain their original theme. | Implemented. Phone checks pending. |
 | UI 12 | Home and adapter selection | Adaptive six-tile Home, adapter name, recording controls, automatic silent ECU retry and likely OBD devices in the picker. Build 14 adds every paired device and one steady message for a silent car. | Implemented. Phone checks pending. |
 | UI 13 | Garage and Car details | Use a shared adaptive vehicle card and the Home navigation grid. | Implemented. Phone checks pending. |
+| UI 15 | Live Data and Measurement | Grouped rows, inline units, trend and shared recording controls | Implemented. Phone checks pending. |
 
 ### Files
 
@@ -65,11 +66,12 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Trips refresh | `HistoryScreen`, `TripCards`, `TripReview`, `TripChart`, `TripActions`, `FuelReview`, `GarageScreen`, `ScannerScreens`, `TripHistory`, `TripAnalysis`, `TripFiles`, `TripExport`, search and download icons, `TripPresentationTest` and `TripDatabaseTest` | |
 | Phone formats | `PhoneFormats` (dates, times and decimal marks), read by `ScannerApp` and `MainActivity`, used by `TripCards`, `HistoryScreen`, `GarageText`, `GarageForms`, `ScanText`, `LimitsDialog` and `GaugeScale` | |
 | Live data refresh | `LiveOrder`, `LiveScreen`, `GraphScreen`, `RecordingControls`, `ScannerScreens`, `GarageOverview`, `LiveOrderTest` and `GraphTest` | |
-| Garage and fuel | `Garage`, `Service` (the checklist and the next service), `GarageTest` and car JSON format 7 in vehicle-files, `ScannerRepository.updateGarage` and `chooseFor`, `TripSession` and `TripStore` in scanner-engine, `GarageScreen` (which page and which car), `GarageOverview`, `GarageCars` (car menu, unknown and no car, rename and forget), `CarDetails`, `FuelScreen`, `ServicesScreen`, `GarageForms` (input checks), `GarageText` (words, dates and money), `Cards`, `Fields`, `GarageFormsTest`, the drawing `car_side`, `LiveFuel`, `Calibration`, `FuelReview`, `TripFuel`, `TripFiles`, `TripHistory`, `TripDatabase`, `TripDatabaseTest` and `TripFuelTest` in app | |
+| Garage and fuel | `Garage`, `Service` (the checklist and the next service), `GarageTest` and car JSON format 7 in vehicle-files, `ScannerRepository.updateGarage` and `chooseFor`, `TripSession` and `TripStore` in scanner-engine, `GarageScreen` (which page and which car), `GarageOverview`, `GarageCars` (car menu, unknown and no car, rename and forget), `CarDetails`, `FuelScreen`, `ServicesScreen`, `GarageForms` (input checks), `GarageText` (words, dates and money), `Cards`, `Fields`, `GarageFormsTest`, the drawing `car_side`, `Calibration`, `FuelReview`, `TripFuel`, `TripFiles`, `TripHistory`, `TripDatabase`, `TripDatabaseTest` and `TripFuelTest` in app | |
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, `SafeFile` (writing for car records, dashboards and scans), the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
 | App design foundation | ui/design/AppTheme, Theme, Cards, NavigationTile, ScannerScreens, ComponentPreviews and AppDesignTest | Phone checks |
 | Home and adapter selection | HomeScreen, HomeCard, HomePreviews, ConnectionPresentation, AdapterPicker, ScannerScreens, HistoryScreen, ScannerRepository and their tests | Phone checks |
 | Vehicle UI | VehicleCard, NavigationTile, HomeScreen, GarageScreen, GarageOverview, GarageCars, GarageText, CarDetails, GaragePreviews and GarageFormsTest | Phone checks |
+| Live UI | MeasurementComponents, LiveScreen, LiveOrder, GraphScreen, RecordingControls, ReadingText, Cards, AppTheme, GarageOverview, ScannerScreens, LivePreviews and tests | Phone checks |
 
 ### Step 2 plan
 
@@ -522,7 +524,9 @@ One function turns states into a title, a note and one main button. Screens hold
 
 #### Live data
 
-- **What is listed:** every value the car offers now, initially in formula file order. Hold the grip and drag within an ECU, or use the Move up and Move down accessibility actions. Each saved car keeps its order locally until forgotten. Numeric rows show one minute of history with breaks for missing samples. An unconfirmed one is marked.
+Record and Stop share the title row on both screens. A countdown or blocking message can appear below it. The routine connection banner is omitted.
+
+- **What is listed:** every value the car offers now, initially in formula file order. Hold the grip and drag within an ECU, or use the Move up and Move down accessibility actions. Each saved car keeps its order locally until forgotten. Numeric rows use a 112 dp minimum (about 10% shorter than the 124-unit mockup), with room to grow for warnings, longer names and larger text. Values and units share a baseline. Numeric rows show one minute of history with breaks for missing samples. An unconfirmed one is marked.
 - **What is asked:** only rows on the screen, and only while the list is open. Engine speed, road speed, throttle and manifold pressure are wanted twice a second, everything else every two seconds. The schedule already copes when an adapter is slower.
 - **Every row has one state:** waiting, value, old value (dimmed), not available, or asked rarely because it keeps failing. A real zero is shown as zero, and missing data never is.
 - **Main ECU:** values of the main ECU come first. If the app cannot tell which it is, the list asks once, with the ECU addresses and what each one reports.
@@ -914,7 +918,7 @@ One file `dashboards.json` in the app's folder, format 1, with the chosen style,
 
 #### Graph page
 
-A tap on a row in Live data opens the value in large. Dashboard tiles do not open it. The page shows the last one or five minutes, lowest and highest, the current value, its ECU and source, whether it is confirmed, and the pace reached. Average is weighted by elapsed time along the drawn segments. Gaps are excluded and a dash means no covered interval. Gauge uses the dashboard dial and vehicle limits. Inspect freezes the visible window and snaps to an actual sample. Trend returns to the changing graph. The scale follows the visible points, with round numbers. Drawing uses Compose, without a chart library. Trip review can later use the same drawing.
+A tap on a row in Live data opens the value in large. Dashboard tiles do not open it. The page shows the last one or five minutes, lowest and highest, the current value, its ECU and source, whether it is confirmed, and the pace reached. Average is weighted by elapsed time along the drawn segments. Gaps are excluded and a dash means no covered interval. Trend is the only view. Its range selector and current value share the top of the panel where space allows. Minimum, Average and Maximum are centred beneath the plot. The scale follows the visible points, with round numbers. Drawing uses Compose, without a chart library. Trip review can later use the same drawing.
 
 #### Not in this step
 
@@ -1051,7 +1055,7 @@ A full fill starts a tank. The next full fill closes it and includes all interme
 
 Trip review integrates confirmed standard fuel rate separately from an optional four-stroke air estimate. Both use the recorded main ECU or one unambiguous source. Trip schema 4 saves the model at recording start. Older trips without a model use current settings when available, labelled as recalculated. A separate CSV saves elapsed times, rates, speed and model parameters. Recalculation leaves the recording intact. The estimate omits fuel cut and enrichment. Break integration on interruptions, stale inputs or missing readings. Show coverage and calculate economy only over intervals with speed.
 
-Live data uses the standard fuel rate when supported. Otherwise a configured car can use fresh engine speed, pressure and intake temperature. The visible row shares the normal polling queue. The optional petrol setup suggests 80% volumetric efficiency, 14.7 air/fuel mass ratio and 740 g/L as editable assumptions. Engine size comes from the selected vehicle file when available.
+Live Data includes standard ECU fuel rate among the discovered readings. The separate calculated fuel strip and its extra requests were removed in build 15. Trip estimates and fuel setup remain available. The optional petrol setup suggests 80% volumetric efficiency, 14.7 air/fuel mass ratio and 740 g/L as editable assumptions. Engine size comes from the selected vehicle file when available.
 
 Calibration recalculates the selected drives at factor 1 and divides the latest full tank’s replacement litres by the resulting estimate. The driver checks which trips fell between the fills and applies the factor explicitly. Initial safeguards require completed trips without gaps, at least 95% paired time per trip and distance within 5% of the tank distance. These thresholds need field validation.
 
@@ -1129,6 +1133,7 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Build 12 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 310 passed in scanner-engine, 44 passed in vehicle-files, 105 passed in app. No emulator, physical phone or vehicle run. |
 | Build 13 | Debug Kotlin and preview sources compiled. JVM tests: 153 passed (1 skipped) in obd-core, 310 passed in scanner-engine, 44 passed in vehicle-files, 106 passed in app. Includes missing and dated readings and connection states. No emulator or hardware run. |
 | Build 14 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 107 passed in app. In a copy outside the project, the picker, Home, Garage and Car details were drawn on the computer with made-up devices, and an adapter with an unusual name was chosen. No phone, adapter or vehicle run. |
+| Build 15 | Debug Kotlin and preview sources compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 108 passed in app. Includes inline units, locale grouping and gaps. No emulator, phone or vehicle run. |
 
 ### Reply regression checks (pending)
 
@@ -1446,6 +1451,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | 12 | `2.0.0-alpha08` | Adaptive six-tile Home, adapter name, recording controls, automatic silent ECU retry and likely OBD devices in the picker. |
 | 13 | `2.0.0-alpha08` | Garage and Car details share a vehicle card with a status dot. Garage shows Last seen and uses the same tiles as Home. Car details shows Last updated. |
 | 14 | `2.0.0-alpha08` | Every paired device can be chosen as the adapter, and one steady message while waiting for a silent car |
+| 15 | `2.0.0-alpha08` | Live Data and Measurement use inline units, compact rows, title-bar recording and a single trend view. |
 
 ## Lessons from the old app
 

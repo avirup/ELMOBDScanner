@@ -16,8 +16,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.R
@@ -92,11 +90,7 @@ private fun AddOdometer(onClick: () -> Unit) =
 
 @Composable
 private fun Stat(value: String, unit: String, note: String) {
-    val suffix = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(buildAnnotatedString {
-        append(value)
-        withStyle(suffix.toSpanStyle()) { append(" $unit") }
-    }, style = MaterialTheme.typography.headlineSmall.digits)
+    MetricValue(value, unit, style = MaterialTheme.typography.headlineSmall)
     Note(note)
 }
 
