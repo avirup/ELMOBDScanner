@@ -21,14 +21,14 @@ class PhoneConnection(private val settings: SharedPreferences, private val scann
     private var returning = false
 
     fun choose(adapter: PairedAdapter) {
-        if (scanner.trip.state.value.active) return
+        if (scanner.recording) return
         if (adapter.address != current.value?.address) disconnect()
         current.value = ChosenAdapter(adapter.address, adapter.name)
         settings.edit().putString("address", adapter.address).putString("name", adapter.name).apply()
     }
 
     fun connect(adapter: PairedAdapter) {
-        if (scanner.trip.state.value.active) return
+        if (scanner.recording) return
         used = adapter
         log.clear()
         scanner.connect({ BluetoothTransport(adapter) }, adapter.address, adapter.name)
@@ -41,14 +41,14 @@ class PhoneConnection(private val settings: SharedPreferences, private val scann
         scanner.disconnect()
     }
 
-    fun tripEnded() {
+    fun recordingEnded() {
         if (background) disconnect()
     }
 
     // Rotation and theme changes do not count as leaving the app.
     fun leave() {
         background = true
-        if (scanner.trip.state.value.active) return
+        if (scanner.recording) return
         val adapter = used?.takeIf { scanner.connection.value.established }
         disconnect()
         used = adapter

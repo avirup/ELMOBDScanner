@@ -10,34 +10,50 @@ import com.avirup.elmobd.MainActivity
 import com.avirup.elmobd.R
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.engine.TripEnd
-import com.avirup.elmobd.engine.TripPhase
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.takeWhile
 
+// What keeps the service alive. "words" ends with null.
+private class Work(val words: Flow<String?>, val active: () -> Boolean, val begin: () -> Unit, val stop: (TripEnd) -> Unit)
+
+// For a trip or a recording of the Playground. Never both, because they exclude each other.
 class RecordingService : Service() {
     private val app get() = application as ScannerApp
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var wake: PowerManager.WakeLock? = null
     private var watching = false
+    private val trip by lazy {
+        val session = app.scanner.trip
+        Work(session.state.map { it.phase.label.takeIf { _ -> it.active } }, { session.state.value.active }, session::begin, session::stop)
+    }
+    private val playground by lazy {
+        val session = app.scanner.playground
+        Work(session.state.map { "Playground · ${it.phase.label}".takeIf { _ -> it.recording } }, { session.state.value.recording },
+            session::begin, session::stop)
+    }
+    private var work: Work? = null
 
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val trip = app.scanner.trip
         if (intent?.action == STOP) {
-            trip.stop()
+            trip.stop(TripEnd.Stopped)
+            playground.stop(TripEnd.Stopped)
             if (!watching) stopSelf(startId)
             return START_NOT_STICKY
         }
         if (watching) return START_NOT_STICKY
+        val task = if (playground.active()) playground else trip
+        work = task
         try {
             val manager = getSystemService(NotificationManager::class.java)!!
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Trips", NotificationManager.IMPORTANCE_LOW))
-            startForeground(ID, notification(TripPhase.Starting.label))
-            if (!trip.state.value.active || !allowed()) {
-                trip.stop(TripEnd.Permission)
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Recordings", NotificationManager.IMPORTANCE_LOW))
+            startForeground(ID, notification("Starting recording"))
+            if (!task.active() || !allowed()) {
+                task.stop(TripEnd.Permission)
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
@@ -45,11 +61,11 @@ class RecordingService : Service() {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "elmobd:recording")
             wake!!.acquire()
             watching = true
-            trip.begin()
+            task.begin()
             scope.launch {
-                trip.state.map { it.phase }.distinctUntilChanged()
-                    .takeWhile { it != TripPhase.Idle }.collect { phase ->
-                        if (manager.areNotificationsEnabled()) runCatching { manager.notify(ID, notification(phase.label)) }
+                task.words.distinctUntilChanged()
+                    .takeWhile { it != null }.collect { words ->
+                        if (manager.areNotificationsEnabled()) runCatching { manager.notify(ID, notification(words.orEmpty())) }
                     }
                 watching = false
                 release()
@@ -57,13 +73,13 @@ class RecordingService : Service() {
                 stopSelf()
             }
             scope.launch {
-                while (trip.state.value.active) {
+                while (task.active()) {
                     delay(1000L)
-                    if (!allowed()) trip.stop(TripEnd.Permission)
+                    if (!allowed()) task.stop(TripEnd.Permission)
                 }
             }
         } catch (_: RuntimeException) {
-            trip.stop(TripEnd.Permission)
+            task.stop(TripEnd.Permission)
             release()
             stopSelf(startId)
         }
@@ -91,9 +107,9 @@ class RecordingService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
-        if (watching) app.scanner.trip.stop(TripEnd.Interrupted)
+        if (watching) work?.stop(TripEnd.Interrupted)
         // Every way to end a recording comes through here.
-        if (watching || !app.scanner.trip.state.value.active) app.connection.tripEnded()
+        if (watching || !app.scanner.recording) app.connection.recordingEnded()
         release()
         super.onDestroy()
     }
