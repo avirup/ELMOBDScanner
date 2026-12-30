@@ -1091,6 +1091,7 @@ flowchart LR
 | Can an LLM raise a score by itself? | No. Only a test on the car's own data can |
 | Can a finding become Known? | Yes, it can be promoted |
 | Can a finding be used on the dashboard? | Not for now. That comes later, as its own step |
+| Where does the gear come from? | From the ECU, through the vehicle file. It is derived from measurements only if the ECU's gear is not available. This is R22, which is already built |
 | What does the export leave out? | Only private IDs such as the VIN. All other data goes in, also bytes that never change |
 
 #### How it fits into the app
@@ -1182,6 +1183,14 @@ The search and scores are plain Kotlin in `scanner-engine`, with tests. Only `ap
 - Contradicting data lowers a score. It can also take a promoted finding back from Known, and the app says so. A missing reply changes nothing.
 - **Coincidence.** A bit that changes at random follows three on/off rounds in 1 of 32 cases, and five rounds in 1 of 512. A block of 38 bytes has 304 bits, so the switch test uses five rounds with uneven pauses.
 - The match finder tries whole bytes, pairs in both byte orders and simple scales first. It searches one part of the data and checks on another. A reading that hardly changed proves nothing.
+
+#### Finding the gear
+
+- The Playground looks for a gear that the ECU reports. It does not replace that search with a calculation.
+- The [calculated gear](#gear) serves only as the known reading to compare with, in a moving test. A byte that keeps one value for each gear is a candidate, whatever the codes are.
+- Clutch, gear changes and standing still are left out of the comparison, because no gear can be calculated there. What the ECU sends then, such as neutral or reverse, needs its own test with the driver naming the gear.
+- A gear that is found reaches the dashboard only when it is added to the vehicle file. Until then the calculated gear stays.
+- If the car announces the standard gear reading, PID `A4`, the car map shows its bytes. A moving test could then answer what they mean, see [still open](#still-open).
 
 #### LLM round trip
 
