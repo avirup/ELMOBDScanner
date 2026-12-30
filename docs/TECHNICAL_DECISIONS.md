@@ -1109,6 +1109,7 @@ flowchart LR
 | Can a finding become Known? | Yes, when the driver promotes it. The app offers this once the finding is Likely, and never does it alone |
 | Can a finding be used on the dashboard? | Not for now. That comes later, as its own step |
 | Where does the gear come from? | From the ECU, through the vehicle file. It is derived from measurements only if the ECU's gear is not available. This is R22, which is already built |
+| Where are tests saved? | In a database file of their own, separate from trips |
 | What does the export leave out? | Only private IDs such as the VIN. All other data goes in, also bytes that never change |
 
 #### How it fits into the app
@@ -1117,7 +1118,7 @@ flowchart LR
 |---|---|---|
 | Connection, queue and discovery | As they are | Nothing |
 | Polling engine | Reads the blocks and known readings of the running test | It polls only values with a formula. A block without one must be possible |
-| Recording | Saves each test with every byte, and keeps going with the screen off | A recording gets a kind, so a test is not listed as a trip. This raises the schema number |
+| Recording | Saves each test with every byte, and keeps going with the screen off | Its own database file. The trips database is not changed, so a test can never be listed as a trip |
 | Export and sharing | The same share menu and file picker | A new format for LLMs, and a reply to import, once for each round |
 
 - One switch decides who may use the car: everyday use or the Playground. While a test runs, its wishes are the only ones the polling engine gets.
@@ -1370,8 +1371,7 @@ Proposed on 30 December 2026 after reading the code. Nothing was built or run fo
 | `LiveSchedule`, `LiveMonitor` | Poll a `Capability`, which needs a `Measurement` | Poll a whole block without one |
 | `PollingDemand` | Follows the screen and the trip | Follows only the test while one runs |
 | `TripSession.hold` | Keeps a trip and a diagnostic scan apart | The Playground takes the same hold, so only one of the three can run |
-| `TripDatabase` | Every recording is a trip. `finish` and `interrupt` delete one without a decoded value | Schema 5 with a kind for each recording. One with only raw bytes is kept |
-| Trip history, last trip, distance and fuel | Read every recording | Read only trips |
+| `TripDatabase`, trip history, distance and fuel | Every recording is a trip and holds decoded values | No change. The Playground gets its own `playground.db`, which holds replies as bytes, and steps |
 | `RecordingService` | Keeps only a trip alive | Keeps a recording or test of the Playground alive, with its own notification and **Stop** |
 | `PhoneConnection` | Leaving the app disconnects unless a trip runs | A running test also keeps the connection |
 | `AndroidManifest`, `MainActivity` | Nothing can be shared to the app | Accept shared plain text as a reply |
@@ -1387,6 +1387,7 @@ Proposed on 30 December 2026 after reading the code. Nothing was built or run fo
 
 **Storage**
 
+- `playground.db` lies beside `trips.db` and has its own schema number. It uses the same SQLite library. If it is damaged or deleted, trips are not affected.
 - The bytes of a reply are stored once, with ECU, request, send time, reply time and outcome, not once for each value.
 - A step stores its start, the driver's tap or typed value, and its end, on the clock of the replies.
 - The five-minute countdown of R18 does not apply to tests. A round with a gap is repeated and never judged. A test that the phone ended is marked as interrupted.
@@ -1547,7 +1548,7 @@ The Playground is a normal part of the app. It uses `ScannerTheme` with the driv
 |---|---|---|---|
 | 13C1 | `TripSession`, `DiagnosticSession`, `RecordingControls`, `ScanText` | `hold` says who has the car: a scan or the Playground. Trip, scan and Playground exclude each other, and each screen names the one that runs | Tests of every pair, and that the hold always ends |
 | 13C2 | `LiveSchedule`, `LiveMonitor`, `PollingDemand` | A whole block can be polled without a `Measurement`. While the Playground runs, only its wishes count, together with engine and road speed | `LiveMonitorTest`, `ReadingPriorityTest`. Everyday polling must not change |
-| 13C3 | `TripStore`, `TripDatabase`, `TripHistory`, `TripExport` | Schema 5: the kind of a recording, replies with their bytes, and steps. Trips, last trip, distance and fuel read only trips. A recording with only bytes is kept | See the first risk below |
+| 13C3 | New `PlaygroundStore` in `scanner-engine` and `PlaygroundDatabase` in `app`, `ScannerApp` | A separate file, `playground.db`, with recordings, replies as bytes, and steps. Writes and recovers like `TripDatabase`, without changing it. Small shared SQL helpers may move to one file | Tests for writing, interruption, damage, low storage and deleting. The trip tests stay unchanged |
 | 13C4 | New `PlaygroundSession.kt` in `scanner-engine`, `ScannerRepository` | Starts, stops and records. Marks gaps, and ends after five minutes without a connection. Later parts run their tests through it | New `SimulatedCar` in the engine tests, on `SimulatedAdapter`: blocks with known meanings, noise, constants, copies and rivals |
 | 13C5 | `RecordingService`, `PhoneConnection` | The same service keeps a recording alive with the screen off, with its own words and **Stop** | On the phone |
 | 13C6 | `WatchScreen`, `RecordingsScreen`, `DashboardScreen`, `LiveScreen`, `GraphScreen` | Live bytes of the chosen blocks, short recordings, their list, delete and share. Dashboard and Live data show "Playground is running" with **Open** and **Stop** | Previews and the phone. In the Eon: `2101` and `2102` while idling, revving and driving |
@@ -1622,7 +1623,6 @@ A shared recording leaves out private IDs and never goes into this public reposi
 
 | Risk | What we do |
 |---|---|
-| Schema 5 changes the database that holds the owner's trips, and its tests run only on a phone (`androidTest`) | 13C3 first tries to run the same SQLite library in the JVM tests. If that fails, the owner runs them on a phone before using the build. The change only adds tables and a column, in one transaction |
 | 13C1 and 13C2 change code that trips and scans depend on | They come first in 13C, alone, with the existing tests unchanged |
 | The adapter reads too slowly for useful profiles | 13C measures the real rate before 13D depends on it |
 | Profiles find matches that are not real | Stage 1 stops the work here, before the LLM part is built |
@@ -1684,7 +1684,7 @@ First to build: **13A1**, then 13A2.
 | R19 follow-up | Static review only. Updated tests for automatic recovery without a VIN, capability changes, saved choices, repeated finalisation and summary failure. No tests or compilation run. On the phone, check Stop while scrolling and recovery after a Bluetooth interruption. |
 | Step 8 review fixes | Fixed starved values on a slow adapter during a trip and live values that went blank during discovery. Made the trip tables smaller and removed duplicated logic. 459 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 271 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `app` and its phone tests compile with JDK 21 and SDK 35. The four tests in `TripDatabaseTest` also passed on a computer in a copy outside the project, with the same SQLite library. **Not run on a phone or in a car. No APK built.** A model of the polling order at 100 to 700 ms a request left no value unasked. The SQL statements passed on SQLite on a computer: duplicates and orphans refused, empty trips dropped, an interrupted trip recovered once. Added tests for the polling order and for stored refusals |
 | Step 8 implementation | Static review, manifest XML and Git whitespace checks only at the owner’s request. Added simulated trip and Android SQLite recovery tests. No tests or Kotlin compilation run. Android library compatibility, phone behaviour and parked-car checks are unverified. No APK built |
-| Step 13 plan | Documentation only, a draft. Strengthened after a review by the owner. Compared with the scanner code, last at build 18, the old app's Eon records and public descriptions of service `22`. The implementation plan was compared with the same code and the shared UI components. No tests or Kotlin compilation run |
+| Step 13 plan | Documentation only, a draft. Strengthened after a review by the owner. Compared with the scanner code, last at build 18, the old app's Eon records and public descriptions of service `22`. The implementation plan was compared with the same code and the shared UI components. Tests are saved in a separate database file, chosen by the owner on 30 December 2026. No tests or Kotlin compilation run |
 | Step 10 plan | Documentation only. Read the old dashboard code and requirements. Recalculated its six presets on a computer: each fills its grid without overlap. Ran a model of the polling rule at 0.17 to 0.7 s a request, outside the project. It is not the real schedule. No project tests or Kotlin compilation run |
 | Step 8 plan | Documentation only. Reviewed the discovery gate and countdown rules against the scanner design. Checked document links and tables. No project tests or Kotlin compilation run for this plan. The library trial ran outside the project. All recording checks remain pending |
 | Step 10 (10A to 10J) | Written with tests at the owner's request. **No tests or Kotlin compilation run.** Whitespace, JSON and document links checked. The learning of gears was tried in a model outside the project with simulated drives, 100 for each case. Manual gearboxes got the right numbers, and skipped gears, starts in second and gearboxes without fixed gears taught nothing. No APK built |
