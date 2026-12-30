@@ -7,8 +7,10 @@ import java.util.Collections
 import kotlin.test.*
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class PlaygroundSessionTest {
     private class Trips : TripStore {
         override fun recover(): TripSummary? = null

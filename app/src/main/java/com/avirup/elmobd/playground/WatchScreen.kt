@@ -21,13 +21,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.R
 import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.MeasuredValue
-import com.avirup.elmobd.core.ROAD_SPEED
 import com.avirup.elmobd.engine.Block
 import com.avirup.elmobd.engine.CarMap
 import com.avirup.elmobd.engine.CarState
 import com.avirup.elmobd.engine.LiveBlock
 import com.avirup.elmobd.engine.PlaygroundPhase
 import com.avirup.elmobd.engine.PlaygroundState
+import com.avirup.elmobd.engine.ROAD_SPEED
 import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.ValueKey
 import com.avirup.elmobd.engine.Wanted
