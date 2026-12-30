@@ -1,10 +1,7 @@
 package com.avirup.elmobd.playground
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,11 +25,13 @@ import com.avirup.elmobd.engine.PlannedRun
 import com.avirup.elmobd.engine.Shelf
 import com.avirup.elmobd.ui.CardDivider
 import com.avirup.elmobd.ui.CardLink
+import com.avirup.elmobd.ui.CardList
 import com.avirup.elmobd.ui.CardPage
 import com.avirup.elmobd.ui.CardTitle
 import com.avirup.elmobd.ui.GlowCard
 import com.avirup.elmobd.ui.Note
 import com.avirup.elmobd.ui.PlainCard
+import com.avirup.elmobd.ui.ScrollPage
 import com.avirup.elmobd.ui.StatisticsRow
 import com.avirup.elmobd.ui.VisitHint
 import com.avirup.elmobd.ui.car
@@ -40,6 +39,7 @@ import com.avirup.elmobd.ui.carName
 import com.avirup.elmobd.ui.design.Layout
 import com.avirup.elmobd.ui.savedFile
 import com.avirup.elmobd.ui.savedMainEcu
+import com.avirup.elmobd.ui.whole
 import com.avirup.elmobd.vehicles.BlockSearch
 import com.avirup.elmobd.vehicles.VehicleFile
 import kotlinx.coroutines.Dispatchers
@@ -162,7 +162,7 @@ private fun Explore(blocks: Int, saved: Int?, known: Boolean, live: Boolean, sea
             CardLink("Watch and record", if (live) "${counted(blocks, "block")} known. See live bytes and record them" else "Needs the car", R.drawable.ic_activity) { go(Part.Watch) }
             CardDivider()
         }
-        CardLink("Recordings", saved?.let { if (it == 0) "None yet" else "$it saved" }, R.drawable.ic_file) { go(Part.Recordings) }
+        CardLink("Recordings", saved?.let { if (it == 0) "None yet" else "${whole(it)} saved" }, R.drawable.ic_file) { go(Part.Recordings) }
         if (known && saved != null && saved > 0) {
             CardDivider()
             CardLink("Values", "What each value does, and which known reading it follows", R.drawable.ic_search) { go(Part.Values) }
@@ -188,26 +188,21 @@ private fun Explore(blocks: Int, saved: Int?, known: Boolean, live: Boolean, sea
 @Composable
 internal fun PlaygroundHome(name: String, live: Boolean, map: CarMap?, saved: Int?, searches: List<BlockSearch>, cars: Int, back: () -> Unit,
                             go: (Part) -> Unit, open: (String) -> Unit) =
-    CardPage("Playground", back, "$name · ${if (live) "Connected" else "Not connected"}") {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Layout.inset)) {
-            if (cars > 1) PlainCard(Modifier.padding(bottom = Layout.gap)) { CardLink("Another car", "$cars saved. Their data opens without a connection", R.drawable.ic_car_front) { go(Part.Cars) } }
-            if (map == null) Note("Reading…")
-            else if (map.ecus.isEmpty()) VisitHint(R.drawable.ic_flask, "Nothing known yet",
-                if (live) "The car is still being asked what it offers." else "Connect to this car to see what it offers.")
-            else {
-                GlowCard {
-                    Text("What this car offers", style = MaterialTheme.typography.titleMedium)
-                    StatisticsRow(map.totals)
-                    Note("Readings can be decoded. Those without a formula, and most of each block, still have to be explained.")
-                }
-                CardTitle("ECUs", map.ecus.size.toString())
-                PlainCard {
-                    map.ecus.forEachIndexed { index, ecu ->
-                        if (index > 0) CardDivider()
-                        CardLink(ecu.title, ecu.summary, R.drawable.ic_cpu) { open(ecu.address) }
-                    }
-                }
+    ScrollPage("Playground", back, "$name · ${if (live) "Connected" else "Not connected"}") {
+        if (cars > 1) PlainCard(Modifier.padding(bottom = Layout.gap)) { CardLink("Another car", "${whole(cars)} saved. Their data opens without a connection", R.drawable.ic_car_front) { go(Part.Cars) } }
+        if (map == null) Note("Reading…")
+        else if (map.ecus.isEmpty()) VisitHint(R.drawable.ic_flask, "Nothing known yet",
+            if (live) "The car is still being asked what it offers." else "Connect to this car to see what it offers.")
+        else {
+            GlowCard {
+                Text("What this car offers", style = MaterialTheme.typography.titleMedium)
+                StatisticsRow(map.totals)
+                Note("Readings can be decoded. Those without a formula, and most of each block, still have to be explained.")
             }
-            Explore(map?.ecus.orEmpty().sumOf { it.blocks.size }, saved, true, live, searches, go)
+            CardTitle("ECUs", whole(map.ecus.size))
+            CardList(map.ecus) { ecu ->
+                CardLink(ecu.title, ecu.summary, R.drawable.ic_cpu) { open(ecu.address) }
+            }
         }
+        Explore(map?.ecus.orEmpty().sumOf { it.blocks.size }, saved, true, live, searches, go)
     }

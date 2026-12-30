@@ -8,7 +8,7 @@ import com.avirup.elmobd.ui.whole
 import com.avirup.elmobd.vehicles.BlockSearch
 import com.avirup.elmobd.vehicles.SearchEnd
 
-internal fun counted(number: Int, word: String) = if (number == 1) "1 $word" else "$number ${word}s"
+internal fun counted(number: Int, word: String) = if (number == 1) "1 $word" else "${whole(number)} ${word}s"
 
 // The file's name for the ECU says more than its address.
 internal val MapEcu.title get() = when {
@@ -33,7 +33,7 @@ internal val MapBlock.notes get() = listOfNotNull(
 
 internal val CarMap.totals get() = listOf(
     "Readings" to ecus.sumOf { it.decoded.size }, "No formula" to ecus.sumOf { it.undecoded.size },
-    "Blocks" to ecus.sumOf { it.blocks.size }).map { (name, number) -> name to number.toString() }
+    "Blocks" to ecus.sumOf { it.blocks.size }).map { (name, number) -> name to whole(number) }
 
 // What the block scan knows about one service. "rest" is how many numbers were never tried, or null while that is counted.
 internal fun BlockSearch.words(rest: Int?) = listOfNotNull(when {

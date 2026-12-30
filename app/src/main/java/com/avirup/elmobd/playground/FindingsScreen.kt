@@ -3,11 +3,9 @@ package com.avirup.elmobd.playground
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,10 +29,12 @@ import com.avirup.elmobd.ui.CardPage
 import com.avirup.elmobd.ui.CardTitle
 import com.avirup.elmobd.ui.ListCard
 import com.avirup.elmobd.ui.Note
+import com.avirup.elmobd.ui.Page
 import com.avirup.elmobd.ui.PlainCard
 import com.avirup.elmobd.ui.TripMessage
 import com.avirup.elmobd.ui.VisitHint
 import com.avirup.elmobd.ui.design.Layout
+import com.avirup.elmobd.ui.whole
 import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.Findings
 import com.avirup.elmobd.vehicles.PlaygroundActions
@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
 internal fun FindingsScreen(scanner: ScannerRepository, record: CarRecord?, file: VehicleFile?, map: CarMap?, shelf: Shelf?, back: () -> Unit,
                             explore: (String, PlannedRun?) -> Unit) {
     if (shelf == null) {
-        CardPage("Findings", back) { VisitHint(R.drawable.ic_car_front, "The car is not saved", "Findings belong to a saved car. Save this one in the garage first.") }
+        CardPage("Findings", back) { CarNotSaved() }
         return
     }
     val all by scanner.findings.all.collectAsStateWithLifecycle()
@@ -84,14 +84,14 @@ internal fun FindingsScreen(scanner: ScannerRepository, record: CarRecord?, file
 }
 
 @Composable
-internal fun FindingList(found: Findings, problem: String?, back: () -> Unit, list: LazyListState = rememberLazyListState(), open: (String) -> Unit) = CardPage("Findings", back) {
+internal fun FindingList(found: Findings, problem: String?, back: () -> Unit, list: LazyListState = rememberLazyListState(), open: (String) -> Unit) {
     val items = remember(found.own) { PlaygroundActions.all + found.own }
     val values = remember(found) { found.values.filter { it.meanings.isNotEmpty() }.map { it to it.ranked() }.sortedByDescending { it.second.first().second.rank } }
-    LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(bottom = Layout.inset)) {
+    Page("Findings", back, list) {
         problem?.let { item { TripMessage(it) } }
         if (values.isEmpty()) item { VisitHint(R.drawable.ic_search, "No meanings yet", "Record something, ask an LLM about it and read its reply. Then its ideas and tests appear here.") }
         if (found.tests.isNotEmpty()) {
-            item(key = "tests") { CardTitle("Tests", found.tests.size.toString()) }
+            item(key = "tests") { CardTitle("Tests", whole(found.tests.size)) }
             itemsIndexed(found.tests, key = { _, test -> "t:${test.id}" }) { index, test ->
                 ListCard(index, found.tests.size, { open("t:${test.id}") }) {
                     Text(test.title(items), style = MaterialTheme.typography.titleMedium)
@@ -99,7 +99,7 @@ internal fun FindingList(found: Findings, problem: String?, back: () -> Unit, li
                 }
             }
         }
-        if (values.isNotEmpty()) item(key = "values") { CardTitle("Meanings", values.size.toString()) }
+        if (values.isNotEmpty()) item(key = "values") { CardTitle("Meanings", whole(values.size)) }
         itemsIndexed(values, key = { _, (value, _) -> "v:${value.place}" }) { index, (value, ranked) ->
             val (best, score) = ranked.first()
             ListCard(index, values.size, { open("v:${value.place}") }) {
@@ -110,7 +110,7 @@ internal fun FindingList(found: Findings, problem: String?, back: () -> Unit, li
         }
         item(key = "own") {
             Column {
-                CardTitle("Your own actions", found.own.size.toString())
+                CardTitle("Your own actions", whole(found.own.size))
                 PlainCard { CardLink("Add or remove an action", "Something in your car that the app does not list", R.drawable.ic_plus) { open("own") } }
             }
         }

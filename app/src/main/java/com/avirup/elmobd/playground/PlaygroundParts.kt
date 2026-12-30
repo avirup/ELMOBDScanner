@@ -19,13 +19,15 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.avirup.elmobd.R
 import com.avirup.elmobd.engine.Level
 import com.avirup.elmobd.engine.Score
 import com.avirup.elmobd.ui.Bar
 import com.avirup.elmobd.ui.GlowCard
 import com.avirup.elmobd.ui.Note
-import com.avirup.elmobd.ui.digits
+import com.avirup.elmobd.ui.VisitHint
 import com.avirup.elmobd.ui.design.Layout
+import com.avirup.elmobd.ui.digits
 
 // One block as bytes. Those that changed since watching began are coloured, those of the last reply also have a background.
 @Composable
@@ -49,6 +51,10 @@ internal fun ByteRow(bytes: List<Int>, changed: Set<Int>, fresh: Set<Int>, modif
         }
     }
 }
+
+// Values, findings and runs all belong to a saved car.
+@Composable
+internal fun CarNotSaved() = VisitHint(R.drawable.ic_car_front, "The car is not saved", "What you find belongs to a saved car. Save this one in the garage first.")
 
 // How strong the evidence is. The words say the same as the bar.
 @Composable

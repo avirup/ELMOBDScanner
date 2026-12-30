@@ -41,7 +41,7 @@ Useful parts of the old documentation:
 | 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
 | 11 | Read-only diagnostics. See the [step 11 plan](#step-11-plan) | One scan reads codes, checks, freeze frames and test results, is compared with the last one, and never calls an incomplete reply "no codes". Checked in the car | 11A through 11J implemented. See the automated checks below. Phone and car checks pending |
 | 12 | Garage and fuel analysis | Review fills, date and distance reminders, fuel history, trip estimates and tank calibration | Implemented, with the [new Garage screens](#the-garage-screens). Compiles and automated tests pass. Phone checks pending |
-| 13 | Playground, for finding out what a car's data means. See the [step 13 plan](#step-13-plan) | The hidden readings experiment passes on real cars, whichever are at hand: known values are found again, and nothing false becomes Likely | 13A to 13J written. They compile and automated tests pass. Phone and car checks pending |
+| 13 | Playground, for finding out what a car's data means. See the [step 13 plan](#step-13-plan) | The hidden readings experiment passes on real cars, whichever are at hand: known values are found again, and nothing false becomes Likely | 13A to 13J written. They compiled and passed their tests before the screens moved to the shared components. That change is not compiled yet. Phone and car checks pending |
 | Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Restore on either key, retry missing keys once and prefer VIN | Format 5, confirmed-car history, adapter fallback and file preferences implemented. Compiles and automated tests pass. Vehicle validation pending |
 | Settings refresh | Settings, connection log, licences and adapter choice in the card style of Garage. The adapter check is gone | Implemented. Compiles and tests pass. Phone checks pending. |
 | Garage forms refresh | Free-text service entry, grouped fill-up fields, silver car illustration and unified Edit car page | Implemented. Phone checks pending. |
@@ -1540,9 +1540,10 @@ The Playground is a normal part of the app. It uses `ScannerTheme` with the driv
 | On the screen | Component that exists |
 |---|---|
 | Entry on Home | A seventh `Destination` in `NavigationGrid`. An odd last tile already fills its row. Status in `detail` |
-| Page, main button, pinned controls | `CardPage` with `FooterAction` |
+| Page, main button, pinned controls | `ScrollPage`, or `Page` for a long list, with `FooterAction`. Both are a `CardPage`, which is used alone only while a page loads or is empty |
 | Groups, cards, dividers | `CardTitle`, `PlainCard`, `GlowCard`, `CardDivider` |
-| Lists of ECUs, blocks, values, tests and recordings | `ListCard` in a `LazyColumn`, `CardLink` for a few fixed rows |
+| Lists of ECUs, blocks, values, tests and recordings | `ListCard` in a `Page`. For a few rows `CardList` with `CardLink`, `CardChoice`, or `CardFact` for something to read |
+| Counts | `whole` and `counted`, never a plain `toString()` |
 | Empty, blocked or waiting page | `VisitHint`, `TripMessage`, `Note` |
 | A live or decoded value and its line | `MeasurementRow`, `MetricValue`, `Sparkline`, `TrendChart`, `StatisticsRow` |
 | Progress and **Stop** | `LinearProgressIndicator` with a secondary `Action`, as in `ScanControls` |
@@ -1554,7 +1555,8 @@ The Playground is a normal part of the app. It uses `ScannerTheme` with the driv
 | Saved data, screen on, sharing | `historyValue`, `KeepScreenOn`, `PhonePages.share` |
 
 - **A guess is shown as a `Measurement`.** The app makes a temporary one from the position, width and formula, with the unit `raw` until a formula is known. Decoding, `MeasurementRow`, `Sparkline` and `TrendChart` then work without a second version, and the row already says "Not checked against a known value".
-- Only three components are new, all in `PlaygroundParts.kt`: `ScoreBar` (the `Bar` of Calibration with the percentage and the word, such as Likely), `ByteRow` (one block as bytes, changing ones marked) and `StepCard` (one instruction in `headlineLarge` with the time left). `Bar` moves to `Cards.kt`, because it is now shared.
+- `ScrollPage`, `CardList` and `CardFact` were added to the shared `Cards.kt` for the Playground, and any screen can use them.
+- `PlaygroundParts.kt` holds what only the Playground needs: `CarNotSaved`, `ScoreBar` (the `Bar` of Calibration with the percentage and the word, such as Likely), `ByteRow` (one block as bytes, changing ones marked) and `StepCard` (one instruction in `headlineLarge` with the time left). `Bar` moves to `Cards.kt`, because it is now shared.
 - One new icon from Lucide, the set in use. Colour is never the only sign of a result.
 - Previews for each screen in `PlaygroundPreviews.kt`, at 360 dp and at text size 1.5, like the other previews.
 
@@ -1735,6 +1737,7 @@ Next: a build for the phone. Then in any car: look for blocks, record idle, revv
 | Step 13F | Run with 13D, passed: `GuidedTestTest` (13), `ScoreTest` (8), `FindingTextTest` (4), one in `PlaygroundSessionTest`. The database tests ran on the computer, in a copy outside the project with bundled SQLite 2.5.2: 6 for the Playground and 11 for trips, none failed. They did not run on a phone. The gear check was wrong during a gear change and is corrected. It then gave the right answer on 20 simulated drives, and the switch test on 60 simulated runs. No test has run in a car |
 | Step 13G | Run with 13D, passed: `HiddenRunsTest` (8). Changed since then, see 13H and 13J. Stage 2 needs three runs in any car with two LLMs |
 | Step 13H and 13J | Run after merging UI steps 21 to 28 from `rebuild`. JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin and the Android test sources compiled. 772 JVM tests: 158 in obd-core (1 skipped for lack of a real adapter report), 400 in scanner-engine, 58 in vehicle-files and 156 in app, none failed. Simulated only. Among them `BlockCourseTest` (11), `HiddenRunsTest` (11) and `PlaygroundSessionTest` (17). The first run found one preview that did not compile. The database tests were not run again. Previews were not looked at. No APK built. Nothing has run on a phone or in a car, so the time of a scan is only calculated |
+| Step 13 screens | Every Playground screen was compared in the code with the shared components after UI steps 21 to 28. Pages, rows, lists, counts and failure messages now use them. **No tests or Kotlin compilation run after this change.** The screens were not looked at as pictures |
 | Step 13I | Run with 13D, passed. Covered by `ScoreTest`, `FindingTextTest` and `FindingsTest` |
 | Step 10 plan | Documentation only. Read the old dashboard code and requirements. Recalculated its six presets on a computer: each fills its grid without overlap. Ran a model of the polling rule at 0.17 to 0.7 s a request, outside the project. It is not the real schedule. No project tests or Kotlin compilation run |
 | Step 8 plan | Documentation only. Reviewed the discovery gate and countdown rules against the scanner design. Checked document links and tables. No project tests or Kotlin compilation run for this plan. The library trial ran outside the project. All recording checks remain pending |

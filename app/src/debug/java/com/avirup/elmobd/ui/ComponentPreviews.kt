@@ -20,6 +20,8 @@ private fun Components() = ScannerTheme {
             Note("Checking Bluetooth", Modifier.padding(Layout.inset))
             Action("Cancel", Modifier.fillMaxWidth().padding(Layout.inset), secondary = true) {}
         }
+        CardTitle("Rows", whole(2))
+        CardList(listOf("Block 2101", "Block 2102")) { CardFact(it, listOf("A note"), "38 bytes") }
         Row(Modifier.padding(vertical = Layout.gap), horizontalArrangement = Arrangement.spacedBy(Layout.gap)) {
             NavigationTile("Garage", R.drawable.ic_car_front, Modifier.weight(1f)) {}
             NavigationTile("Settings", R.drawable.ic_settings, Modifier.weight(1f)) {}

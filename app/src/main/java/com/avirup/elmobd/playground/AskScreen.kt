@@ -1,10 +1,8 @@
 package com.avirup.elmobd.playground
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,11 +29,13 @@ import com.avirup.elmobd.ui.CardTitle
 import com.avirup.elmobd.ui.FooterAction
 import com.avirup.elmobd.ui.GlowCard
 import com.avirup.elmobd.ui.Note
+import com.avirup.elmobd.ui.Page
 import com.avirup.elmobd.ui.StatisticsRow
 import com.avirup.elmobd.ui.TripMessage
 import com.avirup.elmobd.ui.VisitHint
 import com.avirup.elmobd.ui.design.Layout
 import com.avirup.elmobd.ui.historyValue
+import com.avirup.elmobd.ui.whole
 import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.VehicleFile
 import java.util.UUID
@@ -83,25 +83,24 @@ internal fun AskScreen(scanner: ScannerRepository, record: CarRecord?, file: Veh
     }
 
 @Composable
-internal fun AskPage(text: String, left: Int, back: () -> Unit, copy: () -> Unit, share: () -> Unit) =
-    CardPage("Ask an LLM", back, footer = {
+internal fun AskPage(text: String, left: Int, back: () -> Unit, copy: () -> Unit, share: () -> Unit) {
+    val lines = remember(text) { text.lines() }
+    Page("Ask an LLM", back, footer = {
         Column {
             Action("Copy text", Modifier.fillMaxWidth().padding(top = Layout.gap), secondary = true, onClick = copy)
             FooterAction("Share", onClick = share)
         }
     }) {
-        val lines = remember(text) { text.lines() }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = Layout.inset)) {
-            item {
-                GlowCard {
-                    Text("This is everything that leaves the phone", style = MaterialTheme.typography.titleMedium)
-                    StatisticsRow(listOf("Size" to "${(text.length + 1023) / 1024} KB", "Lines" to lines.size.toString()))
-                    Note("The VIN, the engine serial and the registration are left out. An ID in an unusual code cannot be recognised, so look through the text. The company behind the LLM will have the data.")
-                    if (left > 0) Note("${counted(left, "less useful value")} did not fit.")
-                    Note("Then bring the reply back with Read a reply.")
-                }
-                CardTitle("The text")
+        item {
+            GlowCard {
+                Text("This is everything that leaves the phone", style = MaterialTheme.typography.titleMedium)
+                StatisticsRow(listOf("Size" to "${whole((text.length + 1023) / 1024)} KB", "Lines" to whole(lines.size)))
+                Note("The VIN, the engine serial and the registration are left out. An ID in an unusual code cannot be recognised, so look through the text. The company behind the LLM will have the data.")
+                if (left > 0) Note("${counted(left, "less useful value")} did not fit.")
+                Note("Then bring the reply back with Read a reply.")
             }
-            items(lines) { Note(it) }
+            CardTitle("The text")
         }
+        items(lines) { Note(it) }
     }
+}

@@ -1,9 +1,6 @@
 package com.avirup.elmobd.playground
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,17 +25,18 @@ import com.avirup.elmobd.engine.TestPlan
 import com.avirup.elmobd.engine.TestPlanner
 import com.avirup.elmobd.engine.orders
 import com.avirup.elmobd.engine.requestRate
-import com.avirup.elmobd.ui.CardDivider
-import com.avirup.elmobd.ui.CardPage
+import com.avirup.elmobd.ui.CardFact
+import com.avirup.elmobd.ui.CardList
 import com.avirup.elmobd.ui.CardTitle
 import com.avirup.elmobd.ui.FooterAction
 import com.avirup.elmobd.ui.GlowCard
 import com.avirup.elmobd.ui.KeepScreenOn
 import com.avirup.elmobd.ui.Note
-import com.avirup.elmobd.ui.PlainCard
+import com.avirup.elmobd.ui.ScrollPage
 import com.avirup.elmobd.ui.StatisticsRow
 import com.avirup.elmobd.ui.car
 import com.avirup.elmobd.ui.design.Layout
+import com.avirup.elmobd.ui.whole
 import com.avirup.elmobd.vehicles.ActionItem
 import com.avirup.elmobd.vehicles.Findings
 import com.avirup.elmobd.vehicles.GuidedTest
@@ -97,34 +95,26 @@ internal fun TestScreen(scanner: ScannerRepository, map: CarMap?, shelf: Shelf, 
 
 @Composable
 internal fun TestPage(test: GuidedTest, run: PlannedRun?, done: Int, rate: Double, found: Findings, items: List<ActionItem>, message: String?, problem: String?,
-                      back: () -> Unit, start: () -> Unit) = CardPage(test.title(items), back, test.condition.label, footer = {
+                      back: () -> Unit, start: () -> Unit) = ScrollPage(test.title(items), back, test.condition.label, footer = {
     problem?.let { Note(it) }
     FooterAction("Start", R.drawable.ic_record, enabled = run != null && problem == null, onClick = start)
 }) {
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Layout.inset)) {
-        message?.let { Note(it, Modifier.padding(vertical = Layout.related)) }
-        GlowCard {
-            Text(if (done == 0) "Before you start" else "Run it again", style = MaterialTheme.typography.titleMedium)
-            if (run != null) {
-                StatisticsRow(listOf("Steps" to run.steps.size.toString(), "Each at least" to "${short(run.stepMs / 1000.0)} s", "Blocks" to run.blocks.size.toString()))
-                for (hint in run.hints(done, items, rate)) Note(hint, Modifier.padding(top = Layout.fine))
-            }
-            Note("You can stop at any time. A test never counts as a trip.", Modifier.padding(top = Layout.fine))
+    message?.let { Note(it, Modifier.padding(vertical = Layout.related)) }
+    GlowCard {
+        Text(if (done == 0) "Before you start" else "Run it again", style = MaterialTheme.typography.titleMedium)
+        if (run != null) {
+            StatisticsRow(listOf("Steps" to whole(run.steps.size), "Each at least" to "${short(run.stepMs / 1000.0)} s", "Blocks" to whole(run.blocks.size)))
+            for (hint in run.hints(done, items, rate)) Note(hint, Modifier.padding(top = Layout.fine))
         }
-        CardTitle("What you will do")
-        PlainCard {
-            test.steps.forEachIndexed { index, step ->
-                if (index > 0) CardDivider()
-                MapRow(step.sentence(items), emptyList(), run?.steps?.count { it.step == index }?.let { "$it×" }.orEmpty())
-            }
-        }
-        CardTitle("What should happen")
-        PlainCard {
-            test.expect.mapNotNull { expected -> found.meaning(expected.meaning)?.let { expected to it } }.forEachIndexed { index, (expected, pair) ->
-                val (value, meaning) = pair
-                if (index > 0) CardDivider()
-                MapRow(meaning.name, listOf(value.place.title, "${expected.words()}: ${test.steps[expected.during].sentence(items).replaceFirstChar { it.lowercase() }}"), "")
-            }
-        }
+        Note("You can stop at any time. A test never counts as a trip.", Modifier.padding(top = Layout.fine))
+    }
+    CardTitle("What you will do")
+    CardList(test.steps.withIndex().toList()) { (index, step) ->
+        CardFact(step.sentence(items), right = run?.steps?.count { it.step == index }?.let { "$it×" })
+    }
+    CardTitle("What should happen")
+    CardList(test.expect.mapNotNull { expected -> found.meaning(expected.meaning)?.let { expected to it } }) { (expected, pair) ->
+        val (value, meaning) = pair
+        CardFact(meaning.name, listOf(value.place.title, "${expected.words()}: ${test.steps[expected.during].sentence(items).replaceFirstChar { it.lowercase() }}"))
     }
 }

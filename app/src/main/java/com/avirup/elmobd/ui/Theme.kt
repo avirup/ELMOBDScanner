@@ -1,6 +1,7 @@
 package com.avirup.elmobd.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.avirup.elmobd.R
 import com.avirup.elmobd.ui.design.Layout
@@ -82,8 +84,8 @@ internal fun Picture(icon: Int, description: String?, size: Int = 24, tint: Colo
 @Composable
 internal fun Page(title: String, back: () -> Unit, list: LazyListState = rememberLazyListState(),
                   header: @Composable () -> Unit = {}, action: @Composable () -> Unit = {},
-                  footer: @Composable () -> Unit = {}, content: LazyListScope.() -> Unit) =
-    CardPage(title, back, action = action, footer = footer) {
+                  footer: @Composable () -> Unit = {}, sub: String? = null, spacing: Dp = 0.dp, content: LazyListScope.() -> Unit) =
+    CardPage(title, back, sub, action, footer) {
         header()
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), list, PaddingValues(bottom = Layout.section), content = content)
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), list, PaddingValues(bottom = Layout.section), verticalArrangement = Arrangement.spacedBy(spacing), content = content)
     }

@@ -1,16 +1,11 @@
 package com.avirup.elmobd.playground
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,19 +26,21 @@ import com.avirup.elmobd.engine.BlockRecording
 import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.privateIds
 import com.avirup.elmobd.ui.Action
-import com.avirup.elmobd.ui.CardDivider
 import com.avirup.elmobd.ui.CardLink
-import com.avirup.elmobd.ui.CardPage
+import com.avirup.elmobd.ui.CardList
 import com.avirup.elmobd.ui.CardTitle
 import com.avirup.elmobd.ui.GlowCard
 import com.avirup.elmobd.ui.ListCard
 import com.avirup.elmobd.ui.Note
-import com.avirup.elmobd.ui.PlainCard
+import com.avirup.elmobd.ui.Page
+import com.avirup.elmobd.ui.ScrollPage
 import com.avirup.elmobd.ui.StatisticsRow
+import com.avirup.elmobd.ui.TripMessage
 import com.avirup.elmobd.ui.VisitHint
 import com.avirup.elmobd.ui.design.Layout
 import com.avirup.elmobd.ui.elapsed
 import com.avirup.elmobd.ui.phoneFormats
+import com.avirup.elmobd.ui.whole
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 
@@ -90,48 +87,42 @@ internal fun RecordingsScreen(scanner: ScannerRepository, back: () -> Unit, shar
 
 @Composable
 internal fun RecordingList(saved: List<BlockRecording>?, message: String?, back: () -> Unit,
-                           list: LazyListState = rememberLazyListState(), open: (String) -> Unit) =
-    CardPage("Recordings", back) {
-        val zone = ZoneId.systemDefault()
-        val groups = remember(saved, zone, phoneFormats) { saved.orEmpty().groupBy { day(it.header.started, zone) } }
-        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(bottom = Layout.inset)) {
-            message?.let { item { Note(it) } }
-            if (saved == null) item { Note("Reading…") }
-            else if (saved.isEmpty()) item {
-                VisitHint(R.drawable.ic_record, "No recordings yet", "Open Watch blocks and record what changes while you do something.")
-            }
-            for ((date, entries) in groups) {
-                item { CardTitle(date) }
-                itemsIndexed(entries, key = { _, item -> item.header.id }) { index, item ->
-                    ListCard(index, entries.size, { open(item.header.id) }) {
-                        Text(item.title, style = MaterialTheme.typography.titleMedium)
-                        Note("${item.header.name} · ${phoneFormats.time(item.header.started, zone)} · ${elapsed(item.durationMs)}")
-                    }
+                           list: LazyListState = rememberLazyListState(), open: (String) -> Unit) {
+    val zone = ZoneId.systemDefault()
+    val groups = remember(saved, zone, phoneFormats) { saved.orEmpty().groupBy { day(it.header.started, zone) } }
+    Page("Recordings", back, list) {
+        message?.let { item { Note(it) } }
+        if (saved == null) item { Note("Reading…") }
+        else if (saved.isEmpty()) item {
+            VisitHint(R.drawable.ic_record, "No recordings yet", "Open Watch blocks and record what changes while you do something.")
+        }
+        for ((date, entries) in groups) {
+            item { CardTitle(date) }
+            itemsIndexed(entries, key = { _, item -> item.header.id }) { index, item ->
+                ListCard(index, entries.size, { open(item.header.id) }) {
+                    Text(item.title, style = MaterialTheme.typography.titleMedium)
+                    Note("${item.header.name} · ${phoneFormats.time(item.header.started, zone)} · ${elapsed(item.durationMs)}")
                 }
             }
         }
     }
+}
 
 @Composable
 internal fun RecordingPage(recording: BlockRecording, problem: String?, back: () -> Unit, delete: () -> Unit, open: (String) -> Unit, share: () -> Unit) =
-    CardPage(recording.title, back, "${recording.header.name} · ${dayAndTime(recording.header.started)}",
+    ScrollPage(recording.title, back, "${recording.header.name} · ${dayAndTime(recording.header.started)}",
         action = { TextButton(share) { Text("Share") } }) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Layout.inset)) {
-            problem?.let { Note(it) }
-            GlowCard {
-                StatisticsRow(listOf("Length" to elapsed(recording.durationMs), "Replies" to recording.replies.toString(),
-                    "Gaps" to recording.gaps.toString()))
-                recording.ending?.let { Note(it) }
-            }
-            CardTitle("What was read", recording.requests.size.toString())
-            PlainCard {
-                recording.requests.forEachIndexed { index, request ->
-                    if (index > 0) CardDivider()
-                    CardLink(request.title, request.notes(recording.durationMs).joinToString(" · "), R.drawable.ic_activity) { open("${request.ecu}/${request.wire}") }
-                }
-            }
-            Note("A shared recording leaves out the VIN, the engine serial and the registration, and also your text and the name of the car.",
-                Modifier.padding(horizontal = Layout.fine, vertical = Layout.gap))
-            Action("Delete recording", Modifier.fillMaxWidth(), secondary = true, icon = R.drawable.ic_trash, onClick = delete)
+        problem?.let { TripMessage(it) }
+        GlowCard {
+            StatisticsRow(listOf("Length" to elapsed(recording.durationMs), "Replies" to whole(recording.replies),
+                "Gaps" to whole(recording.gaps)))
+            recording.ending?.let { Note(it) }
         }
+        CardTitle("What was read", whole(recording.requests.size))
+        CardList(recording.requests) { request ->
+            CardLink(request.title, request.notes(recording.durationMs).joinToString(" · "), R.drawable.ic_activity) { open("${request.ecu}/${request.wire}") }
+        }
+        Note("A shared recording leaves out the VIN, the engine serial and the registration, and also your text and the name of the car.",
+            Modifier.padding(horizontal = Layout.fine, vertical = Layout.gap))
+        Action("Delete recording", Modifier.fillMaxWidth(), secondary = true, icon = R.drawable.ic_trash, onClick = delete)
     }

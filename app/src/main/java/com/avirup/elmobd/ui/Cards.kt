@@ -71,9 +71,18 @@ internal fun CardPage(title: String, back: (() -> Unit)?, sub: String? = null, a
         footer()
     }
 
+// A CardPage whose cards scroll together. "Page" is the one for long lists.
 @Composable
-internal fun FooterAction(label: String, icon: Int? = null, enabled: Boolean = true, onClick: () -> Unit) =
-    Action(label, Modifier.fillMaxWidth().padding(vertical = Layout.gap).heightIn(min = Layout.footer), icon = icon, enabled = enabled, onClick = onClick)
+internal fun ScrollPage(title: String, back: (() -> Unit)?, sub: String? = null, action: @Composable () -> Unit = {},
+                        footer: @Composable () -> Unit = {}, spacing: Dp = 0.dp, body: @Composable ColumnScope.() -> Unit) =
+    CardPage(title, back, sub, action, footer) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Layout.section),
+            verticalArrangement = Arrangement.spacedBy(spacing), content = body)
+    }
+
+@Composable
+internal fun FooterAction(label: String, icon: Int? = null, enabled: Boolean = true, secondary: Boolean = false, onClick: () -> Unit) =
+    Action(label, Modifier.fillMaxWidth().padding(vertical = Layout.gap).heightIn(min = Layout.footer), secondary, icon, enabled, onClick)
 
 // "save" is null until the input is complete. "remove" is only there for something saved, and asks first.
 @Composable
@@ -138,14 +147,24 @@ internal fun ListCard(index: Int, size: Int, onClick: () -> Unit, content: @Comp
 @Composable
 internal fun CardDivider() = HorizontalDivider(Modifier.padding(horizontal = Layout.inset))
 
+// A few fixed rows in one card. A long list uses ListCard.
 @Composable
-internal fun CardRow(icon: Int? = null, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun <T> CardList(items: List<T>, row: @Composable (T) -> Unit) = PlainCard {
+    items.forEachIndexed { index, item ->
+        if (index > 0) CardDivider()
+        row(item)
+    }
+}
+
+@Composable
+internal fun CardRow(icon: Int? = null, onClick: (() -> Unit)? = null, right: String? = null, content: @Composable ColumnScope.() -> Unit) {
     val action = if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
     Row(Modifier.fillMaxWidth().then(action).heightIn(min = Layout.action)
         .padding(start = Layout.inset, end = Layout.gap, top = Layout.related, bottom = Layout.related),
         horizontalArrangement = Arrangement.spacedBy(Layout.related), verticalAlignment = Alignment.CenterVertically) {
         icon?.let { Picture(it, null, 22, MaterialTheme.colorScheme.primary) }
         Column(Modifier.weight(1f), content = content)
+        right?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall.digits) }
         if (onClick != null) Picture(R.drawable.ic_chevron_right, null, 18, MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -153,6 +172,13 @@ internal fun CardRow(icon: Int? = null, onClick: (() -> Unit)? = null, content: 
 @Composable
 internal fun CardLink(label: String, note: String?, icon: Int, onClick: () -> Unit) =
     CardRow(icon, onClick) { RowLabel(label, note) }
+
+// Something to read, with a short result at the end.
+@Composable
+internal fun CardFact(label: String, notes: List<String> = emptyList(), right: String? = null) = CardRow(right = right) {
+    RowLabel(label, null)
+    for (note in notes) Note(note)
+}
 
 @Composable
 internal fun RowLabel(label: String, note: String?) {

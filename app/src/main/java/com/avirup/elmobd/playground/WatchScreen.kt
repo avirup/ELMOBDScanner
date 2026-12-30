@@ -1,10 +1,6 @@
 package com.avirup.elmobd.playground
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,19 +28,20 @@ import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.ValueKey
 import com.avirup.elmobd.engine.Wanted
 import com.avirup.elmobd.ui.Ask
-import com.avirup.elmobd.ui.CardPage
 import com.avirup.elmobd.ui.CardTitle
 import com.avirup.elmobd.ui.Field
 import com.avirup.elmobd.ui.FooterAction
 import com.avirup.elmobd.ui.GlowCard
 import com.avirup.elmobd.ui.KeepScreenOn
 import com.avirup.elmobd.ui.Note
+import com.avirup.elmobd.ui.ScrollPage
 import com.avirup.elmobd.ui.Tick
 import com.avirup.elmobd.ui.VisitHint
 import com.avirup.elmobd.ui.car
 import com.avirup.elmobd.ui.design.Layout
 import com.avirup.elmobd.ui.digits
 import com.avirup.elmobd.ui.elapsed
+import com.avirup.elmobd.ui.whole
 
 private val speedKey = ValueKey(null, ROAD_SPEED)
 
@@ -83,34 +80,31 @@ internal fun WatchScreen(scanner: ScannerRepository, map: CarMap?, back: () -> U
 internal fun WatchPage(state: PlaygroundState, offered: List<Block>, marks: Set<String>, live: Map<Block, LiveBlock>, ecus: Map<String, String>,
                        label: String, moving: Boolean, problem: String?, back: () -> Unit, choose: (Block, Boolean) -> Unit,
                        name: (String) -> Unit, record: () -> Unit, stop: () -> Unit) =
-    CardPage("Watch blocks", back.takeUnless { moving && state.recording }, footer = {
+    ScrollPage("Watch blocks", back.takeUnless { moving && state.recording }, footer = {
         if (state.recording) FooterAction("Stop recording", enabled = state.phase != PlaygroundPhase.Saving, onClick = stop)
         else {
             val hint = problem ?: if (moving) "Stop the car before you start a recording." else null
             hint?.let { Note(it) }
             FooterAction("Record", R.drawable.ic_record, enabled = hint == null, onClick = record)
         }
-    }) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Layout.inset),
-            verticalArrangement = Arrangement.spacedBy(Layout.related)) {
-            if (state.recording) GlowCard {
-                Text(state.phase.label, style = MaterialTheme.typography.titleMedium)
-                Text(elapsed(state.elapsed), style = MaterialTheme.typography.headlineLarge.digits)
-                if (state.label.isNotEmpty()) Note(state.label)
-                Note(countdown(state) ?: "It goes on with the screen off. Trips and scans wait until it is stopped.")
-            } else {
-                state.message?.let { Note(it) }
-                if (offered.isEmpty()) VisitHint(R.drawable.ic_activity, "No block to watch",
-                    problem ?: "No block of this car is known yet. Look for blocks first. A recording made now holds only the known readings, which is enough for Check the whole loop.")
-                if (offered.isNotEmpty() || problem == null) Field("What will you do?", label, hint = "For example: idle, then rev", longest = 80, imeAction = ImeAction.Done, change = name)
-            }
-            val shown = if (state.recording) state.blocks else offered
-            if (shown.isNotEmpty()) CardTitle("Blocks", shown.size.toString(), above = Layout.related)
-            for (block in shown) {
-                val on = state.recording || block.mark in marks
-                BlockCard(block, ecus[block.ecu] ?: "ECU ${block.ecu}", on, live[block].takeIf { on && state.running },
-                    if (state.recording) null else { next -> choose(block, next) })
-            }
+    }, spacing = Layout.related) {
+        if (state.recording) GlowCard {
+            Text(state.phase.label, style = MaterialTheme.typography.titleMedium)
+            Text(elapsed(state.elapsed), style = MaterialTheme.typography.headlineLarge.digits)
+            if (state.label.isNotEmpty()) Note(state.label)
+            Note(countdown(state) ?: "It goes on with the screen off. Trips and scans wait until it is stopped.")
+        } else {
+            state.message?.let { Note(it) }
+            if (offered.isEmpty()) VisitHint(R.drawable.ic_activity, "No block to watch",
+                problem ?: "No block of this car is known yet. Look for blocks first. A recording made now holds only the known readings, which is enough for Check the whole loop.")
+            if (offered.isNotEmpty() || problem == null) Field("What will you do?", label, hint = "For example: idle, then rev", longest = 80, imeAction = ImeAction.Done, change = name)
+        }
+        val shown = if (state.recording) state.blocks else offered
+        if (shown.isNotEmpty()) CardTitle("Blocks", whole(shown.size), above = Layout.related)
+        for (block in shown) {
+            val on = state.recording || block.mark in marks
+            BlockCard(block, ecus[block.ecu] ?: "ECU ${block.ecu}", on, live[block].takeIf { on && state.running },
+                if (state.recording) null else { next -> choose(block, next) })
         }
     }
 

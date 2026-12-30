@@ -1,9 +1,6 @@
 package com.avirup.elmobd.playground
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,9 +20,11 @@ import com.avirup.elmobd.ui.CardPage
 import com.avirup.elmobd.ui.CardTitle
 import com.avirup.elmobd.ui.GlowCard
 import com.avirup.elmobd.ui.Note
+import com.avirup.elmobd.ui.Page
 import com.avirup.elmobd.ui.TripMessage
 import com.avirup.elmobd.ui.design.Layout
 import com.avirup.elmobd.ui.historyValue
+import com.avirup.elmobd.ui.whole
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -57,8 +56,8 @@ internal fun RecordedScreen(session: PlaygroundSession, recording: BlockRecordin
 }
 
 @Composable
-internal fun RecordedPage(request: RecordedRequest, title: String, data: Recorded, back: () -> Unit) = CardPage(request.title, back, title) {
-    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = Layout.inset), verticalArrangement = Arrangement.spacedBy(Layout.related)) {
+internal fun RecordedPage(request: RecordedRequest, title: String, data: Recorded, back: () -> Unit) =
+    Page(request.title, back, sub = title, spacing = Layout.related) {
         items(data.known) { reading ->
             val line = remember(reading) { recordedTrace(reading.moments, reading.values, data.end) }
             RecordedLine(listOfNotNull(reading.measurement.name, reading.measurement.unit).joinToString(), reading.measurement, line)
@@ -71,10 +70,9 @@ internal fun RecordedPage(request: RecordedRequest, title: String, data: Recorde
                 Note("${data.changed.size} of ${counted(data.last.size, "byte")} changed")
             }
         }
-        if (data.values.isNotEmpty()) item { CardTitle("Values that changed", data.values.size.toString()) }
+        if (data.values.isNotEmpty()) item { CardTitle("Values that changed", whole(data.values.size)) }
         items(data.values) { value ->
             val line = remember(value) { recordedTrace(value.moments, value.values, data.end) }
             RecordedLine(value.place.title, value.place.measurement(value.place.title), line)
         }
     }
-}

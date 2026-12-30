@@ -8,8 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,17 +27,19 @@ import com.avirup.elmobd.engine.Shelf
 import com.avirup.elmobd.engine.belongs
 import com.avirup.elmobd.engine.checkedAgainst
 import com.avirup.elmobd.ui.Action
-import com.avirup.elmobd.ui.CardDivider
-import com.avirup.elmobd.ui.CardPage
+import com.avirup.elmobd.ui.CardFact
+import com.avirup.elmobd.ui.CardList
 import com.avirup.elmobd.ui.CardTitle
 import com.avirup.elmobd.ui.FooterAction
 import com.avirup.elmobd.ui.GlowCard
 import com.avirup.elmobd.ui.Note
 import com.avirup.elmobd.ui.PlainCard
+import com.avirup.elmobd.ui.ScrollPage
 import com.avirup.elmobd.ui.StatisticsRow
 import com.avirup.elmobd.ui.TripMessage
 import com.avirup.elmobd.ui.VisitHint
 import com.avirup.elmobd.ui.design.Layout
+import com.avirup.elmobd.ui.whole
 import com.avirup.elmobd.vehicles.ActionItem
 import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.PlaygroundActions
@@ -132,50 +132,41 @@ internal fun ReplyScreen(app: ScannerApp, record: CarRecord?, file: VehicleFile?
 }
 
 @Composable
-internal fun ReplyEntry(known: Boolean, problem: String?, back: () -> Unit, paste: () -> Unit, open: () -> Unit) = CardPage("Read a reply", back) {
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Layout.inset)) {
-        problem?.let { TripMessage(it) }
-        if (!known) VisitHint(R.drawable.ic_car_front, "The car is not saved", "Findings belong to a saved car. Save this one in the garage first.")
-        else {
-            VisitHint(R.drawable.ic_download, "Bring the reply back", "Copy the whole reply of the LLM and paste it here. You can also open it as a file, or share it to this app.")
-            Action("Paste", Modifier.fillMaxWidth().padding(top = Layout.inset), onClick = paste)
-            Action("Open a file", Modifier.fillMaxWidth().padding(top = Layout.gap), secondary = true, icon = R.drawable.ic_file, onClick = open)
-        }
+internal fun ReplyEntry(known: Boolean, problem: String?, back: () -> Unit, paste: () -> Unit, open: () -> Unit) = ScrollPage("Read a reply", back) {
+    problem?.let { TripMessage(it) }
+    if (!known) CarNotSaved()
+    else {
+        VisitHint(R.drawable.ic_download, "Bring the reply back", "Copy the whole reply of the LLM and paste it here. You can also open it as a file, or share it to this app.")
+        Action("Paste", Modifier.fillMaxWidth().padding(top = Layout.inset), onClick = paste)
+        Action("Open a file", Modifier.fillMaxWidth().padding(top = Layout.gap), secondary = true, icon = R.drawable.ic_file, onClick = open)
     }
 }
 
 @Composable
 internal fun ReplyPreview(reply: Reply, items: List<ActionItem>, back: () -> Unit, save: () -> Unit) =
-    CardPage("Read a reply", back, footer = {
+    ScrollPage("Read a reply", back, footer = {
         FooterAction("Save", enabled = reply.values.isNotEmpty() || reply.tests.isNotEmpty(), onClick = save)
     }) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Layout.inset)) {
-            GlowCard {
-                Text("What the LLM suggests", style = MaterialTheme.typography.titleMedium)
-                StatisticsRow(listOf("Values" to reply.values.size.toString(), "Tests" to reply.tests.size.toString(), "Refused" to reply.refused.size.toString()))
-                Note("These are ideas. Only a test in your car can show whether they are right. Nothing starts by itself.")
+        GlowCard {
+            Text("What the LLM suggests", style = MaterialTheme.typography.titleMedium)
+            StatisticsRow(listOf("Values" to whole(reply.values.size), "Tests" to whole(reply.tests.size), "Refused" to whole(reply.refused.size)))
+            Note("These are ideas. Only a test in your car can show whether they are right. Nothing starts by itself.")
+        }
+        if (reply.values.isNotEmpty()) {
+            val meanings = reply.values.flatMap { value -> value.meanings.map { value to it } }
+            CardTitle("Meanings", whole(meanings.size))
+            CardList(meanings) { (value, meaning) ->
+                CardFact(meaning.name, listOfNotNull(value.place.title, meaning.why.ifBlank { null }), "${meaning.probability} %")
             }
-            if (reply.values.isNotEmpty()) {
-                CardTitle("Meanings", reply.values.sumOf { it.meanings.size }.toString())
-                PlainCard {
-                    reply.values.forEachIndexed { index, value ->
-                        if (index > 0) CardDivider()
-                        for (meaning in value.meanings) MapRow(meaning.name, listOfNotNull(value.place.title, meaning.why.ifBlank { null }), "${meaning.probability} %")
-                    }
-                }
+        }
+        if (reply.tests.isNotEmpty()) {
+            CardTitle("Tests", whole(reply.tests.size))
+            CardList(reply.tests) { test ->
+                CardFact(test.title(items), test.steps.map { it.sentence(items) }, test.condition.label)
             }
-            if (reply.tests.isNotEmpty()) {
-                CardTitle("Tests", reply.tests.size.toString())
-                PlainCard {
-                    reply.tests.forEachIndexed { index, test ->
-                        if (index > 0) CardDivider()
-                        MapRow(test.title(items), test.steps.map { it.sentence(items) }, test.condition.label)
-                    }
-                }
-            }
-            if (reply.refused.isNotEmpty()) {
-                CardTitle("Refused", reply.refused.size.toString())
-                PlainCard { Column(Modifier.padding(Layout.inset)) { reply.refused.forEach { Note(it) } } }
-            }
+        }
+        if (reply.refused.isNotEmpty()) {
+            CardTitle("Refused", whole(reply.refused.size))
+            PlainCard { Column(Modifier.padding(Layout.inset)) { reply.refused.forEach { Note(it) } } }
         }
     }
