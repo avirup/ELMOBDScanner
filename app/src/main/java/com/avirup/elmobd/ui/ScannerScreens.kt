@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.dashboard.DashboardScreen
+import com.avirup.elmobd.ui.design.ScannerTheme
 import com.avirup.elmobd.engine.ValueKey
 import com.avirup.elmobd.vehicles.BundledFiles
 import com.avirup.elmobd.vehicles.VehicleFile
@@ -54,7 +55,7 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
     }
     val back = { open(if (screen == Screen.Adapter) adapterFrom else screen.parent) }
     BackHandler(screen != Screen.Home) { back() }
-    ScannerTheme {
+    ScannerTheme(dashboard = screen == Screen.Dashboard) {
         Box(Modifier.fillMaxSize()) {
             when (screen) {
                 Screen.Home -> HomeScreen(app, files, refused, pages, open)

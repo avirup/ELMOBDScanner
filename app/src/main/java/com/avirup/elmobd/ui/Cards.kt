@@ -3,18 +3,15 @@ package com.avirup.elmobd.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,26 +31,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.avirup.elmobd.R
+import com.avirup.elmobd.ui.design.Layout
 
 // Digits of one width, so that numbers below each other line up.
 internal val TextStyle.digits get() = copy(fontFeatureSettings = "tnum")
 
 @Composable
 internal fun PageTitle(title: String, back: () -> Unit, sub: String? = null, action: @Composable () -> Unit = {}) =
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        // The button is wider than its place, so that the title stands near the arrow.
-        Box(Modifier.width(34.dp)) {
-            IconButton(back, Modifier.requiredSize(48.dp).offset(x = (-10).dp)) { Picture(R.drawable.ic_arrow_left, "Back") }
-        }
+    Row(Modifier.fillMaxWidth().heightIn(min = Layout.header).padding(vertical = Layout.fine), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(back, Modifier.size(Layout.target)) { Picture(R.drawable.ic_arrow_left, "Back") }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall)
+            Text(title, style = MaterialTheme.typography.headlineMedium)
             sub?.let { Note(it) }
         }
         action()
@@ -63,7 +56,7 @@ internal fun PageTitle(title: String, back: () -> Unit, sub: String? = null, act
 @Composable
 internal fun CardPage(title: String, back: () -> Unit, sub: String? = null, action: @Composable () -> Unit = {},
                       footer: @Composable () -> Unit = {}, body: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Layout.inset)) {
         PageTitle(title, back, sub, action)
         body()
         footer()
@@ -71,7 +64,7 @@ internal fun CardPage(title: String, back: () -> Unit, sub: String? = null, acti
 
 @Composable
 internal fun FooterAction(label: String, icon: Int? = null, enabled: Boolean = true, onClick: () -> Unit) =
-    Action(label, Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 54.dp), icon = icon, enabled = enabled, onClick = onClick)
+    Action(label, Modifier.fillMaxWidth().padding(vertical = Layout.gap).heightIn(min = Layout.footer), icon = icon, enabled = enabled, onClick = onClick)
 
 // "save" is null until the input is complete. "remove" is only there for something saved, and asks first.
 @Composable
@@ -102,8 +95,7 @@ internal fun PlainCard(modifier: Modifier = Modifier, content: @Composable Colum
 // The most important card of a page.
 @Composable
 internal fun GlowCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
-    Column(modifier.fillMaxWidth().background(Brush.radialGradient(listOf(Color(0xFF24403F), MaterialTheme.colorScheme.surface), radius = 700f),
-        MaterialTheme.shapes.large).padding(18.dp), content = content)
+    PlainCard(modifier) { Column(Modifier.padding(Layout.inset), content = content) }
 
 // One row of a long list that looks like a single card.
 @Composable
@@ -123,11 +115,11 @@ internal fun ListCard(index: Int, size: Int, onClick: () -> Unit, content: @Comp
 }
 
 @Composable
-internal fun CardDivider() = HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+internal fun CardDivider() = HorizontalDivider(Modifier.padding(horizontal = Layout.inset))
 
 @Composable
 internal fun CardLink(label: String, note: String?, icon: Int, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(start = 16.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = Layout.action).padding(start = 16.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Picture(icon, null, 22, MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
@@ -140,7 +132,7 @@ internal fun CardLink(label: String, note: String?, icon: Int, onClick: () -> Un
 // One of several, where exactly one is chosen.
 @Composable
 internal fun CardChoice(label: String, note: String?, chosen: Boolean, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 9.dp),
+    Row(Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = onClick).heightIn(min = Layout.action).padding(horizontal = Layout.inset, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
         RadioButton(chosen, onClick = null)
         Column(Modifier.padding(start = 14.dp)) {

@@ -46,6 +46,7 @@ Useful parts of the old documentation:
 | Garage forms refresh | Free-text service entry, grouped fill-up fields, silver car illustration and unified Edit car page | Implemented. Phone checks pending. |
 | Trips refresh | Trip cards grouped by month and tabbed review with whole-trip export | Implemented. Phone checks pending. |
 | Live data refresh | Larger readings with a one-minute trend, drag handles and Trend, Gauge and Inspect views | Implemented. Phone checks pending. |
+| UI 11 | App design foundation | Mint preset, shared page title, actions, flat cards and destination tiles. Instrument screens retain their original theme. | Implemented. Phone checks pending. |
 
 ### Files
 
@@ -64,6 +65,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Live data refresh | `LiveOrder`, `LiveScreen`, `GraphScreen`, `RecordingControls`, `ScannerScreens`, `GarageOverview`, `LiveOrderTest` and `GraphTest` | |
 | Garage and fuel | `Garage`, `Service` (the checklist and the next service), `GarageTest` and car JSON format 7 in vehicle-files, `ScannerRepository.updateGarage` and `chooseFor`, `TripSession` and `TripStore` in scanner-engine, `GarageScreen` (which page and which car), `GarageOverview`, `GarageCars` (car menu, unknown and no car, rename and forget), `CarDetails`, `FuelScreen`, `ServicesScreen`, `GarageForms` (input checks), `GarageText` (words, dates and money), `Cards`, `Fields`, `GarageFormsTest`, the drawing `car_side`, `LiveFuel`, `Calibration`, `FuelReview`, `TripFuel`, `TripFiles`, `TripHistory`, `TripDatabase`, `TripDatabaseTest` and `TripFuelTest` in app | |
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, `SafeFile` (writing for car records, dashboards and scans), the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
+| App design foundation | ui/design/AppTheme, Theme, Cards, NavigationTile, ScannerScreens, ComponentPreviews and AppDesignTest | Phone checks |
 
 ### Step 2 plan
 
@@ -1050,6 +1052,7 @@ Live data uses the standard fuel rate when supported. Otherwise a configured car
 Calibration recalculates the selected drives at factor 1 and divides the latest full tank’s replacement litres by the resulting estimate. The driver checks which trips fell between the fills and applies the factor explicitly. Initial safeguards require completed trips without gaps, at least 95% paired time per trip and distance within 5% of the tank distance. These thresholds need field validation.
 
 ### What has been checked
+| Build 11 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 309 passed in scanner-engine, 44 passed in vehicle-files, 104 passed in app. No emulator, physical phone or vehicle run. |
 
 | Check | Result |
 |---|---|
@@ -1432,6 +1435,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | 8 | `2.0.0-alpha08` | Dates, times and numbers follow the phone's settings, also when typed |
 | 9 | `2.0.0-alpha08` | Simpler fill-up and service forms, one Edit car page and a silver car drawing |
 | 10 | `2.0.0-alpha08` | Settings, connection log, licences and adapter choice in the card style. Adapter check removed |
+| 11 | `2.0.0-alpha08` | Mint preset, shared page title, actions, flat cards and destination tiles. Instrument screens retain their original theme. |
 
 ## Lessons from the old app
 
