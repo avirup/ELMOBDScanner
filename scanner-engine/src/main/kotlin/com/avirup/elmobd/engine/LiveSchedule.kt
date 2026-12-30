@@ -16,6 +16,12 @@ import com.avirup.elmobd.core.VehicleScope
 import com.avirup.elmobd.core.over
 import kotlin.time.Duration
 
+// A whole reply of one ECU, wanted as bytes. The app need not know what they mean.
+data class Block(val protocol: Protocol, val ecu: String, val request: RequestItem, val bytes: Int) {
+    // Also refuses everything that is not a permitted read.
+    internal val command = ObdCommands.manufacturer(protocol, ecu, request, bytes)
+}
+
 // Decides what LiveMonitor asks next and keeps what came back. It never waits. The caller holds the lock.
 internal class LiveSchedule {
     sealed interface Next
@@ -44,10 +50,10 @@ internal class LiveSchedule {
     // from one that is silent.
     enum class Doubt { Member, WholeGroup, Retry }
 
-    // One request to one ECU. It can hold several values, and they come together.
+    // One request to one ECU. It can hold several values, and they come together. A block has no layout and no wishes.
     data class Target(val protocol: Protocol, val ecu: String, val request: RequestItem)
 
-    inner class Poll(val target: Target, val layout: Measurement.Layout) {
+    inner class Poll(val target: Target, val layout: Measurement.Layout?, private val block: Block? = null) {
         val ecu get() = target.ecu
         val request get() = target.request
         var wishes = listOf<Wish>()
@@ -55,7 +61,7 @@ internal class LiveSchedule {
                 field = value
                 urgency = value.map { it.urgency }.reduce(Urgency::and)
             }
-        private var urgency = Urgency(1, Timing.SELDOM, Timing.SELDOM)
+        var urgency = Urgency(1, Timing.SELDOM, Timing.SELDOM)
         var asked: Duration? = null
         var since = Duration.ZERO
         var misses = 0
@@ -65,9 +71,17 @@ internal class LiveSchedule {
 
         val standard get() = request.isStandard
         val single by lazy {
-            if (standard) ObdCommands.readings(listOf(request.item))
-            else ObdCommands.manufacturer(target.protocol, ecu, request, layout.bytes)
+            if (block != null) block.command
+            else if (standard) ObdCommands.readings(listOf(request.item))
+            else ObdCommands.manufacturer(target.protocol, ecu, request, checkNotNull(layout).bytes)
         }
+
+        // The same request, without anything that was learned about it.
+        fun renewed() = Poll(target, layout, block).also {
+            if (block == null) it.wishes = wishes.map { wish -> Wish(wish.capability, wish.urgency, null) }
+            else it.urgency = urgency
+        }
+        fun reads(other: Block) = block == other
         val groupable get() = standard && !stopped && doubt == null && misses == 0 && groupMisses < GROUP_TRIES
         val slow get() = misses >= MISSES
         // A reading that keeps failing must not push the others aside.
@@ -97,13 +111,16 @@ internal class LiveSchedule {
     private var failedGroups = 0
     private val refused = mutableSetOf<Target>()
 
-    fun want(vehicle: VehicleScope, wanted: Map<Capability, Urgency>, now: Duration = Duration.ZERO) {
+    fun want(vehicle: VehicleScope, wanted: Map<Capability, Urgency>, now: Duration = Duration.ZERO,
+             blocks: Map<Block, Urgency> = emptyMap()) {
         require(wanted.keys.all { it.vehicle === vehicle }) { "Capability belongs to another vehicle" }
         require(wanted.keys.map { it.key }.toSet().size == wanted.size) { "A value is wanted twice" }
         val targets = wanted.keys.groupBy { Target(it.protocol, it.ecu, it.request) }
         require(targets.values.all { members -> members.all { it.layout === members.first().layout } }) {
             "Conflicting layouts for one request"
         }
+        val whole = blocks.keys.associateBy { Target(it.protocol, it.ecu, it.request) }
+        require(whole.size == blocks.size && whole.keys.none { it in targets }) { "A request is wanted twice" }
         val previous = polls.associateBy { it.target }
         polls = targets.map { (target, members) ->
             val layout = members.first().layout
@@ -112,6 +129,9 @@ internal class LiveSchedule {
                 Wish(one, wanted.getValue(one), poll.wishes.find { it.fact == one.fact })
             }
             poll
+        } + whole.map { (target, block) ->
+            val poll = previous[target]?.takeIf { it.reads(block) } ?: Poll(target, null, block).also { it.since = now }
+            poll.also { it.urgency = blocks.getValue(block) }
         }
     }
 
@@ -161,6 +181,7 @@ internal class LiveSchedule {
 
     fun take(plan: Plan, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Duration, wall: Long, adapter: Firmware?,
              keep: ((Wish, MeasuredValue?) -> Unit)? = null,
+             heard: ((Target, TripOutcome, List<Int>?) -> Unit)? = null,
              capture: ((Wish, MeasuredValue?, TripOutcome, List<Int>?) -> Unit)? = null) {
         val missed = mutableListOf<Poll>()
         for (poll in plan.polls) {
@@ -174,6 +195,7 @@ internal class LiveSchedule {
                 }
                 val raw = (answer as? EcuAnswer.Refused)?.let { listOf(it.code) }
                 for (wish in poll.wishes) capture?.invoke(wish, null, outcome, raw)
+                heard?.invoke(poll.target, outcome, raw)
                 if (plan.group) {
                     missed += poll
                     continue
@@ -189,7 +211,8 @@ internal class LiveSchedule {
                 if (answer is EcuAnswer.Refused && answer.permanent) stop(poll)
                 continue
             }
-            val values = poll.layout.values(data)
+            heard?.invoke(poll.target, TripOutcome.Value, data)
+            val values = poll.layout?.values(data).orEmpty()
             for (wish in poll.wishes) {
                 val value = values[wish.capability.key.id]
                 capture?.invoke(wish, value, if (value == MeasuredValue.NotAvailable) TripOutcome.Unavailable else TripOutcome.Value, data)
@@ -240,11 +263,7 @@ internal class LiveSchedule {
 
     // Keeps the wishes and nothing else.
     fun forget() {
-        polls = polls.map { old ->
-            Poll(old.target, old.layout).apply {
-                wishes = old.wishes.map { Wish(it.capability, it.urgency, null) }
-            }
-        }
+        polls = polls.map { it.renewed() }
         failedGroups = 0
         refused.clear()
     }

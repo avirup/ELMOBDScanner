@@ -70,6 +70,28 @@ class ReadingPriorityTest {
         }
     }
 
+    // The Playground, on an adapter with about six requests a second.
+    @Test fun blocksShareTheAdapterWithTheKnownReadings() {
+        for ((count, pace) in listOf(1 to 2.5, 5 to 0.7)) {
+            val schedule = LiveSchedule()
+            val blocks = (1..count).map { Block(Protocol.Can11Fast, "7E8", RequestItem(0x21, it), 38) }
+            schedule.want(car, PollingDemand.known(all, "7E8"), blocks = blocks.associateWith { PollingDemand.block })
+            val asked = mutableMapOf<String, Int>()
+            var now = Duration.ZERO
+            while (now < 60.seconds) when (val next = schedule.next(now, true)) {
+                is LiveSchedule.Wait -> now += maxOf(next.duration, 1.milliseconds)
+                is LiveSchedule.Plan -> {
+                    for (poll in next.polls) asked.merge(poll.request.wire, 1, Int::plus)
+                    now += 170.milliseconds
+                }
+            }
+            for (wire in blocks.map { it.request.wire } + "010C" + "010D")
+                assertTrue(asked.getValue(wire) >= pace * 60, "$count $wire ${asked[wire]}")
+            // The slow ones are asked too.
+            assertTrue(asked.getValue("0105") >= 2)
+        }
+    }
+
     // With the screen off, a trip still needs the two speeds first.
     @Test fun aTripWithoutAScreenKeepsItsPace() {
         val asked = run(180.milliseconds, can = true, recording = true, shown = emptyList())

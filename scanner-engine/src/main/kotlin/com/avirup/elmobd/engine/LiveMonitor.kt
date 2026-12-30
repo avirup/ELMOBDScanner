@@ -42,8 +42,8 @@ internal class LiveMonitor(private val session: ScannerSession,
     val readings: StateFlow<Map<ValueKey, Reading>> = shown.asStateFlow()
 
     // Replaces the previous wishes. Values that are still wanted stay.
-    fun want(wanted: Map<Capability, Urgency>) {
-        update { schedule.want(session.vehicle, wanted, start.elapsedNow()) }
+    fun want(wanted: Map<Capability, Urgency>, blocks: Map<Block, Urgency> = emptyMap()) {
+        update { schedule.want(session.vehicle, wanted, start.elapsedNow(), blocks) }
         changed.trySend(Unit)
     }
 

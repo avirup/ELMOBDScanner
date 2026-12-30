@@ -1,6 +1,7 @@
 package com.avirup.elmobd.engine
 
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 // What the screen shows. "large" is the one value that fills it, if any.
@@ -38,6 +39,17 @@ internal object PollingDemand {
                 val urgency = if (screen != null && trip != null) screen.and(trip) else screen ?: trip
                 if (urgency != null) put(cap, urgency)
             }
+        }
+    }
+
+    // While the Playground runs, only this and its blocks are asked. All have the same level, so everything takes its
+    // turn. The known readings are what a block is compared with.
+    val block = Urgency(1, 200.milliseconds, 2.seconds)
+    fun known(available: List<Capability>, main: String?): Map<Capability, Urgency> = buildMap {
+        for (cap in available) if (cap.ecu == main && cap.request.isStandard) when (cap.measurement.id) {
+            ENGINE_SPEED, ROAD_SPEED -> put(cap, block)
+            "intake.map", "intake.throttle", "engine.load" -> put(cap, Urgency(1, 1.seconds, 3.seconds))
+            "engine.coolant", "intake.temperature" -> put(cap, Urgency(1, 10.seconds, 30.seconds))
         }
     }
 
