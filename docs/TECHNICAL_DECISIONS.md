@@ -64,10 +64,10 @@ Useful parts of the old documentation:
 | UI 26 | Accessibility, responsive layouts and regression | Larger chart controls, accessible sample inspection, spoken comparisons, responsive trip headers, tabs and dates, and higher recording icon contrast. Dashboard excluded. | Implemented locally. Phone checks pending. |
 | UI 27 | Everyday corrections | Keep Reload available if the first history read fails. Allow same-day and historical fill-ups with consistent odometer readings. Explain reversed calibration dates. Allow reading existing notes while edits are locked. | Implemented. Phone checks pending. |
 | UI 28 | Simplification and efficiency | Prepare searchable times with trip labels, reuse Garage calculations and number formatting, and separate note saving from trip deletion. Dashboard excluded. | Implemented. Phone checks pending. |
-| #143 | CAN polling recovery | Preserve grouped throughput after occasional lost replies and retry after persistent failures | Implemented. Simulation and drive checks pending. |
-| Group composition | Group composition | Prefer similar target intervals and limit early requests for slow values | Implemented. Verification pending. |
-| PID combinations | PID combinations | Avoid repeatedly failing sets without excluding the same PIDs from other sets | Implemented. Verification pending. |
-| Polling health | Polling health | Keep per-connection counters with trip checkpoints | Implemented. Verification pending. |
+| #143 | CAN polling recovery | Preserve grouped throughput after occasional lost replies and retry after persistent failures | Implemented. Tests and simulation passed. Drive check pending. |
+| Group composition | Group composition | Prefer similar target intervals and limit early requests for slow values | Implemented. JVM tests passed. Real adapter checks pending. |
+| PID combinations | PID combinations | Avoid repeatedly failing sets without excluding the same PIDs from other sets | Implemented. JVM tests passed. Real adapter checks pending. |
+| Polling health | Polling health | Keep per-connection counters with trip checkpoints | Implemented. JVM tests passed. Database and phone checks pending. |
 
 ### Files
 
@@ -1790,10 +1790,10 @@ Next: a build for the phone. Then in any car: look for blocks, record idle, revv
 | UI 26 | UI 22–26 debug Kotlin compilation and whitespace checks passed. JVM reports show 644 passed, one real adapter report test skipped, zero failures. Gradle reused up-to-date library results. No APK, emulator, phone or vehicle run. Check TalkBack actions, 320–840 dp, landscape, 1–2× text, keyboard, picker and touch targets on a phone. |
 | UI 27 | Checked with UI 28. On a phone verify initial read failure and Reload, conflicting dates, and both note actions during recording and export. |
 | UI 28 | Debug Kotlin compilation and whitespace checks passed. JVM reports show 646 passed, one real adapter report test skipped, zero failures. Gradle reused unchanged results. No APK, emulator, phone or vehicle run. Production Kotlin across modules grew by 22 lines and 1,175 bytes from UI 26. |
-| #143 | Tests and compilation not run. Check the simulated 90-minute trip with 0.1% loss, progressive cooldown, omitted readings, silence and reconnect. On a drive, compare values per second and RPM, MAP and throttle intervals across the whole trip. |
-| Group composition | Tests and compilation not run. Compare fast and slow adapter intervals, priority and recorded coverage. |
-| PID combinations | Tests and compilation not run. Verify interleaved good groups, reversed order, retry timing and reconnection. |
-| Polling health | Tests and compilation not run. Verify counters, database upgrades and the ZIP after a reconnect. |
+| #143 | Checked at `acb91ea` with the three rows below. All modules and the Android test sources compile. JVM reports show 782 passed, one real adapter report test skipped, zero failures. A temporary simulation, not in the repository, ran five 90-minute Eon trips with 0.1% loss. The old schedule fell from 15 to 7.0 values per second and stayed there. The new one kept 14.6 to 15.0, with median intervals of 0.20 s for RPM and 0.60 s for MAP and throttle. No APK, emulator, phone or vehicle run. On a drive, compare values per second and the RPM, MAP and throttle intervals across the whole trip. |
+| Group composition | JVM tests passed with #143. In its simulation the intake air temperature came every 10 s instead of 30 s. Compare intervals and recorded coverage on fast and slow real adapters. |
+| PID combinations | JVM tests passed with #143, for interleaved good groups, reversed order and retry timing. No test covers a skipped set after a reconnect. |
+| Polling health | JVM counter tests passed with #143. The database tests compile but need a phone or emulator and were not run. On a phone verify the upgrade of earlier recordings, and the ZIP after a reconnect. |
 
 ### Reply regression checks (pending)
 
