@@ -41,7 +41,7 @@ Useful parts of the old documentation:
 | 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
 | 11 | Read-only diagnostics. See the [step 11 plan](#step-11-plan) | One scan reads codes, checks, freeze frames and test results, is compared with the last one, and never calls an incomplete reply "no codes". Checked in the car | 11A through 11J implemented. See the automated checks below. Phone and car checks pending |
 | 12 | Garage and fuel analysis | Review fills, date and distance reminders, fuel history, trip estimates and tank calibration | Implemented, with the [new Garage screens](#the-garage-screens). Compiles and automated tests pass. Phone checks pending |
-| 13 | Playground, for finding out what a car's data means. See the [step 13 plan](#step-13-plan) | The hidden readings experiment passes on the Eon: known values are found again, and nothing false becomes Likely | 13A written. Compiles and automated tests pass. Phone checks pending. The rest is planned |
+| 13 | Playground, for finding out what a car's data means. See the [step 13 plan](#step-13-plan) | The hidden readings experiment passes on the Eon: known values are found again, and nothing false becomes Likely | 13A written, with tests passed. 13B written, and its final version is not yet compiled or tested. Phone checks pending. The rest is planned |
 | Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Restore on either key, retry missing keys once and prefer VIN | Format 5, confirmed-car history, adapter fallback and file preferences implemented. Compiles and automated tests pass. Vehicle validation pending |
 | Settings refresh | Settings, connection log, licences and adapter choice in the card style of Garage. The adapter check is gone | Implemented. Compiles and tests pass. Phone checks pending. |
 | Garage forms refresh | Free-text service entry, grouped fill-up fields, silver car illustration and unified Edit car page | Implemented. Phone checks pending. |
@@ -93,7 +93,7 @@ Plain calculation in `obd-core`. It adds no commands. Parts 2A to 2E do not need
 | 2A | `Protocol`, `CanDecoder` | Lists protocols 1 to 9. Reads 6 to 9, joins long replies and checks byte boundaries for each ECU | Done, tests pass |
 | 2B | `SerialDecoder` | Checks headers, lengths and checksums on protocols 1 to 5. Keeps damaged lines in order | Done, tests pass |
 | 2C | `ObdDecoder`, `SupportBitmap` | Matches a reply to its request: data, refusal, "please wait" or a wrong answer. Checks the length, because protocol 3 cannot notice a lost zero byte. Joins the numbered parts of long answers on protocols 1 to 5. Lists supported readings | Done, tests pass |
-| 2D | `standard-measurements.json`, `Measurement`, `MeasurementCatalogue` | Reads and checks the [formula file](#decisions) (R16). One converter turns bytes into values, later also for vehicle files. The 33 standard PIDs produce 36 values | Done, tests pass |
+| 2D | `standard-measurements.json`, `Measurement`, `MeasurementCatalogue` | Reads and checks the [formula file](#decisions) (R16). One converter turns bytes into values, later also for vehicle files. The first 33 standard PIDs produced 36 values. Since 13B there are 85 PIDs and 111 values | Done, tests pass |
 | 2E | `Evidence` | Track each fact and its source. The latest complete, valid reply wins. Do not record conflicts (R08, R15) | Done, tests pass |
 | 2F | `ReplayTest`, `AdapterReportTest` | Goes from adapter text to evidence on every protocol, with answers of the owner's car from the old notes. Reads the raw log of a step 1 report as it is | Tests written and pass. The real report is still missing |
 
@@ -624,7 +624,7 @@ Decided by the owner (R17). It follows the behaviour of the old app, which recor
 |---|---|---|
 | 1 | Engine speed first, then road speed, during a trip. Only RPM controls the engine-off countdown | At least every 1 s |
 | 2 | What the open screen shows: Live data now, dashboards later | As in [Live data](#live-data), 0.5 or 2 s |
-| 3 | Everything else that is recorded, during a trip only | Throttle and manifold pressure 1 s. Load, ignition timing, short-term trim, oxygen sensor, air flow and fuel rate 2 s. Values that hardly change, such as the warning light, distances and fuel type, 60 s. All others 10 s |
+| 3 | Everything else that is recorded, during a trip only | Throttle and manifold pressure 1 s. Load, ignition timing, short-term trim, oxygen sensor, air flow and fuel rate 2 s. Engine torque 2 s. Values that hardly change, such as the warning light, distances and fuel type, and oxygen sensors 3 to 8, 60 s. All others 10 s |
 
 - **A slow adapter** delays the third group first. Nothing is dropped: a shown or recorded value that has waited three times its pace moves ahead once.
 - **Engine speed and road speed** lead only once they have waited 1 s, and then the one that is further behind goes first. Until then they count as shown values. Leading at their faster screen pace would leave no turn for anything else. If an adapter cannot manage both each second, they take turns.
@@ -838,9 +838,9 @@ Decided by the owner (R21). Every reading has a level. It says how often the rea
 | 1 | Engine speed, road speed | 0.4 s | 1 s |
 | 2 | Manifold pressure, throttle, accelerator pedal | 0.5 s | 2 s |
 | 2 | Gear reported by the ECU | 1 s | 2 s |
-| 3 | Engine load, ignition advance, air flow, fuel rate | 1 s | 4 s |
+| 3 | Engine load, ignition advance, air flow, fuel rate, engine torque, and the other throttle and pedal sensors | 1 s | 4 s |
 | 4 | Fuel trims, oxygen sensors, fuel system, temperatures, voltage, and all others not named here | 3 s | 8 s |
-| 5 | Values that hardly change: fuel level, air pressure outside, time since start, warning light, distances, fuel type | 30 s | 60 s |
+| 5 | Values that hardly change: fuel level, air pressure and temperature outside, time since start, warning light, distances, fuel type | 30 s | 60 s |
 
 **How polling adjusts.** Before each request the schedule decides again:
 
@@ -852,7 +852,7 @@ No speed of the adapter has to be guessed or saved. A fast adapter reaches every
 
 - **It also follows what is shown.** Changing the style, the layout or the orientation, or opening a graph, changes what is asked at once. A reading opened in large moves up one level.
 - **During a trip** the recorded values that are not shown come after the shown ones, at the pace [decided for step 8](#what-is-asked-first), and wait at most three times that pace. This replaces the rule by which they moved ahead once. Engine and road speed keep their level with the screen off, at 1 s.
-- **The first round.** Values shown for the first time go ahead once, so a new screen fills quickly. Values that only a trip needs queue instead and are read within about 20 s, or up to 75 s on the slowest adapter in the model. Otherwise engine speed would stand still for several seconds when a trip starts.
+- **The first round.** Values shown for the first time go ahead once, so a new screen fills quickly. Values that only a trip needs queue instead and are read within about 20 s, or up to 90 s on the slowest adapter in the model. What a trip wants only once a minute may queue for 30 s, so that not everything comes due at once. A car with every reading of the first page needs up to 2 minutes on that adapter. Otherwise engine speed would stand still for several seconds when a trip starts.
 - **Live data** uses the same list, so there is one rule for all screens.
 - **Old values.** A reading counts as old after one and a half times its longest wait, but never before 3 s. Otherwise a slow adapter would make normal values look old.
 - What stays: one queue, groups of three, the turns for discovery, and the pauses after missing or refused replies.
@@ -1540,7 +1540,8 @@ The Playground is a normal part of the app. It uses `ScannerTheme` with the driv
 
 | Part | Files | What it does | Checked by |
 |---|---|---|---|
-| 13B1 | `standard-measurements.json` | Formulas for missing standard readings that hold plain values, such as `08`, `09`, `46`, `47`, `4A` to `4D` and `61` to `63`. Those with flags for which parts are fitted stay on the map without a formula | Worked examples in `MeasurementCatalogueTest`, compared with a second source |
+| 13B1 | `standard-measurements.json` | Written. 52 more readings: second fuel trims, all oxygen sensors, catalyst temperatures, outside air, the other throttle and pedal sensors, EGR, EVAP and fuel rail pressures, injection timing and engine torque. Left on the map without a formula: `1E`, the limits in `4F` and `50`, readings with flags for fitted parts, and `54`, where the sources disagree about the zero point | Worked examples and published ranges in `MeasurementCatalogueTest`. Compared with a second source |
+| 13B2 | `PollingDemand`, `ReadingPriority`, `LiveSchedule`, `TileValue` | Written. A pace for each new reading, so that they do not slow down the important ones during a trip. Short names and useful scales for the dashboard | `ReadingPriorityTest`, with an ordinary car and one with every reading of the first page |
 
 **13C. Record and watch**
 
@@ -1628,7 +1629,7 @@ A shared recording leaves out private IDs and never goes into this public reposi
 | Profiles find matches that are not real | Stage 1 stops the work here, before the LLM part is built |
 | An LLM does not keep to the format | 13E2 and 13E3 share one sample. A refused item gives a reason that can be sent back |
 
-Next to build: 13B or 13C.
+Next to build: 13C.
 
 #### Questions for the owner
 
@@ -1686,6 +1687,7 @@ Next to build: 13B or 13C.
 | Step 8 implementation | Static review, manifest XML and Git whitespace checks only at the owner’s request. Added simulated trip and Android SQLite recovery tests. No tests or Kotlin compilation run. Android library compatibility, phone behaviour and parked-car checks are unverified. No APK built |
 | Step 13 plan | Documentation only, a draft. Strengthened after a review by the owner. Compared with the scanner code, last at build 18, the old app's Eon records and public descriptions of service `22`. The implementation plan was compared with the same code and the shared UI components. Tests are saved in a separate database file, chosen by the owner on 30 December 2026. No tests or Kotlin compilation run |
 | Step 13A | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin compiled, previews included. 642 JVM tests: 154 in obd-core (1 skipped for lack of a real adapter report), 318 in scanner-engine, 44 in vehicle-files and 126 in app, none failed. `CarMapTest` covers two ECUs, readings without a formula, an unfinished list, vehicle file, saved facts and no car. Simulated only. No APK built. The previews were not looked at, and nothing has run on a phone or in a car |
+| Step 13B | **The final version is not compiled or tested.** Every formula was compared with the public PID table. A script compared those that python-OBD 0.7.3 also has at 3,588 points, with no difference. `61` to `63` are not in it and were compared with py-obdii 0.10.5. One earlier run compiled and passed in all modules except two tests in `ReadingPriorityTest`: many oxygen sensors on an adapter that needs 0.7 s a request delayed the important readings of a trip. The paces and the first round were then changed. A model of the schedule outside the project gave the same two failures before the change and none after it. The limit for the first value stays 90 s for an ordinary car and is 2 minutes for one with every reading. No APK built. Nothing has run on a phone or in a car |
 | Step 10 plan | Documentation only. Read the old dashboard code and requirements. Recalculated its six presets on a computer: each fills its grid without overlap. Ran a model of the polling rule at 0.17 to 0.7 s a request, outside the project. It is not the real schedule. No project tests or Kotlin compilation run |
 | Step 8 plan | Documentation only. Reviewed the discovery gate and countdown rules against the scanner design. Checked document links and tables. No project tests or Kotlin compilation run for this plan. The library trial ran outside the project. All recording checks remain pending |
 | Step 10 (10A to 10J) | Written with tests at the owner's request. **No tests or Kotlin compilation run.** Whitespace, JSON and document links checked. The learning of gears was tried in a model outside the project with simulated drives, 100 for each case. Manual gearboxes got the right numbers, and skipped gears, starts in second and gearboxes without fixed gears taught nothing. No APK built |

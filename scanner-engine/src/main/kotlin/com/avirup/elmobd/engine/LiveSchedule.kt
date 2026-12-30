@@ -80,12 +80,13 @@ internal class LiveSchedule {
         fun overdue(now: Duration) = asked?.let { (now - it) / every } ?: Double.POSITIVE_INFINITY
 
         // Zero as long as it has not waited longer than it may. What is shown for the first time goes first. What
-        // only a trip needs queues, or its first round would hold up the speeds for seconds.
+        // only a trip needs queues, or its first round would hold up the speeds for seconds. What is seldom wanted
+        // queues longer, so that not everything comes due at once.
         fun late(now: Duration): Double {
             val before = asked
             val waited = when {
                 before != null -> (now - before) / limit
-                urgency.background -> (now - since) / minOf(limit, Timing.FIRST)
+                urgency.background -> (now - since) / minOf(limit, maxOf(Timing.FIRST, urgency.every / 2))
                 else -> Double.POSITIVE_INFINITY
             }
             return if (waited >= 1) waited else 0.0

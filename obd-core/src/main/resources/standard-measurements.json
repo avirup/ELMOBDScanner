@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source": "SAE J1979 service 01. Checked against the public PID table on Wikipedia, December 2026",
+  "source": "SAE J1979 service 01. Checked against the public PID table on Wikipedia, December 2026. Readings added later also agree with python-OBD 0.7.3 or py-obdii 0.10.5",
   "stateTables": {
     "fuelSystem": {"1": "Open loop, engine cold", "2": "Closed loop", "4": "Open loop, load or deceleration", "8": "Open loop, system fault", "16": "Closed loop, oxygen sensor fault"}
   },
@@ -24,6 +24,12 @@
     ] },
     { "pid": "07", "bytes": 1, "values": [
       { "id": "fuel.ltft1", "name": "Long-term fuel trim", "width": 8, "unit": "%", "factor": 100, "divisor": 128, "offset": -100 }
+    ] },
+    { "pid": "08", "bytes": 1, "values": [
+      { "id": "fuel.stft2", "name": "Short-term fuel trim, bank 2", "width": 8, "unit": "%", "factor": 100, "divisor": 128, "offset": -100 }
+    ] },
+    { "pid": "09", "bytes": 1, "values": [
+      { "id": "fuel.ltft2", "name": "Long-term fuel trim, bank 2", "width": 8, "unit": "%", "factor": 100, "divisor": 128, "offset": -100 }
     ] },
     { "pid": "0A", "bytes": 1, "values": [
       { "id": "fuel.pressure", "name": "Fuel pressure", "width": 8, "unit": "kPa", "factor": 3 }
@@ -49,6 +55,9 @@
     { "pid": "11", "bytes": 1, "values": [
       { "id": "intake.throttle", "name": "Throttle position", "width": 8, "unit": "%", "factor": 100, "divisor": 255 }
     ] },
+    { "pid": "12", "bytes": 1, "values": [
+      { "id": "emissions.secondaryAir", "name": "Secondary air", "width": 8, "states": {"1": "Upstream", "2": "Downstream of the catalyst", "4": "From outside, or off", "8": "Pump on for diagnostics"} }
+    ] },
     { "pid": "13", "bytes": 1, "values": [
       { "id": "emissions.oxygenSensors", "name": "Oxygen sensors present", "width": 8, "flags": ["Bank 2 sensor 4", "Bank 2 sensor 3", "Bank 2 sensor 2", "Bank 2 sensor 1", "Bank 1 sensor 4", "Bank 1 sensor 3", "Bank 1 sensor 2", "Bank 1 sensor 1"] }
     ] },
@@ -56,14 +65,89 @@
       { "id": "emissions.oxygen1", "name": "Oxygen sensor voltage, bank 1 sensor 1", "width": 8, "unit": "V", "divisor": 200 },
       { "id": "emissions.oxygen1Trim", "name": "Oxygen sensor fuel trim, bank 1 sensor 1", "bit": 8, "width": 8, "unit": "%", "factor": 100, "divisor": 128, "offset": -100, "missing": [255] }
     ] },
+    { "pid": "15", "bytes": 2, "values": [
+      { "id": "emissions.oxygen2", "name": "Oxygen sensor voltage, bank 1 sensor 2", "width": 8, "unit": "V", "divisor": 200 },
+      { "id": "emissions.oxygen2Trim", "name": "Oxygen sensor fuel trim, bank 1 sensor 2", "bit": 8, "width": 8, "unit": "%", "factor": 100, "divisor": 128, "offset": -100, "missing": [255] }
+    ] },
+    { "pid": "16", "bytes": 2, "values": [
+      { "id": "emissions.oxygen3", "name": "Oxygen sensor 3 voltage", "width": 8, "unit": "V", "divisor": 200 },
+      { "id": "emissions.oxygen3Trim", "name": "Oxygen sensor 3 fuel trim", "bit": 8, "width": 8, "unit": "%", "factor": 100, "divisor": 128, "offset": -100, "missing": [255] }
+    ] },
+    { "pid": "17", "bytes": 2, "values": [
+      { "id": "emissions.oxygen4", "name": "Oxygen sensor 4 voltage", "width": 8, "unit": "V", "divisor": 200 },
+      { "id": "emissions.oxygen4Trim", "name": "Oxygen sensor 4 fuel trim", "bit": 8, "width": 8, "unit": "%", "factor": 100, "divisor": 128, "offset": -100, "missing": [255] }
+    ] },
+    { "pid": "18", "bytes": 2, "values": [
+      { "id": "emissions.oxygen5", "name": "Oxygen sensor 5 voltage", "width": 8, "unit": "V", "divisor": 200 },
+      { "id": "emissions.oxygen5Trim", "name": "Oxygen sensor 5 fuel trim", "bit": 8, "width": 8, "unit": "%", "factor": 100, "divisor": 128, "offset": -100, "missing": [255] }
+    ] },
+    { "pid": "19", "bytes": 2, "values": [
+      { "id": "emissions.oxygen6", "name": "Oxygen sensor 6 voltage", "width": 8, "unit": "V", "divisor": 200 },
+      { "id": "emissions.oxygen6Trim", "name": "Oxygen sensor 6 fuel trim", "bit": 8, "width": 8, "unit": "%", "factor": 100, "divisor": 128, "offset": -100, "missing": [255] }
+    ] },
+    { "pid": "1A", "bytes": 2, "values": [
+      { "id": "emissions.oxygen7", "name": "Oxygen sensor 7 voltage", "width": 8, "unit": "V", "divisor": 200 },
+      { "id": "emissions.oxygen7Trim", "name": "Oxygen sensor 7 fuel trim", "bit": 8, "width": 8, "unit": "%", "factor": 100, "divisor": 128, "offset": -100, "missing": [255] }
+    ] },
+    { "pid": "1B", "bytes": 2, "values": [
+      { "id": "emissions.oxygen8", "name": "Oxygen sensor 8 voltage", "width": 8, "unit": "V", "divisor": 200 },
+      { "id": "emissions.oxygen8Trim", "name": "Oxygen sensor 8 fuel trim", "bit": 8, "width": 8, "unit": "%", "factor": 100, "divisor": 128, "offset": -100, "missing": [255] }
+    ] },
     { "pid": "1C", "bytes": 1, "values": [
       { "id": "emissions.compliance", "name": "OBD standard", "width": 8, "states": {"1": "OBD II (CARB)", "2": "OBD (EPA)", "3": "OBD and OBD II", "4": "OBD I", "5": "Not OBD compliant", "6": "EOBD", "7": "EOBD and OBD II", "8": "EOBD and OBD", "9": "EOBD, OBD and OBD II", "10": "JOBD", "11": "JOBD and OBD II", "12": "JOBD and EOBD", "13": "JOBD, EOBD and OBD II", "17": "EMD", "18": "EMD+", "19": "HD OBD-C", "20": "HD OBD", "21": "WWH-OBD", "23": "HD EOBD-I", "24": "HD EOBD-I N", "25": "HD EOBD-II", "26": "HD EOBD-II N", "28": "OBDBr-1", "29": "OBDBr-2", "30": "KOBD", "31": "IOBD I", "32": "IOBD II", "33": "HD EOBD-IV"} }
+    ] },
+    { "pid": "1D", "bytes": 1, "values": [
+      { "id": "emissions.oxygenSensors4", "name": "Oxygen sensors present, four banks", "width": 8, "flags": ["Bank 4 sensor 2", "Bank 4 sensor 1", "Bank 3 sensor 2", "Bank 3 sensor 1", "Bank 2 sensor 2", "Bank 2 sensor 1", "Bank 1 sensor 2", "Bank 1 sensor 1"] }
     ] },
     { "pid": "1F", "bytes": 2, "values": [
       { "id": "engine.runtime", "name": "Time since engine start", "width": 16, "unit": "s" }
     ] },
     { "pid": "21", "bytes": 2, "values": [
       { "id": "emissions.milDistance", "name": "Distance with warning light on", "width": 16, "unit": "km" }
+    ] },
+    { "pid": "22", "bytes": 2, "values": [
+      { "id": "fuel.railRelative", "name": "Fuel rail pressure above manifold", "width": 16, "unit": "kPa", "factor": 0.079 }
+    ] },
+    { "pid": "23", "bytes": 2, "values": [
+      { "id": "fuel.railPressure", "name": "Fuel rail pressure", "width": 16, "unit": "kPa", "factor": 10 }
+    ] },
+    { "pid": "24", "bytes": 4, "values": [
+      { "id": "emissions.lambda1", "name": "Oxygen sensor 1 lambda", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.lambda1Voltage", "name": "Oxygen sensor 1 wideband voltage", "bit": 16, "width": 16, "unit": "V", "divisor": 8192 }
+    ] },
+    { "pid": "25", "bytes": 4, "values": [
+      { "id": "emissions.lambda2", "name": "Oxygen sensor 2 lambda", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.lambda2Voltage", "name": "Oxygen sensor 2 wideband voltage", "bit": 16, "width": 16, "unit": "V", "divisor": 8192 }
+    ] },
+    { "pid": "26", "bytes": 4, "values": [
+      { "id": "emissions.lambda3", "name": "Oxygen sensor 3 lambda", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.lambda3Voltage", "name": "Oxygen sensor 3 wideband voltage", "bit": 16, "width": 16, "unit": "V", "divisor": 8192 }
+    ] },
+    { "pid": "27", "bytes": 4, "values": [
+      { "id": "emissions.lambda4", "name": "Oxygen sensor 4 lambda", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.lambda4Voltage", "name": "Oxygen sensor 4 wideband voltage", "bit": 16, "width": 16, "unit": "V", "divisor": 8192 }
+    ] },
+    { "pid": "28", "bytes": 4, "values": [
+      { "id": "emissions.lambda5", "name": "Oxygen sensor 5 lambda", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.lambda5Voltage", "name": "Oxygen sensor 5 wideband voltage", "bit": 16, "width": 16, "unit": "V", "divisor": 8192 }
+    ] },
+    { "pid": "29", "bytes": 4, "values": [
+      { "id": "emissions.lambda6", "name": "Oxygen sensor 6 lambda", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.lambda6Voltage", "name": "Oxygen sensor 6 wideband voltage", "bit": 16, "width": 16, "unit": "V", "divisor": 8192 }
+    ] },
+    { "pid": "2A", "bytes": 4, "values": [
+      { "id": "emissions.lambda7", "name": "Oxygen sensor 7 lambda", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.lambda7Voltage", "name": "Oxygen sensor 7 wideband voltage", "bit": 16, "width": 16, "unit": "V", "divisor": 8192 }
+    ] },
+    { "pid": "2B", "bytes": 4, "values": [
+      { "id": "emissions.lambda8", "name": "Oxygen sensor 8 lambda", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.lambda8Voltage", "name": "Oxygen sensor 8 wideband voltage", "bit": 16, "width": 16, "unit": "V", "divisor": 8192 }
+    ] },
+    { "pid": "2C", "bytes": 1, "values": [
+      { "id": "emissions.egr", "name": "Commanded EGR", "width": 8, "unit": "%", "factor": 100, "divisor": 255 }
+    ] },
+    { "pid": "2D", "bytes": 1, "values": [
+      { "id": "emissions.egrError", "name": "EGR error", "width": 8, "unit": "%", "factor": 100, "divisor": 128, "offset": -100 }
     ] },
     { "pid": "2E", "bytes": 1, "values": [
       { "id": "emissions.purge", "name": "Commanded EVAP purge", "width": 8, "unit": "%", "factor": 100, "divisor": 255 }
@@ -77,8 +161,55 @@
     { "pid": "31", "bytes": 2, "values": [
       { "id": "emissions.clearDistance", "name": "Distance since codes cleared", "width": 16, "unit": "km" }
     ] },
+    { "pid": "32", "bytes": 2, "values": [
+      { "id": "emissions.evapPressure", "name": "EVAP vapour pressure", "width": 16, "unit": "Pa", "divisor": 4, "signed": true }
+    ] },
     { "pid": "33", "bytes": 1, "values": [
       { "id": "environment.barometer", "name": "Barometric pressure", "width": 8, "unit": "kPa" }
+    ] },
+    { "pid": "34", "bytes": 4, "values": [
+      { "id": "emissions.pumpLambda1", "name": "Oxygen sensor 1 lambda, by current", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.pumpCurrent1", "name": "Oxygen sensor 1 current", "bit": 16, "width": 16, "unit": "mA", "divisor": 256, "offset": -128 }
+    ] },
+    { "pid": "35", "bytes": 4, "values": [
+      { "id": "emissions.pumpLambda2", "name": "Oxygen sensor 2 lambda, by current", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.pumpCurrent2", "name": "Oxygen sensor 2 current", "bit": 16, "width": 16, "unit": "mA", "divisor": 256, "offset": -128 }
+    ] },
+    { "pid": "36", "bytes": 4, "values": [
+      { "id": "emissions.pumpLambda3", "name": "Oxygen sensor 3 lambda, by current", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.pumpCurrent3", "name": "Oxygen sensor 3 current", "bit": 16, "width": 16, "unit": "mA", "divisor": 256, "offset": -128 }
+    ] },
+    { "pid": "37", "bytes": 4, "values": [
+      { "id": "emissions.pumpLambda4", "name": "Oxygen sensor 4 lambda, by current", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.pumpCurrent4", "name": "Oxygen sensor 4 current", "bit": 16, "width": 16, "unit": "mA", "divisor": 256, "offset": -128 }
+    ] },
+    { "pid": "38", "bytes": 4, "values": [
+      { "id": "emissions.pumpLambda5", "name": "Oxygen sensor 5 lambda, by current", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.pumpCurrent5", "name": "Oxygen sensor 5 current", "bit": 16, "width": 16, "unit": "mA", "divisor": 256, "offset": -128 }
+    ] },
+    { "pid": "39", "bytes": 4, "values": [
+      { "id": "emissions.pumpLambda6", "name": "Oxygen sensor 6 lambda, by current", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.pumpCurrent6", "name": "Oxygen sensor 6 current", "bit": 16, "width": 16, "unit": "mA", "divisor": 256, "offset": -128 }
+    ] },
+    { "pid": "3A", "bytes": 4, "values": [
+      { "id": "emissions.pumpLambda7", "name": "Oxygen sensor 7 lambda, by current", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.pumpCurrent7", "name": "Oxygen sensor 7 current", "bit": 16, "width": 16, "unit": "mA", "divisor": 256, "offset": -128 }
+    ] },
+    { "pid": "3B", "bytes": 4, "values": [
+      { "id": "emissions.pumpLambda8", "name": "Oxygen sensor 8 lambda, by current", "width": 16, "unit": "ratio", "divisor": 32768 },
+      { "id": "emissions.pumpCurrent8", "name": "Oxygen sensor 8 current", "bit": 16, "width": 16, "unit": "mA", "divisor": 256, "offset": -128 }
+    ] },
+    { "pid": "3C", "bytes": 2, "values": [
+      { "id": "emissions.catalystB1S1", "name": "Catalyst temperature, bank 1 sensor 1", "width": 16, "unit": "°C", "divisor": 10, "offset": -40 }
+    ] },
+    { "pid": "3D", "bytes": 2, "values": [
+      { "id": "emissions.catalystB2S1", "name": "Catalyst temperature, bank 2 sensor 1", "width": 16, "unit": "°C", "divisor": 10, "offset": -40 }
+    ] },
+    { "pid": "3E", "bytes": 2, "values": [
+      { "id": "emissions.catalystB1S2", "name": "Catalyst temperature, bank 1 sensor 2", "width": 16, "unit": "°C", "divisor": 10, "offset": -40 }
+    ] },
+    { "pid": "3F", "bytes": 2, "values": [
+      { "id": "emissions.catalystB2S2", "name": "Catalyst temperature, bank 2 sensor 2", "width": 16, "unit": "°C", "divisor": 10, "offset": -40 }
     ] },
     { "pid": "42", "bytes": 2, "values": [
       { "id": "electrical.ecuVoltage", "name": "ECU supply voltage", "width": 16, "unit": "V", "divisor": 1000 }
@@ -92,8 +223,32 @@
     { "pid": "45", "bytes": 1, "values": [
       { "id": "intake.relativeThrottle", "name": "Relative throttle position", "width": 8, "unit": "%", "factor": 100, "divisor": 255 }
     ] },
+    { "pid": "46", "bytes": 1, "values": [
+      { "id": "environment.ambient", "name": "Outside air temperature", "width": 8, "unit": "°C", "offset": -40 }
+    ] },
+    { "pid": "47", "bytes": 1, "values": [
+      { "id": "intake.throttleB", "name": "Throttle position B", "width": 8, "unit": "%", "factor": 100, "divisor": 255 }
+    ] },
+    { "pid": "48", "bytes": 1, "values": [
+      { "id": "intake.throttleC", "name": "Throttle position C", "width": 8, "unit": "%", "factor": 100, "divisor": 255 }
+    ] },
     { "pid": "49", "bytes": 1, "values": [
       { "id": "driver.pedalD", "name": "Accelerator pedal position D", "width": 8, "unit": "%", "factor": 100, "divisor": 255 }
+    ] },
+    { "pid": "4A", "bytes": 1, "values": [
+      { "id": "driver.pedalE", "name": "Accelerator pedal position E", "width": 8, "unit": "%", "factor": 100, "divisor": 255 }
+    ] },
+    { "pid": "4B", "bytes": 1, "values": [
+      { "id": "driver.pedalF", "name": "Accelerator pedal position F", "width": 8, "unit": "%", "factor": 100, "divisor": 255 }
+    ] },
+    { "pid": "4C", "bytes": 1, "values": [
+      { "id": "intake.throttleCommand", "name": "Commanded throttle", "width": 8, "unit": "%", "factor": 100, "divisor": 255 }
+    ] },
+    { "pid": "4D", "bytes": 2, "values": [
+      { "id": "emissions.milTime", "name": "Time with warning light on", "width": 16, "unit": "min" }
+    ] },
+    { "pid": "4E", "bytes": 2, "values": [
+      { "id": "emissions.clearTime", "name": "Time since codes cleared", "width": 16, "unit": "min" }
     ] },
     { "pid": "51", "bytes": 1, "values": [
       { "id": "fuel.type", "name": "Fuel type", "width": 8, "states": {"1": "Petrol", "2": "Methanol", "3": "Ethanol", "4": "Diesel", "5": "LPG", "6": "CNG", "7": "Propane", "8": "Electric", "9": "Bi-fuel, running on petrol", "10": "Bi-fuel, running on methanol", "11": "Bi-fuel, running on ethanol", "12": "Bi-fuel, running on LPG", "13": "Bi-fuel, running on CNG", "14": "Bi-fuel, running on propane", "15": "Bi-fuel, running on electricity", "16": "Bi-fuel, running on electricity and an engine", "17": "Hybrid petrol", "18": "Hybrid ethanol", "19": "Hybrid diesel", "20": "Hybrid electric", "21": "Hybrid, running on electricity and an engine", "22": "Hybrid regenerative", "23": "Bi-fuel, running on diesel"}, "missing": [0] }
@@ -101,11 +256,35 @@
     { "pid": "52", "bytes": 1, "values": [
       { "id": "fuel.ethanol", "name": "Ethanol in fuel", "width": 8, "unit": "%", "factor": 100, "divisor": 255 }
     ] },
+    { "pid": "53", "bytes": 2, "values": [
+      { "id": "emissions.evapAbsolute", "name": "Absolute EVAP vapour pressure", "width": 16, "unit": "kPa", "divisor": 200 }
+    ] },
+    { "pid": "59", "bytes": 2, "values": [
+      { "id": "fuel.railAbsolute", "name": "Absolute fuel rail pressure", "width": 16, "unit": "kPa", "factor": 10 }
+    ] },
+    { "pid": "5A", "bytes": 1, "values": [
+      { "id": "driver.relativePedal", "name": "Relative accelerator pedal position", "width": 8, "unit": "%", "factor": 100, "divisor": 255 }
+    ] },
+    { "pid": "5B", "bytes": 1, "values": [
+      { "id": "electrical.hybridBattery", "name": "Hybrid battery remaining", "width": 8, "unit": "%", "factor": 100, "divisor": 255 }
+    ] },
     { "pid": "5C", "bytes": 1, "values": [
       { "id": "engine.oilTemperature", "name": "Engine oil temperature", "width": 8, "unit": "°C", "offset": -40 }
     ] },
+    { "pid": "5D", "bytes": 2, "values": [
+      { "id": "fuel.injectionTiming", "name": "Fuel injection timing", "width": 16, "unit": "°", "divisor": 128, "offset": -210 }
+    ] },
     { "pid": "5E", "bytes": 2, "values": [
       { "id": "fuel.rate", "name": "Engine fuel rate", "width": 16, "unit": "L/h", "divisor": 20 }
+    ] },
+    { "pid": "61", "bytes": 1, "values": [
+      { "id": "engine.torqueDemand", "name": "Torque the driver asks for", "width": 8, "unit": "%", "offset": -125 }
+    ] },
+    { "pid": "62", "bytes": 1, "values": [
+      { "id": "engine.torque", "name": "Engine torque", "width": 8, "unit": "%", "offset": -125 }
+    ] },
+    { "pid": "63", "bytes": 2, "values": [
+      { "id": "engine.torqueReference", "name": "Reference torque", "width": 16, "unit": "Nm" }
     ] }
   ]
 }

@@ -6,10 +6,9 @@ import kotlin.test.*
 
 class CarMapTest {
     private val car = DiscoveryResult(VehicleScope())
-    // Supports 04, 05, 0C and announces page 20.
-    private val first = "7E806410018100001"
-    // Supports 24 and 2F. Only 2F has a formula.
-    private val second = "7E806412010020000"
+    // Supports 04, 05, 0C and 1E, and announces page 20. Only 1E has no formula.
+    private val first = "7E806410018100005"
+    private val second = "7E806412000020000"
 
     private fun DiscoveryResult.hears(page: Int, vararg lines: String) =
         with(Protocol.Can11Fast, page, ObdDecoder.readings(Protocol.Can11Fast.decode(lines.toList()), mapOf(page to 4)), 1, null)
@@ -31,10 +30,10 @@ class CarMapTest {
     }
 
     @Test fun aReadingWithoutAFormulaStaysOnTheMap() {
-        assertFalse(0x24 in MeasurementCatalogue.standard.pids)
+        assertFalse(0x1E in MeasurementCatalogue.standard.pids)
         val ecu = CarMap.of(car.hears(0, first).hears(0x20, second)).ecus.single()
         assertEquals(listOf("0104", "0105", "010C", "012F"), ecu.decoded.wires())
-        assertEquals(listOf("0124"), ecu.undecoded.wires())
+        assertEquals(listOf("011E"), ecu.undecoded.wires())
         assertEquals(listOf("engine.rpm"), ecu.readings.single { it.request.item == 0x0C }.values.map { it.id })
         assertTrue(ecu.complete)
         assertTrue(ecu.answered)
@@ -54,7 +53,7 @@ class CarMapTest {
         val map = CarMap.of(car.hears(0, first, "7EA06410000100000", "7E906410000080000"), "7EA")
         assertEquals(listOf("7EA", "7E8", "7E9"), map.ecus.map { it.address })
         assertEquals(listOf(true, false, false), map.ecus.map { it.main })
-        assertEquals(listOf(listOf("010C"), listOf("0104", "0105", "010C"), listOf("010D")), map.ecus.map { it.readings.wires() })
+        assertEquals(listOf(listOf("010C"), listOf("0104", "0105", "010C", "011E"), listOf("010D")), map.ecus.map { it.readings.wires() })
     }
 
     @Test fun theFileAddsItsBlocksButNoEcu() {
@@ -76,7 +75,7 @@ class CarMapTest {
         val ecu = CarMap.of(car.hears(0, first), file = file("8")).ecus.single()
         assertNull(ecu.name)
         assertTrue(ecu.blocks.isEmpty())
-        assertEquals(listOf("0104", "0105", "010C"), ecu.readings.wires())
+        assertEquals(listOf("0104", "0105", "010C", "011E"), ecu.readings.wires())
     }
 
     @Test fun savedFactsGiveTheSameMapWithoutAConnection() {

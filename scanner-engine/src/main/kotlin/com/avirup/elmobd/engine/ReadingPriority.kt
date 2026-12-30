@@ -39,11 +39,13 @@ internal object ReadingPriority {
         add(levels[1], "intake.map", "intake.throttle", "intake.relativeThrottle", "driver.pedalD")
         // Takes its own request, so it is wanted less often than its neighbours.
         add(Urgency(2, 1.seconds, 2.seconds), GEAR)
-        add(levels[2], "engine.load", "ignition.advance", "intake.maf", "fuel.rate")
+        add(levels[2], "engine.load", "ignition.advance", "intake.maf", "fuel.rate", "engine.torque", "engine.torqueDemand",
+            "intake.throttleB", "intake.throttleC", "intake.throttleCommand", "driver.pedalE", "driver.pedalF", "driver.relativePedal")
         // These hardly change.
         add(levels[4], "fuel.level", "fuel.type", "fuel.ethanol", "environment.barometer", "engine.runtime",
             "emissions.mil", "emissions.faultCount", "emissions.milDistance", "emissions.clearDistance",
-            "emissions.compliance", "emissions.oxygenSensors", "emissions.warmups")
+            "emissions.compliance", "emissions.oxygenSensors", "emissions.warmups", "emissions.oxygenSensors4",
+            "emissions.milTime", "emissions.clearTime", "environment.ambient", "engine.torqueReference")
     }
 
     // "large" is a value that fills the screen. It moves up one level.

@@ -9,16 +9,20 @@ import kotlin.time.Duration.Companion.seconds
 // The schedule alone, against adapters of different speed. A real one decides whether the numbers are right.
 class ReadingPriorityTest {
     private val car = VehicleScope()
-    // Everything of the first page.
-    private val all = CapabilityResolver().resolve(DiscoveryResult(car).with(Protocol.Can11Fast, 0,
-        ObdDecoder.readings(Protocol.Can11Fast.decode(listOf("7E8064100FFFFFFFE")), mapOf(0 to 4)), 1, null))
+    private fun page(bits: String) = CapabilityResolver().resolve(DiscoveryResult(car).with(Protocol.Can11Fast, 0,
+        ObdDecoder.readings(Protocol.Can11Fast.decode(listOf("7E8064100$bits")), mapOf(0 to 4)), 1, null))
+    // Everything of the first page. No car has eight sensors and both lists of them, so this is the worst case.
+    private val all = page("FFFFFFFE")
+    // Four cylinders with two oxygen sensors.
+    private val ordinary = page("BE7FB812")
     private val dashboard = listOf("engine.rpm", "vehicle.speed", "intake.map", "intake.throttle", "engine.load", "engine.coolant")
     private fun keys(ids: List<String>) = ids.map { ValueKey("7E8", it) }.toSet()
 
     // When each request leaves, by PID.
-    private fun run(request: Duration, can: Boolean, recording: Boolean, shown: List<String> = dashboard): Map<String, List<Duration>> {
+    private fun run(request: Duration, can: Boolean, recording: Boolean, shown: List<String> = dashboard,
+                    car: List<Capability> = all): Map<String, List<Duration>> {
         val schedule = LiveSchedule()
-        schedule.want(car, PollingDemand.of(all, Wanted(keys(shown)), recording))
+        schedule.want(this.car, PollingDemand.of(car, Wanted(keys(shown)), recording))
         val asked = mutableMapOf<String, MutableList<Duration>>()
         var now = Duration.ZERO
         while (now < 300.seconds) {
@@ -58,9 +62,11 @@ class ReadingPriorityTest {
         for (request in listOf(180.milliseconds, 400.milliseconds, 700.milliseconds)) for (can in listOf(false, true)) {
             val shown = run(request, can, recording = false)
             assertEquals(dashboard.toSet(), shown.keys)
-            val recorded = run(request, can, recording = true)
-            assertEquals(all.map { it.measurement.id }.toSet(), recorded.keys)
-            assertTrue(recorded.values.all { it.first() < 90.seconds }, "$request $can")
+            for ((every, first) in listOf(ordinary to 90.seconds, all to 120.seconds)) {
+                val recorded = run(request, can, recording = true, car = every)
+                assertEquals(every.map { it.measurement.id }.toSet(), recorded.keys)
+                assertTrue(recorded.values.all { it.first() < first }, "$request $can")
+            }
         }
     }
 

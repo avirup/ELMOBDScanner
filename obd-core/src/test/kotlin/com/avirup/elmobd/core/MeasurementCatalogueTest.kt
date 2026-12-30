@@ -9,7 +9,7 @@ class MeasurementCatalogueTest {
     private fun number(pid: Int, id: String, vararg bytes: Int) =
         assertIs<MeasuredValue.Number>(value(pid, id, *bytes)).value
 
-    @Test fun holdsTheFirst33Readings() = assertEquals(33, standard.pids.size)
+    @Test fun holds85Readings() = assertEquals(85, standard.pids.size)
 
     // The lowest and highest values are those of the public PID table, not worked out from the file.
     @Test fun everyNumberCoversItsPublishedRange() {
@@ -20,7 +20,14 @@ class MeasurementCatalogueTest {
             Triple(0x1F, 0.0, 65535.0), Triple(0x21, 0.0, 65535.0), Triple(0x2E, 0.0, 100.0), Triple(0x2F, 0.0, 100.0),
             Triple(0x30, 0.0, 255.0), Triple(0x31, 0.0, 65535.0), Triple(0x33, 0.0, 255.0), Triple(0x42, 0.0, 65.535),
             Triple(0x43, 0.0, 25700.0), Triple(0x44, 0.0, 2.0), Triple(0x45, 0.0, 100.0), Triple(0x49, 0.0, 100.0),
-            Triple(0x52, 0.0, 100.0), Triple(0x5C, -40.0, 215.0), Triple(0x5E, 0.0, 3276.75))
+            Triple(0x52, 0.0, 100.0), Triple(0x5C, -40.0, 215.0), Triple(0x5E, 0.0, 3276.75),
+            Triple(0x08, -100.0, 99.22), Triple(0x09, -100.0, 99.22), Triple(0x22, 0.0, 5177.265), Triple(0x23, 0.0, 655350.0),
+            Triple(0x2C, 0.0, 100.0), Triple(0x2D, -100.0, 99.22), Triple(0x3C, -40.0, 6513.5), Triple(0x3D, -40.0, 6513.5),
+            Triple(0x3E, -40.0, 6513.5), Triple(0x3F, -40.0, 6513.5), Triple(0x46, -40.0, 215.0), Triple(0x47, 0.0, 100.0),
+            Triple(0x48, 0.0, 100.0), Triple(0x4A, 0.0, 100.0), Triple(0x4B, 0.0, 100.0), Triple(0x4C, 0.0, 100.0),
+            Triple(0x4D, 0.0, 65535.0), Triple(0x4E, 0.0, 65535.0), Triple(0x53, 0.0, 327.675), Triple(0x59, 0.0, 655350.0),
+            Triple(0x5A, 0.0, 100.0), Triple(0x5B, 0.0, 100.0), Triple(0x5D, -210.0, 301.992), Triple(0x61, -125.0, 130.0),
+            Triple(0x62, -125.0, 130.0), Triple(0x63, 0.0, 65535.0))
         for ((pid, low, high) in ranges) {
             val size = standard.widths(listOf(pid)).getValue(pid)
             for ((byte, expected) in listOf(0 to low, 255 to high)) {
@@ -29,7 +36,8 @@ class MeasurementCatalogueTest {
             }
         }
         // The rest are checked one by one below.
-        assertEquals(setOf(0x01, 0x03, 0x13, 0x14, 0x1C, 0x51), standard.pids - ranges.map { it.first }.toSet())
+        assertEquals(setOf(0x01, 0x03, 0x12, 0x13, 0x1C, 0x1D, 0x32, 0x51) + (0x14..0x1B) + (0x24..0x2B) + (0x34..0x3B),
+            standard.pids - ranges.map { it.first }.toSet())
     }
 
     @Test fun readsTheHighByteFirst() {
@@ -67,6 +75,32 @@ class MeasurementCatalogueTest {
         assertEquals(listOf("Bank 1 sensor 2", "Bank 1 sensor 1"), sensors(0x03))
         assertEquals(listOf("Bank 2 sensor 1"), sensors(0x10))
         assertEquals(emptyList(), sensors(0))
+    }
+
+    @Test fun namesTheSensorsOfFourBanks() {
+        fun sensors(mask: Int) = assertIs<MeasuredValue.Flags>(value(0x1D, "emissions.oxygenSensors4", mask)).set
+        assertEquals(listOf("Bank 2 sensor 1", "Bank 1 sensor 2", "Bank 1 sensor 1"), sensors(0x07))
+        assertEquals(listOf("Bank 4 sensor 2"), sensors(0x80))
+    }
+
+    // Worked out by hand from the published formulas.
+    @Test fun readsEveryOxygenSensorApart() {
+        for (sensor in 1..8) {
+            assertEquals(0.45, number(0x13 + sensor, "emissions.oxygen$sensor", 90, 128), 0.0001)
+            assertEquals(-50.0, number(0x13 + sensor, "emissions.oxygen${sensor}Trim", 90, 64))
+            assertEquals(MeasuredValue.NotAvailable, value(0x13 + sensor, "emissions.oxygen${sensor}Trim", 90, 255))
+            assertEquals(1.0, number(0x23 + sensor, "emissions.lambda$sensor", 0x80, 0, 0x40, 0))
+            assertEquals(2.0, number(0x23 + sensor, "emissions.lambda${sensor}Voltage", 0x80, 0, 0x40, 0))
+            assertEquals(1.0, number(0x33 + sensor, "emissions.pumpLambda$sensor", 0x80, 0, 0x7F, 0x80))
+            assertEquals(-0.5, number(0x33 + sensor, "emissions.pumpCurrent$sensor", 0x80, 0, 0x7F, 0x80))
+        }
+    }
+
+    @Test fun vapourPressureCanBeBelowZero() {
+        assertEquals(-8192.0, number(0x32, "emissions.evapPressure", 0x80, 0))
+        assertEquals(-0.25, number(0x32, "emissions.evapPressure", 0xFF, 0xFF))
+        assertEquals(8191.75, number(0x32, "emissions.evapPressure", 0x7F, 0xFF))
+        assertEquals(MeasuredValue.Code(4, "From outside, or off"), value(0x12, "emissions.secondaryAir", 4))
     }
 
     // From the adapter's text to values, with several readings in one reply.

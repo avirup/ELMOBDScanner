@@ -22,6 +22,12 @@ fun tripBreak(id: String, standard: Boolean, waits: List<Duration>): Duration {
 
 // What is asked: everything shown, and during a trip every standard reading.
 internal object PollingDemand {
+    // Beyond the first two, or an engine with many sensors would slow down the rest of the trip.
+    private val moreSensors = (3..8).flatMap {
+        listOf("emissions.oxygen$it", "emissions.oxygen${it}Trim", "emissions.lambda$it", "emissions.lambda${it}Voltage",
+            "emissions.pumpLambda$it", "emissions.pumpCurrent$it")
+    }.toSet()
+
     // "wanted" already names the actual ECU of every value.
     fun of(available: List<Capability>, wanted: Wanted, recording: Boolean): Map<Capability, Urgency> {
         val shown = wanted.all
@@ -41,9 +47,11 @@ internal object PollingDemand {
         val every: Duration = when (id) {
             "intake.throttle", "intake.map" -> 1.seconds
             "engine.load", "engine.absoluteLoad", "ignition.advance", "fuel.stft1", "emissions.oxygen1",
-            "emissions.oxygen1Trim", "intake.maf", "fuel.rate" -> 2.seconds
+            "emissions.oxygen1Trim", "intake.maf", "fuel.rate", "engine.torque" -> 2.seconds
             "emissions.mil", "emissions.faultCount", "emissions.milDistance", "emissions.clearDistance",
-            "emissions.compliance", "emissions.oxygenSensors", "emissions.warmups", "fuel.type" -> 60.seconds
+            "emissions.compliance", "emissions.oxygenSensors", "emissions.warmups", "fuel.type", "emissions.oxygenSensors4",
+            "emissions.milTime", "emissions.clearTime", "engine.torqueReference", "emissions.secondaryAir" -> 60.seconds
+            in moreSensors -> 60.seconds
             else -> 10.seconds
         }
         return Urgency(Urgency.BACKGROUND, every, every * 3)

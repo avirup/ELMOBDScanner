@@ -26,8 +26,12 @@ private val common = mapOf(
     "intake.temperature" to TileValue("Intake air", -20.0, 100.0),
     "fuel.stft1" to TileValue("STFT", -30.0, 30.0),
     "fuel.ltft1" to TileValue("LTFT", -30.0, 30.0),
+    "fuel.stft2" to TileValue("STFT 2", -30.0, 30.0),
+    "fuel.ltft2" to TileValue("LTFT 2", -30.0, 30.0),
     "emissions.oxygen1" to TileValue("Oxygen B1S1", 0.0, 1.0),
     "ignition.advance" to TileValue("Timing", -20.0, 60.0),
+    "engine.torque" to TileValue("Torque", 0.0, 100.0),
+    "environment.ambient" to TileValue("Outside air", -20.0, 50.0),
     "engine.runtime" to TileValue("Engine time", 0.0, 7200.0),
     "fuel.rate" to TileValue("Fuel rate", 0.0, 30.0)
 )

@@ -14,7 +14,7 @@ internal object Timing {
     val DISCOVERY = 10.seconds
     // A value is never called old sooner than this.
     val STALE = 3.seconds
-    // A trip reads every value for the first time within about this long.
+    // A trip's value waits this long for its first turn, or longer if it is seldom wanted.
     val FIRST = 20.seconds
     // How often values are checked for age.
     val AGING = 500.milliseconds
