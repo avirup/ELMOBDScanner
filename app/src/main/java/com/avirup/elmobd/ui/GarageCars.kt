@@ -36,9 +36,11 @@ import com.avirup.elmobd.engine.engineSerial
 import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.VehicleFile
 
-// Only changes which car is looked at, never which one is connected. Hidden with a single car.
+// Shared by Garage and Playground. Only changes which car is looked at, never which one is connected. Hidden with a
+// single car. "detail" is what the page has to say about a saved car.
 @Composable
-internal fun CarMenu(cars: List<CarRecord>, files: List<VehicleFile>, connected: String?, unknown: Boolean, shown: String?, pick: (String?) -> Unit) {
+internal fun CarMenu(cars: List<CarRecord>, files: List<VehicleFile>, connected: String?, unknown: Boolean, shown: String?,
+                     detail: (CarRecord) -> String? = { it.garage.currentKm?.let(::kmText) }, pick: (String?) -> Unit) {
     val count = cars.size + if (unknown) 1 else 0
     if (count < 2) return
     var open by rememberSaveable { mutableStateOf(false) }
@@ -60,7 +62,7 @@ internal fun CarMenu(cars: List<CarRecord>, files: List<VehicleFile>, connected:
             if (unknown) entry(UNKNOWN_CAR, CarStatus.Connected, CarStatus.Connected.lastContact(null), shown == null, null)
             for (car in cars) {
                 val status = if (car.id == connected) CarStatus.Connected else CarStatus.Away
-                val note = listOfNotNull(status.lastContact(car.lastSeen), car.garage.currentKm?.let(::kmText))
+                val note = listOfNotNull(status.lastContact(car.lastSeen), detail(car))
                 entry(carName(car, null, files), status, note.joinToString(" · "), car.id == shown, car.id)
             }
         }

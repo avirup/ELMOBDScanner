@@ -60,7 +60,7 @@ internal fun GarageScreen(app: ScannerApp, files: List<VehicleFile>, back: () ->
     fun saved(id: String?) = all.find { it.id == id }
     val record = saved(opened) ?: saved(picked) ?: if (unknown) null else saved(current) ?: all.firstOrNull()
     val pick: (String?) -> Unit = { picked = it }
-    val menu: @Composable () -> Unit = { CarMenu(all, files, current.takeIf { answering }, unknown, record?.id, pick) }
+    val menu: @Composable () -> Unit = { CarMenu(all, files, current.takeIf { answering }, unknown, record?.id, pick = pick) }
     val note = if (problem == StorageProblem.Damaged) "A saved file could not be read. Its data is unavailable." else null
     if (record == null) {
         if (unknown) ConfirmCar(scanner, all, files, note, menu, back, chooseFile)

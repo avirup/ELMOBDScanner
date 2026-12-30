@@ -86,7 +86,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Step 13G | `HiddenRuns` in `scanner-engine`, `HiddenRun` in `Findings`, `RunsScreen` in `app` | |
 | Step 13H | `BlockCourse`, `BlockScan` in `scanner-engine`. `BlockSearch` in `Findings` and `IdSet` (the numbers that were tried, one bit each) in `vehicle-files`. `BlockScanScreen` and `BlockCheckScreen` in `app` | |
 | Step 13I | `Findings` (`stillKnown` and `known`, the only rule for a promoted finding), `Score`, `LlmPackage`, `ReplyReader`, `FindingScreen`, `CarMapScreen` | |
-| Step 13J | `CarsScreen`, `RecordedScreen` in `app` | |
+| Step 13J | `RecordedScreen` in `app`. The car button is `CarMenu` in `GarageCars`, shared with Garage | |
 | Settings refresh | `SettingsScreens`, `AdapterPicker`, `Cards` (now holds `CardChoice`), `CarDetails` and `SharedReport` (moved from the removed `check` package) | |
 | Garage forms refresh | `GarageScreen`, `GarageOverview`, `GarageCars`, `car_side.xml`, `CarDetails`, `FuelScreen`, `ServicesScreen`, `VisitFields`, `GarageForms` and `GarageFormsTest` | |
 | Trips refresh | `HistoryScreen`, `TripCards`, `TripReview`, `TripChart`, `TripActions`, `FuelReview`, `GarageScreen`, `ScannerScreens`, `TripHistory`, `TripAnalysis`, `TripFiles`, `TripExport`, search and download icons, `TripPresentationTest` and `TripDatabaseTest` | |
@@ -536,7 +536,7 @@ Redesigned with the owner on 29 December 2026.
 
 Redesigned with the owner on 29 December 2026. Most drivers have one car, so that car fills the screen. Every page works without a connection. Only the values that the car reports right now need one.
 
-- **Which car:** the connected one, otherwise the one seen last. With two or more cars, a button beside the title lists them. It changes only which car is looked at, never the connection.
+- **Which car:** the connected one, otherwise the one seen last. With two or more cars, a button beside the title lists them. It changes only which car is looked at, never the connection. The Playground has the same button, with the number of recordings instead of the odometer.
 - **Card:** the name with a dot, filled when connected and hollow when not. A half-filled amber dot means identification is pending. The dot has a spoken state. The name sits above Last seen, the silver car drawing, the latest odometer with its date, the average economy, and **Add fill-up**. The menu opens Edit car or forgets the car.
 - **Before there is data:** without any odometer reading, one row asks for it. With a reading but no economy, a hint says "2 full tanks" or "1 more full tank" to see it. It is not styled as a number. A dash is never shown here.
 - **Tiles:** Services, Fuel, Trips and Car details use the Home navigation grid with a secondary line. The grid and vehicle metrics stack at narrow widths or large text sizes. An empty one says what to do, such as "Log a service". Services turns amber in the last tenth of an interval and red when it is due.
@@ -1653,7 +1653,7 @@ Asked for by the owner on 30 December 2026.
 |---|---|---|---|
 | 13J1 | `PlaygroundSession`, `PollingDemand`, `WatchScreen` | Written. A recording needs no block, so older connections and cars without known blocks can use both checks. Air flow is recorded where the car has no manifold pressure | `PlaygroundSessionTest` |
 | 13J2 | `HiddenRuns`, `HiddenCheck`, `TestPlanner`, `TestConditions` | Written. See the [hidden readings experiment](#hidden-readings-experiment) | A car without a file or blocks in `HiddenRunsTest` and `ProfilesTest` |
-| 13J3 | New `CarsScreen.kt` and `RecordedScreen.kt`, `PlaygroundScreen`, `RecordingsScreen` | Written. **Another car** opens the saved data of any car, also while one is connected. A recording opens each reading and block: its line, its last bytes, and which of them changed. Only the connected car can be scanned, watched and tested | Previews and the phone |
+| 13J3 | New `RecordedScreen.kt`, `PlaygroundScreen`, `RecordingsScreen`, `CarMenu` in `GarageCars` | Written. The button beside the title, the same one as in Garage, opens the saved data of any car, also while one is connected. A connected car that is not saved yet counts as well, so a single saved car can be opened beside it. The button is hidden while the Playground has the car. A recording opens each reading and block: its line, its last bytes, and which of them changed. Only the connected car can be scanned, watched and tested | Previews and the phone |
 
 **13I. Promote**
 
@@ -1798,6 +1798,7 @@ Next: a build for the phone. Then in any car: look for blocks, record idle, revv
 | Contradicted findings | Checked at `4a014d5` with the row below. All modules and the Android test sources compile. JVM reports show 786 passed, one real adapter report test skipped, zero failures. No APK, emulator, phone or vehicle run. New tests in `FindingsTest`, `ReplyReaderTest` and `LlmPackageTest`: a contradicted finding leaves the known list, enters the export again and can be corrected by a reply, while a Known one stays as it is. |
 | Results kept for a meaning | JVM tests passed with the row above. New test in `ScoreTest`: 38 unclear or unchanged results do not bring a contradicted finding back to Known. |
 | Build 20 | Debug Kotlin and the Android test sources compiled. JVM tests: 157 passed (1 skipped) in obd-core, 413 passed in scanner-engine, 60 passed in vehicle-files, 156 passed in app. In a copy outside the project, the trip and Playground database tests also passed on the computer (18), with one more for the upgrade from schema 4. No phone, adapter or vehicle run. |
+| Car button in the Playground | After build 20. Static review only. **Compilation and tests not run**, and no new test, because only Compose screens changed. No APK, emulator, phone or vehicle run. On a phone check the button with two saved cars, with one saved car beside a connected one that is not saved yet, during a recording, and with large text. Check the Garage button too. |
 
 ### Reply regression checks (pending)
 
@@ -1975,7 +1976,7 @@ Only `app` may use Android. The build enforces this, because the other modules a
 | The timed popup | [`SelectionNotice.kt`](../app/src/main/java/com/avirup/elmobd/ui/SelectionNotice.kt) |
 | Garage, and which car it shows | [`GarageScreen.kt`](../app/src/main/java/com/avirup/elmobd/ui/GarageScreen.kt) |
 | A car's details and choosing its vehicle file | [`CarDetails.kt`](../app/src/main/java/com/avirup/elmobd/ui/CarDetails.kt) |
-| Confirming, renaming and forgetting a car | [`GarageCars.kt`](../app/src/main/java/com/avirup/elmobd/ui/GarageCars.kt) |
+| The car button of Garage and Playground, and confirming, renaming and forgetting a car | [`GarageCars.kt`](../app/src/main/java/com/avirup/elmobd/ui/GarageCars.kt) |
 | Settings, log and licences | [`SettingsScreens.kt`](../app/src/main/java/com/avirup/elmobd/ui/SettingsScreens.kt) |
 | What a diagnostic scan may ask, and the layout of each reply | [`DiagnosticCommands.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/DiagnosticCommands.kt) |
 | Damaged lines, refusals and lists of codes over several messages | [`DiagnosticDecoder.kt`](../obd-core/src/main/kotlin/com/avirup/elmobd/core/DiagnosticDecoder.kt) |

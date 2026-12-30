@@ -33,6 +33,7 @@ import com.avirup.elmobd.engine.StepView
 import com.avirup.elmobd.engine.TripEnd
 import com.avirup.elmobd.engine.TripOutcome
 import com.avirup.elmobd.engine.profiles
+import com.avirup.elmobd.ui.CarMenu
 import com.avirup.elmobd.ui.design.ScannerTheme
 import com.avirup.elmobd.vehicles.BlockSearch
 import com.avirup.elmobd.vehicles.CarRecord
@@ -69,7 +70,9 @@ private val gearbox = MapEcu("7E9", null, main = false, answered = false, comple
 @Preview(widthDp = 360, heightDp = 760)
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
 @Composable
-private fun HomePreview() = ScannerTheme { PlaygroundHome("My car", true, CarMap(listOf(engine, gearbox)), 3, searches, 3, {}, {}) {} }
+private fun HomePreview() = ScannerTheme { PlaygroundHome("My car", true, CarMap(listOf(engine, gearbox)), 3, searches, menu = {
+    CarMenu(listOf(CarRecord("one", name = "My car"), CarRecord("two", name = "Second car")), emptyList(), "one", false, "one") {}
+}, {}, {}) {} }
 
 @Preview(widthDp = 360, heightDp = 760)
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
@@ -78,7 +81,7 @@ private fun EcuPreview() = ScannerTheme { CarMapScreen(engine, true) {} }
 
 @Preview(widthDp = 360, heightDp = 760)
 @Composable
-private fun EmptyPreview() = ScannerTheme { PlaygroundHome("My car", false, CarMap(emptyList()), 0, emptyList(), 1, {}, {}) {} }
+private fun EmptyPreview() = ScannerTheme { PlaygroundHome("My car", false, CarMap(emptyList()), 0, emptyList(), {}, {}, {}) {} }
 
 private val searches = listOf(BlockSearch("7E8", 0x21, listOf(FoundBlock("2101", 38), FoundBlock("2102", 6)), IdSet.of(listOf(3)), IdSet.of(0..255), SearchEnd.Complete),
     BlockSearch("7E8", 0x22, tried = IdSet.of(0..0x1A3F), at = 0x1A40), BlockSearch("7E9", 0x21, tried = IdSet.of(0..2), end = SearchEnd.NotOffered))
@@ -100,12 +103,6 @@ private fun ScanPreview() = Scan(PlaygroundState(opened = true), "Connect to thi
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
 @Composable
 private fun ScanningPreview() = Scan(PlaygroundState(PlaygroundPhase.Scanning, opened = true, ready = true, scan = BlockScanView("7E8", 0x22, 6_720, 65_504, 14, 9_800_000, "221A40")))
-
-@Preview(widthDp = 360, heightDp = 760)
-@Composable
-private fun CarsPreview() = ScannerTheme {
-    CarsScreen(listOf(CarRecord("one", name = "My car"), CarRecord("two", name = "Second car")), emptyList(), emptyList(), "one", "two", {}) {}
-}
 
 private val blocks = listOf(1, 2).map { Block(Protocol.Can11Fast, "7E8", RequestItem(0x21, it), 38) }
 private val bytes = mapOf(blocks[0] to LiveBlock(List(38) { it * 7 % 256 }, TripOutcome.Value, setOf(3, 4, 9, 17, 30), setOf(4, 17)))
