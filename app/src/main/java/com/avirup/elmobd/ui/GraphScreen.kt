@@ -160,7 +160,7 @@ internal fun MeasurementTrend(measurement: Measurement, shown: ReadingText, trac
 }
 
 @Composable
-internal fun TrendChart(measurement: Measurement, trace: Trace, minutes: Int) {
+internal fun TrendChart(measurement: Measurement, trace: Trace, minutes: Int, from: String = "$minutes min ago", to: String = "Now") {
     val context = LocalContext.current
     val color = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant
@@ -185,8 +185,8 @@ internal fun TrendChart(measurement: Measurement, trace: Trace, minutes: Int) {
             write(ink, scale.text(mark, step), left * .44f, y, height, text, left * .84f)
         }
         val wide = 90.dp.toPx()
-        write(ink, "$minutes min ago", area.left + wide / 2, size.height - height * .7f, height, text, wide)
-        write(ink, "Now", area.right - wide / 4, size.height - height * .7f, height, text, wide)
+        write(ink, from, area.left + wide / 2, size.height - height * .7f, height, text, wide)
+        write(ink, to, area.right - wide / 4, size.height - height * .7f, height, text, wide)
         line(trace.points, trace.now, minutes.minutes, scale.low, scale.high, area, color, 2.dp.toPx())
         if (trace.points.isEmpty()) write(ink, "No readings yet", area.center.x, area.center.y, height * 1.1f, text, area.width)
     }

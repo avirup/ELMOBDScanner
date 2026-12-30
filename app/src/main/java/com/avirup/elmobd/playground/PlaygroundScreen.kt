@@ -40,7 +40,7 @@ import com.avirup.elmobd.vehicles.VehicleFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class Part { Home, Watch, Recordings }
+private enum class Part { Home, Watch, Recordings, Values, Hidden }
 
 // The connected car, otherwise the saved one that was seen last. Opening it asks the car nothing.
 @Composable
@@ -68,6 +68,11 @@ internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: (
         NoCarMap(cars == null, recordings?.size, back) { part = Part.Recordings }
         return
     }
+    if (part == Part.Values || part == Part.Hidden) {
+        val file = if (live) selected?.file else record?.savedFile(files)
+        ValuesScreen(scanner, record?.id, file, part == Part.Hidden) { part = Part.Home }
+        return
+    }
     // A map must never stay on the screen under the name of another car.
     val map = key(if (live) found.vehicle else record?.id) {
         produceState<CarMap?>(null, live, found.takeIf { live }, main, selected, record?.facts, record?.savedMainEcu, files) {
@@ -86,18 +91,18 @@ internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: (
     BackHandler(ecu != null) { opened = null }
     if (ecu != null) CarMapScreen(ecu, live) { opened = null }
     else PlaygroundHome(carName(record, selected?.file.takeIf { live }, files), live, map, recordings?.size, back,
-        { part = Part.Watch }, { part = Part.Recordings }) { opened = it }
+        { part = Part.Watch }, { part = Part.Recordings }, { part = Part.Values }, { part = Part.Hidden }) { opened = it }
 }
 
 @Composable
 private fun NoCarMap(loading: Boolean, saved: Int?, back: () -> Unit, recordings: () -> Unit) = CardPage("Playground", back) {
     if (loading) Note("Reading your cars…")
     else VisitHint(R.drawable.ic_flask, "No car yet", "Connect to a car once. Then you can explore everything it offers, also without a connection.")
-    if (saved != null && saved > 0) Explore(0, saved, {}, recordings)
+    if (saved != null && saved > 0) Explore(0, saved, {}, recordings, null, null)
 }
 
 @Composable
-private fun Explore(blocks: Int, saved: Int?, watch: () -> Unit, recordings: () -> Unit) {
+private fun Explore(blocks: Int, saved: Int?, watch: () -> Unit, recordings: () -> Unit, values: (() -> Unit)?, hidden: (() -> Unit)?) {
     CardTitle("Explore")
     PlainCard {
         if (blocks > 0) {
@@ -105,12 +110,22 @@ private fun Explore(blocks: Int, saved: Int?, watch: () -> Unit, recordings: () 
             CardDivider()
         }
         CardLink("Recordings", saved?.let { if (it == 0) "None yet" else "$it saved" }, R.drawable.ic_file, recordings)
+        if (saved != null && saved > 0) {
+            if (values != null) {
+                CardDivider()
+                CardLink("Values", "What each value does, and which known reading it follows", R.drawable.ic_search, values)
+            }
+            if (hidden != null) {
+                CardDivider()
+                CardLink("Check the method", "Hides the vehicle file and looks for its values", R.drawable.ic_check, hidden)
+            }
+        }
     }
 }
 
 @Composable
 internal fun PlaygroundHome(name: String, live: Boolean, map: CarMap?, saved: Int?, back: () -> Unit,
-                            watch: () -> Unit, recordings: () -> Unit, open: (String) -> Unit) =
+                            watch: () -> Unit, recordings: () -> Unit, values: () -> Unit, hidden: () -> Unit, open: (String) -> Unit) =
     CardPage("Playground", back, "$name · ${if (live) "Connected" else "Not connected"}") {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Layout.inset)) {
             if (map == null) Note("Reading…")
@@ -130,6 +145,6 @@ internal fun PlaygroundHome(name: String, live: Boolean, map: CarMap?, saved: In
                     }
                 }
             }
-            Explore(map?.ecus.orEmpty().sumOf { it.blocks.size }, saved, watch, recordings)
+            Explore(map?.ecus.orEmpty().sumOf { it.blocks.size }, saved, watch, recordings, values, hidden)
         }
     }

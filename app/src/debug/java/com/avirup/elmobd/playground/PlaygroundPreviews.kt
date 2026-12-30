@@ -8,18 +8,26 @@ import com.avirup.elmobd.core.RequestItem
 import com.avirup.elmobd.core.Source
 import com.avirup.elmobd.engine.Block
 import com.avirup.elmobd.engine.BlockRecording
+import com.avirup.elmobd.engine.CandidateValues
 import com.avirup.elmobd.engine.CarMap
+import com.avirup.elmobd.engine.HiddenResult
+import com.avirup.elmobd.engine.HiddenValue
 import com.avirup.elmobd.engine.LiveBlock
 import com.avirup.elmobd.engine.MapBlock
 import com.avirup.elmobd.engine.MapEcu
 import com.avirup.elmobd.engine.MapReading
 import com.avirup.elmobd.engine.PlaygroundPhase
 import com.avirup.elmobd.engine.PlaygroundState
+import com.avirup.elmobd.engine.RecordedReply
 import com.avirup.elmobd.engine.RecordedRequest
 import com.avirup.elmobd.engine.RecordingHeader
 import com.avirup.elmobd.engine.TripEnd
 import com.avirup.elmobd.engine.TripOutcome
+import com.avirup.elmobd.engine.ValuePlace
+import com.avirup.elmobd.engine.profiles
 import com.avirup.elmobd.ui.design.ScannerTheme
+import kotlin.math.sin
+import kotlinx.coroutines.runBlocking
 
 private fun value(id: String, name: String) = Measurement(id, name, width = 8, unit = "x")
 private val engine = MapEcu("7E8", "Engine", main = true, answered = true, complete = false,
@@ -33,7 +41,7 @@ private val gearbox = MapEcu("7E9", null, main = false, answered = false, comple
 @Preview(widthDp = 360, heightDp = 760)
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
 @Composable
-private fun HomePreview() = ScannerTheme { PlaygroundHome("My car", true, CarMap(listOf(engine, gearbox)), 3, {}, {}, {}, {}) }
+private fun HomePreview() = ScannerTheme { PlaygroundHome("My car", true, CarMap(listOf(engine, gearbox)), 3, {}, {}, {}, {}, {}, {}) }
 
 @Preview(widthDp = 360, heightDp = 760)
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
@@ -42,7 +50,7 @@ private fun EcuPreview() = ScannerTheme { CarMapScreen(engine, true) {} }
 
 @Preview(widthDp = 360, heightDp = 760)
 @Composable
-private fun EmptyPreview() = ScannerTheme { PlaygroundHome("My car", false, CarMap(emptyList()), 0, {}, {}, {}, {}) }
+private fun EmptyPreview() = ScannerTheme { PlaygroundHome("My car", false, CarMap(emptyList()), 0, {}, {}, {}, {}, {}, {}) }
 
 private val blocks = listOf(1, 2).map { Block(Protocol.Can11Fast, "7E8", RequestItem(0x21, it), 38) }
 private val bytes = mapOf(blocks[0] to LiveBlock(List(38) { it * 7 % 256 }, TripOutcome.Value, setOf(3, 4, 9, 17, 30), setOf(4, 17)))
@@ -74,3 +82,33 @@ private fun RecordingsPreview() = ScannerTheme { RecordingList(listOf(recording)
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
 @Composable
 private fun RecordingPreview() = ScannerTheme { RecordingPage(recording, null, {}, {}) {} }
+
+// Engine speed in the first two bytes, a switch and a counter.
+private val studied by lazy {
+    val replies = (0 until 300).flatMap { i ->
+        val rpm = (4 * (1_800 + 900 * sin(i / 9.0))).toInt()
+        listOf(RecordedReply(1, i * 400L, i * 400L + 90, "7E8", "2101", TripOutcome.Value, listOf(rpm / 256, rpm % 256, i / 40 % 2, i % 200)),
+            RecordedReply(1, i * 400L + 100, i * 400L + 190, "7E8", "010C", TripOutcome.Value, listOf(rpm / 256, rpm % 256)))
+    }
+    Studied(runBlocking { profiles(CandidateValues.of(listOf(replies))) }, 1, setOf("7E8" to "2101"))
+}
+
+@Preview(widthDp = 360, heightDp = 760)
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
+@Composable
+private fun ValuesPreview() = ScannerTheme { ValueList(studied, {}) {} }
+
+@Preview(widthDp = 360, heightDp = 1200)
+@Preview(widthDp = 320, heightDp = 1200, fontScale = 1.5f)
+@Composable
+private fun ValuePreview() = ScannerTheme { ValueScreen(studied.profiles.values.first { it.follows.isNotEmpty() }) {} }
+
+@Preview(widthDp = 360, heightDp = 760)
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
+@Composable
+private fun HiddenPreview() = ScannerTheme {
+    val place = ValuePlace("7E8", "2101", 0, 16)
+    HiddenPage(listOf(HiddenValue("engine.rpm", "Engine speed", place, place, null, HiddenResult.Found),
+        HiddenValue("intake.map", "Manifold absolute pressure", ValuePlace("7E8", "2101", 32, 16, true), ValuePlace("7E8", "2101", 48, 8), null, HiddenResult.OtherPlace),
+        HiddenValue("vehicle.speed", "Vehicle speed", ValuePlace("7E8", "2102", 16, 8), null, null, HiddenResult.NotTested)), 2) {}
+}
