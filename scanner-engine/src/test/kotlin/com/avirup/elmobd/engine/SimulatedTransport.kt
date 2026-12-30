@@ -21,6 +21,8 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
     var canBlocked = false
     val addressed = mutableMapOf<Pair<String, String>, Answer>()
     var replies = mutableMapOf<String, Answer>()
+    // For replies that change with time. Null leaves the command to "replies".
+    var live: ((String) -> String?)? = null
     // Commands that never get a prompt.
     val silent = mutableSetOf<String>()
     var refusesConnections = 0
@@ -68,7 +70,7 @@ class SimulatedAdapter(private val scope: CoroutineScope) {
                 working = scope.launch {
                     if (echo) send("$command\r")
                     if (command in silent) delay(1000.seconds)
-                    val answer = addressed[header to command] ?: replies[command] ?: standard(command)
+                    val answer = addressed[header to command] ?: live?.invoke(command)?.let { Answer(it) } ?: replies[command] ?: standard(command)
                     if (command == "ATZ") header = ""
                     if (command.startsWith("ATSH") && answer.text == "OK") header = command
                     delay(answer.after)

@@ -32,6 +32,7 @@ internal class LiveMonitor(private val session: ScannerSession,
                   time: TimeSource = TimeSource.Monotonic, private val now: () -> Long = System::currentTimeMillis) {
     var trip: TripSession? = null
     var history: LiveHistory? = null
+    var playground: PlaygroundSession? = null
     private val started = AtomicBoolean()
     private val start = time.markNow()
     private val lock = Any()
@@ -94,11 +95,14 @@ internal class LiveMonitor(private val session: ScannerSession,
                     val exchange = (result as? ExchangeResult.Replied)?.takeUnless { it.restarted }?.exchange
                     val answers = exchange?.car?.answers.orEmpty()
                     val samples = if (token != null && exchange != null) mutableListOf<TripSample>() else null
+                    val whole = mutableListOf<BlockReply>()
                     // When the reply arrived, on the clock of the history.
                     val arrived = history?.let { it.now - session.elapsed + (exchange?.received ?: session.elapsed) }
                     update {
                         schedule.take(plan, answers, start.elapsedNow(), now(), session.firmware, { wish, value ->
                             if (arrived != null) remember(wish, value, arrived)
+                        }, { target, outcome, raw ->
+                            whole += BlockReply(target.protocol, target.ecu, target.request, outcome, raw)
                         }) { wish, value, outcome, raw ->
                             val cap = wish.capability
                             samples?.add(TripSample(
@@ -107,6 +111,7 @@ internal class LiveMonitor(private val session: ScannerSession,
                                 value, outcome, raw, resumed = wish.firstCapture()))
                         }
                     }
+                    if (exchange != null) playground?.heard(session, exchange.sent, exchange.received, whole)
                     if (token != null && exchange != null && samples != null) {
                         // Exchange timestamps start at link open. Keep the wire order for the RPM source.
                         val offset = token.start.elapsedNow() - session.elapsed

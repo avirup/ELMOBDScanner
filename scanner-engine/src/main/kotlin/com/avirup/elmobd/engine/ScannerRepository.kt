@@ -35,6 +35,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                         logDispatcher: CoroutineDispatcher = Dispatchers.IO, log: ((WireEvent) -> Unit)? = null,
                         files: () -> List<VehicleFile> = { BundledFiles.all },
                         store: CarStore? = null, tripStore: TripStore? = null, scanStore: ScanStore? = null,
+                        playgroundStore: PlaygroundStore? = null,
                         private val now: () -> Long = System::currentTimeMillis) {
     private val lock = Any()
     private val engine = ConnectionEngine(scope, time, logDispatcher, log)
@@ -54,6 +55,9 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
 
     val trip = TripSession(scope, logDispatcher, time, tripStore, now)
     val diagnostics = DiagnosticSession(scope, logDispatcher, trip, scanStore, now)
+    val playground = PlaygroundSession(scope, logDispatcher, time, trip, playgroundStore, now)
+    // A trip or a recording of the Playground. It keeps the connection when the driver leaves the app.
+    val recording get() = trip.state.value.active || playground.state.value.recording
     val connection: StateFlow<ScannerState> = engine.state
     val discoveryComplete = finished.asStateFlow()
     // What this car has said so far, also after a reconnect.
@@ -85,8 +89,9 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     // Always a new car until it is recognised. Then what is saved about it returns. The address lets the app
     // remember the adapter.
     fun connect(transports: TransportFactory, address: String? = null, name: String? = null) = synchronized(lock) {
-        if (trip.state.value.active) return@synchronized
+        if (recording) return@synchronized
         trip.ready(null)
+        playground.lost(true)
         discoveryLost()
         // A choice made while disconnected belongs to this car.
         if (hasTarget) mine.clear() else mine.leave()
@@ -110,6 +115,8 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     fun disconnect() = synchronized(lock) {
         trip.stop()
         trip.ready(null)
+        playground.stop()
+        playground.lost(true)
         discoveryLost()
         hasTarget = false
         mine.clear()
@@ -199,6 +206,9 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             history.now, ratios)?.toString())
     }
 
+    // What the polling engine gets: values, and whole blocks for the Playground.
+    private data class Asked(val values: Map<Capability, Urgency>, val blocks: Map<Block, Urgency> = emptyMap())
+
     private class Offer(val capabilities: List<Capability>, val main: String?) {
         // Often only the gearbox knows the gear.
         private val gear = capabilities.filter { it.measurement.id == GEAR }.let { all -> all.find { it.ecu == main } ?: all.singleOrNull() }?.key
@@ -235,6 +245,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         val monitor = LiveMonitor(session, time, now).also {
             it.trip = trip
             it.history = history
+            it.playground = playground
         }
         val offer = MutableStateFlow(Offer(emptyList(), null))
 
@@ -300,6 +311,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                 }
             } else null
             trip.ready(link)
+            playground.ready(link, found.privateIds + record?.privateIds.orEmpty())
             finished.value = search != 0L && discovery.completedSearch == search && session.pageZero.value?.search == search
             diagnostics.ready(link?.takeIf { finished.value }?.let { ScanTarget(it, found) })
             if (record != null && found.identity.complete) mine.save(record, found)
@@ -325,17 +337,27 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
                         .collect { refresh() }
                 }
                 launch {
-                    combine(offer, wishes, trip.state.map { it.polling }.distinctUntilChanged()) { offer, wanted, recording ->
-                        PollingDemand.of(offer.capabilities, offer.locate(wanted), recording)
-                    }.distinctUntilChanged().collect { monitor.want(it) }
+                    val blocks = playground.state.map { now -> now.blocks.takeIf { now.running } }.distinctUntilChanged()
+                    combine(offer, wishes, trip.state.map { it.polling }.distinctUntilChanged(), blocks) { offer, wanted, recording, blocks ->
+                        if (blocks == null) Asked(PollingDemand.of(offer.capabilities, offer.locate(wanted), recording))
+                        // Nothing before this connection has found the car again.
+                        else if (offer.capabilities.isEmpty()) Asked(emptyMap())
+                        else Asked(PollingDemand.known(offer.capabilities, offer.main), blocks.associateWith { PollingDemand.block })
+                    }.distinctUntilChanged().collect { monitor.want(it.values, it.blocks) }
                 }
                 launch {
                     session.car.collect { state ->
                         if (state !is CarState.Answering) publish { discoveryLost() }
                         when (state) {
                             is CarState.Answering -> refresh()
-                            is CarState.Quiet -> trip.lost(false)
-                            else -> trip.lost(true)
+                            is CarState.Quiet -> {
+                                trip.lost(false)
+                                playground.lost(false)
+                            }
+                            else -> {
+                                trip.lost(true)
+                                playground.lost(true)
+                            }
                         }
                     }
                 }
@@ -360,6 +382,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             // The monitor has cleared its samples, even when the application scope was cancelled.
             publish {
                 trip.lost(true)
+                playground.lost(true)
                 discoveryLost()
                 offered.value = emptyList()
                 known.value = discovery.result.value.reopened()
