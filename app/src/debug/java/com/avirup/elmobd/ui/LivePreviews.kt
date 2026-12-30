@@ -21,7 +21,7 @@ private val pressure = Measurement("intake.map", "Manifold absolute pressure", w
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
 @Composable
 private fun LivePreview() = ScannerTheme {
-    CardPage("Live Data", {}, action = { RecordingAction(TripState(ready = true)) {} }) {
+    CardPage("Live data", {}, action = { RecordingAction(TripState(ready = true)) {} }) {
         CardTitle("Main ECU")
         PlainCard {
             Row(Modifier.padding(start = Layout.target)) {

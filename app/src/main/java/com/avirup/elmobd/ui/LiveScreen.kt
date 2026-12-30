@@ -77,7 +77,7 @@ internal fun LiveScreen(scanner: ScannerRepository, list: LazyListState, back: (
     }
     KeepScreenOn()
 
-    Page("Live Data", back, list, header = { RecordingNotice(scanner) },
+    Page("Live data", back, list, header = { RecordingNotice(scanner) },
         action = { LiveRecord(scanner, record) }) {
         item { MainEcuQuestion(scanner) }
         if (groups.isEmpty()) item {

@@ -49,7 +49,7 @@ Useful parts of the old documentation:
 | UI 11 | App design foundation | Mint preset, shared page title, actions, flat cards and destination tiles. Instrument screens retain their original theme. | Implemented. Phone checks pending. |
 | UI 12 | Home and adapter selection | Adaptive six-tile Home, adapter name, recording controls, automatic silent ECU retry and likely OBD devices in the picker. Build 14 adds every paired device and one steady message for a silent car. | Implemented. Phone checks pending. |
 | UI 13 | Garage and Car details | Use a shared adaptive vehicle card and the Home navigation grid. | Implemented. Phone checks pending. |
-| UI 15 | Live Data and Measurement | Grouped rows, inline units, trend and shared recording controls | Implemented. Phone checks pending. |
+| UI 15 | Live data and Measurement | Grouped rows, inline units, trend and shared recording controls | Implemented. Phone checks pending. |
 
 ### Files
 
@@ -1055,7 +1055,7 @@ A full fill starts a tank. The next full fill closes it and includes all interme
 
 Trip review integrates confirmed standard fuel rate separately from an optional four-stroke air estimate. Both use the recorded main ECU or one unambiguous source. Trip schema 4 saves the model at recording start. Older trips without a model use current settings when available, labelled as recalculated. A separate CSV saves elapsed times, rates, speed and model parameters. Recalculation leaves the recording intact. The estimate omits fuel cut and enrichment. Break integration on interruptions, stale inputs or missing readings. Show coverage and calculate economy only over intervals with speed.
 
-Live Data includes standard ECU fuel rate among the discovered readings. The separate calculated fuel strip and its extra requests were removed in build 15. Trip estimates and fuel setup remain available. The optional petrol setup suggests 80% volumetric efficiency, 14.7 air/fuel mass ratio and 740 g/L as editable assumptions. Engine size comes from the selected vehicle file when available.
+Live data includes standard ECU fuel rate among the discovered readings. The separate calculated fuel strip and its extra requests were removed in build 15. Trip estimates and fuel setup remain available. The optional petrol setup suggests 80% volumetric efficiency, 14.7 air/fuel mass ratio and 740 g/L as editable assumptions. Engine size comes from the selected vehicle file when available.
 
 Calibration recalculates the selected drives at factor 1 and divides the latest full tank’s replacement litres by the resulting estimate. The driver checks which trips fell between the fills and applies the factor explicitly. Initial safeguards require completed trips without gaps, at least 95% paired time per trip and distance within 5% of the tank distance. These thresholds need field validation.
 
@@ -1064,7 +1064,7 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Check | Result |
 |---|---|
 | Garage forms refresh | Debug Kotlin compiles in [build 9](#version-numbers). All tests pass since [build 10](#version-numbers), the first run after this change. No device run. Check both edit paths, file selection and cancellation, task picker, optional fields, large text, keyboard scrolling and long ECU values on a phone. |
-| Trips refresh | Compiled and tested with [build 7](#version-numbers). Not run on a phone. Check overnight trips, graph inspection and the download icon on each tab on a phone. After build 14 the icon also stands on Readings and replaces the button below its graph. **That change is not compiled and not tested.** |
+| Trips refresh | Compiled and tested with [build 7](#version-numbers). Not run on a phone. Check overnight trips, graph inspection and the download icon on each tab on a phone. Since [build 15](#version-numbers) the icon also stands on Readings and replaces the button below its graph. That compiles, and no test covers it. |
 | Live data refresh | Compiled and tested with [build 7](#version-numbers). Not run on a phone. Check drag, edge scrolling, saved order, history gaps, inspection and trip controls on the phone. |
 | Automated tests after 5D review | 393 passed, 1 skipped, 0 failed. 132 passed in `obd-core`, 242 in `scanner-engine` and 19 in `vehicle-files`. The skipped replay needs a real adapter report. |
 | Simulated connection checks | Passed for late replies, independent ECU deadlines, false pending bytes, damaged frames, delayed Bluetooth release and failing log callbacks. |
@@ -1451,7 +1451,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | 12 | `2.0.0-alpha08` | Adaptive six-tile Home, adapter name, recording controls, automatic silent ECU retry and likely OBD devices in the picker. |
 | 13 | `2.0.0-alpha08` | Garage and Car details share a vehicle card with a status dot. Garage shows Last seen and uses the same tiles as Home. Car details shows Last updated. |
 | 14 | `2.0.0-alpha08` | Every paired device can be chosen as the adapter, and one steady message while waiting for a silent car |
-| 15 | `2.0.0-alpha08` | Live Data and Measurement use inline units, compact rows, title-bar recording and a single trend view. |
+| 15 | `2.0.0-alpha08` | Live data and Measurement use inline units, compact rows, title-bar recording and a single trend view. |
 
 ## Lessons from the old app
 
