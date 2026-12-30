@@ -48,16 +48,12 @@ internal fun Action(label: String, modifier: Modifier = Modifier, secondary: Boo
 }
 
 @Composable
-internal fun Section(text: String) =
-    Text(text, Modifier.padding(top = 22.dp, bottom = 8.dp), MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-
-@Composable
 internal fun Note(text: String, modifier: Modifier = Modifier, align: TextAlign? = null) =
     Text(text, modifier, MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align, style = MaterialTheme.typography.bodySmall)
 
 @Composable
 internal fun InfoRow(label: String, value: String) = Column {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = Layout.target).padding(vertical = Layout.related), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         Text(value, Modifier.weight(1.25f), textAlign = TextAlign.End, style = MaterialTheme.typography.titleSmall)
     }

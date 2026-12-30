@@ -16,6 +16,20 @@ class TripBrowserTest {
     private fun matches(term: String = "", car: String? = null, exclude: String? = null) =
         tripMonths(trips, stamps, term, car, exclude)
 
+    @Test fun backFromResultsKeepsTheFirstTripAndReturnsThroughThePicker() {
+        val review = TripRoute.Review(first.id)
+        val picker = TripRoute.Candidates(first.id)
+        val results = TripRoute.Results(first.id, second.id)
+        assertEquals<TripRoute?>(picker, results.parent())
+        assertEquals<TripRoute?>(review, picker.parent())
+        assertEquals<TripRoute?>(TripRoute.Trips, review.parent())
+        assertNull(TripRoute.Trips.parent())
+        assertEquals<TripRoute>(results, results.restored(trips))
+        assertEquals<TripRoute>(picker, results.restored(trips - second))
+        assertEquals<TripRoute>(TripRoute.Trips, results.restored(trips - first))
+        assertEquals<TripRoute>(picker, TripRoute.Results(first.id, first.id).restored(trips))
+    }
+
     @Test fun noteIsSearchableWithoutChangingTheCardLabel() {
         val trip = matches("  detOUR ").values.flatten().single()
         assertEquals(first, trip)

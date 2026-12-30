@@ -40,7 +40,5 @@ internal fun numberText(number: MeasuredValue.Number, measurement: Measurement, 
     val step = abs(measurement.factor / measurement.divisor)
     val range = step * (1L shl measurement.width)
     val decimals = if (step >= 1 || range >= 10_000) 0 else if (step >= 0.1) 1 else 2
-    val text = (if (grouped) "%,.${decimals}f" else "%.${decimals}f").format(locale, value)
-    // A tiny negative value must not become "-0".
-    return if (text.none { it.digitToIntOrNull() in 1..9 }) "%.${decimals}f".format(locale, 0.0) else text
+    return value.fixed(decimals, locale, grouped)
 }

@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.avirup.elmobd.R
 
@@ -23,7 +25,7 @@ import com.avirup.elmobd.R
 internal fun VisitPair(content: @Composable (Modifier) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (maxWidth < 310.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { content(Modifier.fillMaxWidth()) }
+            Column(verticalArrangement = Arrangement.spacedBy(Layout.gap)) { content(Modifier.fillMaxWidth()) }
         } else {
             FieldRow { content(Modifier.weight(1f)) }
         }
@@ -34,8 +36,8 @@ internal fun VisitPair(content: @Composable (Modifier) -> Unit) {
 internal fun VisitOptions(title: String, summary: String, expanded: Boolean, toggle: () -> Unit,
                           content: @Composable ColumnScope.() -> Unit) = PlainCard {
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse" else "Expand",
-        onClick = toggle).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+        onClick = toggle).semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }.padding(Layout.inset), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = Layout.gap)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Note(summary)
         }
@@ -45,7 +47,7 @@ internal fun VisitOptions(title: String, summary: String, expanded: Boolean, tog
     }
     if (expanded) {
         CardDivider()
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        Column(Modifier.padding(Layout.inset), verticalArrangement = Arrangement.spacedBy(Layout.related), content = content)
     }
 }
 

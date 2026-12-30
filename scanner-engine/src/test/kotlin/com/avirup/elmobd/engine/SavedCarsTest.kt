@@ -39,6 +39,11 @@ class SavedCarsTest {
         scanner.connect(transports, address, "OBDII")
         pass(8.seconds)
     }
+    private fun Bench.rename(id: String, name: String) {
+        val car = checkNotNull(scanner.cars.value?.get(id))
+        assertTrue(scanner.editCar(car, car.garage, name, null))
+    }
+
     private val Bench.selected get() = scanner.selectedFile.value
     private val Bench.record get() = scanner.currentCar.value?.let { scanner.cars.value?.get(it) }
 
@@ -74,7 +79,7 @@ class SavedCarsTest {
             start(two)
             scanner.choose(own)
             scanner.chooseMainEcu("7E9")
-            scanner.renameCar(assertNotNull(scanner.currentCar.value), " Mine ")
+            rename(assertNotNull(scanner.currentCar.value), " Mine ")
         }
         app(model, own) {
             start(two)
@@ -92,16 +97,18 @@ class SavedCarsTest {
         app(model, own) { start(one); assertEquals(model, selected?.file) }
         app(model, own) {
             val id = assertNotNull(scanner.cars.value).keys.single()
-            scanner.chooseFor(id, own)
+            val car = checkNotNull(scanner.cars.value?.get(id))
+            assertTrue(scanner.editCar(car, car.garage, "", ScannerRepository.FileEdit(own)))
             assertNull(selected)
             assertEquals(CarRecord.FileDecision(own.id), scanner.cars.value?.get(id)?.file)
             start(one)
             assertEquals(SelectedFile(own, byApp = false, noticeDue = false), selected)
             // The car is connected now, so the choice counts at once.
-            scanner.chooseFor(id, null)
+            val connected = assertNotNull(record)
+            assertTrue(scanner.editCar(connected, connected.garage, "", ScannerRepository.FileEdit(null)))
             assertNull(selected)
             // Another car on the road is not touched.
-            scanner.chooseFor("unknown", own)
+            assertFalse(scanner.editCar(car.copy(id = "unknown"), car.garage, "", ScannerRepository.FileEdit(own)))
             assertNull(selected)
         }
     }
@@ -144,7 +151,7 @@ class SavedCarsTest {
 
     @Test fun eitherIdentifierRestoresTheSameGarageAcrossAdapters() = runTest {
         val key = serial("EXAMPLE-923")
-        app { start(one + key); scanner.renameCar(assertNotNull(record).id, "Mine") }
+        app { start(one + key); rename(assertNotNull(record).id, "Mine") }
         app {
             start(plain + key, "CC:DD")
             val first = assertNotNull(record)
@@ -216,7 +223,7 @@ class SavedCarsTest {
             start(plain)
             assertTrue(scanner.confirmCar())
             scanner.choose(model)
-            scanner.renameCar(assertNotNull(record).id, "Mine")
+            rename(assertNotNull(record).id, "Mine")
         }
         app(model) {
             start(plain - "0904")
@@ -369,12 +376,12 @@ class SavedCarsTest {
         store.save(CarRecord("one"))
         store.save(CarRecord("two"))
         app {
-            scanner.renameCar("one", "A".repeat(300_000))
+            rename("one", "A".repeat(300_000))
             scanner.forgetCar("two")
             pass(1.seconds)
             assertEquals(StorageProblem.NotSaved, scanner.storageProblem.value)
             assertEquals(listOf(CarRecord("one")), store.load().cars)
-            scanner.renameCar("one", "Mine")
+            rename("one", "Mine")
             pass(1.seconds)
             assertNull(scanner.storageProblem.value)
             assertEquals("Mine", store.load().cars.single().name)
@@ -398,12 +405,30 @@ class SavedCarsTest {
             start(one)
             assertEquals(StorageProblem.NotSaved, scanner.storageProblem.value)
             assertEquals(1726.0, number(rpm))
+            rename(assertNotNull(scanner.currentCar.value), "Mine")
+            pass(1.seconds)
+            assertEquals(StorageProblem.NotSaved, scanner.storageProblem.value)
             assertTrue(folder.delete())
-            scanner.renameCar(assertNotNull(scanner.currentCar.value), "Mine")
+            scanner.retryStorage()
             pass(1.seconds)
             assertNull(scanner.storageProblem.value)
         }
         app { assertEquals("Mine", scanner.cars.value?.values?.single()?.name) }
+    }
+
+    @Test fun offlineCarEditIsOneChangeAndRejectsAnOutdatedSnapshot() = runTest {
+        val before = CarRecord("one", noticeShownFor = model.id)
+        CarStore(folder).save(before)
+        val garage = before.garage.copy(odometer = 200)
+        app {
+            assertTrue(scanner.editCar(before, garage, " Mine ", ScannerRepository.FileEdit(null)))
+            assertFalse(scanner.editCar(before, before.garage, "Old", null))
+            pass(1.seconds)
+        }
+        app {
+            assertEquals(before.copy(garage = garage, name = "Mine", file = CarRecord.FileDecision(null)),
+                scanner.cars.value?.get("one"))
+        }
     }
 
     @Test fun nothingReturnsForATripWithoutTheIdentityCheck() = runTest {

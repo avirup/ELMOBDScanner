@@ -7,6 +7,7 @@ import com.avirup.elmobd.vehicles.Garage
 import com.avirup.elmobd.vehicles.NextService
 import com.avirup.elmobd.vehicles.Odometer
 import com.avirup.elmobd.vehicles.Service
+import com.avirup.elmobd.vehicles.Tank
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -44,10 +45,9 @@ internal fun dateText(date: String): String = phoneFormats.date(LocalDate.parse(
 internal fun shortDate(date: String, today: LocalDate): String =
     LocalDate.parse(date).let { phoneFormats.date(it, year = it.year != today.year) }
 
-internal fun whole(number: Int): String = NumberFormat.getIntegerInstance().format(number)
 internal fun kmText(km: Int) = "${whole(km)} km"
 internal fun Odometer.text(today: LocalDate) = kmText(km) + (date?.let { " on ${shortDate(it, today)}" } ?: "")
-internal fun economy(kmPerLitre: Double): String = "%.1f".format(kmPerLitre)
+internal fun economy(kmPerLitre: Double): String = kmPerLitre.fixed(1)
 
 internal fun recentDate(date: String, today: LocalDate) = if (date == today.toString()) "Today" else shortDate(date, today)
 
@@ -72,7 +72,7 @@ internal val Service.limits get() = listOfNotNull(nextKm?.let(::kmText), nextDat
 
 internal val Service.summary get() = items.joinToString { it.label.lowercase() }.replaceFirstChar(Char::uppercase)
 
-internal fun Garage.averageEconomy() = tanks().takeIf { it.isNotEmpty() }?.let { all -> all.sumOf { it.distance } / all.sumOf { it.litres } }
+internal fun List<Tank>.averageEconomy() = takeIf { it.isNotEmpty() }?.let { all -> all.sumOf { it.distance } / all.sumOf { it.litres } }
 
 // What is still needed for the first economy. One full tank starts it, the next one completes it.
 internal fun Garage.economyNeeds() = if (fills.any { it.full }) "1 more full tank" else "2 full tanks"

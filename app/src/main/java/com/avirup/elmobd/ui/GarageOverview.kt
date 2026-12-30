@@ -33,9 +33,9 @@ internal fun GarageOverview(app: ScannerApp, car: GarageCar, note: String?, menu
                             open: (GarageView, Int) -> Unit) {
     val trip by app.scanner.trip.state.collectAsStateWithLifecycle()
     val trips = historyValue(car.record.id, trip.opened, trip.active) {
-        if (trip.opened) runCatching { app.history.list().filter { it.car == car.record.id } }.getOrNull() else null
+        if (trip.opened) runCatching { app.history.summary(car.record.id) }.getOrNull() else null
     }
-    OverviewPage(car, trips?.let { list -> list.size to list.firstOrNull()?.started }, note, menu, back, open) {
+    OverviewPage(car, trips, note, menu, back, open) {
         app.scanner.forgetCar(car.record.id)
         liveOrders(app).edit().remove(car.record.id).apply()
     }
@@ -73,7 +73,7 @@ private fun CarCard(car: GarageCar, open: (GarageView, Int) -> Unit, forget: () 
         else VehicleMetrics(first = {
             Stat(whole(reading.km), "km", reading.date?.let { "On ${dateText(it)}" } ?: "Odometer")
         }, second = {
-            val average = car.garage.averageEconomy()
+            val average = car.garage.tanks().averageEconomy()
             if (average != null) Stat(economy(average), "km/L", "Average economy")
             else Note("${car.garage.economyNeeds()} to see economy")
         })
@@ -115,9 +115,9 @@ private fun GarageTiles(car: GarageCar, trips: Pair<Int, Long?>?, available: Dp,
             next?.left?.let { "${it.first} ${it.second}" } ?: if (garage.services.isEmpty()) "Log a service" else "No reminder",
             next?.color()),
         Destination("Fuel", R.drawable.ic_fuel, GarageView.Fuel,
-            fill?.let { "%.2f L · %s".format(it.litres, recentDate(it.date, today)) } ?: "Log a fill-up"),
+            fill?.let { "${litresText(it.litres)} · ${recentDate(it.date, today)}" } ?: "Log a fill-up"),
         Destination("Trips", R.drawable.ic_route, GarageView.Trips, listOfNotNull(count, lastTrip).joinToString(" · ")),
         Destination("Car details", R.drawable.ic_car_front, GarageView.Details, garage.registration.ifBlank { "Add registration" })
     )
-    NavigationGrid(destinations, available, Modifier, open)
+    NavigationGrid(destinations, available, open)
 }

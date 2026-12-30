@@ -1,5 +1,6 @@
 package com.avirup.elmobd.ui
 
+import com.avirup.elmobd.ui.design.Layout
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,7 +43,7 @@ internal fun CarMenu(cars: List<CarRecord>, files: List<VehicleFile>, connected:
     if (count < 2) return
     var open by rememberSaveable { mutableStateOf(false) }
     @Composable fun entry(name: String, status: CarStatus, note: String, on: Boolean, id: String?) = DropdownMenuItem({
-        Column(Modifier.padding(vertical = 6.dp)) {
+        Column(Modifier.padding(vertical = Layout.related)) {
             VehicleName(name, status, compact = true)
             Note(note)
         }
@@ -50,7 +51,7 @@ internal fun CarMenu(cars: List<CarRecord>, files: List<VehicleFile>, connected:
         trailingIcon = { if (on) Picture(R.drawable.ic_check, "Shown", 20, MaterialTheme.colorScheme.primary) })
     Box {
         Surface({ open = true }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
-            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Row(Modifier.heightIn(min = Layout.target).padding(horizontal = Layout.inset), Arrangement.spacedBy(Layout.related), Alignment.CenterVertically) {
                 Text("$count cars", style = MaterialTheme.typography.bodyMedium)
                 Picture(R.drawable.ic_chevron_down, "Choose which to show", 18, MaterialTheme.colorScheme.primary)
             }
@@ -69,13 +70,13 @@ internal fun CarMenu(cars: List<CarRecord>, files: List<VehicleFile>, connected:
 // "waiting" says what the app is doing, when it is not known yet whether there is a car.
 @Composable
 internal fun NoCar(waiting: String?, note: String?, back: () -> Unit) = CardPage("Garage", back) {
-    note?.let { Note(it, Modifier.padding(bottom = 12.dp)) }
+    note?.let { Note(it, Modifier.padding(bottom = Layout.gap)) }
     GlowCard {
-        CarPicture(Modifier.alpha(0.45f).padding(top = 14.dp, bottom = 20.dp))
+        CarPicture(Modifier.alpha(0.45f).padding(top = Layout.inset, bottom = Layout.section))
         Text(waiting ?: "No car saved yet", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
         if (waiting == null) {
-            Note("Connect once and your car appears here.", Modifier.fillMaxWidth().padding(top = 4.dp), TextAlign.Center)
-            Action("Go to Home to connect", Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 52.dp), icon = R.drawable.ic_bluetooth, onClick = back)
+            Note("Connect once and your car appears here.", Modifier.fillMaxWidth().padding(top = Layout.fine), TextAlign.Center)
+            Action("Go to Home to connect", Modifier.fillMaxWidth().padding(top = Layout.inset).heightIn(min = Layout.action), icon = R.drawable.ic_bluetooth, onClick = back)
         }
     }
 }
@@ -94,21 +95,21 @@ internal fun ConfirmCar(scanner: ScannerRepository, cars: List<CarRecord>, files
     // A car with a VIN, or with another serial, cannot be this one.
     val possible = if (vin != null) emptyList() else cars.filter { serial == null || it.engineSerial == null || it.engineSerial?.value == serial }
     CardPage("Garage", back, action = menu) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(Layout.gap)) {
             note?.let { Note(it) }
             GlowCard {
-                CarPicture(Modifier.padding(bottom = 14.dp), 78.dp)
+                CarPicture(Modifier.padding(bottom = Layout.inset), 78.dp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Picture(R.drawable.ic_info, null, tint = MaterialTheme.colorScheme.tertiary)
-                    Text(if (vin == null) "Which car is this?" else "Save this car?", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+                    Text(if (vin == null) "Which car is this?" else "Save this car?", Modifier.padding(start = Layout.gap), style = MaterialTheme.typography.titleLarge)
                 }
                 Note(if (vin != null) "Its trips, fuel and services are then kept together."
-                    else "It did not give a VIN. Choose once, and the app recognises it next time.", Modifier.padding(top = 8.dp, bottom = 4.dp))
-                for (car in possible) Action(carName(car, null, files), Modifier.fillMaxWidth().padding(top = 8.dp), secondary = true) {
+                    else "It did not give a VIN. Choose once, and the app recognises it next time.", Modifier.padding(top = Layout.related, bottom = Layout.fine))
+                for (car in possible) Action(carName(car, null, files), Modifier.fillMaxWidth().padding(top = Layout.related), secondary = true) {
                     failed = !scanner.confirmCar(car.id)
                 }
-                Action("Save as a new car", Modifier.fillMaxWidth().padding(top = 8.dp), icon = R.drawable.ic_plus) { failed = !scanner.confirmCar(null) }
-                if (failed) Note("Could not confirm this car. Check the connection and try again.", Modifier.padding(top = 8.dp))
+                Action("Save as a new car", Modifier.fillMaxWidth().padding(top = Layout.related), icon = R.drawable.ic_plus) { failed = !scanner.confirmCar(null) }
+                if (failed) Note("Could not confirm this car. Check the connection and try again.", Modifier.padding(top = Layout.related))
             }
             PlainCard {
                 CardLink("Vehicle file", selected?.let { "${it.file.name} · ${if (it.byApp) "Selected automatically" else "Chosen by you"}" } ?: "None in use",

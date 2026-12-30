@@ -9,7 +9,7 @@ internal class Driven(val trips: Int, val km: Double?, val whole: Boolean)
 
 // Reads the disk. Null when the trips could not be read, which does not mean that there were none.
 internal fun driven(history: TripHistory, carId: String?, from: Long, to: Long): Driven? = if (carId == null) null else runCatching {
-    val trips = history.list().filter { it.car == carId && it.started in from..to }
+    val trips = history.list(carId, from..to)
     val distances = trips.map { trip -> runCatching { history.distance(trip, history.signals(trip)) }.getOrNull()?.km }
     Driven(trips.size, distances.filterNotNull().takeIf { it.isNotEmpty() }?.sum(), null !in distances)
 }.getOrNull()

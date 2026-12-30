@@ -115,10 +115,35 @@ internal class OdometerCheck(garage: Garage, registration: String, km: String, t
     }
 }
 
-internal fun String.rangeError(range: ClosedFloatingPointRange<Double>): String? =
-    if (number()?.let { it in range } == true) null else "Enter ${range.start.typed()} to ${range.endInclusive.typed()}"
+// Summaries round for readability. The editable value keeps every digit.
+internal fun Double.correctionText() = toBigDecimal().setScale(4, java.math.RoundingMode.HALF_UP).plain()
 
-internal fun fuelModel(cc: String, efficiency: String, air: String, density: String, correction: String) = runCatching {
-    FuelModel(requireNotNull(cc.distance()), requireNotNull(efficiency.number()), requireNotNull(air.number()),
-        requireNotNull(density.number()), requireNotNull(correction.number()))
-}.getOrNull()
+internal class FuelCheck(cc: String, efficiency: String, air: String, density: String, correction: String) {
+    private val engine = cc.distance()?.takeIf { it in FuelModel.displacementRange }
+    private val ve = efficiency.number()?.takeIf { it in FuelModel.efficiencyRange }
+    private val ratio = air.number()?.takeIf { it in FuelModel.airFuelRange }
+    private val grams = density.number()?.takeIf { it in FuelModel.densityRange }
+    private val factor = correction.number()?.takeIf { it in FuelModel.correctionRange }
+
+    val engineError = if (engine == null) FuelModel.displacementRange.let {
+        "Enter ${whole(it.first)} to ${whole(it.last)} cc"
+    } else null
+    val efficiencyError = errorFor(ve, FuelModel.efficiencyRange)
+    val airError = errorFor(ratio, FuelModel.airFuelRange)
+    val densityError = errorFor(grams, FuelModel.densityRange)
+    val correctionError = errorFor(factor, FuelModel.correctionRange)
+    val advancedError = efficiencyError ?: airError ?: densityError ?: correctionError
+    val summary = when {
+        efficiencyError != null -> "Volumetric efficiency · $efficiencyError"
+        airError != null -> "Air/fuel ratio · $airError"
+        densityError != null -> "Fuel density · $densityError"
+        correctionError != null -> "Correction · $correctionError"
+        else -> "${ve?.typed()}% VE · ${ratio?.typed()} air/fuel · ${grams?.typed()} g/L · ×${factor?.correctionText()}"
+    }
+
+    val model = if (engine != null && ve != null && ratio != null && grams != null && factor != null)
+        FuelModel(engine, ve, ratio, grams, factor) else null
+
+    private fun errorFor(value: Double?, range: ClosedFloatingPointRange<Double>) =
+        if (value == null) "Enter ${range.start.typed()} to ${range.endInclusive.typed()}" else null
+}

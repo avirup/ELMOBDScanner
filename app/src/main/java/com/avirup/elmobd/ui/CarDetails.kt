@@ -17,7 +17,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.R
 import com.avirup.elmobd.core.Evidence
@@ -26,6 +25,7 @@ import com.avirup.elmobd.diagnostics.dayAndTime
 import com.avirup.elmobd.engine.CarIdentity
 import com.avirup.elmobd.engine.GearSource
 import com.avirup.elmobd.engine.ScannerRepository
+import com.avirup.elmobd.engine.ScannerRepository.FileEdit
 import com.avirup.elmobd.engine.engineSerial
 import com.avirup.elmobd.engine.gearSources
 import com.avirup.elmobd.ui.design.Layout
@@ -61,7 +61,7 @@ internal fun DetailsPage(car: GarageCar, back: () -> Unit, edit: () -> Unit, ide
 private fun Identity(rows: List<Pair<String, String>>, right: String? = null) {
     CardTitle("Identity and ECUs", above = Layout.related)
     PlainCard {
-        right?.let { Note(it, Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp)) }
+        right?.let { Note(it, Modifier.padding(start = Layout.inset, top = Layout.inset, end = Layout.inset)) }
         rows.forEachIndexed { index, (name, value) ->
             if (index > 0) CardDivider()
             Column(Modifier.fillMaxWidth().padding(horizontal = Layout.inset, vertical = Layout.gap)) {
@@ -108,9 +108,9 @@ private fun ConnectedIdentity(scanner: ScannerRepository, record: CarRecord) {
         (found.protocol as? Evidence.Known)?.let { add("Protocol" to protocolName(it.value)) }
         add("Gear" to words(gear))
     })
-    if (identity == CarIdentity.BySerial) Note("Recognised by the engine ECU serial.", Modifier.padding(start = 4.dp, top = 8.dp))
+    if (identity == CarIdentity.BySerial) Note("Recognised by the engine ECU serial.", Modifier.padding(start = Layout.fine, top = Layout.related))
     if (GearSource.Learned in gear || tuning.progress != null)
-        Action("Learn the gears again", Modifier.padding(top = 12.dp), secondary = true) { scanner.forgetGearing() }
+        Action("Learn the gears again", Modifier.padding(top = Layout.gap), secondary = true) { scanner.forgetGearing() }
     MainEcuQuestion(scanner)
 }
 
@@ -121,9 +121,6 @@ private fun words(gear: List<GearSource>) = gear.joinToString(", otherwise ") {
         GearSource.Learned -> "calculated with learned gears"
     }
 }.ifEmpty { "not known" }.replaceFirstChar { it.uppercase() }
-
-// No choice leaves automatic detection alone. An explicit null file declines the match.
-internal class FileEdit(val file: VehicleFile?)
 
 @Composable
 internal fun EditCarForm(car: GarageCar, files: List<VehicleFile>, automatic: Boolean, back: () -> Unit,
@@ -149,9 +146,9 @@ internal fun EditCarForm(car: GarageCar, files: List<VehicleFile>, automatic: Bo
         Field("Registration", registration, longest = 20) { registration = it }
         Field("Odometer", km, unit = "km", keyboard = KeyboardType.Number, error = check.error, longest = 7,
             hint = "Counts any higher fill-up or service reading too.") { km = it }
-        CardTitle("Vehicle file", above = 6.dp)
+        CardTitle("Vehicle file", above = Layout.related)
         PlainCard {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(Layout.inset), verticalArrangement = Arrangement.spacedBy(Layout.related)) {
                 Text(file?.name ?: if (missing) "File unavailable" else "None in use", style = MaterialTheme.typography.titleMedium)
                 Note(when {
                     missing -> "Choose a file again before saving."
@@ -170,7 +167,7 @@ internal fun EditCarForm(car: GarageCar, files: List<VehicleFile>, automatic: Bo
 
 @Composable
 internal fun FileScreen(files: List<VehicleFile>, chosen: VehicleFile?, back: () -> Unit, choose: (VehicleFile?) -> Unit) = CardPage("Vehicle file", back) {
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 20.dp), Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Layout.section), Arrangement.spacedBy(Layout.gap)) {
         Note("It adds readings that only this model has.")
         PlainCard {
             for (file in files) {

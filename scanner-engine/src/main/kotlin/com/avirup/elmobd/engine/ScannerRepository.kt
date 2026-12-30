@@ -69,6 +69,7 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     // The record of the connected car. Null for a car that is not saved.
     val currentCar: StateFlow<String?> = mine.id.asStateFlow()
     val storageProblem: StateFlow<StorageProblem?> = saved.problem
+    fun retryStorage() = saved.retry()
     // Everything that can be read now.
     val capabilities: StateFlow<List<Capability>> = offered.asStateFlow()
     val readings: StateFlow<Map<ValueKey, Reading>> = shown.asStateFlow()
@@ -127,13 +128,6 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         decide(Choices(file = Choices.FileChoice(file)))
     }
 
-    // For any saved car, also without a connection. Its file is used from the next connection on.
-    fun chooseFor(id: String, file: VehicleFile?) = synchronized(lock) {
-        if (mine.id.value == id) choose(file)
-        else saved.all.value?.get(id)?.let { saved.put(it.copy(file = CarRecord.FileDecision(file?.id))) }
-        Unit
-    }
-
     fun chooseMainEcu(ecu: String) = synchronized(lock) {
         val open = main.value as? MainEcu.Open ?: return@synchronized
         if (hasTarget && ecu in open.candidates) decide(Choices(mainEcu = ecu))
@@ -158,17 +152,23 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
         true
     }
 
+    // Store the complete edit before applying any live file change.
+    class FileEdit(val file: VehicleFile?)
+
+    fun editCar(before: CarRecord, garage: Garage, name: String, choice: FileEdit?): Boolean = synchronized(lock) {
+        val car = saved.all.value?.get(before.id) ?: return@synchronized false
+        if (car.garage != before.garage || car.name != before.name || car.file != before.file) return@synchronized false
+        val decision = choice?.let { CarRecord.FileDecision(it.file?.id) } ?: car.file
+        saved.put(car.copy(garage = garage, name = name.trim().ifEmpty { null }, file = decision))
+        if (choice != null && mine.id.value == car.id) choose(choice.file)
+        true
+    }
+
     fun updateGarage(id: String, before: Garage, after: Garage): Boolean = synchronized(lock) {
         val car = saved.all.value?.get(id) ?: return@synchronized false
         if (car.garage != before) return@synchronized false
         saved.put(car.copy(garage = after))
         true
-    }
-
-    // A blank name removes it.
-    fun renameCar(id: String, name: String) = synchronized(lock) {
-        saved.all.value?.get(id)?.let { saved.put(it.copy(name = name.trim().ifEmpty { null })) }
-        Unit
     }
 
     // A connected car stays forgotten until the next connection.

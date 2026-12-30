@@ -6,7 +6,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 // Only elapsed times and measurement data leave the app. No free text from the driver or raw bytes.
-internal fun TripHistory.export(trip: Journey, zip: Boolean, output: OutputStream) {
+internal fun TripHistory.export(trip: Journey, output: OutputStream) {
     val signals = signals(trip)
     val byPart = signals.flatMap { signal -> signal.parts.map { it to signal } }.toMap()
     fun csv(writer: Writer) {
@@ -15,7 +15,6 @@ internal fun TripHistory.export(trip: Journey, zip: Boolean, output: OutputStrea
         rows(trip, null) { row -> writer.write(csvRow(row, byPart.getValue(row.channel))) }
         writer.flush()
     }
-    if (!zip) return csv(output.bufferedWriter())
     ZipOutputStream(output).use { archive ->
         archive.putNextEntry(ZipEntry("readings.csv"))
         csv(archive.bufferedWriter())

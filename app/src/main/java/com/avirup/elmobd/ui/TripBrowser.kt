@@ -15,6 +15,27 @@ import com.avirup.elmobd.diagnostics.dayAndTime
 import com.avirup.elmobd.recording.Journey
 import com.avirup.elmobd.ui.design.Layout
 
+// Only IDs belong in saved navigation state. Search and scroll stay with each browser.
+internal sealed class TripRoute(val primary: String?) : java.io.Serializable {
+    data object Trips : TripRoute(null)
+    data class Review(val trip: String) : TripRoute(trip)
+    data class Candidates(val trip: String) : TripRoute(trip)
+    data class Results(val first: String, val second: String) : TripRoute(first)
+
+    fun parent(): TripRoute? = when (this) {
+        Trips -> null
+        is Review -> Trips
+        is Candidates -> Review(trip)
+        is Results -> Candidates(first)
+    }
+
+    fun restored(items: List<Journey>): TripRoute = when {
+        primary == null || items.none { it.id == primary } -> Trips
+        this is Results && (second == first || items.none { it.id == second }) -> Candidates(first)
+        else -> this
+    }
+}
+
 internal val Journey.carLabel get() = if (car == null) "Unassigned" else name.ifBlank { "Unnamed car" }
 
 // null means all cars. The empty key groups trips without a saved car.

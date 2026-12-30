@@ -49,6 +49,10 @@ internal class SavedCars(scope: CoroutineScope, dispatcher: CoroutineDispatcher,
         } + (car.id to car)
     }
 
+    fun retry() {
+        if (trouble.value == StorageProblem.NotSaved) changed.trySend(Unit)
+    }
+
     fun remove(id: String) = change { it - id }
     fun put(adapter: AdapterRecord) {
         adapters.update { it + (adapter.address to adapter) }

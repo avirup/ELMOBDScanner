@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -14,7 +13,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.avirup.elmobd.R
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import com.avirup.elmobd.ui.design.Layout
 import com.avirup.elmobd.recording.*
 import java.time.Instant
@@ -46,10 +47,12 @@ internal fun TripTime(trip: Journey, modifier: Modifier = Modifier) =
 
 @Composable
 private fun TripTime(date: String, range: String, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(date, style = MaterialTheme.typography.titleMedium.digits)
-        Text(range, Modifier.weight(1f, fill = false), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium.digits)
-    }
+    val time = MaterialTheme.typography.bodyMedium.digits.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(buildAnnotatedString {
+        append(date)
+        append("  ")
+        withStyle(time.toSpanStyle()) { append(range) }
+    }, modifier, style = MaterialTheme.typography.titleMedium.digits)
 }
 
 // A name that does not fit beside the time moves to its own line instead of breaking inside a word.
@@ -57,7 +60,7 @@ private fun TripTime(date: String, range: String, modifier: Modifier = Modifier)
 @Composable
 private fun TripHeading(stamp: TripStamp, car: String) =
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        TripTime(stamp.day, stamp.range, Modifier.padding(end = 8.dp))
+        TripTime(stamp.day, stamp.range, Modifier.padding(end = Layout.related))
         Text(car, style = MaterialTheme.typography.titleSmall)
     }
 
@@ -101,9 +104,10 @@ internal fun SpeedTrace(preview: TripPreview?, trip: Journey) {
     val ink = MaterialTheme.colorScheme.primary
     val points = preview?.points.orEmpty()
     if (points.isEmpty()) return
-    Canvas(Modifier.fillMaxWidth().padding(vertical = 9.dp).height(43.dp)
-        .semantics { contentDescription = "Vehicle speed over the trip" }) {
-        tripLine(points, 0, maxOf(1L, trip.duration), 0.0, points.maxOf { it.value }, ink)
+    val peak = points.maxOf { it.value }
+    Canvas(Modifier.fillMaxWidth().padding(vertical = Layout.related).height(43.dp)
+        .semantics { contentDescription = "Peak recorded speed ${peak.fixed(1)} km/h" }) {
+        tripLine(points, 0, maxOf(1L, trip.duration), 0.0, peak, ink)
     }
 }
 
@@ -115,8 +119,8 @@ internal fun RowScope.TripMetric(label: String, value: String) {
     }
 }
 
-internal val Distance?.lengthText get() = this?.let { "%.2f km".format(it.km) } ?: "—"
-internal val Distance?.speedText get() = this?.let { "%.1f km/h".format(it.average) } ?: "—"
+internal val Distance?.lengthText get() = this?.let { "${it.km.fixed(2)} km" } ?: "—"
+internal val Distance?.speedText get() = this?.let { "${it.average.fixed(1)} km/h" } ?: "—"
 
 @Composable
 internal fun TripCard(trip: Journey, stamp: TripStamp, load: suspend () -> TripPreview, open: () -> Unit) {
@@ -127,15 +131,23 @@ internal fun TripCard(trip: Journey, stamp: TripStamp, load: suspend () -> TripP
         Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(Layout.inset)) {
             TripHeading(stamp, trip.carLabel)
             when {
-                result == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp))
+                result == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = Layout.inset))
                 result.isFailure -> Note("Could not read speed data.")
                 else -> SpeedTrace(preview, trip)
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TripMetric("Distance", distance.lengthText)
-                TripMetric("Duration", elapsed(trip.duration))
-                TripMetric("Avg. speed", distance.speedText)
+            HorizontalDivider(Modifier.padding(vertical = Layout.related))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth < 260.dp * LocalDensity.current.fontScale) {
+                    Column {
+                        InfoRow("Distance", distance.lengthText)
+                        InfoRow("Duration", elapsed(trip.duration))
+                        InfoRow("Avg. speed", distance.speedText)
+                    }
+                } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.related)) {
+                    TripMetric("Distance", distance.lengthText)
+                    TripMetric("Duration", elapsed(trip.duration))
+                    TripMetric("Avg. speed", distance.speedText)
+                }
             }
         }
     }

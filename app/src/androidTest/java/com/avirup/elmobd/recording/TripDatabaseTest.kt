@@ -11,6 +11,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TripDatabaseTest {
+    private fun readings(out: java.io.ByteArrayOutputStream) =
+        java.util.zip.ZipInputStream(out.toByteArray().inputStream()).use { zip ->
+            assertEquals("readings.csv", zip.nextEntry.name)
+            zip.readBytes().decodeToString()
+        }
+
     private val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
     private val file = File.createTempFile("trip", ".db", dir)
     private val trip = TripHeader("one", null, "Example", 5)
@@ -20,6 +26,35 @@ class TripDatabaseTest {
     private val batch = SampleBatch(1, 1, 0, 20, listOf(zero))
 
     @After fun clean() { file.delete() }
+
+    @Test fun scopedHistoryIncludesBoundaryTimesAndExcludesActiveTrips() {
+        val history = TripHistory(file)
+        TripDatabase(file, 1).use { db ->
+            db.recover()
+            fun add(id: String, car: String?, at: Long) {
+                db.begin(trip.copy(id = id, carId = car, started = at))
+                db.append(listOf(batch))
+                db.finish(TripEnd.Stopped, 20, 20)
+            }
+            add("first", "a", 0)
+            add("other", "b", 10)
+            add("unassigned", null, 15)
+            add("second", "a", 20)
+            add("third", "a", 20)
+            db.begin(trip.copy(id = "active", carId = "a", started = 30))
+            db.append(listOf(batch))
+            assertEquals(0 to null, history.summary("missing"))
+            assertEquals(3 to 20L, history.summary("a"))
+            assertEquals(listOf("third", "second", "first"), history.browse("a").first.map { it.id })
+            assertEquals(listOf("third", "second"), history.list("a", 20L..20L).map { it.id })
+            assertEquals(listOf("first"), history.list("a", 0L..19L).map { it.id })
+            assertTrue(history.list("a", 20L..19L).isEmpty())
+            assertEquals(2, history.list(window = 10L..15L).size)
+            val (all, size) = history.browse(null)
+            assertEquals(5, all.size)
+            assertTrue(size > 0)
+        }
+    }
 
     @Test fun rollbackAndInterruptedRecoveryAreDurable() {
         TripDatabase(file, 1).use {
@@ -101,7 +136,7 @@ class TripDatabaseTest {
             assertEquals("private note", item.note)
             assertEquals("7E8", item.main)
             val out = java.io.ByteArrayOutputStream()
-            history.export(item, true, out)
+            history.export(item, out)
             java.util.zip.ZipInputStream(out.toByteArray().inputStream()).use { zip ->
                 assertEquals("readings.csv", zip.nextEntry.name)
                 val text = zip.readBytes().decodeToString()
@@ -109,6 +144,8 @@ class TripDatabaseTest {
                 assertFalse(text.contains(item.name))
                 assertFalse(text.contains(item.note))
                 assertEquals("trip.csv", zip.nextEntry.name)
+                assertTrue(zip.readBytes().decodeToString().contains("20,Stopped,0"))
+                assertNull(zip.nextEntry)
             }
             assertNull(db.edit(trip.id, null))
             assertTrue(history.list().isEmpty())
@@ -138,8 +175,8 @@ class TripDatabaseTest {
             val points = kotlinx.coroutines.runBlocking { graph.points(signals.first(), 0, 5000) }
             assertEquals(listOf(1L, 1L, 2L, 2L), points.map { it.segment })
             val out = java.io.ByteArrayOutputStream()
-            history.export(item, false, out)
-            val lines = out.toString("UTF-8").trim().lines()
+            history.export(item, out)
+            val lines = readings(out).trim().lines()
             assertTrue(lines.first().startsWith("\uFEFFelapsed_ms,"))
             assertEquals(6, lines.size)
             assertTrue(lines.last().contains("\"7E9\""))
@@ -216,8 +253,8 @@ class TripDatabaseTest {
         }
         val history = TripHistory(file)
         val out = java.io.ByteArrayOutputStream()
-        history.export(history.list().single(), false, out)
-        val text = out.toString("UTF-8")
+        history.export(history.list().single(), out)
+        val text = readings(out)
         assertTrue(text.contains("engine.rpm"))
         assertTrue(text.contains(""","Light",1,"","",Value"""))
     }

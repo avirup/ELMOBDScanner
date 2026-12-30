@@ -31,6 +31,13 @@ import com.avirup.elmobd.recording.CalibrationTrip
 import com.avirup.elmobd.recording.correctionFor
 import com.avirup.elmobd.recording.fuel
 import com.avirup.elmobd.vehicles.Garage
+import java.time.LocalDate
+import java.time.ZoneId
+
+// Fill-ups have dates only. Local days may last 23 or 25 hours.
+internal fun tankWindow(first: LocalDate, last: LocalDate, zone: ZoneId): LongRange =
+    first.atStartOfDay(zone).toInstant().toEpochMilli() until
+        last.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
 
 @Composable
 internal fun Calibration(app: ScannerApp, car: GarageCar, back: () -> Unit, save: (Garage) -> Unit) {
@@ -38,11 +45,13 @@ internal fun Calibration(app: ScannerApp, car: GarageCar, back: () -> Unit, save
     val model = garage.model
     val tank = garage.tanks().lastOrNull()
     val start = tank?.let { garage.fills.singleOrNull { fill -> fill.full && fill.km == it.end.km - it.distance } }
-    val result = historyValue(car.record.id, start, tank, model) {
+    val zone = ZoneId.systemDefault()
+    val result = historyValue(car.record.id, start, tank, model, zone) {
         if (model == null || tank == null || start == null) null else runCatching {
-            val trips = app.history.list().filter { it.car == car.record.id && it.date.take(10) in start.date..tank.end.date }
-            trips.map { trip ->
-                val total = app.history.fuel(trip, app.history.signals(trip), model.copy(correction = 1.0)).estimated
+            val window = tankWindow(LocalDate.parse(start.date), LocalDate.parse(tank.end.date), zone)
+            val baseline = model.copy(correction = 1.0)
+            app.history.list(car.record.id, window).map { trip ->
+                val total = app.history.fuel(trip, app.history.signals(trip), baseline).estimated
                 CalibrationTrip(trip, total.km, total.litres, total.paired)
             }
         }
@@ -52,7 +61,7 @@ internal fun Calibration(app: ScannerApp, car: GarageCar, back: () -> Unit, save
     val chosen = rows.filter { it.trip.id !in excluded }
     val factor = tank?.correctionFor(chosen)
     CardPage("Calibrate", back, car.name, footer = {
-        FooterAction(factor?.let { "Apply ×%.4f".format(it) } ?: "Apply correction",
+        FooterAction(factor?.let { "Apply ×${it.fixed(4)}" } ?: "Apply correction",
             enabled = factor != null && model != null) {
             if (factor != null && model != null) save(garage.copy(model = model.copy(correction = factor)))
         }
@@ -85,27 +94,24 @@ internal fun Calibration(app: ScannerApp, car: GarageCar, back: () -> Unit, save
                     Compared("Pumped", tank.litres, most)
                     if (chosen.isNotEmpty()) {
                         Compared("Estimated", estimated, most)
-                        Note("%.1f km of %s recorded".format(chosen.sumOf { it.km }, kmText(tank.distance)))
+                        Note("${chosen.sumOf { it.km }.fixed(1)} km of ${kmText(tank.distance)} recorded")
                     }
                     tank.calibrationIssue(chosen)?.let {
                         Text(it.explanation, Modifier.padding(top = Layout.related),
                             color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                CardTitle("Drives", "${chosen.size} of ${rows.size} selected")
+                CardTitle("Drives", "${whole(chosen.size)} of ${whole(rows.size)} selected")
                 Note("Select every drive between the two full tanks.", Modifier.padding(bottom = Layout.related))
             }
             itemsIndexed(rows, key = { _, row -> row.trip.id }) { index, row ->
                 val id = row.trip.id
-                androidx.compose.material3.Surface(shape = groupShape(index, rows.size)) {
-                    Column {
-                        if (index > 0) CardDivider()
-                        val details = "%.1f km · %.2f L".format(row.km, row.litres)
-                        Tick(dayAndTime(row.trip.started), id !in excluded,
-                            Modifier.fillMaxWidth().padding(horizontal = Layout.inset).heightIn(min = Layout.action),
-                            row.issue?.let { "$details · ${it.explanation}" } ?: details) { on ->
-                            excluded = if (on) excluded - id else excluded + id
-                        }
+                GroupedItem(index, rows.size) {
+                    val details = "${row.km.fixed(1)} km · ${litresText(row.litres)}"
+                    Tick(dayAndTime(row.trip.started), id !in excluded,
+                        Modifier.fillMaxWidth().padding(horizontal = Layout.inset).heightIn(min = Layout.action),
+                        row.issue?.let { "$details · ${it.explanation}" } ?: details) { on ->
+                        excluded = if (on) excluded - id else excluded + id
                     }
                 }
             }
@@ -124,9 +130,9 @@ private val CalibrationIssue.explanation get() = when (this) {
 
 @Composable
 private fun Compared(name: String, litres: Double, most: Double) = Column(Modifier.padding(bottom = Layout.gap)) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+    Row(Modifier.fillMaxWidth().padding(bottom = Layout.related)) {
         Note(name, Modifier.weight(1f))
-        Text("%.2f L".format(litres), style = MaterialTheme.typography.titleSmall.digits)
+        Text(litresText(litres), style = MaterialTheme.typography.titleSmall.digits)
     }
     Bar((litres / most).toFloat(), MaterialTheme.colorScheme.primary)
 }

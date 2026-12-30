@@ -67,7 +67,7 @@ private fun NotConnected(panel: Panel, phone: PhoneState, adapter: String?, link
     Column {
         Text(panel.title, style = MaterialTheme.typography.titleLarge)
         Note(panel.note)
-        hint?.let { Note(it, Modifier.padding(top = 4.dp)) }
+        hint?.let { Note(it, Modifier.padding(top = Layout.fine)) }
     }
     panel.action?.let { action ->
         Column(Modifier.fillMaxWidth().padding(vertical = Layout.gap), verticalArrangement = Arrangement.spacedBy(Layout.related)) {
@@ -109,21 +109,21 @@ private fun Connected(trip: TripState, adapter: String?, identified: Boolean, un
         Note("Links trips to your car.")
         Action("Confirm", Modifier.fillMaxWidth().padding(top = Layout.related), secondary = true, onClick = confirm)
     }
-    Button(record, Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = Layout.action), enabled = trip.ready, shape = buttonShape) {
+    Button(record, Modifier.fillMaxWidth().padding(top = Layout.gap).heightIn(min = Layout.action), enabled = trip.ready, shape = buttonShape) {
         Picture(R.drawable.ic_record, null, 22, if (trip.ready) recordInk else LocalContentColor.current)
-        Text("Record trip", Modifier.padding(start = 10.dp))
+        Text("Record trip", Modifier.padding(start = Layout.gap))
     }
-    if (hint != null || !unknown) Note(hint ?: "Recording continues with the screen off.", Modifier.fillMaxWidth().padding(top = 8.dp), TextAlign.Center)
+    if (hint != null || !unknown) Note(hint ?: "Recording continues with the screen off.", Modifier.fillMaxWidth().padding(top = Layout.related), TextAlign.Center)
 }
 
 @Composable
 private fun Recording(trip: TripState, panel: Panel, answering: Boolean, run: (PanelAction) -> Unit, stop: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Dot(MaterialTheme.colorScheme.error)
-        Text(trip.phase.label, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyMedium)
+        Text(trip.phase.label, Modifier.weight(1f).padding(horizontal = Layout.gap), style = MaterialTheme.typography.bodyMedium)
         if (answering && LocalDensity.current.fontScale <= 1.2f) Text("ECU connected", color = connectedInk, style = MaterialTheme.typography.labelMedium)
     }
-    Column(Modifier.padding(vertical = 6.dp)) {
+    Column(Modifier.padding(vertical = Layout.related)) {
         // Digits of one width, so that the time does not shake.
         Text(elapsed(trip.elapsed), style = MaterialTheme.typography.headlineLarge.copy(fontSize = (52 / LocalDensity.current.fontScale.coerceIn(1f, 2f)).sp, lineHeight = 57.sp, fontFeatureSettings = "tnum"))
         countdown(trip)?.let { Note(it) }
@@ -140,14 +140,14 @@ private fun Recording(trip: TripState, panel: Panel, answering: Boolean, run: (P
 }
 
 @Composable
-private fun Dot(color: Color) = Box(Modifier.background(color.copy(alpha = 0.2f), CircleShape).padding(4.dp)) {
+private fun Dot(color: Color) = Box(Modifier.background(color.copy(alpha = 0.2f), CircleShape).padding(Layout.fine)) {
     Box(Modifier.size(10.dp).background(color, CircleShape))
 }
 
 private val PhoneState.radioOn get() = this == PhoneState.Ready || this == PhoneState.NothingChosen || this == PhoneState.NothingPaired
 
 @Composable
-private fun Link(ready: Boolean, modifier: Modifier) = HorizontalDivider(modifier.padding(bottom = 24.dp),
+private fun Link(ready: Boolean, modifier: Modifier) = HorizontalDivider(modifier.padding(bottom = Layout.section),
     color = if (ready) connectedInk else MaterialTheme.colorScheme.outline)
 
 @Composable
@@ -158,6 +158,6 @@ private fun Stage(name: String, icon: Int, ready: Boolean) = Stage(name, icon, i
 private fun Stage(name: String, icon: Int, state: String, color: Color) =
     Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Picture(icon, state, tint = color)
-        Text(name, Modifier.padding(top = 6.dp), color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(name, Modifier.padding(top = Layout.related), color, maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelMedium)
     }

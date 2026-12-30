@@ -1,5 +1,6 @@
 package com.avirup.elmobd.ui
 
+import com.avirup.elmobd.ui.design.Layout
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,7 +37,7 @@ internal fun ServicesScreen(car: GarageCar, list: LazyListState, back: () -> Uni
     val order = remember(garage) { garage.servicesByDate() }
     val next = garage.nextService(today)
     CardPage("Services", back, car.name, footer = { FooterAction("Add service", R.drawable.ic_plus) { open(-1) } }) {
-        LazyColumn(Modifier.weight(1f), list, PaddingValues(bottom = 8.dp)) {
+        LazyColumn(Modifier.weight(1f), list, PaddingValues(bottom = Layout.related)) {
             item {
                 when {
                     next != null -> NextCard(next, garage, today)
@@ -48,18 +49,18 @@ internal fun ServicesScreen(car: GarageCar, list: LazyListState, back: () -> Uni
             }
             if (order.isNotEmpty()) item {
                 val paid = garage.services.mapNotNull { it.cost }
-                CardTitle("Visits · ${order.size}", if (paid.isEmpty()) null else "${money.total(paid.sum())} in total")
+                CardTitle("Visits · ${whole(order.size)}", if (paid.isEmpty()) null else "${money.total(paid.sum())} in total")
             }
             items(order.size, key = { order[it] }) { row ->
                 val visit = garage.services[order[row]]
                 ListCard(row, order.size, { open(order[row]) }) {
                     Row {
                         Text(dateText(visit.date), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.digits)
-                        visit.cost?.let { Text(money.total(it), Modifier.padding(end = 8.dp), style = MaterialTheme.typography.titleMedium.digits) }
+                        visit.cost?.let { Text(money.total(it), Modifier.padding(end = Layout.related), style = MaterialTheme.typography.titleMedium.digits) }
                     }
                     Note(kmText(visit.km))
-                    if (visit.items.isNotEmpty()) Text(visit.summary, Modifier.padding(top = 4.dp, end = 8.dp), style = MaterialTheme.typography.bodySmall)
-                    if (visit.notes.isNotBlank()) Note(visit.notes, Modifier.padding(top = 2.dp, end = 8.dp))
+                    if (visit.items.isNotEmpty()) Text(visit.summary, Modifier.padding(top = Layout.fine, end = Layout.related), style = MaterialTheme.typography.bodySmall)
+                    if (visit.notes.isNotBlank()) Note(visit.notes, Modifier.padding(top = 2.dp, end = Layout.related))
                 }
             }
         }
@@ -75,9 +76,9 @@ private fun NextCard(next: NextService, garage: Garage, today: LocalDate) = Glow
     }
     MetricValue(next.left.first, next.left.second, Modifier.padding(top = 2.dp),
         style = MaterialTheme.typography.headlineLarge, color = color)
-    Note((if (next.due) "Was due at " else "At ") + next.visit.limits, Modifier.padding(bottom = 10.dp))
+    Note((if (next.due) "Was due at " else "At ") + next.visit.limits, Modifier.padding(bottom = Layout.gap))
     Bar(next.used, color)
-    garage.reading?.let { Note("Odometer ${it.text(today)}", Modifier.padding(top = 6.dp)) }
+    garage.reading?.let { Note("Odometer ${it.text(today)}", Modifier.padding(top = Layout.related)) }
 }
 
 private val distances = listOf(3_000, 5_000, 7_500, 10_000, 15_000, 20_000, 30_000)
@@ -111,10 +112,10 @@ internal fun ServiceForm(car: GarageCar, index: Int, back: () -> Unit, save: (Ga
         GlowCard {
             Text("Work done", style = MaterialTheme.typography.titleMedium)
             Field(if (selected.isEmpty()) "Describe the work" else "Additional notes (optional)", notes,
-                Modifier.padding(top = 12.dp), lines = 2, longest = 500) { notes = it }
-            if (selected.isNotEmpty()) Note(selected.joinToString { it.label }, Modifier.padding(top = 10.dp))
+                Modifier.padding(top = Layout.gap), lines = 2, longest = 500) { notes = it }
+            if (selected.isNotEmpty()) Note(selected.joinToString { it.label }, Modifier.padding(top = Layout.gap))
             Action(if (selected.isEmpty()) "Choose common tasks" else "Edit tasks (${selected.size})",
-                Modifier.fillMaxWidth().padding(top = 10.dp), secondary = true) { choosing = true }
+                Modifier.fillMaxWidth().padding(top = Layout.gap), secondary = true) { choosing = true }
         }
         if (choosing) {
             val options = input.taskOptions(car.file?.vehicle?.energy)
@@ -123,15 +124,15 @@ internal fun ServiceForm(car: GarageCar, index: Int, back: () -> Unit, save: (Ga
         VisitReading(date, km, check.kmError, { date = it }, { km = it })
         Field("Total paid (optional)", cost, unit = money.sign, error = check.costError, keyboard = KeyboardType.Decimal, longest = 10) { cost = it }
         PlainCard {
-            VisitSwitch("Service reminder", remind, check.reminder, Modifier.padding(14.dp),
+            VisitSwitch("Service reminder", remind, check.reminder, Modifier.padding(Layout.inset),
                 when {
                     check.reminderError != null -> MaterialTheme.colorScheme.error
                     remind -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }) { remind = it }
             if (check.replacesReminder) Note("Saving replaces the previous reminder. The earlier visit stays in history.",
-                Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp))
-            if (remind) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 14.dp)) {
+                Modifier.padding(start = Layout.inset, end = Layout.inset, bottom = Layout.gap))
+            if (remind) Column(Modifier.padding(start = Layout.gap, end = Layout.gap, bottom = Layout.inset)) {
                 VisitPair { slot ->
                     // An interval from earlier stays in the list even if it is not a usual one.
                     ChoiceField("After", every?.let(::kmText) ?: "Any distance", listOf<Pair<Int?, String>>(null to "Any distance") +
@@ -151,7 +152,7 @@ private fun TaskPicker(options: List<ServiceItem>, initial: List<String>, close:
         LazyColumn(Modifier.heightIn(max = 400.dp)) {
             items(options.size) { index ->
                 val item = options[index]
-                Tick(item.label, item.name in draft, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { on ->
+                Tick(item.label, item.name in draft, Modifier.fillMaxWidth().heightIn(min = Layout.target)) { on ->
                     draft = if (on) draft + item.name else draft - item.name
                 }
             }

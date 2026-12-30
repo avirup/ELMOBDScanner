@@ -68,6 +68,12 @@ class ConnectionPresentationTest {
         assertEquals("Adapter", adapterNote(null))
     }
 
+    @Test fun duplicateNamesIgnoreCaseWithoutMergingDistinctAdapters() {
+        val counts = adapterNameCounts(listOf("OBD", "obd", "OBD II"))
+        assertEquals(2, counts.getValue("Obd"))
+        assertEquals(1, counts.getValue("OBD II"))
+    }
+
     @Test fun pickerShowsLikelyAdaptersOnly() {
         for (name in listOf("OBDII", "obd 2", "OBDLink LX", "Mini ELM-327", "Veepeak", "vLinker MC+"))
             assertTrue(likelyObd(name), name)

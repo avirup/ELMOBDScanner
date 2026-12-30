@@ -1,5 +1,6 @@
 package com.avirup.elmobd.ui
 
+import com.avirup.elmobd.ui.design.Layout
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -72,10 +73,10 @@ internal fun SelectionNotice(scanner: ScannerRepository, timer: NoticeTimer, mod
         }
     }
     val shown = notice ?: return
-    Surface(modifier.safeDrawingPadding().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+    Surface(modifier.safeDrawingPadding().padding(Layout.inset).semantics { liveRegion = LiveRegionMode.Polite },
         shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 8.dp) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(Layout.inset), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = Layout.gap)) {
                 Text("${shown.file.name} was selected automatically", style = MaterialTheme.typography.bodyMedium)
                 Note("Check that this is your car.")
             }

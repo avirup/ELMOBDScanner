@@ -61,7 +61,7 @@ internal fun GarageScreen(app: ScannerApp, files: List<VehicleFile>, back: () ->
     val record = saved(opened) ?: saved(picked) ?: if (unknown) null else saved(current) ?: all.firstOrNull()
     val pick: (String?) -> Unit = { picked = it }
     val menu: @Composable () -> Unit = { CarMenu(all, files, current.takeIf { answering }, unknown, record?.id, pick) }
-    val note = problem?.let(::words)
+    val note = if (problem == StorageProblem.Damaged) "A saved file could not be read. Its data is unavailable." else null
     if (record == null) {
         if (unknown) ConfirmCar(scanner, all, files, note, menu, back, chooseFile)
         else NoCar(if (cars == null) "Reading your cars…" else if (answering) "Checking which car is connected…" else null, note, back)
@@ -69,8 +69,8 @@ internal fun GarageScreen(app: ScannerApp, files: List<VehicleFile>, back: () ->
     }
 
     val connected = answering && current == record.id
-    val file = if (connected) selected?.file else (if (record.file != null) record.file?.id else record.noticeShownFor)?.let { id -> files.find { it.id == id } }
-    val car = GarageCar(record, carName(record, null, files), when {
+    val file = if (connected) selected?.file else record.savedFile(files)
+    val car = GarageCar(record, carName(record, file), when {
         connected -> CarStatus.Connected
         answering && current == null && !unknown -> CarStatus.Recognising
         else -> CarStatus.Away
@@ -104,18 +104,9 @@ internal fun GarageScreen(app: ScannerApp, files: List<VehicleFile>, back: () ->
             GarageView.Service -> ServiceForm(car, index, up, save)
             GarageView.Details -> CarDetails(scanner, car, up) { open(GarageView.Edit) }
             GarageView.Edit -> EditCarForm(car, files, if (connected) selected?.byApp == true else record.file == null, up) { next, name, choice ->
-                if (scanner.updateGarage(record.id, record.garage, next)) {
-                    if (name != record.name.orEmpty()) scanner.renameCar(record.id, name)
-                    if (choice != null) scanner.chooseFor(record.id, choice.file)
-                    up()
-                } else Toast.makeText(app, "The car changed. Please try again.", Toast.LENGTH_SHORT).show()
+                if (scanner.editCar(record, next, name, choice)) up() else Toast.makeText(app, "The car changed. Please try again.", Toast.LENGTH_SHORT).show()
             }
             GarageView.Trips -> HistoryScreen(app, files, up, record.id)
         }
     }
-}
-
-private fun words(problem: StorageProblem) = when (problem) {
-    StorageProblem.Damaged -> "A saved file could not be read. Its data is unavailable."
-    StorageProblem.NotSaved -> "The last change could not be saved. The phone may be out of space. The app tries again at the next change."
 }
