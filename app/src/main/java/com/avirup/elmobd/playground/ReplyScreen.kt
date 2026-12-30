@@ -25,6 +25,9 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import com.avirup.elmobd.R
 import com.avirup.elmobd.ScannerApp
+import com.avirup.elmobd.engine.Shelf
+import com.avirup.elmobd.engine.belongs
+import com.avirup.elmobd.engine.checkedAgainst
 import com.avirup.elmobd.ui.Action
 import com.avirup.elmobd.ui.CardDivider
 import com.avirup.elmobd.ui.CardPage
@@ -70,12 +73,13 @@ internal fun readShared(resolver: ContentResolver, uri: Uri): String? = try {
 
 // Takes the reply by paste, as a file or shared from another app. Nothing is saved before the driver agrees.
 @Composable
-internal fun ReplyScreen(app: ScannerApp, record: CarRecord?, file: VehicleFile?, back: () -> Unit, saved: () -> Unit) {
+internal fun ReplyScreen(app: ScannerApp, record: CarRecord?, file: VehicleFile?, back: () -> Unit, saved: (Shelf) -> Unit) {
     val car = record?.id
     val shared by app.sharedReply.collectAsState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var shelf by remember(car) { mutableStateOf<Shelf?>(null) }
     var reply by remember(car) { mutableStateOf<Reply?>(null) }
     var items by remember(car) { mutableStateOf(PlaygroundActions.all) }
     var problem by remember(car) { mutableStateOf<String?>(null) }
@@ -87,11 +91,13 @@ internal fun ReplyScreen(app: ScannerApp, record: CarRecord?, file: VehicleFile?
             problem = "The file could not be read"
             return
         }
-        val found = car?.let { app.scanner.findings.open(it) }
+        val place = car?.let { app.scanner.findings.belongs(it, text) }
+        val found = place?.open()
         if (found == null) {
             problem = app.scanner.findings.problem.value ?: "The findings of this car could not be read"
             return
         }
+        shelf = place
         items = PlaygroundActions.all + found.own
         try {
             reply = withContext(Dispatchers.Default) { ReplyReader(found, red = record.redLine(file)).read(text) }
@@ -113,7 +119,10 @@ internal fun ReplyScreen(app: ScannerApp, record: CarRecord?, file: VehicleFile?
     if (now == null) ReplyEntry(car != null, problem, back, { scope.launch { take(clipboard.getText()?.text.orEmpty()) } }) { pick.launch(arrayOf("text/*", "application/json")) }
     else ReplyPreview(now, items, { reply = null }) {
         scope.launch {
-            if (car != null && app.scanner.findings.change(car) { it.with(now) }) saved()
+            val place = shelf
+            // What older recordings contradict is ruled out before anybody drives for it.
+            val older = place?.recordings(app.scanner.playground, app.scanner.playground.recordings.value.orEmpty().of(place.car))
+            if (place != null && place.change(accepted = true) { found -> found.with(now).let { if (older == null) it else it.checkedAgainst(older) } }) saved(place)
             else {
                 reply = null
                 problem = app.scanner.findings.problem.value ?: "The reply could not be saved"

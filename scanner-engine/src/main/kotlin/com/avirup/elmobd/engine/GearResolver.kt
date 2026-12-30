@@ -21,7 +21,7 @@ fun gearSources(offered: List<Capability>, tuning: Tuning, file: VehicleFile?): 
 }
 
 // Engine speed for each km/h, from first gear up. Empty when nobody knows it.
-internal fun gearing(tuning: Tuning, file: VehicleFile?) = file?.gearing.orEmpty().ifEmpty { tuning.gearing }
+fun gearing(tuning: Tuning, file: VehicleFile?) = file?.gearing.orEmpty().ifEmpty { tuning.gearing }
 
 // Too little speed gives no usable ratio, and a clutch slips there.
 internal fun canMatch(rpm: Double, speed: Double) = speed >= 10 && rpm >= 1000

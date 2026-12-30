@@ -2,6 +2,10 @@ package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.Protocol
 import com.avirup.elmobd.core.RequestItem
+import com.avirup.elmobd.vehicles.Condition
+import com.avirup.elmobd.vehicles.GuidedTest
+import com.avirup.elmobd.vehicles.StepKind
+import com.avirup.elmobd.vehicles.TestStep
 import java.io.IOException
 import java.util.Collections
 import kotlin.test.*
@@ -242,5 +246,37 @@ class PlaygroundSessionTest {
         for (item in listOf(RequestItem(0x21, 0x80), RequestItem(0x21, 0x81), RequestItem(0x22, 0xF190)))
             assertFails { Block(Protocol.Can11Fast, "7E8", item, 20) }
         for (service in listOf(0x04, 0x2E, 0x2F, 0x31)) assertFails { Block(Protocol.Can11Fast, "7E8", RequestItem(service, 1), 4) }
+    }
+
+    @Test fun aGuidedTestWaitsForTheDriverAndEndsByItself() = drive {
+        val switch = TestStep(StepKind.Switch, "highBeam")
+        val test = GuidedTest("7f3a-1", Condition.Revving, 1, listOf(switch), emptyList())
+        val plan = PlannedRun(test, listOf(first), listOf("on", "off").map { PlannedStep(0, 0, switch, it, 0) }, "on off", 3_000, 1, 1)
+        // Its blocks must be the ones that are watched.
+        assertTrue(playground.watch(listOf(first, second)))
+        assertFalse(playground.reserve("High beam", plan))
+        assertTrue(playground.watch(plan.blocks))
+        bench.pass(3.seconds)
+        assertFalse(playground.confirm())
+        assertTrue(playground.reserve("High beam", plan))
+        playground.begin()
+        bench.pass(30.seconds)
+        assertEquals(StepPhase.Asking, state.step?.phase)
+        assertFalse(trip.reserve())
+
+        assertTrue(playground.confirm())
+        bench.pass(12.seconds)
+        assertEquals("off", state.step?.planned?.state)
+        assertEquals(StepPhase.Asking, state.step?.phase)
+        assertTrue(playground.confirm())
+        bench.pass(12.seconds)
+        assertNull(state.step)
+        assertFalse(state.recording)
+        assertEquals("7f3a-1", store.saved.single().header.test)
+        val steps = store.batches.flatMap { it.steps }
+        assertEquals(listOf("on", "off"), steps.map { it.state })
+        assertTrue(steps.all { it.endMs - it.confirmedMs >= 3_000 && it.startMs <= it.confirmedMs })
+        playground.leave()
+        assertTrue(trip.reserve())
     }
 }

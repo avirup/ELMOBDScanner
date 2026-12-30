@@ -19,6 +19,7 @@ import com.avirup.elmobd.engine.ENGINE_SPEED
 import com.avirup.elmobd.engine.LlmContents
 import com.avirup.elmobd.engine.LlmPackage
 import com.avirup.elmobd.engine.ScannerRepository
+import com.avirup.elmobd.engine.Shelf
 import com.avirup.elmobd.engine.gaugeLimits
 import com.avirup.elmobd.engine.llmPackage
 import com.avirup.elmobd.engine.privateIds
@@ -45,24 +46,26 @@ private class Prepared(val made: LlmPackage?)
 
 // Makes the text for an LLM. It is marked as sent only when the driver shares or copies it, so that a reply can belong to it.
 @Composable
-internal fun AskScreen(scanner: ScannerRepository, record: CarRecord?, file: VehicleFile?, back: () -> Unit, share: (String, String) -> Unit) =
-    WithStudy(scanner, record?.id, "Ask an LLM", back) { car, studied ->
+internal fun AskScreen(scanner: ScannerRepository, record: CarRecord?, file: VehicleFile?, shelf: Shelf?, back: () -> Unit, share: (String, String) -> Unit) =
+    WithStudy(scanner, shelf, "Ask an LLM", back) { place, studied ->
+        // In a run of the experiment nothing of the vehicle file may show, except the size of the engine.
+        val shown = file.takeIf { place.run == null }
         val id = rememberSaveable { UUID.randomUUID().toString().take(8) }
         val scope = rememberCoroutineScope()
         val clipboard = LocalClipboardManager.current
         val prepared = historyValue(studied, id, file) {
-            Prepared(scanner.findings.open(car)?.let { found ->
+            Prepared(place.open()?.let { found ->
                 // Of all cars, because a recording can be older than the record of its car.
                 val private = scanner.cars.value?.values.orEmpty().flatMap { it.privateIds }
-                llmPackage(id, System.currentTimeMillis(), LlmContents(studied.replies, studied.profiles, if (file == null) found else found.with(file),
-                    file?.vehicle, file, record?.redLine(file), private))
+                llmPackage(id, System.currentTimeMillis(), LlmContents(studied.replies, studied.profiles, if (shown == null) found else found.with(shown),
+                    file?.vehicle, shown, record?.redLine(file), private))
             })
         }
         val made = prepared?.made
         fun send(deliver: (String) -> Unit) {
             val text = made?.text ?: return
             scope.launch {
-                if (scanner.findings.change(car) { found -> (if (file == null) found else found.with(file)).exported(made.mark) }) deliver(text)
+                if (place.change { found -> (if (shown == null) found else found.with(shown)).exported(made.mark) }) deliver(text)
             }
         }
         if (made?.text == null) CardPage("Ask an LLM", back) {

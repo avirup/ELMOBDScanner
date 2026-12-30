@@ -29,6 +29,7 @@ import com.avirup.elmobd.engine.PlaygroundSession
 import com.avirup.elmobd.engine.Profiles
 import com.avirup.elmobd.engine.RecordedReply
 import com.avirup.elmobd.engine.ScannerRepository
+import com.avirup.elmobd.engine.Shelf
 import com.avirup.elmobd.engine.hiddenCheck
 import com.avirup.elmobd.engine.profiles
 import com.avirup.elmobd.ui.CardDivider
@@ -58,9 +59,9 @@ internal class Studied(val profiles: Profiles, val replies: List<List<RecordedRe
     val recordings get() = replies.size
 }
 
-internal suspend fun study(session: PlaygroundSession, recordings: List<BlockRecording>): Studied? {
+internal suspend fun study(session: PlaygroundSession, recordings: List<BlockRecording>, shelf: Shelf): Studied? {
     // The oldest first, so that the lines end with the newest.
-    val replies = session.replies(recordings.asReversed()) ?: return null
+    val replies = shelf.recordings(session, recordings.asReversed()) ?: return null
     return withContext(Dispatchers.Default) {
         Studied(profiles(CandidateValues.of(replies)), replies,
             recordings.flatMap { it.requests }.filter { it.answers > 0 }.map { it.ecu to it.wire }.toSet())
@@ -71,10 +72,11 @@ internal fun List<BlockRecording>.of(car: String) = filter { it.header.carId == 
 
 // Works on saved recordings, so it needs no connection. Shows a page of its own until they are compared.
 @Composable
-internal fun WithStudy(scanner: ScannerRepository, car: String?, title: String, back: () -> Unit, content: @Composable (String, Studied) -> Unit) {
+internal fun WithStudy(scanner: ScannerRepository, shelf: Shelf?, title: String, back: () -> Unit, content: @Composable (Shelf, Studied) -> Unit) {
+    val car = shelf?.car
     val saved by scanner.playground.recordings.collectAsStateWithLifecycle()
     val used = remember(saved, car) { if (car == null) emptyList() else saved.orEmpty().of(car) }
-    if (car == null || saved == null || used.isEmpty()) {
+    if (shelf == null || saved == null || used.isEmpty()) {
         CardPage(title, back) {
             when {
                 saved == null -> Note("Reading…")
@@ -84,9 +86,9 @@ internal fun WithStudy(scanner: ScannerRepository, car: String?, title: String, 
         }
         return
     }
-    val result = historyValue(used.map { it.header.id }) { Loaded(study(scanner.playground, used)) }
+    val result = historyValue(used.map { it.header.id }, shelf) { Loaded(study(scanner.playground, used, shelf)) }
     val studied = result?.studied
-    if (studied != null) content(car, studied)
+    if (studied != null) content(shelf, studied)
     else CardPage(title, back) {
         if (result == null) Note("Comparing ${counted(used.size, "recording")}…") else TripMessage("The recordings could not be read.")
     }
@@ -94,8 +96,8 @@ internal fun WithStudy(scanner: ScannerRepository, car: String?, title: String, 
 
 // "hidden" opens the check of the method instead.
 @Composable
-internal fun ValuesScreen(scanner: ScannerRepository, car: String?, file: VehicleFile?, hidden: Boolean, back: () -> Unit) =
-    WithStudy(scanner, car, if (hidden) "Check the method" else "Values", back) { _, studied ->
+internal fun ValuesScreen(scanner: ScannerRepository, shelf: Shelf?, file: VehicleFile?, hidden: Boolean, back: () -> Unit) =
+    WithStudy(scanner, shelf, if (hidden) "Check the method" else "Values", back) { place, studied ->
         if (hidden) {
             val found = remember(studied, file) { file?.let { hiddenCheck(it, studied.profiles, studied.recorded) }.orEmpty() }
             HiddenPage(found, studied.recordings, back)
@@ -104,7 +106,9 @@ internal fun ValuesScreen(scanner: ScannerRepository, car: String?, file: Vehicl
             val list = rememberLazyListState()
             val profile = studied.profiles.values.find { it.value.place.toString() == opened }
             BackHandler(profile != null) { opened = null }
-            if (profile != null) ValueScreen(profile) { opened = null }
+            val findings by scanner.findings.all.collectAsStateWithLifecycle()
+            val meant = profile?.let { place.of(findings)?.values?.find { value -> value.place in it.value.places && value.meanings.isNotEmpty() } }
+            if (profile != null) ValueScreen(profile, meant) { opened = null }
             else ValueList(studied, back, list) { opened = it }
         }
     }

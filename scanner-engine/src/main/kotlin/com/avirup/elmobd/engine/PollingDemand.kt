@@ -45,6 +45,8 @@ internal object PollingDemand {
     // While the Playground runs, only this and its blocks are asked. All have the same level, so everything takes its
     // turn. The known readings are what a block is compared with.
     val block = Urgency(1, 200.milliseconds, 2.seconds)
+    // Only for these can a test wait.
+    val compared = setOf(ENGINE_SPEED, ROAD_SPEED, "intake.map", "intake.throttle", "engine.load", "engine.coolant", "intake.temperature")
     fun known(available: List<Capability>, main: String?): Map<Capability, Urgency> = buildMap {
         for (cap in available) if (cap.ecu == main && cap.request.isStandard) when (cap.measurement.id) {
             ENGINE_SPEED, ROAD_SPEED -> put(cap, block)

@@ -71,7 +71,10 @@ class MainActivity : ComponentActivity() {
                 },
                 bluetooth = { openPage(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
                 share = { name, text -> share(name, text) },
-                explore = { start(it) }))
+                explore = { label, plan ->
+                    app.plan = plan
+                    start(label)
+                }))
         }
     }
 
@@ -95,7 +98,7 @@ class MainActivity : ComponentActivity() {
     private fun record(label: String?) {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val scanner = app.scanner
-        if (!(if (label == null) scanner.trip.reserve() else scanner.playground.reserve(label))) {
+        if (!(if (label == null) scanner.trip.reserve() else scanner.playground.reserve(label, app.plan.also { app.plan = null }))) {
             say("Wait for the car to finish connecting")
             return
         }

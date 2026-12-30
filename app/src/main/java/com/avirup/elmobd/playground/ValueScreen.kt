@@ -24,6 +24,7 @@ import com.avirup.elmobd.ui.Note
 import com.avirup.elmobd.ui.PlainCard
 import com.avirup.elmobd.ui.TrendChart
 import com.avirup.elmobd.ui.design.Layout
+import com.avirup.elmobd.vehicles.FoundValue
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val LONGEST = 5
@@ -36,8 +37,9 @@ internal fun recordedTrace(moments: Moments, values: DoubleArray, end: Long, fac
     return Trace(points, end.milliseconds) to ((span + 59_999) / 60_000).toInt().coerceIn(1, LONGEST)
 }
 
+// "found" holds the meanings that were suggested for this value.
 @Composable
-internal fun ValueScreen(profile: ValueProfile, back: () -> Unit) {
+internal fun ValueScreen(profile: ValueProfile, found: FoundValue? = null, back: () -> Unit) {
     val value = profile.value
     val closest = profile.follows.firstOrNull()
     val end = value.moments.at.last()
@@ -58,6 +60,15 @@ internal fun ValueScreen(profile: ValueProfile, back: () -> Unit) {
                     }
                 }
                 Note("This is a comparison, not a meaning. Several values can follow the same reading.", Modifier.padding(horizontal = Layout.fine, vertical = Layout.gap))
+            }
+            if (found != null) {
+                CardTitle("Meanings", found.meanings.size.toString())
+                PlainCard {
+                    found.ranked().forEachIndexed { index, (meaning, score) ->
+                        if (index > 0) CardDivider()
+                        MapRow(meaning.name, listOfNotNull(meaning.formula, score.next?.let { "Next: ${it.replaceFirstChar(Char::lowercase)}" }), score.text)
+                    }
+                }
             }
             CardTitle("What it does")
             PlainCard {

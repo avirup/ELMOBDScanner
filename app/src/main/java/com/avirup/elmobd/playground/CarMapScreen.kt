@@ -23,12 +23,14 @@ import com.avirup.elmobd.ui.Note
 import com.avirup.elmobd.ui.PlainCard
 import com.avirup.elmobd.ui.digits
 import com.avirup.elmobd.ui.design.Layout
+import com.avirup.elmobd.vehicles.Meaning
+import com.avirup.elmobd.vehicles.ValuePlace
 
 private const val FROM_FILE = "From the vehicle file. The car has not confirmed it."
 
-// Everything one ECU offers. "live" is false for a car that is not connected.
+// Everything one ECU offers. "live" is false for a car that is not connected, and "promoted" are findings that are Known.
 @Composable
-internal fun CarMapScreen(ecu: MapEcu, live: Boolean, back: () -> Unit) = CardPage(ecu.title, back, "Address ${ecu.address}") {
+internal fun CarMapScreen(ecu: MapEcu, live: Boolean, promoted: List<Pair<ValuePlace, Meaning>> = emptyList(), back: () -> Unit) = CardPage(ecu.title, back, "Address ${ecu.address}") {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Layout.inset)) {
         for (hint in ecu.hints(live)) Note(hint, Modifier.padding(horizontal = Layout.fine, vertical = Layout.fine))
         MapGroup("Standard readings", ecu.decoded) { ReadingRow(it, it.values.joinToString { value -> value.name }) }
@@ -36,6 +38,9 @@ internal fun CarMapScreen(ecu: MapEcu, live: Boolean, back: () -> Unit) = CardPa
             ReadingRow(it, "Reading %02X".format(it.request.item))
         }
         MapGroup("Blocks of the car maker", ecu.blocks) { BlockRow(it) }
+        MapGroup("Found in the Playground", promoted, "You promoted these after their tests passed.") { (place, meaning) ->
+            MapRow(meaning.name, listOfNotNull(place.title, meaning.formula), "Known")
+        }
     }
 }
 

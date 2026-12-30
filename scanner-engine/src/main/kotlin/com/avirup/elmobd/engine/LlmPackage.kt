@@ -162,6 +162,7 @@ private class LlmWriter(private val id: String, private val contents: LlmContent
             if (meaning.origin == Origin.Llm) append(" | your probability ${meaning.probability}") else append(" | from a list for a similar car, not checked")
             meaning.factor?.let { append(" | raw*${plainNumber(it)}+${plainNumber(meaning.offset ?: 0.0)} ${meaning.unit.orEmpty()}") }
             if (meaning.contradicted) append(" | contradicted by an older recording")
+            score(meaning, value).let { append(" | score ${it.points ?: it.level.label.lowercase()}") }
             append(if (meaning.results.isEmpty()) " | not tested" else meaning.results.joinToString("") { " | " + it.words() })
             appendLine()
         }
@@ -169,7 +170,7 @@ private class LlmWriter(private val id: String, private val contents: LlmContent
 
     private fun CheckResult.words() = "${check.name} ${outcome.name.lowercase()}, $clean of $rounds rounds" +
         (error?.let { ", error ${plainNumber(it)}" } ?: "") +
-        (if (rivals.isEmpty()) "" else ", the same did " + rivals.take(4).joinToString("; ", transform = ::where)) + (note?.let { ", $it" } ?: "")
+        (if (rivals.isEmpty() && readings.isEmpty()) "" else ", the same did " + (rivals.take(4).map(::where) + readings).joinToString("; ")) + (note?.let { ", $it" } ?: "")
 
     private fun StringBuilder.actions() {
         appendLine("\n# What the driver can be asked to do. Nothing else is allowed.")

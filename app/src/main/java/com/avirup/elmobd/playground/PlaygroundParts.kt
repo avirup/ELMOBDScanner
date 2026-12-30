@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +19,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.avirup.elmobd.engine.Level
+import com.avirup.elmobd.engine.Score
+import com.avirup.elmobd.ui.Bar
+import com.avirup.elmobd.ui.GlowCard
+import com.avirup.elmobd.ui.Note
 import com.avirup.elmobd.ui.digits
 import com.avirup.elmobd.ui.design.Layout
 
@@ -41,5 +47,24 @@ internal fun ByteRow(bytes: List<Int>, changed: Set<Int>, fresh: Set<Int>, modif
                 }
             }
         }
+    }
+}
+
+// How strong the evidence is. The words say the same as the bar.
+@Composable
+internal fun ScoreBar(score: Score, modifier: Modifier = Modifier) = Column(modifier.fillMaxWidth()) {
+    val colors = MaterialTheme.colorScheme
+    Text(score.text, color = if (score.level == Level.RuledOut) colors.error else colors.primary, style = MaterialTheme.typography.labelLarge.digits)
+    if (score.points != null) Column(Modifier.padding(top = Layout.fine)) { Bar(score.points!! / 100f, colors.primary) }
+}
+
+// One instruction, large enough to read at arm's length. "left" is null when only the car decides.
+@Composable
+internal fun StepCard(instruction: String, status: String, left: Long?) = GlowCard {
+    Text(instruction, style = MaterialTheme.typography.headlineLarge)
+    Note(status, Modifier.padding(top = Layout.gap))
+    if (left != null) {
+        Text("${(left + 999) / 1000} s", Modifier.padding(top = Layout.gap), style = MaterialTheme.typography.titleLarge.digits)
+        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = Layout.related))
     }
 }

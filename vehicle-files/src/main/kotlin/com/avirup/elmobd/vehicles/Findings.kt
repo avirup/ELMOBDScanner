@@ -34,10 +34,12 @@ enum class Outcome {
 }
 
 // One check in one session. "order" describes the order of the steps, because the same order twice proves less.
-// "rivals" are other values that did the same.
+// "rivals" are other values that did the same, and "readings" known ones. "open" says that the pass cannot tell the meaning
+// from a simpler explanation, so it never becomes Likely by it.
 @Serializable
 data class CheckResult(val test: String, val session: String, val at: Long, val order: String, val check: CheckKind, val outcome: Outcome,
-                       val clean: Int, val rounds: Int, val rivals: List<ValuePlace> = emptyList(), val error: Double? = null, val note: String? = null)
+                       val clean: Int, val rounds: Int, val rivals: List<ValuePlace> = emptyList(), val readings: List<String> = emptyList(),
+                       val open: Boolean = false, val error: Double? = null, val note: String? = null)
 
 @Serializable
 data class Meaning(
@@ -54,9 +56,19 @@ data class FoundValue(val place: ValuePlace, val meanings: List<Meaning>)
 @Serializable
 data class ExportMark(val id: String, val at: Long, val blocks: Map<String, Int>)
 
+// One run of the experiment with its own findings, so nothing of it mixes with the real ones. "decoys" names invented
+// blocks and the real one each is made from.
+@Serializable
+data class HiddenRun(val id: String, val at: Long, val llm: String, val decoys: Map<String, String>, val found: Findings,
+                     val rounds: Int = 0, val driverMs: Long = 0, val ended: Boolean = false)
+
 @Serializable
 data class Findings(val car: String, val values: List<FoundValue> = emptyList(), val tests: List<GuidedTest> = emptyList(),
-                    val exports: List<ExportMark> = emptyList(), val own: List<ActionItem> = emptyList()) {
+                    val exports: List<ExportMark> = emptyList(), val own: List<ActionItem> = emptyList(),
+                    // Recordings of tests that were already judged.
+                    val judged: List<String> = emptyList(),
+                    // Runs of the hidden readings experiment, the newest first.
+                    val hidden: List<HiddenRun> = emptyList()) {
     fun meaning(id: String): Pair<FoundValue, Meaning>? =
         values.firstNotNullOfOrNull { value -> value.meanings.find { it.id == id }?.let { value to it } }
 

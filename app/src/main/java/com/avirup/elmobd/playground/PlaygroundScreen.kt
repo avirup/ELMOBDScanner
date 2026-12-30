@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -23,6 +24,8 @@ import com.avirup.elmobd.core.MainEcu
 import com.avirup.elmobd.core.VehicleScope
 import com.avirup.elmobd.engine.CarMap
 import com.avirup.elmobd.engine.CarState
+import com.avirup.elmobd.engine.PlannedRun
+import com.avirup.elmobd.engine.Shelf
 import com.avirup.elmobd.ui.CardDivider
 import com.avirup.elmobd.ui.CardLink
 import com.avirup.elmobd.ui.CardPage
@@ -41,11 +44,11 @@ import com.avirup.elmobd.vehicles.VehicleFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal enum class Part { Home, Watch, Recordings, Values, Hidden, Ask, Reply }
+internal enum class Part { Home, Watch, Recordings, Values, Findings, Hidden, Runs, Ask, Reply }
 
 // The connected car, otherwise the saved one that was seen last. Opening it asks the car nothing.
 @Composable
-internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: () -> Unit, explore: (String) -> Unit,
+internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: () -> Unit, explore: (String, PlannedRun?) -> Unit,
                               share: (String, String) -> Unit) {
     val scanner = app.scanner
     val connection by scanner.connection.collectAsStateWithLifecycle()
@@ -55,11 +58,21 @@ internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: (
     val cars by scanner.cars.collectAsStateWithLifecycle()
     val current by scanner.currentCar.collectAsStateWithLifecycle()
     val recordings by scanner.playground.recordings.collectAsStateWithLifecycle()
+    val session by scanner.playground.state.collectAsStateWithLifecycle()
+    val findings by scanner.findings.all.collectAsStateWithLifecycle()
     // A running recording is always the first thing to see.
-    var part by rememberSaveable { mutableStateOf(if (scanner.playground.state.value.recording) Part.Watch else Part.Home) }
-    BackHandler(part != Part.Home) { part = Part.Home }
+    var part by rememberSaveable { mutableStateOf(scanner.playground.state.value.let { if (it.testing) Part.Findings else if (it.recording) Part.Watch else Part.Home }) }
+    // The open run of the hidden readings experiment. The pages of the loop belong to it as long as it is open.
+    var run by rememberSaveable { mutableStateOf(scanner.playground.state.value.plan?.test?.id?.let { test ->
+        findings.values.flatMap { it.hidden }.find { one -> one.found.tests.any { it.id == test } }?.id }) }
+    val home: () -> Unit = {
+        part = if (run == null || part == Part.Runs) Part.Home else Part.Runs
+        if (part == Part.Home) run = null
+    }
+    BackHandler(part != Part.Home && !session.testing) { home() }
     val shared by app.sharedReply.collectAsStateWithLifecycle()
-    LaunchedEffect(shared != null) { if (shared != null) part = Part.Reply }
+    // A running test keeps the screen.
+    LaunchedEffect(shared != null, session.testing) { if (shared != null && !session.testing) part = Part.Reply }
 
     val live = connection.car is CarState.Answering
     val record = if (live) current?.let { cars?.get(it) } else cars?.values?.maxByOrNull { it.lastSeen ?: 0L }
@@ -72,10 +85,16 @@ internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: (
         return
     }
     val file = if (live) selected?.file else record?.savedFile(files)
+    val shelf = remember(record?.id, run) { record?.let { Shelf(scanner.findings, it.id, run) } }
+    LaunchedEffect(record?.id) { record?.let { scanner.findings.open(it.id) } }
     when (part) {
-        Part.Values, Part.Hidden -> return ValuesScreen(scanner, record?.id, file, part == Part.Hidden) { part = Part.Home }
-        Part.Ask -> return AskScreen(scanner, record, file, { part = Part.Home }, share)
-        Part.Reply -> return ReplyScreen(app, record, file, { part = Part.Home }) { part = Part.Home }
+        Part.Values, Part.Hidden -> return ValuesScreen(scanner, shelf, file, part == Part.Hidden) { home() }
+        Part.Ask -> return AskScreen(scanner, record, file, shelf, { home() }, share)
+        Part.Reply -> return ReplyScreen(app, record, file, { home() }) { place ->
+            run = place.run
+            part = Part.Findings
+        }
+        Part.Runs -> return RunsScreen(scanner, record, file, run, { run = it }, { home() }, { part = it }, share)
         else -> {}
     }
     // A map must never stay on the screen under the name of another car.
@@ -88,13 +107,17 @@ internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: (
         }.value
     }
     if (part == Part.Watch) {
-        WatchScreen(scanner, map.takeIf { live }, { part = Part.Home }, explore)
+        WatchScreen(scanner, map.takeIf { live }, { part = Part.Home }) { explore(it, null) }
+        return
+    }
+    if (part == Part.Findings) {
+        FindingsScreen(scanner, record, file, map.takeIf { live }, shelf, { home() }, explore)
         return
     }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val ecu = map?.ecus?.find { it.address == opened }
     BackHandler(ecu != null) { opened = null }
-    if (ecu != null) CarMapScreen(ecu, live) { opened = null }
+    if (ecu != null) CarMapScreen(ecu, live, record?.id?.let { findings[it] }?.promoted(ecu.address).orEmpty()) { opened = null }
     else PlaygroundHome(carName(record, selected?.file.takeIf { live }, files), live, map, recordings?.size, back, { part = it }) { opened = it }
 }
 
@@ -127,7 +150,13 @@ private fun Explore(blocks: Int, saved: Int?, known: Boolean, go: (Part) -> Unit
         CardDivider()
         CardLink("Read a reply", "Paste, open or share it to this app", R.drawable.ic_download) { go(Part.Reply) }
         CardDivider()
+        CardLink("Findings and tests", "Meanings with their evidence, and guided tests", R.drawable.ic_flask) { go(Part.Findings) }
+    }
+    CardTitle("Can it be trusted?")
+    PlainCard {
         CardLink("Check the method", "Hides the vehicle file and looks for its values", R.drawable.ic_check) { go(Part.Hidden) }
+        CardDivider()
+        CardLink("Check the whole loop", "Hides known readings and lets an LLM find them", R.drawable.ic_check) { go(Part.Runs) }
     }
 }
 

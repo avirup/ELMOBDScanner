@@ -36,6 +36,14 @@ class FindingsTest {
         assertFailsWith<FindingsError> { store.load("three") }
     }
 
+    @Test fun promotionsAndHiddenRunsAreSaved() {
+        val promoted = full.change("blower") { it.copy(promoted = true) }.copy(judged = listOf("s1"),
+            hidden = listOf(HiddenRun("a1", 5, "An LLM", mapOf("7E8/2131" to "7E8/2104"), full, rounds = 1, driverMs = 9)))
+        store.save(promoted)
+        assertEquals(promoted, FindingsStore(folder).load("one"))
+        assertEquals(full.values, promoted.change("blower") { it.copy(promoted = false) }.values)
+    }
+
     @Test fun forgettingTheCarDeletesItsFindings() {
         val cars = CarStore(folder)
         cars.save(CarRecord("one"))

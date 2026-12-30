@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.dashboard.DashboardScreen
+import com.avirup.elmobd.engine.PlannedRun
 import com.avirup.elmobd.playground.PlaygroundScreen
 import com.avirup.elmobd.ui.design.ScannerTheme
 import com.avirup.elmobd.engine.ValueKey
@@ -42,9 +43,9 @@ internal enum class Screen { Home, History, Diagnostics, Adapter, Dashboard, Liv
 private val liveScreens = setOf(Screen.Dashboard, Screen.Live, Screen.Graph)
 
 // What only the activity can do. "share" takes a file name and the text, and "explore"
-// records in the Playground, with the driver's words for it.
+// records in the Playground, with the driver's words for it, or runs a guided test.
 class PhonePages(val record: () -> Unit, val allow: () -> Unit, val appSettings: () -> Unit, val bluetooth: () -> Unit, val share: (String, String) -> Unit,
-                 val explore: (String) -> Unit)
+                 val explore: (String, PlannedRun?) -> Unit)
 
 @Composable
 fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {

@@ -7,6 +7,7 @@ import com.avirup.elmobd.playground.PlaygroundDatabase
 import com.avirup.elmobd.recording.TripDatabase
 import com.avirup.elmobd.recording.TripHistory
 import com.avirup.elmobd.recording.TripFiles
+import com.avirup.elmobd.engine.PlannedRun
 import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.scanner.BluetoothEnvironment
 import com.avirup.elmobd.scanner.ConnectionLog
@@ -37,6 +38,8 @@ class ScannerApp : Application() {
         findingsStore = FindingsStore(File(filesDir, "cars"))) }
     internal val history by lazy { TripHistory(File(filesDir, "trips.db")) }
     internal val tripFiles by lazy { TripFiles(this, history, scope) }
+    // The test that starts when Android has answered. Null for a plain recording.
+    internal var plan: PlannedRun? = null
     // The text that another app shared, until the Playground has read it.
     internal val sharedReply = MutableStateFlow<String?>(null)
     val dashboards by lazy { DashboardStore(scope, File(filesDir, "dashboards.json")) }

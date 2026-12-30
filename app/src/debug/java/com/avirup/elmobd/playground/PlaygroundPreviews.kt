@@ -11,24 +11,38 @@ import com.avirup.elmobd.engine.BlockRecording
 import com.avirup.elmobd.engine.CandidateValues
 import com.avirup.elmobd.engine.CarMap
 import com.avirup.elmobd.engine.HiddenResult
+import com.avirup.elmobd.engine.HiddenScore
 import com.avirup.elmobd.engine.HiddenValue
 import com.avirup.elmobd.engine.LiveBlock
 import com.avirup.elmobd.engine.MapBlock
 import com.avirup.elmobd.engine.MapEcu
+import com.avirup.elmobd.engine.Level
 import com.avirup.elmobd.engine.MapReading
+import com.avirup.elmobd.engine.PlannedRun
+import com.avirup.elmobd.engine.PlannedStep
 import com.avirup.elmobd.engine.PlaygroundPhase
 import com.avirup.elmobd.engine.PlaygroundState
 import com.avirup.elmobd.engine.RecordedReply
 import com.avirup.elmobd.engine.RecordedRequest
 import com.avirup.elmobd.engine.RecordingHeader
+import com.avirup.elmobd.engine.SealedAnswer
+import com.avirup.elmobd.engine.SealedResult
+import com.avirup.elmobd.engine.StepPhase
+import com.avirup.elmobd.engine.StepView
 import com.avirup.elmobd.engine.TripEnd
 import com.avirup.elmobd.engine.TripOutcome
 import com.avirup.elmobd.engine.profiles
 import com.avirup.elmobd.ui.design.ScannerTheme
+import com.avirup.elmobd.vehicles.CheckKind
+import com.avirup.elmobd.vehicles.CheckResult
 import com.avirup.elmobd.vehicles.Condition
+import com.avirup.elmobd.vehicles.Expectation
+import com.avirup.elmobd.vehicles.Findings
 import com.avirup.elmobd.vehicles.FoundValue
 import com.avirup.elmobd.vehicles.GuidedTest
+import com.avirup.elmobd.vehicles.HiddenRun
 import com.avirup.elmobd.vehicles.Meaning
+import com.avirup.elmobd.vehicles.Outcome
 import com.avirup.elmobd.vehicles.PlaygroundActions
 import com.avirup.elmobd.vehicles.Reply
 import com.avirup.elmobd.vehicles.StepKind
@@ -140,3 +154,93 @@ private val beam = FoundValue(ValuePlace("7E8", "2103", 43, 1), listOf(Meaning("
 private fun ReplyPreviewPreview() = ScannerTheme {
     ReplyPreview(Reply("7f3a", listOf(beam), listOf(blower), listOf("Test 2: Step 1: \"airbag\" is not in the list of actions")), PlaygroundActions.all, {}) {}
 }
+
+private val lights = GuidedTest("7f3a-2", Condition.Idle, 5, listOf(TestStep(StepKind.Switch, "highBeam")),
+    listOf(Expectation("beam", 0, CheckKind.FollowsSwitch), Expectation("fan", 0, CheckKind.Same)))
+private fun passed(session: String, order: String) = CheckResult(lights.id, session, 1, order, CheckKind.FollowsSwitch, Outcome.Passed, 5, 5)
+private val tested = Findings("one", listOf(beam.copy(meanings = listOf(beam.meanings[0].copy(results = listOf(passed("s1", "a"), passed("s2", "b"))), beam.meanings[1])),
+    FoundValue(ValuePlace("7E8", "2104", 48, 8), listOf(Meaning("blower", "Blower speed", 60, results = listOf(CheckResult(blower.id, "s1", 1, "a", CheckKind.OnePerOption, Outcome.Mixed, 1, 3)))))),
+    listOf(lights, blower), judged = listOf("s1", "s2"))
+private val planned = PlannedRun(lights, blocks, (0 until 5).flatMap { round -> listOf("on", "off").map { PlannedStep(0, round, lights.steps[0], it, 0) } }, "a", 3_000, 1, 1)
+
+@Preview(widthDp = 360, heightDp = 760)
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
+@Composable
+private fun FindingsPreview() = ScannerTheme { FindingList(tested, null, {}) {} }
+
+@Preview(widthDp = 360, heightDp = 900)
+@Preview(widthDp = 320, heightDp = 1200, fontScale = 1.5f)
+@Composable
+private fun FindingPreview() = ScannerTheme { FindingScreen(tested.values[0], tested, PlaygroundActions.all, true, {}, { _, _ -> }) {} }
+
+@Preview(widthDp = 360, heightDp = 760)
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
+@Composable
+private fun OwnPreview() = ScannerTheme { OwnScreen(listOfNotNull(PlaygroundActions.own("Seat heating", listOf("off", "low", "high"))), {}, {}) {} }
+
+@Preview(widthDp = 360, heightDp = 900)
+@Preview(widthDp = 320, heightDp = 1000, fontScale = 1.5f)
+@Composable
+private fun TestPreview() = ScannerTheme { TestPage(lights, planned, 0, 6.0, tested, PlaygroundActions.all, null, "Connect to the car first.", {}) {} }
+
+@Composable
+private fun Step(run: PlannedRun, view: StepView) = ScannerTheme {
+    StepScreen(PlaygroundState(PlaygroundPhase.Recording, opened = true, ready = true, blocks = blocks, step = view, plan = run), PlaygroundActions.all, {}) {}
+}
+
+@Preview(widthDp = 360, heightDp = 760)
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
+@Composable
+private fun AskingPreview() = Step(planned, StepView(planned.steps[0], StepPhase.Asking, 1, 10))
+
+@Preview(widthDp = 360, heightDp = 760)
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
+@Composable
+private fun MeasuringPreview() = Step(planned, StepView(planned.steps[1], StepPhase.Measuring, 2, 10, 2_400))
+
+@Preview(widthDp = 360, heightDp = 760)
+@Composable
+private fun PausedPreview() = Step(planned, StepView(planned.steps[1], StepPhase.Paused, 2, 10, problem = "The car must stand still."))
+
+@Preview(widthDp = 360, heightDp = 760)
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
+@Composable
+private fun TypingPreview() {
+    val step = TestStep(StepKind.Enter, "fuelLevel")
+    val run = PlannedRun(GuidedTest("t", Condition.EngineOff, 1, listOf(step), emptyList()), blocks, listOf(PlannedStep(0, 0, step, "", 0)), "a", 3_000, 1, 1)
+    Step(run, StepView(run.steps[0], StepPhase.Asking, 1, 1))
+}
+
+@Preview(widthDp = 360, heightDp = 760)
+@Composable
+private fun DrivingPreview() {
+    val step = TestStep(StepKind.Drive, speeds = listOf(20, 40, 60))
+    val run = PlannedRun(GuidedTest("t", Condition.Moving, 1, listOf(step), emptyList()), blocks, listOf(PlannedStep(0, 0, step, "", 0)), "a", 3_000, 1, 1)
+    Step(run, StepView(run.steps[0], StepPhase.Measuring, 1, 1))
+}
+
+@Preview(widthDp = 360, heightDp = 760)
+@Preview(widthDp = 320, heightDp = 900, fontScale = 1.5f)
+@Composable
+private fun ResultPreview() = ScannerTheme { ResultScreen(tested, lights, "s2", PlaygroundActions.all, {}) {} }
+
+private val run = HiddenRun("a1", 1, "First LLM", mapOf("7E8/2131" to "7E8/2101"), tested, rounds = 2, driverMs = 600_000)
+private val answers = HiddenScore(listOf(
+    SealedAnswer("intake.map", "Manifold absolute pressure", ValuePlace("7E8", "2101", 128, 16, true), SealedResult.Named, "Intake manifold pressure", Level.Likely, 1.2, "kPa"),
+    SealedAnswer("engine.coolant", "Coolant temperature", ValuePlace("7E8", "2101", 200, 8), SealedResult.OtherPlace, "Coolant", Level.Idea, null, "°C"),
+    SealedAnswer("lights.highBeam", "High beam", ValuePlace("7E8", "2103", 43, 1), SealedResult.Missing, null, null, null, null)), 1, 0, 3, 12)
+
+@Preview(widthDp = 360, heightDp = 900)
+@Preview(widthDp = 320, heightDp = 1000, fontScale = 1.5f)
+@Composable
+private fun RunsPreview() = ScannerTheme { RunList(listOf(run, run.copy(id = "a2", ended = true)), listOf(run.copy(id = "a2", ended = true) to answers), null, {}, {}, {}) {} }
+
+@Preview(widthDp = 360, heightDp = 760)
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
+@Composable
+private fun RunPreview() = ScannerTheme { RunPage(run, null, {}, {}) {} }
+
+@Preview(widthDp = 360, heightDp = 900)
+@Preview(widthDp = 320, heightDp = 1000, fontScale = 1.5f)
+@Composable
+private fun AnswersPreview() = ScannerTheme { RunPage(run.copy(ended = true), answers, {}, {}) {} }

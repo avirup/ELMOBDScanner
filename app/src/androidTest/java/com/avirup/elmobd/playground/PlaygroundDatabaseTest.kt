@@ -1,5 +1,6 @@
 package com.avirup.elmobd.playground
 
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.platform.app.InstrumentationRegistry
 import com.avirup.elmobd.core.Protocol
 import com.avirup.elmobd.core.RequestItem
@@ -87,6 +88,41 @@ class PlaygroundDatabaseTest {
         PlaygroundDatabase(file, 1).use { db ->
             db.recover()
             assertTrue(db.list().isEmpty())
+        }
+    }
+
+    @Test fun theStepsOfATestComeBack() {
+        val steps = listOf(StepRecord(0, 0, "on", 0, 1_000, 4_000), StepRecord(0, 0, "off", 4_000, 5_000, 8_000, 45.5))
+        val test = header.copy(test = "7f3a-1", order = "0on+0 0off+1")
+        PlaygroundDatabase(file, 1).use { db ->
+            db.recover()
+            db.begin(test)
+            db.append(listOf(batch, ReplyBatch(2, 1, 1_000, 4_000, emptyList(), steps = steps.take(1))))
+            db.append(listOf(ReplyBatch(3, 1, 5_000, 8_000, emptyList(), steps = steps.drop(1))))
+            db.finish(TripEnd.Stopped, 8_000)
+            assertEquals(test, db.list().single().header)
+            assertEquals(steps, db.steps("one"))
+            db.delete("one")
+            assertTrue(db.steps("one").isEmpty())
+        }
+    }
+
+    // A file of build 18 with a recording in it.
+    @Test fun anOlderFileGetsTheStepsTable() {
+        PlaygroundDatabase(file, 1).use { db ->
+            db.recover()
+            db.begin(header)
+            db.append(listOf(batch))
+            db.finish(TripEnd.Stopped, 30)
+        }
+        BundledSQLiteDriver().open(file.path).use { db ->
+            for (sql in listOf("DROP TABLE steps", "ALTER TABLE recordings DROP COLUMN test", "ALTER TABLE recordings DROP COLUMN plan", "PRAGMA user_version=1"))
+                db.prepare(sql).use { it.step() }
+        }
+        PlaygroundDatabase(file, 1).use { db ->
+            db.recover()
+            assertEquals(header, db.list().single().header)
+            assertTrue(db.steps("one").isEmpty())
         }
     }
 }

@@ -1,7 +1,10 @@
 package com.avirup.elmobd.engine
 
+import com.avirup.elmobd.core.MeasuredValue
+import com.avirup.elmobd.core.MeasurementCatalogue
 import java.util.UUID
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
@@ -22,9 +25,10 @@ enum class PlaygroundPhase(val label: String) {
 // "running" means that the Playground has the car. "remaining" counts down while the car is gone.
 data class PlaygroundState(val phase: PlaygroundPhase = PlaygroundPhase.Idle, val opened: Boolean = false, val ready: Boolean = false,
                            val blocks: List<Block> = emptyList(), val label: String = "", val elapsed: Long = 0,
-                           val remaining: Long? = null, val message: String? = null) {
+                           val remaining: Long? = null, val message: String? = null, val step: StepView? = null, val plan: PlannedRun? = null) {
     val running get() = phase != PlaygroundPhase.Idle
     val recording get() = running && phase != PlaygroundPhase.Watching
+    val testing get() = recording && step != null
 }
 
 // The last bytes of a block. "changed" lists the positions that differed at least once since watching began, and
@@ -63,10 +67,15 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
     // The private IDs of this car, for one that is never saved.
     private var ids = emptyList<String>()
     private var running: Run? = null
+    // What the main ECU said last, and when. The conditions of a test need it.
+    private val latest = mutableMapOf<String, Pair<Double, Duration>>()
     // Whether the page that watches is open.
     private var present = false
 
-    private inner class Run(val first: TripLink, val header: RecordingHeader) {
+    private inner class Run(val first: TripLink, val header: RecordingHeader, val plan: PlannedRun?) {
+        val steps = plan?.let(::StepRunner)
+        // How many steps were saved.
+        var written = 0
         val start = time.markNow()
         val elapsed get() = start.elapsedNow().inWholeMilliseconds
         val queue = Channel<ReplyBatch>(1024)
@@ -154,16 +163,19 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
         if (!status.value.running) return
         trip.release()
         seen.value = emptyMap()
+        latest.clear()
         change { it.copy(phase = PlaygroundPhase.Idle, blocks = emptyList(), label = "", elapsed = 0, remaining = null) }
     }
 
-    @Synchronized fun reserve(label: String): Boolean {
+    // With a plan it becomes a test. Its blocks must be the ones that are watched.
+    @Synchronized fun reserve(label: String, plan: PlannedRun? = null): Boolean {
         val first = link?.takeIf { it.live() } ?: return false
         val before = status.value
         if (!before.opened || before.phase != PlaygroundPhase.Watching || before.blocks.isEmpty()) return false
-        running = Run(first, RecordingHeader(UUID.randomUUID().toString(), first.carId, first.name, label.trim(), now(), first.mainEcu, ids))
+        if (plan != null && plan.blocks != before.blocks) return false
+        running = Run(first, RecordingHeader(UUID.randomUUID().toString(), first.carId, first.name, label.trim(), now(), first.mainEcu, ids, plan?.test?.id, plan?.order), plan)
         first.session.slot.recording.value = true
-        change { it.copy(phase = PlaygroundPhase.Starting, label = label.trim(), elapsed = 0, message = null) }
+        change { it.copy(phase = PlaygroundPhase.Starting, label = label.trim(), elapsed = 0, message = null, step = running?.steps?.view(0), plan = plan) }
         return true
     }
 
@@ -172,7 +184,8 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
         val run = running ?: return
         if (run.ticker != null) return
         run.ticker = scope.launch {
-            while (tick(run)) delay(1.seconds)
+            // The steps of a test need a quicker clock than the words on the screen.
+            while (tick(run)) delay(if (run.steps == null) 1.seconds else 200.milliseconds)
         }
         scope.launch(io) { write(run, checkNotNull(store)) }
     }
@@ -183,20 +196,60 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
         val left = run.gone?.let { it + LONGEST_GAP.inWholeMilliseconds - run.elapsed }
         change { it.copy(elapsed = run.elapsed, remaining = left) }
         if (left != null && left <= 0) stop(TripEnd.Lost)
+        advance(run)
         return run.end == null
+    }
+
+    private fun value(id: String) = latest[id]?.takeIf { clock.elapsedNow() - it.second <= TestLimits.STANDING_AGE_MS.milliseconds }?.first
+
+    // The driver did what the screen asks, or typed a value.
+    @Synchronized fun confirm(typed: Double? = null): Boolean {
+        val run = running?.takeIf { it.end == null } ?: return false
+        val done = run.steps?.confirm(run.elapsed, typed) == true
+        if (done) change { it.copy(step = run.steps?.view(run.elapsed)) }
+        return done
+    }
+
+    private fun advance(run: Run) {
+        val steps = run.steps ?: return
+        val plan = run.plan ?: return
+        if (run.end != null || !run.writer) return
+        val problem = if (run.link == null || run.gone != null) "No answer from the car."
+            else TestConditions.problem(plan.test.condition, CarNow(value(ENGINE_SPEED), value(ROAD_SPEED)), steps.begun)
+        steps.tick(run.elapsed, latest.keys.mapNotNull { id -> value(id)?.let { id to it } }.toMap(), problem)
+        val new = steps.records.drop(run.written)
+        if (new.isNotEmpty()) {
+            run.written += new.size
+            put(run, ReplyBatch(++run.sequence, run.connection, new.first().startMs, new.last().endMs, emptyList(), steps = new))
+        }
+        change { it.copy(step = steps.view(run.elapsed)) }
+        if (steps.over) stop()
     }
 
     // Times count from the start of the connection, like those of an exchange.
     @Synchronized internal fun heard(session: ScannerSession, sent: Duration, received: Duration, replies: List<BlockReply>) {
         if (!status.value.running || replies.isEmpty()) return
         show(replies)
+        remember(replies)
         val run = running ?: return
         if (run.end != null || run.link?.let { it.session === session && it.current() } != true) return
         if (replies.any { it.outcome == TripOutcome.Value }) resume(run)
         val offset = run.start.elapsedNow() - session.elapsed
         // Asked before the recording began.
         if (offset + sent < Duration.ZERO) return
+        run.steps?.heard((offset + sent).inWholeMilliseconds, replies.filter { it.outcome == TripOutcome.Value }.mapNotNull { reply ->
+            status.value.blocks.find { it.ecu == reply.ecu && it.request == reply.request } })
         put(run, ReplyBatch(++run.sequence, run.connection, (offset + sent).inWholeMilliseconds, (offset + received).inWholeMilliseconds, replies))
+    }
+
+    private fun remember(replies: List<BlockReply>) {
+        val at = clock.elapsedNow()
+        for (reply in replies) {
+            val raw = reply.raw ?: continue
+            if (reply.outcome != TripOutcome.Value || !reply.request.isStandard || link?.mainEcu?.let { it != reply.ecu } == true) continue
+            val layout = MeasurementCatalogue.standard.layouts[reply.request.item]?.takeIf { it.bytes == raw.size } ?: continue
+            for ((id, value) in layout.values(raw)) if (value is MeasuredValue.Number) latest[id] = value.value to at
+        }
     }
 
     private fun show(replies: List<BlockReply>) {
@@ -240,7 +293,7 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
     @Synchronized private fun done(run: Run, message: String?) {
         if (running !== run) return
         running = null
-        change { it.copy(phase = PlaygroundPhase.Watching, label = "", elapsed = 0, message = message) }
+        change { it.copy(phase = PlaygroundPhase.Watching, label = "", elapsed = 0, message = message, step = null, plan = null) }
         if (!present || link?.live() != true) release()
     }
 
@@ -301,6 +354,15 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
     suspend fun replies(recordings: List<BlockRecording>): List<List<RecordedReply>>? = withContext(io) {
         try {
             store?.let { db -> recordings.map { db.read(it.header.id) } }
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            null
+        }
+    }
+
+    suspend fun steps(recording: BlockRecording): List<StepRecord>? = withContext(io) {
+        try {
+            store?.steps(recording.header.id)
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
             null

@@ -41,10 +41,11 @@ internal class PlaygroundDatabase(private val file: File, private val build: Int
 
     private fun prepare(db: SQLiteConnection) {
         val version = db.number("PRAGMA user_version")
-        check(version in 0L..1L) { "Playground recordings require a newer app" }
+        check(version in 0L..2L) { "Playground recordings require a newer app" }
         db.run("PRAGMA foreign_keys=ON")
         db.run("PRAGMA journal_mode=WAL")
         if (version == 0L) db.transaction { create(db) }
+        if (version < 2L) db.transaction { addSteps(db) }
         // The check reads everything, so it runs only after an interruption.
         if (db.number("SELECT count(*) FROM recordings WHERE reason IS NULL") > 0) {
             if (!db.healthy()) throw IOException("malformed")
@@ -69,11 +70,20 @@ internal class PlaygroundDatabase(private val file: File, private val build: Int
         db.run("PRAGMA user_version=1")
     }
 
+    // Version 2. The tests came after the first recordings.
+    private fun addSteps(db: SQLiteConnection) {
+        db.run("ALTER TABLE recordings ADD COLUMN test TEXT")
+        db.run("ALTER TABLE recordings ADD COLUMN plan TEXT")
+        db.run("""CREATE TABLE steps(recording INTEGER REFERENCES recordings(recording) ON DELETE CASCADE, number INTEGER, step INTEGER,
+            round INTEGER, state TEXT, started INTEGER, confirmed INTEGER, ended INTEGER, typed REAL, PRIMARY KEY(recording,number)) WITHOUT ROWID""")
+        db.run("PRAGMA user_version=2")
+    }
+
     override fun begin(header: RecordingHeader) {
         requests.clear()
         with(header) {
-            ready.run("INSERT INTO recordings(id,car,name,label,started,build,main_ecu,private) VALUES(?,?,?,?,?,?,?,?)",
-                id, carId, name, label, started, build, mainEcu, privateIds.joinToString("\n"))
+            ready.run("INSERT INTO recordings(id,car,name,label,started,build,main_ecu,private,test,plan) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                id, carId, name, label, started, build, mainEcu, privateIds.joinToString("\n"), test, order)
         }
         recording = ready.number("SELECT last_insert_rowid()")
     }
@@ -95,6 +105,8 @@ internal class PlaygroundDatabase(private val file: File, private val build: Int
         for (batch in batches) {
             if (batch.event != null) ready.run("INSERT INTO events VALUES(?,?,?,?,?)",
                 recording, batch.sequence, batch.connection, batch.receivedMs, batch.event)
+            for (step in batch.steps) ready.run("INSERT INTO steps SELECT ?,count(*),?,?,?,?,?,?,? FROM steps WHERE recording=?",
+                recording, step.step, step.round, step.state, step.startMs, step.confirmedMs, step.endMs, step.typed, recording)
             for (reply in batch.replies) {
                 if (reply.outcome == TripOutcome.Value) answers++
                 ready.run("INSERT INTO replies VALUES(?,?,?,?,?,?,?,?)", recording, batch.sequence, request(reply), batch.connection,
@@ -124,12 +136,13 @@ internal class PlaygroundDatabase(private val file: File, private val build: Int
                 RecordedRequest(row.getText(1), row.getText(2), row.getLong(3).toInt(), row.getLong(4).toInt())
         }
         db.prepare("""SELECT recording,id,car,name,label,started,main_ecu,private,duration,reason,
-            (SELECT count(*) FROM events WHERE recording=recordings.recording AND kind='Gap')
+            (SELECT count(*) FROM events WHERE recording=recordings.recording AND kind='Gap'),test,plan
             FROM recordings WHERE reason IS NOT NULL ORDER BY started DESC,recording DESC""").use { row ->
             buildList {
                 while (row.step()) add(BlockRecording(
                     RecordingHeader(row.getText(1), if (row.isNull(2)) null else row.getText(2), row.getText(3), row.getText(4), row.getLong(5),
-                        if (row.isNull(6)) null else row.getText(6), row.getText(7).lines().filter { it.isNotEmpty() }),
+                        if (row.isNull(6)) null else row.getText(6), row.getText(7).lines().filter { it.isNotEmpty() },
+                        if (row.isNull(11)) null else row.getText(11), if (row.isNull(12)) null else row.getText(12)),
                     row.getLong(8), TripEnd.valueOf(row.getText(9)), row.getLong(10).toInt(), counts[row.getLong(0)].orEmpty()))
             }
         }
@@ -147,6 +160,17 @@ internal class PlaygroundDatabase(private val file: File, private val build: Int
                     if (row.isNull(6)) null else TripOutcome.entries.find { it.code == row.getLong(6).toInt() },
                     if (row.isNull(7)) emptyList() else row.getBlob(7).map { it.toInt() and 0xFF },
                     if (row.isNull(8)) null else row.getText(8)))
+            }
+        }
+    }
+
+    override fun steps(id: String): List<StepRecord> = snapshot(file) { db ->
+        db.prepare("""SELECT s.step,s.round,s.state,s.started,s.confirmed,s.ended,s.typed FROM recordings c JOIN steps s USING(recording)
+            WHERE c.id=? ORDER BY s.number""").use { row ->
+            row.bindText(1, id)
+            buildList {
+                while (row.step()) add(StepRecord(row.getLong(0).toInt(), row.getLong(1).toInt(), row.getText(2), row.getLong(3), row.getLong(4),
+                    row.getLong(5), if (row.isNull(6)) null else row.getDouble(6)))
             }
         }
     }

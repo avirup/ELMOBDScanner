@@ -41,7 +41,7 @@ Useful parts of the old documentation:
 | 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
 | 11 | Read-only diagnostics. See the [step 11 plan](#step-11-plan) | One scan reads codes, checks, freeze frames and test results, is compared with the last one, and never calls an incomplete reply "no codes". Checked in the car | 11A through 11J implemented. See the automated checks below. Phone and car checks pending |
 | 12 | Garage and fuel analysis | Review fills, date and distance reminders, fuel history, trip estimates and tank calibration | Implemented, with the [new Garage screens](#the-garage-screens). Compiles and automated tests pass. Phone checks pending |
-| 13 | Playground, for finding out what a car's data means. See the [step 13 plan](#step-13-plan) | The hidden readings experiment passes on the Eon: known values are found again, and nothing false becomes Likely | 13A, 13B and 13C written. They compile and automated tests pass. 13D and 13E written, not compiled and not tested. Phone and car checks pending. The rest is planned |
+| 13 | Playground, for finding out what a car's data means. See the [step 13 plan](#step-13-plan) | The hidden readings experiment passes on the Eon: known values are found again, and nothing false becomes Likely | 13A, 13B and 13C written. They compile and automated tests pass. 13D to 13G and 13I written, not compiled and not tested. Phone and car checks pending. 13H waits for stage 2 in the Eon |
 | Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Restore on either key, retry missing keys once and prefer VIN | Format 5, confirmed-car history, adapter fallback and file preferences implemented. Compiles and automated tests pass. Vehicle validation pending |
 | Settings refresh | Settings, connection log, licences and adapter choice in the card style of Garage. The adapter check is gone | Implemented. Compiles and tests pass. Phone checks pending. |
 | Garage forms refresh | Free-text service entry, grouped fill-up fields, silver car illustration and unified Edit car page | Implemented. Phone checks pending. |
@@ -70,6 +70,9 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Step 13C | `PlaygroundSession`, `PlaygroundStore`, `RecordingText`, `PlaygroundDatabase`, `Sql` (shared by both databases), `PlaygroundParts` (`ByteRow`), `PlaygroundText`, `WatchScreen`, `RecordingsScreen`, `PlaygroundRunning` | |
 | Step 13D | `CandidateValues`, `Profiles`, `HiddenCheck` in `scanner-engine`. `ValueText`, `ValuesScreen` (list and check of the method), `ValueScreen` in `app` | |
 | Step 13E | `TestPlan`, `Findings`, `ReplyReader`, `playground-actions.json` in `vehicle-files`. `LlmPackage`, `FindingsBook` in `scanner-engine`. `AskScreen`, `ReplyScreen`, `StepText` in `app` | |
+| Step 13F | `TestPlanner`, `TestConditions`, `StepRunner`, `Checks`, `GearCheck`, `Score`, `Shelf` (opens findings and judges finished tests) in `scanner-engine`. `FindingsScreen` (list), `FindingScreen` (one value, and own actions), `TestScreen`, `StepScreen`, `ResultScreen`, `FindingText` in `app` | `Bar` is now in `Cards` |
+| Step 13G | `HiddenRuns` in `scanner-engine`, `HiddenRun` in `Findings`, `RunsScreen` in `app` | |
+| Step 13I | `FindingScreen`, `CarMapScreen` | |
 | Settings refresh | `SettingsScreens`, `AdapterPicker`, `Cards` (now holds `CardChoice`), `CarDetails` and `SharedReport` (moved from the removed `check` package) | |
 | Garage forms refresh | `GarageScreen`, `GarageOverview`, `GarageCars`, `car_side.xml`, `CarDetails`, `FuelScreen`, `ServicesScreen`, `VisitFields`, `GarageForms` and `GarageFormsTest` | |
 | Trips refresh | `HistoryScreen`, `TripCards`, `TripReview`, `TripChart`, `TripActions`, `FuelReview`, `GarageScreen`, `ScannerScreens`, `TripHistory`, `TripAnalysis`, `TripFiles`, `TripExport`, search and download icons, `TripPresentationTest` and `TripDatabaseTest` | |
@@ -1581,13 +1584,13 @@ A shared recording leaves out private IDs and never goes into this public reposi
 
 | Part | Files | What it does | Checked by |
 |---|---|---|---|
-| 13F1 | New `TestPlanner.kt` | Turns a reply's test into a run: rivals, blocks, step times for this adapter, splits, and a second session in another order | Slow and fast adapters, ten blocks, no safe split |
-| 13F2 | New `TestConditions.kt` | Standing, engine state, Drive limits, missing speed. Asked before and during a run | Every condition lost in the middle of a step |
-| 13F3 | `PlaygroundSession`, new `StepRunner.kt` | Goes through the steps, waits for a tap or a typed value, records each one | `SimulatedCar` with a driver that is late, wrong or gone |
-| 13F4 | New `Checks.kt` | The five checks for the value and its rivals, first on older recordings, then on the new one, with the chance check | A wrong meaning loses against the right one. Two that both fit stay unseparated |
-| 13F5 | New `Score.kt`, `Findings`, `LlmPackage` | Applies the scoring rules. The results go into the next export | One test for each row of the scoring table |
-| 13F6 | `TestScreen`, `StepScreen`, `ResultScreen`, `ValueScreen` | Preview, one step at a time, the result with its reasons | Previews and the phone. In the Eon: high beam in `2103` |
-| 13F7 | `Checks`, using `GearResolver` | "Follows the gear ratio" and the tests that tell a gear from a ratio | `SimulatedDrive` with coasting and clutch. In the Eon: `2110` |
+| 13F1 | New `TestPlanner.kt` | Written. Turns a reply's test into a run: rivals, blocks, step times for this adapter, splits, and a second session in another order | Slow and fast adapters, ten blocks, no safe split |
+| 13F2 | New `TestConditions.kt` | Written. Standing, engine state, missing speed. Asked before and during a run. The limits of Drive are in `TestRules`. A moving test starts while standing | Every condition lost in the middle of a step |
+| 13F3 | `PlaygroundSession`, new `StepRunner.kt`, `PlaygroundDatabase` | Written. Goes through the steps, waits for a tap or a typed value, records each one. A lost condition or connection starts the step again. `playground.db` has schema 2 with a table for the steps | `SimulatedCar` with a driver that is late, wrong or gone |
+| 13F4 | New `Checks.kt` | Written. The five checks for the value and its rivals, with the chance check. When a reply is saved, older recordings rule out a stated formula that is clearly wrong | A wrong meaning loses against the right one. Two that both fit stay unseparated |
+| 13F5 | New `Score.kt`, `Findings`, `LlmPackage` | Written. Applies the scoring rules. The results go into the next export | One test for each row of the scoring table |
+| 13F6 | `FindingsScreen`, `FindingScreen`, `TestScreen`, `StepScreen`, `ResultScreen`, `ValueScreen` | Written. Findings with their scores, a preview of the test, one step at a time, the result with its reasons. The driver can add own actions. A finished test is judged when the findings are opened, also after a restart | Previews and the phone. In the Eon: high beam in `2103` |
+| 13F7 | New `GearCheck.kt`, using `GearResolver` | Written. "Follows the gear ratio", and "estimated by the ECU" when the value keeps one code or a fixed other while no gear matches | `SimulatedDrive` with coasting and clutch. In the Eon: `2110` |
 
 `StepScreen` is one screen for all seven steps. A new kind of value needs no new screen.
 
@@ -1595,8 +1598,8 @@ A shared recording leaves out private IDs and never goes into this public reposi
 
 | Part | Files | What it does | Checked by |
 |---|---|---|---|
-| 13G1 | `HiddenCheck`, `LlmPackage` | Hides the readings of stage 2, seals their answers and adds the decoys | No hidden name, value or car name in profiles, export or score |
-| 13G2 | `HiddenScreen` | Rounds, results against the sealed answers, driver's time, and a report to share | **Stage 2**: at least three runs in the Eon with two LLMs |
+| 13G1 | New `HiddenRuns.kt`, `Shelf.kt` | Written. Takes the readings of stage 2 out of every recording before profiles, export and checks see it, and adds two decoys. A run has its own findings, so it never mixes with the real ones | No hidden name, value or car name in profiles, export or score |
+| 13G2 | New `RunsScreen.kt` | Written, as **Check the whole loop**. Rounds, results against the sealed answers, driver's time, and a report to share. Names are recognised by their words, so the page also shows how the LLM called each value | **Stage 2**: at least three runs in the Eon with two LLMs |
 
 **13H. Block scan**
 
@@ -1610,7 +1613,7 @@ A shared recording leaves out private IDs and never goes into this public reposi
 
 | Part | Files | What it does | Checked by |
 |---|---|---|---|
-| 13I1 | `Findings`, `ValueScreen`, `CarMapScreen` | **Promote** on a Likely finding, with undo. It becomes Known in the Playground, and later tests may compare with it | Not offered below Likely. Survives a restart. Changes nothing in Live data, Dashboard or trips |
+| 13I1 | `Findings`, `FindingScreen`, `CarMapScreen` | Written. **Promote** on a Likely finding, with undo. It becomes Known in the Playground and shows on the car map. A later test that contradicts it takes that back, and the app says so. Later tests do not compare with it yet | Not offered below Likely. Survives a restart. Changes nothing in Live data, Dashboard or trips |
 
 **When a build for the phone is worth it**
 
@@ -1632,7 +1635,7 @@ A shared recording leaves out private IDs and never goes into this public reposi
 | Profiles find matches that are not real | Stage 1 stops the work here, before the LLM part is built |
 | An LLM does not keep to the format | 13E2 and 13E3 share one sample. A refused item gives a reason that can be sent back |
 
-Next: record in the Eon with 13C (idle, revving and a drive), measure the real read rate, and run stage 1 with **Check the method**. The owner asked on 30 December 2026 to write the later parts before that result. They may have to be corrected after it.
+Next: record in the Eon with 13C (idle, revving and a drive), measure the real read rate, and run stage 1 with **Check the method**. The owner asked on 30 December 2026 to write the later parts before that result, so 13D to 13G and 13I are written. They may have to be corrected after it. 13H starts only after stage 2 has passed.
 
 #### Questions for the owner
 
@@ -1694,6 +1697,9 @@ Next: record in the Eon with 13C (idle, revving and a drive), measure the real r
 | Step 13C | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin and the Android test sources compiled. 664 JVM tests: 157 in obd-core (1 skipped for lack of a real adapter report), 333 in scanner-engine, 44 in vehicle-files and 130 in app, none failed. The database tests also ran on the computer, in a copy outside the project with bundled SQLite 2.5.2: 4 for the Playground and 11 for trips, none failed. Simulated only. No APK was built, previews were not looked at, and nothing ran on a phone or in the car, so the read rate is not measured |
 | Step 13D | Not compiled and not run. Tests written: `ProfilesTest` (8) and `ValueTextTest` (4). The matching rules were first tried in a prototype outside the project on 60 simulated cars. The six stage 1 fields came first in 57 to 60 of them. No match on white noise. About 1 % of slowly drifting noise still matched coolant, intake air or road speed. Stage 1 in the Eon is open |
 | Step 13E | Not compiled and not run. Tests written: `FindingsTest` (7), `ReplyReaderTest` (5), `LlmPackageTest` (5) and `StepTextTest` (2). Sharing, pasting and opening a reply are open on the phone, and so are the owner's LLM apps |
+| Step 13F | Not compiled and not run. Tests written: `GuidedTestTest` (13), `ScoreTest` (8), `FindingTextTest` (4), one in `PlaygroundSessionTest` and two in `PlaygroundDatabaseTest`, which need a phone. High beam in `2103` and the gear in `2110` are open in the Eon |
+| Step 13G | Not compiled and not run. Tests written: `HiddenRunsTest` (8). Stage 2 needs three runs in the Eon with two LLMs |
+| Step 13I | Not compiled and not run. Covered by `ScoreTest`, `FindingTextTest` and `FindingsTest` |
 | Step 10 plan | Documentation only. Read the old dashboard code and requirements. Recalculated its six presets on a computer: each fills its grid without overlap. Ran a model of the polling rule at 0.17 to 0.7 s a request, outside the project. It is not the real schedule. No project tests or Kotlin compilation run |
 | Step 8 plan | Documentation only. Reviewed the discovery gate and countdown rules against the scanner design. Checked document links and tables. No project tests or Kotlin compilation run for this plan. The library trial ran outside the project. All recording checks remain pending |
 | Step 10 (10A to 10J) | Written with tests at the owner's request. **No tests or Kotlin compilation run.** Whitespace, JSON and document links checked. The learning of gears was tried in a model outside the project with simulated drives, 100 for each case. Manual gearboxes got the right numbers, and skipped gears, starts in second and gearboxes without fixed gears taught nothing. No APK built |
