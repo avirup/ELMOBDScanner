@@ -1158,7 +1158,7 @@ What the old app found on the owner's Eon: ten of the 256 service `21` blocks ga
 | 13H | **Block scan** for blocks that no file lists | A read for a block of unknown length. After a real adapter has proved reliable |
 | 13I | **Promote a finding** to Known | Saved with the car. Its use in Live data, on the dashboard and in trips is a later step |
 
-Profiles, steps, checks and scores are plain Kotlin in `scanner-engine`, with tests. Only `app` knows about files and sharing.
+Profiles, steps, checks and scores are plain Kotlin in `scanner-engine`, with tests. Only `app` knows about files and sharing. The [implementation plan](#implementation-plan) splits each part into commits.
 
 #### Block scan
 
@@ -1482,6 +1482,154 @@ Before the Playground looks for unknown values, it must find known ones that wer
 | In the Eon | Standing: the scan finds the ten known blocks, and both stages of the hidden readings experiment pass. Moving: road speed and gear |
 | On the phone | Sharing to the owner's LLM apps, and paste, file and share on the way back |
 
+#### Implementation plan
+
+Written on 30 December 2026 against the code of build 18 and UI step 20. Nothing is built. Each row is one commit with its tests, and leaves an app that works. Names of new files are proposals.
+
+**Order**
+
+```mermaid
+flowchart LR
+  A[13A Car map] --> C[13C Record and watch]
+  C --> D[13D Profiles]
+  D --> S1{Stage 1 passes?}
+  S1 --> E[13E Export and reply]
+  E --> F[13F Guided tests]
+  F --> G{13G Hidden readings pass?}
+  G --> H[13H Block scan]
+  F --> I[13I Promote]
+  B[13B Standard readings]
+```
+
+13B needs nothing and can be built at any time. 13I needs only 13F. If a gate fails, the part before it is corrected first.
+
+**Look and components**
+
+The Playground is a normal part of the app. It uses `ScannerTheme` with the driver's preset, `Layout` for every distance, and the components below. It adds no colour, text size or button style. The mockups show what is on a screen. Where they differ from a component, the component wins.
+
+| On the screen | Component that exists |
+|---|---|
+| Entry on Home | A seventh `Destination` in `NavigationGrid`. An odd last tile already fills its row. Status in `detail` |
+| Page, main button, pinned controls | `CardPage` with `FooterAction` |
+| Groups, cards, dividers | `CardTitle`, `PlainCard`, `GlowCard`, `CardDivider` |
+| Lists of ECUs, blocks, values, tests and recordings | `ListCard` in a `LazyColumn`, `CardLink` for a few fixed rows |
+| Empty, blocked or waiting page | `VisitHint`, `TripMessage`, `Note` |
+| A live or decoded value and its line | `MeasurementRow`, `MetricValue`, `Sparkline`, `TrendChart`, `StatisticsRow` |
+| Progress and **Stop** | `LinearProgressIndicator` with a secondary `Action`, as in `ScanControls` |
+| Options of a Select step, tabs | `CardChoice`, `SegmentedControl` |
+| Typed value of an Enter step | `Field` with unit, hint and error |
+| Agreeing to a preview, conditions before a test | `Tick` |
+| Details that open and close | `VisitOptions` |
+| Delete and warning | `AlertDialog`, worded as in Diagnostics |
+| Saved data, screen on, sharing | `historyValue`, `KeepScreenOn`, `PhonePages.share` |
+
+- **A guess is shown as a `Measurement`.** The app makes a temporary one from the position, width and formula, with the unit `raw` until a formula is known. Decoding, `MeasurementRow`, `Sparkline` and `TrendChart` then work without a second version, and the row already says "Not checked against a known value".
+- Only three components are new, all in `PlaygroundParts.kt`: `ScoreBar` (the `Bar` of Calibration with the percentage and the word, such as Likely), `ByteRow` (one block as bytes, changing ones marked) and `StepCard` (one instruction in `headlineLarge` with the time left). `Bar` moves to `Cards.kt`, because it is now shared.
+- One new icon from Lucide, the set in use. Colour is never the only sign of a result.
+- Previews for each screen in `PlaygroundPreviews.kt`, at 360 dp and at text size 1.5, like the other previews.
+
+**13A. Playground and car map**
+
+| Part | Files | What it does | Checked by |
+|---|---|---|---|
+| 13A1 | New `CarMap.kt` in `scanner-engine` | Lists each ECU with its announced readings, also those without a formula, and the blocks of the vehicle file. Uses `DiscoveryResult` as it is and asks the car nothing | Tests: two ECUs, a reading without a formula, saved facts, no car |
+| 13A2 | New package `playground` in `app`: `PlaygroundScreen`, `CarMapScreen`, `PlaygroundParts`. `ScannerScreens`, `HomeScreen`, `Cards` | The tile, the start page and the ECU map | Previews. On the phone: opens with and without a car |
+
+**13B. More standard readings**
+
+| Part | Files | What it does | Checked by |
+|---|---|---|---|
+| 13B1 | `standard-measurements.json` | Formulas for missing standard readings that hold plain values, such as `08`, `09`, `46`, `47`, `4A` to `4D` and `61` to `63`. Those with flags for which parts are fitted stay on the map without a formula | Worked examples in `MeasurementCatalogueTest`, compared with a second source |
+
+**13C. Record and watch**
+
+| Part | Files | What it does | Checked by |
+|---|---|---|---|
+| 13C1 | `TripSession`, `DiagnosticSession`, `RecordingControls`, `ScanText` | `hold` says who has the car: a scan or the Playground. Trip, scan and Playground exclude each other, and each screen names the one that runs | Tests of every pair, and that the hold always ends |
+| 13C2 | `LiveSchedule`, `LiveMonitor`, `PollingDemand` | A whole block can be polled without a `Measurement`. While the Playground runs, only its wishes count, together with engine and road speed | `LiveMonitorTest`, `ReadingPriorityTest`. Everyday polling must not change |
+| 13C3 | `TripStore`, `TripDatabase`, `TripHistory`, `TripExport` | Schema 5: the kind of a recording, replies with their bytes, and steps. Trips, last trip, distance and fuel read only trips. A recording with only bytes is kept | See the first risk below |
+| 13C4 | New `PlaygroundSession.kt` in `scanner-engine`, `ScannerRepository` | Starts, stops and records. Marks gaps, and ends after five minutes without a connection. Later parts run their tests through it | New `SimulatedCar` in the engine tests, on `SimulatedAdapter`: blocks with known meanings, noise, constants, copies and rivals |
+| 13C5 | `RecordingService`, `PhoneConnection` | The same service keeps a recording alive with the screen off, with its own words and **Stop** | On the phone |
+| 13C6 | `WatchScreen`, `RecordingsScreen`, `DashboardScreen`, `LiveScreen`, `GraphScreen` | Live bytes of the chosen blocks, short recordings, their list, delete and share. Dashboard and Live data show "Playground is running" with **Open** and **Stop** | Previews and the phone. In the Eon: `2101` and `2102` while idling, revving and driving |
+
+A shared recording leaves out private IDs and never goes into this public repository.
+
+**13D. Profiles**
+
+| Part | Files | What it does | Checked by |
+|---|---|---|---|
+| 13D1 | New `CandidateValues.kt` | Splits blocks into bits, bytes and pairs in both byte orders. Removes constants, groups copies | `SimulatedCar` with known answers |
+| 13D2 | New `Profiles.kt` | Follows, delay, formula, and the chance check. Uses one part of a recording to fit and another to test | Wrong matches stay low on noise. Ten minutes of ten blocks in under 10 s |
+| 13D3 | `ValuesScreen`, `ValueScreen` | Values grouped by what they do, and one value with its line and nearest known reading | Previews and the phone |
+| 13D4 | New `HiddenCheck.kt`, a page behind Playground | Hides the vehicle file, runs the profiles, then compares them with it | **Stage 1**, on recordings from 13C, so no new drive is needed |
+
+**13E. LLM export and reply**
+
+| Part | Files | What it does | Checked by |
+|---|---|---|---|
+| 13E1 | New `TestPlan.kt`, `Findings.kt` and `playground-actions.json` in `vehicle-files`, `CarStore` | The seven steps, the list of actions, and one file of findings for each car. Forgetting the car deletes it | Round trip, damaged file, unknown step or action refused |
+| 13E2 | New `LlmPackage.kt` in `scanner-engine` | The export text: task, profiles, results so far, allowed steps and a sample reply. Stays below the size limit by dropping the least useful values first, and says so | A VIN or serial placed in a block never gets out. The sample reply is read by 13E3 |
+| 13E3 | New `ReplyReader.kt` in `vehicle-files` | Finds the JSON in the text and checks it. Refuses the whole reply or only an item, with a plain reason | Broken, oversized, repeated, hostile and wrong-export replies |
+| 13E4 | `AskScreen`, `ReplyScreen`, `SharedReport`, `MainActivity`, `AndroidManifest` | Preview and share the export. Take a reply by paste, file or share, show its values and tests, and save after the driver agrees. **Paste** reads the clipboard straight into the preview | On the phone with the owner's LLM apps |
+
+**13F. Guided tests and score**
+
+| Part | Files | What it does | Checked by |
+|---|---|---|---|
+| 13F1 | New `TestPlanner.kt` | Turns a reply's test into a run: rivals, blocks, step times for this adapter, splits, and a second session in another order | Slow and fast adapters, ten blocks, no safe split |
+| 13F2 | New `TestConditions.kt` | Standing, engine state, Drive limits, missing speed. Asked before and during a run | Every condition lost in the middle of a step |
+| 13F3 | `PlaygroundSession`, new `StepRunner.kt` | Goes through the steps, waits for a tap or a typed value, records each one | `SimulatedCar` with a driver that is late, wrong or gone |
+| 13F4 | New `Checks.kt` | The five checks for the value and its rivals, first on older recordings, then on the new one, with the chance check | A wrong meaning loses against the right one. Two that both fit stay unseparated |
+| 13F5 | New `Score.kt`, `Findings`, `LlmPackage` | Applies the scoring rules. The results go into the next export | One test for each row of the scoring table |
+| 13F6 | `TestScreen`, `StepScreen`, `ResultScreen`, `ValueScreen` | Preview, one step at a time, the result with its reasons | Previews and the phone. In the Eon: high beam in `2103` |
+| 13F7 | `Checks`, using `GearResolver` | "Follows the gear ratio" and the tests that tell a gear from a ratio | `SimulatedDrive` with coasting and clutch. In the Eon: `2110` |
+
+`StepScreen` is one screen for all seven steps. A new kind of value needs no new screen.
+
+**13G. Hidden readings experiment**
+
+| Part | Files | What it does | Checked by |
+|---|---|---|---|
+| 13G1 | `HiddenCheck`, `LlmPackage` | Hides the readings of stage 2, seals their answers and adds the decoys | No hidden name, value or car name in profiles, export or score |
+| 13G2 | `HiddenScreen` | Rounds, results against the sealed answers, driver's time, and a report to share | **Stage 2**: at least three runs in the Eon with two LLMs |
+
+**13H. Block scan**
+
+| Part | Files | What it does | Checked by |
+|---|---|---|---|
+| 13H1 | `Commands`, `ObdDecoder` | A read for a block of unknown length, only for IDs that `ManufacturerReads` allows | On every protocol: one and several ECUs, damaged, refused. No write or unlock can be built |
+| 13H2 | New `BlockScan.kt` | Known blocks first, then the rest, slowly. Stops on movement, on **Stop** and when a service is refused. Can be continued later | `SimulatedCar`: silent, busy, locked, moving, lost |
+| 13H3 | `BlockScanScreen` | Warning, progress and result, added to the car map | In the Eon: finds the ten known blocks |
+
+**13I. Promote**
+
+| Part | Files | What it does | Checked by |
+|---|---|---|---|
+| 13I1 | `Findings`, `ValueScreen`, `CarMapScreen` | **Promote** on a Likely finding, with undo. It becomes Known in the Playground, and later tests may compare with it | Not offered below Likely. Survives a restart. Changes nothing in Live data, Dashboard or trips |
+
+**When a build for the phone is worth it**
+
+| After | What the owner can try |
+|---|---|
+| 13A and 13B | The car map, and more readings in Live data |
+| 13C | Watching bytes and making the recordings for stage 1. The first build that needs the car |
+| 13D | Stage 1 on those recordings, at home |
+| 13F | The whole loop: export, reply, test and result |
+| 13G | Stage 2 |
+| 13H and 13I | The block scan and promoting |
+
+**Main risks**
+
+| Risk | What we do |
+|---|---|
+| Schema 5 changes the database that holds the owner's trips, and its tests run only on a phone (`androidTest`) | 13C3 first tries to run the same SQLite library in the JVM tests. If that fails, the owner runs them on a phone before using the build. The change only adds tables and a column, in one transaction |
+| 13C1 and 13C2 change code that trips and scans depend on | They come first in 13C, alone, with the existing tests unchanged |
+| The adapter reads too slowly for useful profiles | 13C measures the real rate before 13D depends on it |
+| Profiles find matches that are not real | Stage 1 stops the work here, before the LLM part is built |
+| An LLM does not keep to the format | 13E2 and 13E3 share one sample. A refused item gives a reason that can be sent back |
+
+First to build: **13A1**, then 13A2.
+
 #### Questions for the owner
 
 | Question | Proposed |
@@ -1536,7 +1684,7 @@ Before the Playground looks for unknown values, it must find known ones that wer
 | R19 follow-up | Static review only. Updated tests for automatic recovery without a VIN, capability changes, saved choices, repeated finalisation and summary failure. No tests or compilation run. On the phone, check Stop while scrolling and recovery after a Bluetooth interruption. |
 | Step 8 review fixes | Fixed starved values on a slow adapter during a trip and live values that went blank during discovery. Made the trip tables smaller and removed duplicated logic. 459 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 271 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `app` and its phone tests compile with JDK 21 and SDK 35. The four tests in `TripDatabaseTest` also passed on a computer in a copy outside the project, with the same SQLite library. **Not run on a phone or in a car. No APK built.** A model of the polling order at 100 to 700 ms a request left no value unasked. The SQL statements passed on SQLite on a computer: duplicates and orphans refused, empty trips dropped, an interrupted trip recovered once. Added tests for the polling order and for stored refusals |
 | Step 8 implementation | Static review, manifest XML and Git whitespace checks only at the owner’s request. Added simulated trip and Android SQLite recovery tests. No tests or Kotlin compilation run. Android library compatibility, phone behaviour and parked-car checks are unverified. No APK built |
-| Step 13 plan | Documentation only, a draft. Strengthened after a review by the owner. Compared with the scanner code, last at build 18, the old app's Eon records and public descriptions of service `22`. No tests or Kotlin compilation run |
+| Step 13 plan | Documentation only, a draft. Strengthened after a review by the owner. Compared with the scanner code, last at build 18, the old app's Eon records and public descriptions of service `22`. The implementation plan was compared with the same code and the shared UI components. No tests or Kotlin compilation run |
 | Step 10 plan | Documentation only. Read the old dashboard code and requirements. Recalculated its six presets on a computer: each fills its grid without overlap. Ran a model of the polling rule at 0.17 to 0.7 s a request, outside the project. It is not the real schedule. No project tests or Kotlin compilation run |
 | Step 8 plan | Documentation only. Reviewed the discovery gate and countdown rules against the scanner design. Checked document links and tables. No project tests or Kotlin compilation run for this plan. The library trial ran outside the project. All recording checks remain pending |
 | Step 10 (10A to 10J) | Written with tests at the owner's request. **No tests or Kotlin compilation run.** Whitespace, JSON and document links checked. The learning of gears was tried in a model outside the project with simulated drives, 100 for each case. Manual gearboxes got the right numbers, and skipped gears, starts in second and gearboxes without fixed gears taught nothing. No APK built |
