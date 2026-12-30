@@ -1,173 +1,118 @@
 package com.avirup.elmobd.ui
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.R
 import com.avirup.elmobd.ScannerApp
-import com.avirup.elmobd.diagnostics.Driven
-import com.avirup.elmobd.diagnostics.caution
-import com.avirup.elmobd.diagnostics.changes
-import com.avirup.elmobd.diagnostics.checks
-import com.avirup.elmobd.diagnostics.dayAndTime
-import com.avirup.elmobd.diagnostics.describe
-import com.avirup.elmobd.diagnostics.ecuName
-import com.avirup.elmobd.diagnostics.freezeRows
-import com.avirup.elmobd.diagnostics.headline
-import com.avirup.elmobd.diagnostics.kinds
-import com.avirup.elmobd.diagnostics.light
-import com.avirup.elmobd.diagnostics.listNotes
-import com.avirup.elmobd.diagnostics.testSummary
-import com.avirup.elmobd.diagnostics.obstacle
-import com.avirup.elmobd.diagnostics.resultText
-import com.avirup.elmobd.diagnostics.results
-import com.avirup.elmobd.diagnostics.since
+import com.avirup.elmobd.diagnostics.*
 import com.avirup.elmobd.engine.CarState
 import com.avirup.elmobd.engine.DiagnosticScan
 import com.avirup.elmobd.engine.FoundCode
 import com.avirup.elmobd.engine.ScanComparison
 import com.avirup.elmobd.engine.ScanState
+import com.avirup.elmobd.ui.design.Layout
 
-private const val CHECKS = "checks"
-private const val MORE = "more"
-private val FoundCode.part get() = "$code $ecu"
+internal const val CHECKS = "checks"
+internal const val MORE = "more"
+internal val FoundCode.part get() = "$code $ecu"
 
-// Also shows a scan that still runs. Then it says only what has been read so far.
+internal fun emptyCodeMessage(scan: DiagnosticScan) = when {
+    scan.end == null -> "No codes received yet. The scan is still running."
+    !scan.whole -> "The scan could not confirm whether fault codes are present."
+    else -> "This result covers only the code lists the car returned."
+}
+
+@Composable
+private fun ScanSummary(scan: DiagnosticScan) = GlowCard {
+    val running = scan.end == null
+    Text(if (running) "Scanning…" else headline(scan), style = MaterialTheme.typography.headlineSmall)
+    Note("${scan.name} · ${dayAndTime(scan.at)}")
+    if (!running) caution(scan)?.let {
+        Text(it, Modifier.padding(top = Layout.related), color = MaterialTheme.colorScheme.tertiary,
+            style = MaterialTheme.typography.bodyMedium)
+    }
+    HorizontalDivider(Modifier.padding(vertical = Layout.gap))
+    VehicleMetrics({
+        Stat(if (running && scan.light == null) "Pending" else light(scan), "", "Warning light")
+    }, {
+        Stat(checks(scan, compact = true), "", "Checks ready")
+    })
+}
+
 internal fun LazyListScope.scanContent(scan: DiagnosticScan, before: DiagnosticScan?, driven: Driven?, open: (String) -> Unit) {
     val running = scan.end == null
+    val codes = scan.codes
+    item { ScanSummary(scan) }
+    item { CardTitle("Codes") }
+    itemsIndexed(codes, key = { _, code -> code.part }) { index, fault ->
+        ListCard(index, codes.size, { open(fault.part) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(fault.code, Modifier.padding(end = Layout.gap), style = MaterialTheme.typography.titleMedium.digits)
+                Text(kinds(fault), Modifier.weight(1f), color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge)
+            }
+            Text(describe(fault.code), style = MaterialTheme.typography.bodyMedium)
+            Note("ECU ${fault.ecu}")
+        }
+    }
     item {
-        Text(if (running) "Scanning…" else headline(scan), Modifier.padding(top = 18.dp), style = MaterialTheme.typography.headlineMedium)
-        Note("${dayAndTime(scan.at)} · ${scan.name}")
-        if (!running || scan.light != null) InfoRow("Warning light", light(scan))
-        if (!running) caution(scan)?.let { Note(it, Modifier.padding(top = 6.dp)) }
+        val notes = if (running) emptyList() else listNotes(scan)
+        if (codes.isEmpty() || notes.isNotEmpty()) GlowCard {
+            if (codes.isEmpty()) Note(emptyCodeMessage(scan))
+            notes.forEach { Note(it, Modifier.padding(top = Layout.fine)) }
+        }
     }
     if (before != null) item {
-        val comparison = ScanComparison(before, scan)
-        Section("Since ${since(before, driven)}")
-        for (line in changes(comparison)) Text(line, Modifier.padding(vertical = 3.dp), style = MaterialTheme.typography.bodyMedium)
-    }
-    item { Section("Codes") }
-    items(scan.codes, key = { it.part }) { code -> CodeRow(code) { open(code.part) } }
-    item {
-        if (scan.codes.isEmpty()) Note(if (running) "None read so far." else "None was read.")
-        if (!running) for (note in listNotes(scan)) Note(note, Modifier.padding(top = 4.dp))
-        Section("Checks")
-        if (running && scan.ecus.all { it.readiness == null }) Note("Not read yet.") else {
-            LinkRow("Emission checks", checks(scan)) { open(CHECKS) }
+        CardTitle("Changes since previous completed scan")
+        GlowCard {
+            Note(listOfNotNull(dayAndTime(before.at), driven?.let(::words)).joinToString(" · "))
+            for (line in changes(ScanComparison(before, scan))) {
+                Text(line, Modifier.padding(top = Layout.related), style = MaterialTheme.typography.bodyMedium)
+            }
         }
-        if (!running) LinkRow("More details", testSummary(scan)) { open(MORE) }
+    }
+    item {
+        CardTitle("Checks")
+        PlainCard {
+            if (running && scan.ecus.all { it.readiness == null }) {
+                Note("Emission checks pending", Modifier.padding(Layout.inset))
+            } else CardLink("Emission checks", checks(scan), R.drawable.ic_activity) { open(CHECKS) }
+            if (!running) {
+                CardDivider()
+                CardLink("More details", testSummary(scan), R.drawable.ic_info) { open(MORE) }
+            }
+        }
     }
 }
 
 @Composable
-private fun CodeRow(code: FoundCode, onClick: () -> Unit) = Column {
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(code.code, style = MaterialTheme.typography.titleMedium)
-        Text(describe(code.code), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Note(kinds(code))
-        Picture(R.drawable.ic_chevron_right, null, 19, MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    HorizontalDivider()
-}
-
-// The only thing on this page that asks the car.
-@Composable
-internal fun ScanControls(app: ScannerApp, state: ScanState, scan: DiagnosticScan?) = Column(Modifier.padding(vertical = 10.dp)) {
+internal fun ScanControls(app: ScannerApp, state: ScanState, scan: DiagnosticScan?) = Column {
     val session = app.scanner.diagnostics
     val trip by app.scanner.trip.state.collectAsStateWithLifecycle()
     val connection by app.scanner.connection.collectAsStateWithLifecycle()
     val discovered by app.scanner.discoveryComplete.collectAsStateWithLifecycle()
     if (state.running) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (state.stopping) "Stopping…" else "Reading: ${state.stage?.label.orEmpty()}", Modifier.weight(1f))
-            if (!state.stopping) Action("Stop", secondary = true, onClick = session::stop)
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth().padding(vertical = Layout.gap), verticalAlignment = Alignment.CenterVertically) {
+            Text(state.stage?.label ?: "Scanning…", Modifier.weight(1f))
+            Action(if (state.stopping) "Stopping…" else "Stop", secondary = true,
+                enabled = !state.stopping, onClick = session::stop)
         }
-        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp))
     } else {
-        // Trips can end while this page is open.
         val later = trips(app, scan?.carId, scan?.at, if (trip.active) 0 else Long.MAX_VALUE)
-        if (scan != null && scan.codes.isNotEmpty() && later != null && later.trips > 0)
-            Note("You have driven since this scan. Scan again to see what changed.", Modifier.padding(bottom = 8.dp))
+        if (later != null && later.trips > 0) Note("${words(later)} since this scan. Results may have changed.")
         val problem = obstacle(state, trip, connection.car is CarState.Answering, discovered)
-        Button({ session.start() }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = problem == null) {
-            Text(if (scan == null) "Scan" else "Scan again")
-        }
-        Note(problem ?: "Park with the ignition on. Only reads.", Modifier.padding(top = 6.dp))
-        state.message?.let { Note(it, Modifier.padding(top = 6.dp)) }
-    }
-}
-
-// One code, the emission checks, or everything else about the ECUs. "part" comes from scanContent.
-@Composable
-internal fun ScanPart(scan: DiagnosticScan, part: String, back: () -> Unit, share: () -> Unit, delete: () -> Unit) {
-    val code = scan.codes.find { it.part == part }
-    when (part) {
-        CHECKS -> Page("Emission checks", back) {
-            item { Note("The car tests itself while you drive. \"Not ready\" means that a check has not finished since the codes were cleared or the battery was disconnected.",
-                Modifier.padding(top = 16.dp)) }
-            items(scan.ecus) { ecu ->
-                Section(ecuName(ecu))
-                val list = checks(ecu)
-                if (list.isNullOrEmpty()) Note(if (list == null) "No usable reply." else "None.")
-                for (check in list.orEmpty()) InfoRow(check.name, if (check.complete) "Ready" else "Not ready")
-            }
-        }
-        MORE -> Page("More details", back) {
-            items(scan.ecus) { ecu ->
-                Section(ecuName(ecu))
-                InfoRow("Software", ecu.calibrations.joinToString().ifEmpty { "Not known" })
-                if (ecu.verification.isNotEmpty()) InfoRow("Software check value", ecu.verification.joinToString())
-                val tests = results(ecu)
-                Note(if (tests.isEmpty()) "No test results were read." else "Results of the car's own tests:", Modifier.padding(top = 10.dp))
-                for (test in tests) Text("${test.name} · test ${"%02X".format(test.test)}\n${resultText(test)}",
-                    Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
-            }
-            if (scan.end != null) item {
-                Row(Modifier.padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Action("Share report", onClick = share)
-                    Action("Delete scan", secondary = true, onClick = delete)
-                }
-                Note("The report leaves out the VIN, the Bluetooth address and the car's name.", Modifier.padding(top = 8.dp))
-            }
-        }
-        else -> Page(code?.code ?: "Fault code", back) {
-            if (code == null) item { Note("This code is not in the scan.", Modifier.padding(top = 16.dp)) }
-            else item {
-                val ecu = scan.ecus.first { it.ecu == code.ecu }
-                Text(describe(code.code), Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.titleLarge)
-                InfoRow("Reported by", ecuName(ecu))
-                InfoRow("Status", kinds(code))
-                Section("Freeze frame")
-                val rows = freezeRows(ecu)
-                when {
-                    ecu.freezeCode == null -> Note("None was read.")
-                    ecu.freezeCode != code.code -> Note("The one of this ECU belongs to ${ecu.freezeCode}.")
-                    rows.isEmpty() -> Note("It belongs to this code, but its readings could not be read.")
-                    else -> {
-                        Note("What this ECU measured when the fault appeared.")
-                        for ((name, value) in rows) InfoRow(name, value)
-                    }
-                }
-            }
+        state.message?.let { Note(it) }
+        Note(problem ?: "Park with the ignition on. The scan only reads data.")
+        FooterAction(if (scan == null) "Scan" else "Scan again", R.drawable.ic_scan_line, enabled = problem == null) {
+            session.start()
         }
     }
 }

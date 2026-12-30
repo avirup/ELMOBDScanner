@@ -1,8 +1,14 @@
 package com.avirup.elmobd.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.key
+import com.avirup.elmobd.R
+import com.avirup.elmobd.ui.design.Layout
+import com.avirup.elmobd.diagnostics.day
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -14,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.diagnostics.Driven
@@ -24,6 +29,7 @@ import com.avirup.elmobd.diagnostics.headline
 import com.avirup.elmobd.diagnostics.report
 import com.avirup.elmobd.engine.DiagnosticScan
 import com.avirup.elmobd.engine.before
+import java.time.ZoneId
 
 // Never the scan of another saved car. One without a car can come from before this car was saved.
 internal fun latest(scans: List<DiagnosticScan>?, car: String?): DiagnosticScan? =
@@ -45,45 +51,71 @@ internal fun DiagnosticsScreen(app: ScannerApp, back: () -> Unit, share: (String
     // The scan opened from the history, and the part of it that is open. See ScanPart.
     var older by rememberSaveable { mutableStateOf<String?>(null) }
     var part by rememberSaveable { mutableStateOf("") }
-    var deleting by remember { mutableStateOf(false) }
+    var detailId by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
+    val historyList = rememberLazyListState()
 
     val opened = older?.let { id -> scans?.find { it.id == id } }
-    val scan = opened ?: state.scan ?: latest(scans, car)
+    val scan = if (history) opened else state.scan ?: latest(scans, car)
+    val summaryList = key(scan?.id, history) { rememberLazyListState() }
+    val inDetail = part.isNotEmpty() && scan != null && detailId == scan.id
     val before = remember(scan, scans) { if (scan?.end == null) null else scans?.before(scan) }
     val driven = trips(app, scan?.carId, before?.at, scan?.at ?: 0)
     val up: () -> Unit = {
-        if (part.isNotEmpty()) part = "" else if (older != null) older = null else if (history) history = false else back()
+        if (inDetail) part = "" else if (older != null) older = null else if (history) history = false else back()
     }
-    BackHandler(history || part.isNotEmpty()) { up() }
+    BackHandler(history || inDetail) { up() }
     // Turning the screen off ends the connection, and with it the scan.
     if (state.running) KeepScreenOn()
     val send = { if (scan != null) share("diagnostic-report.txt", report(scan, before, driven)) }
 
     when {
-        part.isNotEmpty() && scan != null -> ScanPart(scan, part, up, send) { deleting = true }
-        history && opened == null -> Page("Scan history", up) {
-            val all = scans.orEmpty()
-            if (all.isEmpty()) item { Note(if (scans == null) "Reading…" else "No scans yet.", Modifier.padding(top = 16.dp)) }
-            items(all, key = { it.id }) { LinkRow("${dayAndTime(it.at)} · ${it.name}", headline(it)) { older = it.id } }
+        inDetail -> ScanPart(scan, part, up, send) { deleting = scan.id }
+        history && opened == null -> CardPage("Scan history", up) {
+            val zone = ZoneId.systemDefault()
+            val groups = remember(scans, zone, phoneFormats) { scans.orEmpty().groupBy { day(it.at, zone) } }
+            LazyColumn(Modifier.weight(1f), historyList, contentPadding = PaddingValues(bottom = Layout.inset)) {
+                if (groups.isEmpty()) item { Note(if (scans == null) "Reading…" else "No scans yet.") }
+                for ((date, entries) in groups) {
+                    item { CardTitle(date) }
+                    itemsIndexed(entries, key = { _, item -> item.id }) { index, item ->
+                        ListCard(index, entries.size, { older = item.id }) {
+                            Text(headline(item), style = MaterialTheme.typography.titleMedium)
+                            Note("${item.name} · ${phoneFormats.time(item.at, zone)}")
+                        }
+                    }
+                }
+            }
         }
-        else -> Page("Diagnostics", up, action = {
+        else -> CardPage("Diagnostics", up, action = {
             if (opened != null) TextButton(send) { Text("Share") }
             else if (!scans.isNullOrEmpty()) TextButton({ history = true }) { Text("History") }
         }, footer = {
             if (opened == null) ScanControls(app, state, scan)
         }) {
-            if (scan != null) scanContent(scan, before, driven) { part = it }
+            LazyColumn(Modifier.weight(1f), summaryList, contentPadding = PaddingValues(bottom = Layout.inset)) {
+                if (scan != null) scanContent(scan, before, driven) {
+                    detailId = scan.id
+                    part = it
+                } else if (scans == null) item { Note("Reading saved scans…") }
+                else item {
+                    VisitHint(R.drawable.ic_scan_line, "No scan yet",
+                        "Scan for fault codes, the warning light and emission checks. Scanning does not clear codes.")
+                }
+            }
         }
     }
-    if (deleting && scan?.end != null) AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Delete this scan?") },
-        text = { Text("${dayAndTime(scan.at)} · ${scan.name}") },
-        confirmButton = {
-            TextButton({
-                deleting = false
-                part = ""
-                older = null
-                app.scanner.diagnostics.delete(scan.id)
-            }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-        },
-        dismissButton = { TextButton({ deleting = false }) { Text("Cancel") } })
+    if (deleting != null && deleting == scan?.id && scan?.end != null && inDetail) {
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete this scan?") },
+            text = { Text("${dayAndTime(scan.at)} · ${scan.name}\nThis removes the saved report from this phone.") },
+            confirmButton = {
+                TextButton({
+                    deleting = null
+                    part = ""
+                    older = null
+                    app.scanner.diagnostics.delete(scan.id)
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } })
+    }
 }

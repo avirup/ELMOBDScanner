@@ -70,10 +70,16 @@ internal fun light(scan: DiagnosticScan) = when (scan.light) {
 
 internal fun checks(ecu: EcuScan): List<Readiness.Check>? = ecu.status?.checks
 
-internal fun checks(scan: DiagnosticScan): String {
+internal fun checks(scan: DiagnosticScan, compact: Boolean = false): String {
     val known = scan.ecus.mapNotNull(::checks)
     val all = known.flatten()
-    return if (known.isEmpty()) "No usable reply" else if (all.isEmpty()) "None on this car" else "${all.count { it.complete }} of ${all.size} ready"
+    if (known.isEmpty()) return if (scan.end == null) "Pending" else "No usable reply"
+    val label = when {
+        all.isEmpty() -> "None supported"
+        compact -> "${all.count { it.complete }} of ${all.size}"
+        else -> "${all.count { it.complete }} of ${all.size} ready"
+    }
+    return if (known.size == scan.ecus.size) label else "$label · partial"
 }
 
 internal fun ecuName(ecu: EcuScan) = ecu.name?.let { "$it · ${ecu.ecu}" } ?: "ECU ${ecu.ecu}"

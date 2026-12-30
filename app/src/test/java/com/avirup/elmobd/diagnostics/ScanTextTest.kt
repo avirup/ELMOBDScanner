@@ -10,6 +10,8 @@ import com.avirup.elmobd.engine.ScanState
 import com.avirup.elmobd.engine.TripPhase
 import com.avirup.elmobd.engine.TripState
 import com.avirup.elmobd.ui.latest
+import com.avirup.elmobd.ui.emptyCodeMessage
+import com.avirup.elmobd.ui.part
 import kotlin.test.*
 
 class ScanTextTest {
@@ -18,6 +20,24 @@ class ScanTextTest {
     private val misfire = clean.copy(faults = clean.faults + (FaultKind.Stored to FaultList(listOf("P0301"), true)), readiness = listOf(0x81, 7, 0x61, 1),
         freezeCode = "P0301", freeze = mapOf(12 to listOf(0x1A, 0xF8)))
     private fun scan(ecu: EcuScan, end: ScanEnd = ScanEnd.Complete, at: Long = 5) = DiagnosticScan("$at", at, "car", "Private name", '6', listOf(ecu), end)
+
+    @Test fun pendingAndMissingRepliesAreDistinctFromCompletedChecks() {
+        val silent = scan(EcuScan("7E8"), ScanEnd.Lost)
+        val running = silent.copy(end = null)
+        assertEquals("Pending", checks(running, compact = true))
+        assertEquals("No usable reply", checks(silent, compact = true))
+        assertTrue("still running" in emptyCodeMessage(running))
+        assertTrue("could not confirm" in emptyCodeMessage(silent))
+        assertTrue("only" in emptyCodeMessage(scan(clean)))
+        assertEquals("5 of 6", checks(scan(clean), compact = true))
+        val mixed = scan(clean).copy(ecus = listOf(clean, EcuScan("7E9")))
+        assertEquals("5 of 6 · partial", checks(mixed, compact = true))
+    }
+
+    @Test fun repeatedCodesOpenDifferentEcuDetails() {
+        val codes = scan(misfire).copy(ecus = listOf(misfire, misfire.copy(ecu = "7E9"))).codes
+        assertEquals(listOf("P0301 7E8", "P0301 7E9"), codes.map { it.part })
+    }
 
     @Test fun onlyCompleteRepliesSayNoCodes() {
         assertEquals("No fault codes", headline(scan(clean)))

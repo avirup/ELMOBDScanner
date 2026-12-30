@@ -54,6 +54,7 @@ Useful parts of the old documentation:
 | UI 16 | Trips, search, filtering and comparison selection | Shared cards, car filter sheet, separate search state and empty results | Implemented. Phone checks pending. |
 | UI 17 | Trip review and comparison | One export action, shared tabs, chart controls, fuel summaries and matching trip cards | Implemented. Phone checks pending. |
 | UI 18 | Fuel, Services and Calibration | Shared visit controls, estimate settings, reminders and calibration feedback | Implemented. Phone checks pending. |
+| UI 19 | Diagnostics and scan results | Shared summary, ECU-specific fault details, checks, history and saved report actions | Implemented. Phone checks pending. |
 
 ### Files
 
@@ -78,6 +79,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Live UI | MeasurementComponents, LiveScreen, LiveOrder, GraphScreen, RecordingControls, ReadingText, Cards, AppTheme, GarageOverview, ScannerScreens, LivePreviews and tests | Phone checks |
 | Trips browser | HistoryScreen, TripBrowser, TripCards, Fields and TripBrowserTest | Check large text, search, rotation and return position on a phone |
 | Fuel and service UI | VisitFields, Cards, GarageOverview, GarageForms, FuelScreen, ServicesScreen, Calibration, TripFuel, GarageFormsTest and TripFuelTest | Check full and partial fills, reminder changes, large fonts and drive selection after rotation on a phone |
+| Diagnostics UI | DiagnosticsScreen, ScanContent, ScanDetails, ScanText and ScanTextTest | Check scan cancellation, history scroll, share and delete on a phone |
 | Trip review UI | TripReview, MeasurementComponents, TripChart, TripActions, FuelReview, HistoryScreen, TripCards and TripReviewTest | Check small screens, chart gestures, rotation and picker cancellation on a phone |
 
 ### Step 2 plan
@@ -1026,6 +1028,8 @@ CHECKS
 - On CAN a list starts with its number of codes, which must match the length of the list. A repeated code is kept, and a list of only zeros is damaged. On older cars one damaged line makes the list of every ECU in that reply incomplete. A list can go on after a prompt, and damage before it still counts.
 - An incomplete or missing reply is asked for once more, and the better answer of each ECU counts. A temporary refusal is not an answer.
 
+The summary pairs the warning light with readiness. An unanswered check stays pending during a scan. Mixed ECU coverage is marked partial. Fault rows include the source ECU. History groups reports by local date and retains its scroll position. Details show failed tests first within each ECU. Deletion confirmation is tied to the selected scan ID.
+
 #### Comparing two scans
 
 - A scan, also one that ended early, is compared with the last scan of the same saved car that ran to its end. A car that is not saved gets no comparison.
@@ -1486,6 +1490,7 @@ Proposed on 30 December 2026 after reading the code. Nothing was built or run fo
 | Build 18 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 110 passed in app. None covers the three layout fixes. In a copy outside the project, Trips, Trip review, Compare with and Compare trips were drawn on the computer with made-up trips, and Trips and Trip review also with large text. No emulator, phone or vehicle run. |
 | UI 16 after build 18 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 114 passed in app. Includes private-note matching, duplicate names, unassigned cars, comparison exclusion and date searches. No APK, emulator, phone or vehicle run. |
 | UI 18 | Kotlin debug compilation passed. JVM results include 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 116 passed in app. Checked reminder replacement, correction input and calibration limits. No APK, emulator, phone or vehicle run. |
+| UI 19 | Debug Kotlin compiled. JVM results include 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 118 passed in app. Covers pending and partial replies, repeated fault codes, comparison and report privacy. No APK, emulator, phone or vehicle run. |
 
 ### Reply regression checks (pending)
 
