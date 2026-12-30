@@ -151,6 +151,7 @@ internal fun obstacle(scan: ScanState, trip: TripState, answering: Boolean, disc
     trip.phase == TripPhase.Saving -> "The trip is being saved."
     trip.phase == TripPhase.Waiting -> "The trip is waiting for the car. Stop recording first."
     trip.active -> "Stop recording first."
+    trip.exploring -> "The Playground is running. Stop it first."
     !answering -> "Connect to the car first."
     trip.opening -> "Opening trip history…"
     scan.ready -> null

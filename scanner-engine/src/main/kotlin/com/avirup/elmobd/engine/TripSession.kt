@@ -16,15 +16,20 @@ enum class TripPhase(val label: String) {
     Saving("Saving trip")
 }
 
-// "opened" is false until the recordings can be used. "scanning" means that a diagnostic scan has the adapter.
+// "opened" is false until the recordings can be used. "scanning" means that a diagnostic scan has the adapter, and
+// "exploring" that the Playground has it.
 data class TripState(val phase: TripPhase = TripPhase.Idle, val opened: Boolean = false, val ready: Boolean = false,
                      val message: String? = null, val last: TripSummary? = null,
-                     val elapsed: Long = 0, val remaining: Long? = null, val scanning: Boolean = false) {
+                     val elapsed: Long = 0, val remaining: Long? = null, val scanning: Boolean = false,
+                     val exploring: Boolean = false) {
     val active get() = phase != TripPhase.Idle
     val polling get() = phase == TripPhase.Recording
     // False again when the recordings cannot be opened. "message" then says why.
     val opening get() = !opened && message == null
 }
+
+// Who has the car instead of a trip.
+internal enum class CarUser { Scan, Playground }
 
 internal class TripLink(val session: ScannerSession, val search: Long,
                         val carId: String?, val name: String, val mainEcu: String? = null,
@@ -64,8 +69,8 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
     val state = status.asStateFlow()
     private var link: TripLink? = null
     private var running: Run? = null
-    // A diagnostic scan and a trip never share the adapter.
-    private var held = false
+    // A trip, a diagnostic scan and the Playground never share the adapter.
+    private var held: CarUser? = null
 
     private inner class Run(val first: TripLink) {
         val header = TripHeader(UUID.randomUUID().toString(), first.carId, first.name, now(), first.mainEcu, first.fuelModel())
@@ -105,7 +110,8 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
         link = next
         val run = running
         if (run == null) {
-            status.value = status.value.let { it.copy(ready = it.opened && !held && next?.live() == true, scanning = held) }
+            status.value = status.value.let { it.copy(ready = it.opened && held == null && next?.live() == true,
+                scanning = held == CarUser.Scan, exploring = held == CarUser.Playground) }
             return
         }
         if (run.end != null || next == null || !next.live()) return
@@ -127,15 +133,15 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
     }
 
     // False while a trip runs, recovers or is being saved. No trip can start until release.
-    @Synchronized internal fun hold(): Boolean {
-        if (held || running != null || (store != null && status.value.opening)) return false
-        held = true
+    @Synchronized internal fun hold(by: CarUser = CarUser.Scan): Boolean {
+        if (held != null || running != null || (store != null && status.value.opening)) return false
+        held = by
         ready(link)
         return true
     }
 
     @Synchronized internal fun release() {
-        held = false
+        held = null
         ready(link)
     }
 
@@ -162,7 +168,7 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
 
     @Synchronized fun reserve(): Boolean {
         val first = link ?: return false
-        if (editing || held || !status.value.opened || running != null || !first.live()) return false
+        if (editing || held != null || !status.value.opened || running != null || !first.live()) return false
         running = Run(first)
         first.session.slot.recording.value = true
         status.value = TripState(TripPhase.Starting, opened = true, last = status.value.last)

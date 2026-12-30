@@ -62,6 +62,7 @@ internal fun TripState.canToggle() = if (active) phase != TripPhase.Saving else 
 internal fun recordingHint(state: TripState, answering: Boolean, discovered: Boolean): String? = when {
     state.active -> null
     state.scanning -> "Wait for the diagnostic scan"
+    state.exploring -> "The Playground is running"
     state.message != null -> state.message
     state.ready || !answering -> null
     !discovered -> "Discovering car…"

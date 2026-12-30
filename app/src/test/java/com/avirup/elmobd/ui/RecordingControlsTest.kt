@@ -20,6 +20,7 @@ class RecordingControlsTest {
         assertEquals("Discovering car…", recordingHint(TripState(), true, false))
         assertNull(recordingHint(TripState(ready = true), true, true))
         assertEquals("Wait for the diagnostic scan", recordingHint(TripState(opened = true, scanning = true), true, true))
+        assertEquals("The Playground is running", recordingHint(TripState(opened = true, exploring = true), true, true))
     }
 
     @Test fun aRoughLengthDropsTheSeconds() {

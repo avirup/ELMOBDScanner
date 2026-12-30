@@ -102,6 +102,7 @@ class ScanTextTest {
         assertNull(obstacle(ready, TripState(message = "Cannot open recordings"), true, true))
         assertEquals("Stop recording first.", obstacle(ready, TripState(TripPhase.Recording), true, true))
         assertNotNull(obstacle(ready, TripState(TripPhase.Waiting), true, true))
+        assertEquals("The Playground is running. Stop it first.", obstacle(ready, TripState(opened = true, exploring = true), true, true))
         assertEquals("Connect to the car first.", obstacle(ScanState(), TripState(), false, true))
         assertEquals("Discovering car…", obstacle(ScanState(), TripState(opened = true), true, false))
     }

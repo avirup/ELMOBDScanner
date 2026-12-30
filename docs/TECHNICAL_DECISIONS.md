@@ -1370,7 +1370,7 @@ Proposed on 30 December 2026 after reading the code. Nothing was built or run fo
 | `RequestQueue` | `exclusively` serves only the lane `Diagnostics` | Exclusive use for the block scan too |
 | `LiveSchedule`, `LiveMonitor` | Poll a `Capability`, which needs a `Measurement` | Poll a whole block without one |
 | `PollingDemand` | Follows the screen and the trip | Follows only the test while one runs |
-| `TripSession.hold` | Keeps a trip and a diagnostic scan apart | The Playground takes the same hold, so only one of the three can run |
+| `TripSession.hold` | Keeps a trip and a diagnostic scan apart | Done in 13C1. The Playground takes the same hold, so only one of the three can run |
 | `TripDatabase`, trip history, distance and fuel | Every recording is a trip and holds decoded values | No change. The Playground gets its own `playground.db`, which holds replies as bytes, and steps |
 | `RecordingService` | Keeps only a trip alive | Keeps a recording or test of the Playground alive, with its own notification and **Stop** |
 | `PhoneConnection` | Leaving the app disconnects unless a trip runs | A running test also keeps the connection |
@@ -1547,7 +1547,7 @@ The Playground is a normal part of the app. It uses `ScannerTheme` with the driv
 
 | Part | Files | What it does | Checked by |
 |---|---|---|---|
-| 13C1 | `TripSession`, `DiagnosticSession`, `RecordingControls`, `ScanText` | `hold` says who has the car: a scan or the Playground. Trip, scan and Playground exclude each other, and each screen names the one that runs | Tests of every pair, and that the hold always ends |
+| 13C1 | `TripSession`, `DiagnosticSession`, `RecordingControls`, `ScanText` | `hold` says who has the car: a scan or the Playground. Written. Trip, scan and Playground exclude each other, and each screen names the one that runs | Tests of every pair, and that the hold always ends |
 | 13C2 | `LiveSchedule`, `LiveMonitor`, `PollingDemand` | A whole block can be polled without a `Measurement`. While the Playground runs, only its wishes count, together with engine and road speed | `LiveMonitorTest`, `ReadingPriorityTest`. Everyday polling must not change |
 | 13C3 | New `PlaygroundStore` in `scanner-engine` and `PlaygroundDatabase` in `app`, `ScannerApp` | A separate file, `playground.db`, with recordings, replies as bytes, and steps. Writes and recovers like `TripDatabase`, without changing it. Small shared SQL helpers may move to one file | Tests for writing, interruption, damage, low storage and deleting. The trip tests stay unchanged |
 | 13C4 | New `PlaygroundSession.kt` in `scanner-engine`, `ScannerRepository` | Starts, stops and records. Marks gaps, and ends after five minutes without a connection. Later parts run their tests through it | New `SimulatedCar` in the engine tests, on `SimulatedAdapter`: blocks with known meanings, noise, constants, copies and rivals |

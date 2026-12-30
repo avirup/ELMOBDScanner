@@ -156,6 +156,26 @@ class DiagnosticSessionTest {
         }
     }
 
+    @Test fun thePlaygroundKeepsTheOthersAway() = runTest {
+        with(bench(faulty)) {
+            val trip = scanner.trip
+            assertTrue(trip.hold(CarUser.Playground))
+            assertTrue(trip.state.value.exploring)
+            assertFalse(trip.state.value.scanning)
+            assertFalse(scanner.diagnostics.start())
+            assertFalse(trip.reserve())
+            trip.release()
+            assertFalse(trip.state.value.exploring)
+            assertTrue(trip.reserve())
+            assertFalse(trip.hold(CarUser.Playground))
+            trip.stop()
+            assertTrue(scanner.diagnostics.start())
+            assertFalse(trip.hold(CarUser.Playground))
+            pass(20.seconds)
+            assertTrue(trip.hold(CarUser.Playground))
+        }
+    }
+
     @Test fun aStoppedScanIsKeptAsIncomplete() = runTest {
         with(bench(healthy)) {
             assertTrue(scanner.diagnostics.start())
