@@ -11,6 +11,7 @@ import com.avirup.elmobd.core.RequestItem
 import com.avirup.elmobd.core.VehicleScope
 import com.avirup.elmobd.core.Source
 import com.avirup.elmobd.core.over
+import com.avirup.elmobd.vehicles.VehicleEcu
 import com.avirup.elmobd.vehicles.VehicleFile
 
 // One value that can be read, and where. "source" says how the app knows that. "confirmed" is false for a
@@ -23,6 +24,11 @@ class Capability internal constructor(
     val key = ValueKey(ecu, measurement.id)
     internal val fact = Fact.Live(vehicle, ecu, measurement.id)
 }
+
+// The file fills in only what the car has not answered.
+internal fun DiscoveryResult.offer(ecu: String, pid: Int, model: VehicleEcu?): Evidence<Boolean> = support(ecu, pid).over(
+    if (model != null && pid in model.supports) Evidence.listed(Origin(Fact.Support(vehicle, ecu, pid), Source.VehicleFile))
+    else Evidence.NotAsked)
 
 // Combines the car's answers with the vehicle file in use. The car decides wherever it has answered.
 internal class CapabilityResolver(private val standard: MeasurementCatalogue = MeasurementCatalogue.standard) {
@@ -49,9 +55,7 @@ internal class CapabilityResolver(private val standard: MeasurementCatalogue = M
         val model = file?.ecus?.find { it.address == ecu }
         val unavailable = mutableSetOf<String>()
         for ((pid, layout) in standard.layouts) {
-            val assumed = if (model != null && pid in model.supports)
-                Evidence.listed(Origin(Fact.Support(found.vehicle, ecu, pid), Source.VehicleFile)) else Evidence.NotAsked
-            val support = found.support(ecu, pid).over(assumed)
+            val support = found.offer(ecu, pid, model)
             if (model != null && support is Evidence.Unsupported) layout.fields.mapTo(unavailable) { it.id }
             if (support !is Evidence.Known) continue
             val request = requests.getValue(pid)
