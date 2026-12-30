@@ -104,7 +104,7 @@ private fun ScanningPreview() = Scan(PlaygroundState(PlaygroundPhase.Scanning, o
 @Preview(widthDp = 360, heightDp = 760)
 @Composable
 private fun CarsPreview() = ScannerTheme {
-    CarsScreen(listOf(CarRecord("one", lastSeen = 2), CarRecord("two", lastSeen = 1)), emptyList(), emptyList(), "one", "two", {}) {}
+    CarsScreen(listOf(CarRecord("one", name = "My car"), CarRecord("two", name = "Second car")), emptyList(), emptyList(), "one", "two", {}) {}
 }
 
 private val blocks = listOf(1, 2).map { Block(Protocol.Can11Fast, "7E8", RequestItem(0x21, it), 38) }
