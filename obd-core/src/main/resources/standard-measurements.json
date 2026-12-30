@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source": "SAE J1979 service 01. Checked against the public PID table on Wikipedia, December 2026. Readings added later also agree with python-OBD 0.7.3 or py-obdii 0.10.5",
+  "source": "SAE J1979 service 01. Checked against the public PID table on Wikipedia, December 2026. Readings added later were also compared with python-OBD 0.7.3 and py-obdii 0.10.5",
   "stateTables": {
     "fuelSystem": {"1": "Open loop, engine cold", "2": "Closed loop", "4": "Open loop, load or deceleration", "8": "Open loop, system fault", "16": "Closed loop, oxygen sensor fault"}
   },
