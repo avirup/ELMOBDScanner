@@ -297,6 +297,16 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
         }
     }
 
+    // Null when one of them cannot be read.
+    suspend fun replies(recordings: List<BlockRecording>): List<List<RecordedReply>>? = withContext(io) {
+        try {
+            store?.let { db -> recordings.map { db.read(it.header.id) } }
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            null
+        }
+    }
+
     // The text to share. "alsoPrivate" adds to what was already known when it was recorded. Null when it cannot be read.
     suspend fun report(recording: BlockRecording, alsoPrivate: Collection<String>): String? = withContext(io) {
         try {
