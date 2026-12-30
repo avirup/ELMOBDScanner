@@ -47,9 +47,10 @@ internal class LiveSchedule {
         fun stale(now: Duration) = at?.let { now - it >= urgency.lasts } ?: false
     }
 
-    // A reading that got nothing from a group is asked alone next. That tells a car that dislikes groups
-    // from one that is silent.
-    enum class Doubt { Member, WholeGroup, Retry }
+    // All missing targets share one attempt, even across ECUs.
+    class Doubt(val pids: Set<Int>, val whole: Boolean) {
+        var confirmed = false
+    }
 
     // A failed probe extends the pause. Only a grouped answer proves recovery.
     class GroupRecovery {
@@ -92,6 +93,7 @@ internal class LiveSchedule {
         var misses = 0
         val stopped get() = target in refused
         var doubt: Doubt? = null
+        var retryAlone = false
         val grouping = GroupRecovery()
 
         val standard get() = request.isStandard
@@ -107,7 +109,7 @@ internal class LiveSchedule {
             else it.urgency = urgency
         }
         fun reads(other: Block) = block == other
-        fun groupable(now: Duration) = standard && !stopped && doubt == null && misses == 0 && grouping.ready(now)
+        fun groupable(now: Duration) = standard && !stopped && !retryAlone && misses == 0 && grouping.ready(now)
         val slow get() = misses >= MISSES
         // A reading that keeps failing must not push the others aside.
         val level get() = if (slow) Int.MAX_VALUE else urgency.level
@@ -134,6 +136,7 @@ internal class LiveSchedule {
 
     private var polls = listOf<Poll>()
     private val groups = GroupRecovery()
+    private val combinations = mutableMapOf<Set<Int>, GroupRecovery>()
     private val refused = mutableSetOf<Target>()
 
     fun want(vehicle: VehicleScope, wanted: Map<Capability, Urgency>, now: Duration = Duration.ZERO,
@@ -170,7 +173,7 @@ internal class LiveSchedule {
         var group = can && groups.ready(now)
         for (poll in polls) {
             if (poll.stopped) continue
-            if (poll.doubt == Doubt.WholeGroup) group = false
+            if (poll.doubt?.let { it.whole && !it.confirmed } == true) group = false
             val overdue = poll.overdue(now)
             if (overdue >= 1 && (due == null || order.compare(poll, due) < 0)) {
                 due = poll
@@ -185,16 +188,36 @@ internal class LiveSchedule {
         }
         val chosen = mutableSetOf(first.request.item)
         if (group && first.groupable(now)) {
-            while (chosen.size < ObdCommands.GROUP) {
-                val next = polls.asSequence().filter { it.groupable(now) && it.request.item !in chosen }
-                    .filter { it.overdue(now) >= NEARLY }.minWithOrNull(order) ?: break
-                chosen.add(next.request.item)
+            val candidates = polls.asSequence().filter { it.groupable(now) && it.request.item !in chosen }
+                .filter { it.overdue(now) >= NEARLY }
+            if (combinations.isEmpty()) {
+                while (chosen.size < ObdCommands.GROUP) {
+                    val next = candidates.minWithOrNull(order) ?: break
+                    chosen.add(next.request.item)
+                }
+            } else {
+                join(chosen, candidates.sortedWith(order).map { it.request.item }.distinct().toList(), now)
             }
         }
         val grouped = chosen.size > 1
         val served = polls.filter { !it.stopped && it.standard && it.request.item in chosen }
         for (poll in served) if (!grouped || poll.groupable(now)) poll.asked = now
         return Plan(if (grouped) ObdCommands.readings(chosen) else first.single, served, grouped)
+    }
+
+    // A rejected pair may still work in a triple. Try the best full group before smaller ones.
+    private fun join(chosen: MutableSet<Int>, candidates: List<Int>, now: Duration) {
+        val first = chosen.single()
+        for (i in candidates.indices) {
+            for (j in i + 1 until candidates.size) {
+                val triple = setOf(first, candidates[i], candidates[j])
+                if (combinations[triple]?.ready(now) != false) {
+                    chosen.addAll(triple)
+                    return
+                }
+            }
+        }
+        candidates.firstOrNull { combinations[setOf(first, it)]?.ready(now) != false }?.let { chosen.add(it) }
     }
 
     // If a request was withdrawn while queued, replan any remaining members immediately.
@@ -235,6 +258,7 @@ internal class LiveSchedule {
                 for (wish in poll.wishes) wish.sample = why.over(wish.sample)
                 poll.misses++
                 poll.doubt = null
+                poll.retryAlone = false
                 if (answer is EcuAnswer.Refused && answer.permanent) stop(poll)
                 continue
             }
@@ -259,24 +283,30 @@ internal class LiveSchedule {
         // A partial reply proves grouping works, but only for the readings it returned.
         val empty = missed.size == plan.polls.size
         if (!empty) groups.reset()
-        val doubt = if (empty) Doubt.WholeGroup else Doubt.Member
+        if (missed.isEmpty() && combinations.isEmpty()) return
+        val pids = plan.polls.mapTo(mutableSetOf()) { it.request.item }
+        if (missed.isEmpty()) {
+            combinations.remove(pids)
+            return
+        }
+        val doubt = Doubt(pids, empty)
         for (poll in missed) if (poll.groupable(at)) {
             poll.doubt = doubt
+            poll.retryAlone = true
             poll.asked = null
         }
     }
 
     // It works alone, so the group was the problem.
     private fun answeredAlone(poll: Poll, at: Duration) {
-        when (poll.doubt) {
-            Doubt.Member -> poll.grouping.failed(at)
-            Doubt.WholeGroup -> {
-                groups.failed(at)
-                for (other in polls) if (other.doubt == Doubt.WholeGroup) other.doubt = Doubt.Retry
-            }
-            Doubt.Retry, null -> {}
-        }
+        poll.retryAlone = false
+        val doubt = poll.doubt ?: return
         poll.doubt = null
+        if (!doubt.whole) poll.grouping.failed(at)
+        if (doubt.confirmed) return
+        doubt.confirmed = true
+        combinations.getOrPut(doubt.pids) { GroupRecovery() }.failed(at)
+        if (doubt.whole) groups.failed(at)
     }
 
     // An unsent group must be replanned individually if the bus changed.
@@ -287,7 +317,7 @@ internal class LiveSchedule {
     fun retry(plan: Plan) {
         for (poll in plan.polls) {
             poll.asked = null
-            if (plan.group) poll.doubt = Doubt.Retry
+            if (plan.group) poll.retryAlone = true
         }
     }
 
@@ -299,6 +329,7 @@ internal class LiveSchedule {
     fun forget() {
         polls = polls.map { it.renewed() }
         groups.reset()
+        combinations.clear()
         refused.clear()
     }
 
