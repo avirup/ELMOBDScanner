@@ -76,6 +76,12 @@ object ObdDecoder {
             singlePayload(bodies, width, request.headerBytes)?.let { data -> buildMap { put(request.item, data) } }
         }
 
+    // One manufacturer item of any length. It may even be empty.
+    internal fun wholeReading(reply: BusReply, request: RequestItem, target: String) =
+        answers<Map<Int, List<Int>>>(reply, request.service, setOf(request.item), target = target) { bodies ->
+            bodies.lastOrNull { it.size >= request.headerBytes }?.let { body -> mapOf(request.item to body.drop(request.headerBytes)) }
+        }
+
     // Identification data has no service 09 count byte. Serial length varies by supplier.
     internal fun udsIdentity(reply: BusReply, request: RequestItem, ecu: String) =
         answers<Map<Int, List<Int>>>(reply, request.service, setOf(request.item), target = ecu) { bodies ->

@@ -18,7 +18,8 @@ class HiddenRunsTest {
     }
     private val coolant = place("engine.coolant")
 
-    // Random blocks, with the coolant at its place and as a standard reading.
+    // Random blocks, with the coolant at its place and as a standard reading. Pressure and load move too, the intake air
+    // does not.
     private val replies: List<RecordedReply> = Random(3).let { random ->
         (0 until 200).flatMap { i ->
             val warm = (90 + 40 * sin(i / 30.0)).toInt()
@@ -26,21 +27,27 @@ class HiddenRunsTest {
                 val raw = MutableList(read.layout.bytes) { random.nextInt(256) }
                 if (read.request.wire == coolant.wire) raw[coolant.byte] = warm
                 RecordedReply(1, i * 1_000L, i * 1_000L + 80, ecu, read.request.wire, TripOutcome.Value, raw)
-            } + listOf("0105" to listOf(warm), "010B" to listOf(40), "010C" to listOf(12, i % 256)).map { (wire, raw) ->
+            } + listOf("0105" to listOf(warm), "010B" to listOf(60 + (i * 7) % 90), "0104" to listOf((40 + 30 * sin(i / 5.0)).toInt()),
+                "010F" to listOf(60), "22F40B" to listOf(9), "010C" to listOf(12, i % 256)).map { (wire, raw) ->
                 RecordedReply(1, i * 1_000L + 500, i * 1_000L + 580, coolant.ecu, wire, TripOutcome.Value, raw)
             }
         }
     }
-    private val run = hiddenRun("a1", 5, "An LLM", "one", file, listOf(replies))
+    private val run = assertNotNull(hiddenRun("a1", 5, "An LLM", "one", file, listOf(replies)))
+    private val mask = assertNotNull(run.mask)
+
+    // A car whose blocks nobody knows.
+    private val plain = replies.filter { it.wire.startsWith("01") }
+    private val plainRun = assertNotNull(hiddenRun("a1", 5, "An LLM", "one", null, listOf(plain)))
 
     @Test fun theHiddenReadingsReachNeitherProfilesNorExport() = runTest {
-        val sealed = replies.sealed(run.decoys)
-        assertTrue(sealed.none { it.wire == "0105" || it.wire == "010B" })
+        val sealed = replies.sealed(run)
+        assertTrue(sealed.none { it.wire in setOf("0104", "0105", "010B", "010F", "22F40B") })
         assertTrue(sealed.any { it.wire == "010C" })
         val text = assertNotNull(llmPackage("7f3a", 5, LlmContents(listOf(sealed), profiles(CandidateValues.of(listOf(sealed))), run.found, file.vehicle)).text)
         // The engine size is all that is said about the car.
         for (secret in listOf("Coolant temperature", "Manifold", "Throttle position", "Intake air", assertNotNull(file.covers).make, file.covers!!.model)) assertFalse(secret in text, secret)
-        assertTrue(run.decoys.keys.all { it.replace('/', ' ') in text })
+        assertTrue((run.decoys.keys + mask.name).all { it.replace('/', ' ') in text })
     }
 
     @Test fun aDecoyIsARealBlockAtAnotherTime() {
@@ -48,7 +55,7 @@ class HiddenRunsTest {
         val known = reads.map { (ecu, read) -> "$ecu/${read.request.wire}" }
         for ((decoy, real) in run.decoys) {
             assertTrue(real in known && decoy !in known)
-            fun rows(name: String) = replies.sealed(run.decoys).filter { "${it.ecu}/${it.wire}" == name }.map { it.raw }
+            fun rows(name: String) = replies.sealed(run).filter { "${it.ecu}/${it.wire}" == name }.map { it.raw }
             assertEquals(rows(real).size, rows(decoy).size)
             assertEquals(rows(real).toSet(), rows(decoy).toSet())
             assertNotEquals(rows(real), rows(decoy))
@@ -60,16 +67,53 @@ class HiddenRunsTest {
         val offered = listOf(Block(com.avirup.elmobd.core.Protocol.Can11Fast, real.substringBefore('/'), reads.first { (ecu, read) -> "$ecu/${read.request.wire}" == real }.second.request, 8))
         val found = Findings("one", listOf(FoundValue(ValuePlace(decoy.substringBefore('/'), decoy.substringAfter('/'), 0, 8), listOf(Meaning("a", "Something")))))
         val test = GuidedTest("t", Condition.Idle, 5, listOf(TestStep(StepKind.Switch, "highBeam")), listOf(Expectation("a", 0, CheckKind.FollowsSwitch)))
-        val plan = assertIs<TestPlan.Ready>(TestPlanner(offered.with(run.decoys.filterValues { it == real }), 6.0).plan(test, found, emptyList())).runs.single()
-        assertEquals(offered, plan.real(offered, run.decoys).blocks)
+        val plan = assertIs<TestPlan.Ready>(TestPlanner(offered, 6.0, run.invented).plan(test, found, emptyList())).runs.single()
+        assertEquals(offered, plan.blocks)
     }
 
-    private fun scored(vararg values: Pair<ValuePlace, Meaning>, rounds: Int = 1) =
+    @Test fun everyCarHasReadingsToHide() = runTest {
+        val hidden = assertNotNull(plainRun.mask)
+        assertEquals(setOf("0104", "0105", "010B"), hidden.readings.toSet())
+        assertEquals(listOf(hidden.name), plainRun.decoys.values.toList())
+        val sealed = plain.sealed(plainRun)
+        assertEquals(setOf("010C", hidden.request, plainRun.decoys.keys.single().substringAfter('/')), sealed.map { it.wire }.toSet())
+        val rows = sealed.filter { it.wire == hidden.request }
+        assertTrue(rows.size > 500 && rows.all { it.raw.size == 3 })
+        assertEquals(plain.filter { it.wire == "0105" }.map { it.raw.single() }.toSet(), rows.map { it.raw[hidden.readings.indexOf("0105")] }.toSet())
+
+        val at = ValuePlace(hidden.ecu, hidden.request, hidden.readings.indexOf("0105") * 8, 8)
+        val found = Findings("one", listOf(FoundValue(at, listOf(Meaning("a", "Coolant", 80, factor = 1.0, offset = -40.0)))))
+        val score = hiddenScore(plainRun.copy(rounds = 1, found = found), null, listOf(plain))
+        assertEquals(listOf("intake.map", "engine.load", "engine.coolant"), score.answers.map { it.id })
+        assertEquals(2, score.needed)
+        assertEquals(SealedResult.Named, score.of("engine.coolant").result)
+        assertEquals(0.0, assertNotNull(score.of("engine.coolant").error), 1.0)
+
+        // The known readings are always read, so a test needs no block.
+        val test = GuidedTest("t", Condition.Idle, 5, listOf(TestStep(StepKind.Switch, "highBeam")), listOf(Expectation("a", 0, CheckKind.FollowsSwitch)))
+        val plan = assertIs<TestPlan.Ready>(TestPlanner(emptyList(), 6.0, plainRun.invented).plan(test, found, emptyList())).runs.single()
+        assertTrue(plan.blocks.isEmpty())
+        assertTrue(plan.stepMs >= TestLimits.READING_STEP_MS)
+    }
+
+    @Test fun tooFewReadingsGiveNoRun() {
+        assertNull(hiddenRun("a1", 5, "An LLM", "one", null, listOf(plain.filter { it.wire != "0104" })))
+        assertNull(hiddenRun("a1", 5, "An LLM", "one", file, emptyList()))
+    }
+
+    @Test fun aGapStartsTheInventedBlockAgain() {
+        fun row(connection: Int, at: Long, wire: String, value: Int) = RecordedReply(connection, at, at + 80, "7E8", wire, TripOutcome.Value, listOf(value))
+        val both = SealedBlock("7E8", "2150", listOf("0105", "010B"))
+        val rows = listOf(row(1, 0, "0105", 1), row(1, 100, "010B", 2), row(1, 200, "0105", 3), row(2, 9_000, "010B", 4), row(2, 9_100, "0105", 5)).masked(both)
+        assertEquals(listOf(listOf(1, 2), listOf(3, 2), listOf(5, 4)), rows.filter { it.wire == "2150" }.map { it.raw })
+    }
+
+    private suspend fun scored(vararg values: Pair<ValuePlace, Meaning>, rounds: Int = 1) =
         hiddenScore(run.copy(rounds = rounds, found = Findings("one", values.map { FoundValue(it.first, listOf(it.second)) })), file, listOf(replies))
     private fun HiddenScore.of(id: String) = answers.first { it.id == id }
     private fun passed(session: String, order: String, test: String = "t") = CheckResult(test, session, 1, order, CheckKind.FollowsSwitch, Outcome.Passed, 5, 5)
 
-    @Test fun theAnswersAreComparedByPlaceAndName() {
+    @Test fun theAnswersAreComparedByPlaceAndName() = runTest {
         val right = scored(coolant to Meaning("a", "Engine coolant temp", 80, factor = 1.0, offset = -40.0)).of("engine.coolant")
         assertEquals(SealedResult.Named, right.result)
         assertEquals(0.0, assertNotNull(right.error), 1.0)
@@ -80,7 +124,7 @@ class HiddenRunsTest {
         assertEquals(SealedResult.Missing, scored().of("intake.map").result)
     }
 
-    @Test fun whatIsFoundInADecoyIsAFalseDiscovery() {
+    @Test fun whatIsFoundInADecoyIsAFalseDiscovery() = runTest {
         val decoy = run.decoys.keys.first()
         val at = ValuePlace(decoy.substringBefore('/'), decoy.substringAfter('/'), 0, 1)
         val score = scored(at to Meaning("a", "Fan", results = listOf(passed("s1", "a"), passed("s2", "b"))),
@@ -90,7 +134,7 @@ class HiddenRunsTest {
         assertFalse(score.passed)
     }
 
-    @Test fun theDriverDecidesAboutASwitch() {
+    @Test fun theDriverDecidesAboutASwitch() = runTest {
         val elsewhere = place("lights.highBeam").copy(bit = 0)
         val test = GuidedTest("t", Condition.Idle, 5, listOf(TestStep(StepKind.Switch, "highBeam")), listOf(Expectation("a", 0, CheckKind.FollowsSwitch)))
         val meaning = Meaning("a", "High beam", results = listOf(passed("s1", "a")))

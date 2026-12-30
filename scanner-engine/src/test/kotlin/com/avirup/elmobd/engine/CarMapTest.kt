@@ -1,6 +1,9 @@
 package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.*
+import com.avirup.elmobd.vehicles.BlockSearch
+import com.avirup.elmobd.vehicles.FoundBlock
+import com.avirup.elmobd.vehicles.VehicleFile
 import com.avirup.elmobd.vehicles.VehicleFileReader
 import kotlin.test.*
 
@@ -69,6 +72,15 @@ class CarMapTest {
         // The car's own answer decides.
         val denied = CarMap.of(car.hears(0, first).hears(0x20, "7E806412000000000"), "7E8", file()).ecus.single()
         assertFalse(denied.readings.any { it.request.item == 0x2F })
+    }
+
+    @Test fun theScanAddsBlocksThatNoFileLists() {
+        val searches = listOf(BlockSearch("7E8", 0x21, blocks = listOf(FoundBlock("2101", 9), FoundBlock("2102", 6))),
+            BlockSearch("7E9", 0x21, blocks = listOf(FoundBlock("2103", 6))))
+        fun blocks(file: VehicleFile?) = CarMap.of(car.hears(0, first), "7E8", file, searches = searches).ecus.single().blocks.map { it.request.wire to it.bytes }
+        assertEquals(listOf("2101" to 9, "2102" to 6), blocks(null))
+        // The file knows more about a block, so it wins.
+        assertEquals(listOf("2101" to 4, "2102" to 6), blocks(file()))
     }
 
     @Test fun aFileForAnotherBusAddsNothing() {

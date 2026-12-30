@@ -33,6 +33,8 @@ internal enum class CarUser { Scan, Playground }
 
 internal class TripLink(val session: ScannerSession, val search: Long,
                         val carId: String?, val name: String, val mainEcu: String? = null,
+                        // False for a car without an engine, or one that does not report it.
+                        val engineSpeed: Boolean = true,
                         val fuelModel: () -> FuelModel? = { null }) {
     fun current() = !session.lost.isCompleted && session.pageZero.value?.search == search
     fun live() = current() && session.car.value is CarState.Answering

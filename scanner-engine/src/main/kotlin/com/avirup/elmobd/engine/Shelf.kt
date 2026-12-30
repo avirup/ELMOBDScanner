@@ -25,8 +25,8 @@ data class Shelf(private val book: FindingsBook, val car: String, val run: Strin
     suspend fun recordings(session: PlaygroundSession, recordings: List<BlockRecording>): List<List<RecordedReply>>? {
         val replies = session.replies(recordings) ?: return null
         if (run == null) return replies
-        val decoys = book.open(car)?.hidden?.find { it.id == run }?.decoys ?: return null
-        return withContext(Dispatchers.Default) { replies.map { it.sealed(decoys) } }
+        val open = book.open(car)?.hidden?.find { it.id == run } ?: return null
+        return withContext(Dispatchers.Default) { replies.map { it.sealed(open) } }
     }
 
     // Judges the finished tests that were not judged yet, the oldest first. It works after a restart too.

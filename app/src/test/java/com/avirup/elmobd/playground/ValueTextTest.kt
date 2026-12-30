@@ -24,7 +24,7 @@ class ValueTextTest {
         assertTrue(verdict(listOf(value(HiddenResult.Found))).startsWith("Passed"))
         assertTrue(verdict(listOf(value(HiddenResult.Found), value(HiddenResult.NotTested))).startsWith("Not finished. 1 of 2"))
         assertTrue(verdict(listOf(value(HiddenResult.OtherPlace), value(HiddenResult.NotTested))).startsWith("Not passed"))
-        assertTrue(verdict(emptyList()).startsWith("The vehicle file has no"))
+        assertTrue(verdict(emptyList()).startsWith("This car gives no answers"))
     }
 
     @Test fun theLineEndsWithTheNewestRecording() {

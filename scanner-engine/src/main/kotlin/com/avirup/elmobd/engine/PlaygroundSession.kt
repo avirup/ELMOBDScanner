@@ -2,6 +2,7 @@ package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.MeasuredValue
 import com.avirup.elmobd.core.MeasurementCatalogue
+import com.avirup.elmobd.vehicles.BlockSearch
 import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -18,16 +19,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 enum class PlaygroundPhase(val label: String) {
-    Idle("Not running"), Watching("Watching"), Starting("Starting recording"), Recording("Recording blocks"),
+    Idle("Not running"), Watching("Watching"), Scanning("Looking for blocks"), Starting("Starting recording"), Recording("Recording blocks"),
     Waiting("Waiting for the car"), Saving("Saving recording")
 }
 
 // "running" means that the Playground has the car. "remaining" counts down while the car is gone.
 data class PlaygroundState(val phase: PlaygroundPhase = PlaygroundPhase.Idle, val opened: Boolean = false, val ready: Boolean = false,
                            val blocks: List<Block> = emptyList(), val label: String = "", val elapsed: Long = 0,
-                           val remaining: Long? = null, val message: String? = null, val step: StepView? = null, val plan: PlannedRun? = null) {
+                           val remaining: Long? = null, val message: String? = null, val step: StepView? = null, val plan: PlannedRun? = null,
+                           val scan: BlockScanView? = null) {
     val running get() = phase != PlaygroundPhase.Idle
-    val recording get() = running && phase != PlaygroundPhase.Watching
+    val scanning get() = phase == PlaygroundPhase.Scanning
+    val recording get() = running && !scanning && phase != PlaygroundPhase.Watching
     val testing get() = recording && step != null
 }
 
@@ -71,6 +74,7 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
     private val latest = mutableMapOf<String, Pair<Double, Duration>>()
     // Whether the page that watches is open.
     private var present = false
+    @Volatile private var stopping = false
 
     private inner class Run(val first: TripLink, val header: RecordingHeader, val plan: PlannedRun?) {
         val steps = plan?.let(::StepRunner)
@@ -131,7 +135,8 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
         change { it.copy(ready = false) }
         val run = running
         if (run == null) {
-            if (gone) release()
+            // A block scan notices it and saves what it has.
+            if (gone && !status.value.scanning) release()
             return
         }
         if (run.end != null) return
@@ -147,6 +152,7 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
     @Synchronized fun watch(blocks: List<Block>): Boolean {
         present = true
         if (running != null) return true
+        if (status.value.scanning) return false
         if (!status.value.running && (link?.live() != true || !trip.hold(CarUser.Playground))) return false
         seen.value = seen.value.filterKeys { it in blocks }
         change { it.copy(phase = PlaygroundPhase.Watching, blocks = blocks) }
@@ -156,7 +162,37 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
     // The page was closed. Only a recording goes on.
     @Synchronized fun leave() {
         present = false
-        if (running == null) release()
+        if (running == null && !status.value.scanning) release()
+    }
+
+    // Looks for blocks that no file lists. "save" keeps what was found so far, and is false when it could not.
+    // It goes on when its page is closed. False while something else has the car.
+    @Synchronized internal fun scan(searches: List<BlockSearch>, save: suspend (BlockSearch) -> Boolean): Boolean {
+        val next = link?.takeIf { it.live() } ?: return false
+        val protocol = (next.session.car.value as? CarState.Answering)?.protocol?.takeIf { it.isCan } ?: return false
+        if (running != null || status.value.scanning) return false
+        if (!status.value.running && !trip.hold(CarUser.Playground)) return false
+        stopping = false
+        present = false
+        seen.value = emptyMap()
+        change { it.copy(phase = PlaygroundPhase.Scanning, blocks = emptyList(), message = null, scan = null) }
+        scope.launch {
+            var end = BlockScanEnd.Lost
+            try {
+                end = next.session.exclusively {
+                    BlockScan(next.session, protocol, { stopping }, { view -> change { it.copy(scan = view) } }, save)
+                        .run(searches.filter { protocol.isEcu(it.ecu) })
+                }
+            } finally {
+                scanned(end)
+            }
+        }
+        return true
+    }
+
+    @Synchronized private fun scanned(end: BlockScanEnd) {
+        change { it.copy(message = end.label, scan = null) }
+        release()
     }
 
     private fun release() {
@@ -167,11 +203,12 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
         change { it.copy(phase = PlaygroundPhase.Idle, blocks = emptyList(), label = "", elapsed = 0, remaining = null) }
     }
 
-    // With a plan it becomes a test. Its blocks must be the ones that are watched.
+    // Without a block it holds only the known readings, which every car has. With a plan it becomes a test, and its blocks
+    // must be the ones that are watched.
     @Synchronized fun reserve(label: String, plan: PlannedRun? = null): Boolean {
         val first = link?.takeIf { it.live() } ?: return false
         val before = status.value
-        if (!before.opened || before.phase != PlaygroundPhase.Watching || before.blocks.isEmpty()) return false
+        if (!before.opened || before.phase != PlaygroundPhase.Watching) return false
         if (plan != null && plan.blocks != before.blocks) return false
         running = Run(first, RecordingHeader(UUID.randomUUID().toString(), first.carId, first.name, label.trim(), now(), first.mainEcu, ids, plan?.test?.id, plan?.order), plan)
         first.session.slot.recording.value = true
@@ -215,7 +252,7 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
         val plan = run.plan ?: return
         if (run.end != null || !run.writer) return
         val problem = if (run.link == null || run.gone != null) "No answer from the car."
-            else TestConditions.problem(plan.test.condition, CarNow(value(ENGINE_SPEED), value(ROAD_SPEED)), steps.begun)
+            else TestConditions.problem(plan.test.condition, CarNow(value(ENGINE_SPEED), value(ROAD_SPEED), run.first.engineSpeed), steps.begun)
         steps.tick(run.elapsed, latest.keys.mapNotNull { id -> value(id)?.let { id to it } }.toMap(), problem)
         val new = steps.records.drop(run.written)
         if (new.isNotEmpty()) {
@@ -279,6 +316,8 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
     }
 
     @Synchronized fun stop(reason: TripEnd = TripEnd.Stopped) {
+        // The request on its way is finished first.
+        if (status.value.scanning) stopping = true
         val run = running ?: return
         if (run.end != null) return
         run.end = reason

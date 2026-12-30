@@ -180,6 +180,19 @@ class ProfilesTest {
         // Without the block nothing was tested.
         val none = hiddenCheck(file, Profiles(emptyList(), emptyList(), 0), emptySet())
         assertTrue(none.all { it.result == HiddenResult.NotTested })
+        // Without a file there is nothing to compare with.
+        assertTrue(hiddenCheck(null, Profiles(emptyList(), emptyList(), 0), setOf("7E8" to "2101")).isEmpty())
+    }
+
+    @Test fun aRepeatedStandardReadingIsAnAnswerOnAnyCar() = runTest {
+        val rows = (0 until 300).flatMap { i ->
+            val warm = 90 + (40 * sin(i / 20.0)).roundToInt()
+            listOf(RecordedReply(1, i * 500L, i * 500L + 90, "7E8", "22F405", TripOutcome.Value, listOf(warm)),
+                RecordedReply(1, i * 500L + 200, i * 500L + 290, "7E8", "0105", TripOutcome.Value, listOf(warm)))
+        }
+        val result = hiddenCheck(null, profiles(CandidateValues.of(listOf(rows))), setOf("7E8" to "22F405")).single()
+        assertEquals("engine.coolant", result.id)
+        assertEquals(HiddenResult.Found, result.result)
     }
 
     @Test fun randomBytesFollowNothing() = runTest {

@@ -8,6 +8,7 @@ import com.avirup.elmobd.core.RequestItem
 import com.avirup.elmobd.core.Source
 import com.avirup.elmobd.engine.Block
 import com.avirup.elmobd.engine.BlockRecording
+import com.avirup.elmobd.engine.BlockScanView
 import com.avirup.elmobd.engine.CandidateValues
 import com.avirup.elmobd.engine.CarMap
 import com.avirup.elmobd.engine.HiddenResult
@@ -33,11 +34,14 @@ import com.avirup.elmobd.engine.TripEnd
 import com.avirup.elmobd.engine.TripOutcome
 import com.avirup.elmobd.engine.profiles
 import com.avirup.elmobd.ui.design.ScannerTheme
+import com.avirup.elmobd.vehicles.BlockSearch
+import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.CheckKind
 import com.avirup.elmobd.vehicles.CheckResult
 import com.avirup.elmobd.vehicles.Condition
 import com.avirup.elmobd.vehicles.Expectation
 import com.avirup.elmobd.vehicles.Findings
+import com.avirup.elmobd.vehicles.FoundBlock
 import com.avirup.elmobd.vehicles.FoundValue
 import com.avirup.elmobd.vehicles.GuidedTest
 import com.avirup.elmobd.vehicles.HiddenRun
@@ -45,6 +49,7 @@ import com.avirup.elmobd.vehicles.Meaning
 import com.avirup.elmobd.vehicles.Outcome
 import com.avirup.elmobd.vehicles.PlaygroundActions
 import com.avirup.elmobd.vehicles.Reply
+import com.avirup.elmobd.vehicles.SearchEnd
 import com.avirup.elmobd.vehicles.StepKind
 import com.avirup.elmobd.vehicles.TestStep
 import com.avirup.elmobd.vehicles.ValuePlace
@@ -63,7 +68,7 @@ private val gearbox = MapEcu("7E9", null, main = false, answered = false, comple
 @Preview(widthDp = 360, heightDp = 760)
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
 @Composable
-private fun HomePreview() = ScannerTheme { PlaygroundHome("My car", true, CarMap(listOf(engine, gearbox)), 3, {}, {}) {} }
+private fun HomePreview() = ScannerTheme { PlaygroundHome("My car", true, CarMap(listOf(engine, gearbox)), 3, searches, 3, {}, {}) {} }
 
 @Preview(widthDp = 360, heightDp = 760)
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
@@ -72,7 +77,29 @@ private fun EcuPreview() = ScannerTheme { CarMapScreen(engine, true) {} }
 
 @Preview(widthDp = 360, heightDp = 760)
 @Composable
-private fun EmptyPreview() = ScannerTheme { PlaygroundHome("My car", false, CarMap(emptyList()), 0, {}, {}) {} }
+private fun EmptyPreview() = ScannerTheme { PlaygroundHome("My car", false, CarMap(emptyList()), 0, emptyList(), 1, {}, {}) {} }
+
+private val searches = listOf(BlockSearch("7E8", 0x21, 256, listOf(FoundBlock("2101", 38), FoundBlock("2102", 6)), 1, SearchEnd.Complete),
+    BlockSearch("7E8", 0x22, 900), BlockSearch("7E9", 0x21, 256, end = SearchEnd.NotOffered))
+
+@Composable
+private fun Scan(state: PlaygroundState, problem: String? = null) = ScannerTheme { BlockScanPage(state, searches, mapOf("7E8" to "Engine ECU"), problem, null, {}, {}) {} }
+
+@Preview(widthDp = 360, heightDp = 760)
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
+@Composable
+private fun ScanPreview() = Scan(PlaygroundState(opened = true), "Connect to this car first.")
+
+@Preview(widthDp = 360, heightDp = 760)
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
+@Composable
+private fun ScanningPreview() = Scan(PlaygroundState(PlaygroundPhase.Scanning, opened = true, ready = true, scan = BlockScanView("7E8", 0x22, 900, 4_600, 14, 560_000)))
+
+@Preview(widthDp = 360, heightDp = 760)
+@Composable
+private fun CarsPreview() = ScannerTheme {
+    CarsScreen(listOf(CarRecord("one", lastSeen = 2), CarRecord("two", lastSeen = 1)), emptyList(), emptyList(), "one", "two", {}) {}
+}
 
 private val blocks = listOf(1, 2).map { Block(Protocol.Can11Fast, "7E8", RequestItem(0x21, it), 38) }
 private val bytes = mapOf(blocks[0] to LiveBlock(List(38) { it * 7 % 256 }, TripOutcome.Value, setOf(3, 4, 9, 17, 30), setOf(4, 17)))
@@ -103,7 +130,15 @@ private fun RecordingsPreview() = ScannerTheme { RecordingList(listOf(recording)
 @Preview(widthDp = 360, heightDp = 760)
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
 @Composable
-private fun RecordingPreview() = ScannerTheme { RecordingPage(recording, null, {}, {}) {} }
+private fun RecordingPreview() = ScannerTheme { RecordingPage(recording, null, {}, {}, {}) {} }
+
+@Preview(widthDp = 360, heightDp = 1200)
+@Preview(widthDp = 320, heightDp = 1200, fontScale = 1.5f)
+@Composable
+private fun RecordedPreview() = ScannerTheme {
+    val request = RecordedRequest("7E8", "2101", 300, 0)
+    RecordedPage(request, "Idle, then rev", checkNotNull(recorded(studied.replies.first(), request))) {}
+}
 
 // Engine speed in the first two bytes, a switch and a counter.
 private val studied by lazy {

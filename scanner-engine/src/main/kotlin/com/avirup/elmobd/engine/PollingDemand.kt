@@ -46,11 +46,15 @@ internal object PollingDemand {
     // turn. The known readings are what a block is compared with.
     val block = Urgency(1, 200.milliseconds, 2.seconds)
     // Only for these can a test wait.
-    val compared = setOf(ENGINE_SPEED, ROAD_SPEED, "intake.map", "intake.throttle", "engine.load", "engine.coolant", "intake.temperature")
+    val compared = setOf(ENGINE_SPEED, ROAD_SPEED, "intake.map", "intake.throttle", "intake.maf", "engine.load", "engine.coolant", "intake.temperature")
     fun known(available: List<Capability>, main: String?): Map<Capability, Urgency> = buildMap {
-        for (cap in available) if (cap.ecu == main && cap.request.isStandard) when (cap.measurement.id) {
+        val own = available.filter { it.ecu == main && it.request.isStandard }
+        val pressure = own.any { it.measurement.id == "intake.map" }
+        for (cap in own) when (cap.measurement.id) {
             ENGINE_SPEED, ROAD_SPEED -> put(cap, block)
             "intake.map", "intake.throttle", "engine.load" -> put(cap, Urgency(1, 1.seconds, 3.seconds))
+            // Says about the same as the pressure, which most engines have instead.
+            "intake.maf" -> if (!pressure) put(cap, Urgency(1, 1.seconds, 3.seconds))
             "engine.coolant", "intake.temperature" -> put(cap, Urgency(1, 10.seconds, 30.seconds))
         }
     }

@@ -7,6 +7,8 @@ import com.avirup.elmobd.engine.CarMap
 import com.avirup.elmobd.engine.MapBlock
 import com.avirup.elmobd.engine.MapEcu
 import com.avirup.elmobd.engine.MapReading
+import com.avirup.elmobd.vehicles.BlockSearch
+import com.avirup.elmobd.vehicles.SearchEnd
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -39,5 +41,14 @@ class CarMapTextTest {
         assertEquals(1, ecu(answered = false).hints(live = true).size)
         // Without a connection everything is saved, and the page title says so.
         assertEquals(emptyList(), ecu(answered = false).hints(live = false))
+    }
+
+    @Test fun aSearchSaysHowFarItCame() {
+        assertEquals(listOf("Not tried yet"), BlockSearch("7E8", 0x21).words)
+        assertEquals(listOf("Not finished", "2 blocks could not be read"), BlockSearch("7E8", 0x21, 40, locked = 2).words)
+        assertEquals(listOf("Finished"), BlockSearch("7E8", 0x21, 254, end = SearchEnd.Complete).words)
+        assertEquals("under 1 min", left(40_000))
+        assertEquals("12 min", left(12 * 60_000L))
+        assertEquals(listOf("Repeats the standard reading 0C"), MapBlock(RequestItem(0x22, 0xF40C), 2, emptyList(), emptyList()).notes.take(1))
     }
 }

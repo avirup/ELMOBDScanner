@@ -50,6 +50,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val TOO_FEW = "Too few readings changed in the recordings of this car. Record idle, revving and a drive first."
+
 // The second stage of the hidden readings experiment: the whole loop, with answers that stay sealed until a run ends.
 // "opened" is the open run. Its pages are those of the loop, with the findings of the run.
 @Composable
@@ -64,11 +66,10 @@ internal fun RunsScreen(scanner: ScannerRepository, record: CarRecord?, file: Ve
     LaunchedEffect(car) { car?.let { scanner.findings.open(it) } }
     val found = car?.let { all[it] }
     val recordings = remember(saved, car) { if (car == null) emptyList() else saved.orEmpty().of(car) }
-    if (car == null || file == null || recordings.isEmpty() || found == null) {
+    if (car == null || recordings.isEmpty() || found == null) {
         CardPage("Check the whole loop", back) {
             when {
                 car == null -> VisitHint(R.drawable.ic_car_front, "The car is not saved", "Save this car in the garage first.")
-                file == null -> VisitHint(R.drawable.ic_file, "No vehicle file", "Only a car with a vehicle file has answers that can be hidden.")
                 saved == null || found == null && problem == null -> Note("Reading…")
                 recordings.isEmpty() -> VisitHint(R.drawable.ic_record, "No recording of this car", "Record idle, revving and a drive first.")
                 else -> TripMessage(problem.orEmpty())
@@ -97,7 +98,7 @@ internal fun RunsScreen(scanner: ScannerRepository, record: CarRecord?, file: Ve
         scope.launch {
             val replies = scanner.playground.replies(recordings.asReversed())
             val new = replies?.let { withContext(Dispatchers.Default) { hiddenRun(UUID.randomUUID().toString().take(8), System.currentTimeMillis(), llm, car, file, it) } }
-            failed = if (new == null) "The recordings could not be read" else null
+            failed = if (replies == null) "The recordings could not be read" else if (new == null) TOO_FEW else null
             if (new != null && scanner.findings.change(car) { it.copy(hidden = listOf(new) + it.hidden) }) choose(new.id)
         }
     }) {
@@ -119,7 +120,7 @@ internal fun RunList(runs: List<HiddenRun>, scores: List<Pair<HiddenRun, HiddenS
                     passes(scores) -> "Passed"
                     else -> "Not passed yet"
                 }, style = MaterialTheme.typography.titleMedium)
-                Note("Four readings and two switches are hidden, and two invented blocks are added. Then an LLM looks for them. It needs three runs that pass, with two different LLMs.")
+                Note("It works on every car. Known readings such as coolant and throttle are hidden in an invented block, and blocks without a meaning are added. Then an LLM looks for them. It needs three runs that pass, with two different LLMs.")
             }
             CardTitle("New run")
             Field("Which LLM?", llm, hint = "Use a new chat with web search off", longest = 40, imeAction = ImeAction.Done) { llm = it }
@@ -168,7 +169,7 @@ internal fun RunPage(run: HiddenRun, score: HiddenScore?, back: () -> Unit, go: 
                     Text(if (score.passed) "Passed" else "Not passed", style = MaterialTheme.typography.titleMedium)
                     StatisticsRow(listOf("Named" to "${score.named} of ${score.answers.size}", "Proved" to score.proved.toString(), "Rounds" to score.rounds.toString()))
                     Note("Wrong but Possible: ${score.wrongPossible}. Wrong but Likely: ${score.wrongLikely}. Your time: ${score.minutes} min.")
-                    Note("It passes with ${HiddenScore.NEEDED} right names in at most ${HiddenScore.ROUNDS} rounds, and nothing wrong at Likely.")
+                    Note("It passes with ${score.needed} right names in at most ${HiddenScore.ROUNDS} rounds, and nothing wrong at Likely.")
                 }
                 CardTitle("Hidden values", score.answers.size.toString())
                 PlainCard {

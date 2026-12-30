@@ -41,7 +41,7 @@ Useful parts of the old documentation:
 | 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
 | 11 | Read-only diagnostics. See the [step 11 plan](#step-11-plan) | One scan reads codes, checks, freeze frames and test results, is compared with the last one, and never calls an incomplete reply "no codes". Checked in the car | 11A through 11J implemented. See the automated checks below. Phone and car checks pending |
 | 12 | Garage and fuel analysis | Review fills, date and distance reminders, fuel history, trip estimates and tank calibration | Implemented, with the [new Garage screens](#the-garage-screens). Compiles and automated tests pass. Phone checks pending |
-| 13 | Playground, for finding out what a car's data means. See the [step 13 plan](#step-13-plan) | The hidden readings experiment passes on the Eon: known values are found again, and nothing false becomes Likely | 13A to 13G and 13I written. They compile and automated tests pass. Phone and car checks pending. 13H waits for stage 2 in the Eon |
+| 13 | Playground, for finding out what a car's data means. See the [step 13 plan](#step-13-plan) | The hidden readings experiment passes on real cars, whichever are at hand: known values are found again, and nothing false becomes Likely | 13A to 13I written. 13A to 13G and 13I compiled and passed their tests before the change for every car. 13H and that change are not compiled or tested yet. Phone and car checks pending |
 | Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Restore on either key, retry missing keys once and prefer VIN | Format 5, confirmed-car history, adapter fallback and file preferences implemented. Compiles and automated tests pass. Vehicle validation pending |
 | Settings refresh | Settings, connection log, licences and adapter choice in the card style of Garage. The adapter check is gone | Implemented. Compiles and tests pass. Phone checks pending. |
 | Garage forms refresh | Free-text service entry, grouped fill-up fields, silver car illustration and unified Edit car page | Implemented. Phone checks pending. |
@@ -72,7 +72,9 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Step 13E | `TestPlan`, `Findings`, `ReplyReader`, `playground-actions.json` in `vehicle-files`. `LlmPackage`, `FindingsBook` in `scanner-engine`. `AskScreen`, `ReplyScreen`, `StepText` in `app` | |
 | Step 13F | `TestPlanner`, `TestConditions`, `StepRunner`, `Checks`, `GearCheck`, `Score`, `Shelf` (opens findings and judges finished tests) in `scanner-engine`. `FindingsScreen` (list), `FindingScreen` (one value, and own actions), `TestScreen`, `StepScreen`, `ResultScreen`, `FindingText` in `app` | `Bar` is now in `Cards` |
 | Step 13G | `HiddenRuns` in `scanner-engine`, `HiddenRun` in `Findings`, `RunsScreen` in `app` | |
+| Step 13H | `BlockCourse`, `BlockScan` in `scanner-engine`, `BlockSearch` in `Findings`, `BlockScanScreen` in `app` | |
 | Step 13I | `FindingScreen`, `CarMapScreen` | |
+| Step 13J | `CarsScreen`, `RecordedScreen` in `app` | |
 | Settings refresh | `SettingsScreens`, `AdapterPicker`, `Cards` (now holds `CardChoice`), `CarDetails` and `SharedReport` (moved from the removed `check` package) | |
 | Garage forms refresh | `GarageScreen`, `GarageOverview`, `GarageCars`, `car_side.xml`, `CarDetails`, `FuelScreen`, `ServicesScreen`, `VisitFields`, `GarageForms` and `GarageFormsTest` | |
 | Trips refresh | `HistoryScreen`, `TripCards`, `TripReview`, `TripChart`, `TripActions`, `FuelReview`, `GarageScreen`, `ScannerScreens`, `TripHistory`, `TripAnalysis`, `TripFiles`, `TripExport`, search and download icons, `TripPresentationTest` and `TripDatabaseTest` | |
@@ -1109,6 +1111,8 @@ flowchart LR
 | Does a moving test count as a trip? | No. Tests have their own list |
 | May the first scan for blocks run while moving? | No, only while standing. A moving test reads only blocks that have already answered |
 | May the app read blocks that no vehicle file lists? | Yes, started by the driver and after a clear warning. This widens [step 4](#approved-by-the-owner), which allows manufacturer reads only from a matching file |
+| Which cars does it work with? | Every car. No part, test or check may depend on the Eon or on a vehicle file. Blocks need a CAN connection, and tests need the road speed |
+| What works without a connection? | Everything that was saved: each car, its blocks, findings, runs, and what each recording holds |
 | What is the LLM for? | The Playground needs it. It names what a value probably is and designs the tests that guide the app and the driver |
 | Are there fixed tests, or a screen for each value? | No. A test is a list of reusable steps with changed details |
 | Can an LLM raise a score by itself? | No. Its probability is a starting guess. Only a test on the car's own data moves the score |
@@ -1160,20 +1164,21 @@ What the old app found on the owner's Eon: ten of the 256 service `21` blocks ga
 | 13C | **Record and watch.** Live bytes of each block, and short recordings without a guess at their meaning | The switch between everyday use and Playground, blocks in the polling engine, and recordings of tests |
 | 13D | **Profiles.** What each changing value does, and which known reading it follows | First test: stage 1 of the [hidden readings experiment](#hidden-readings-experiment) |
 | 13E | **LLM export and import** | Two text formats, the preview and strict checks of the reply |
-| 13F | **Guided tests and evidence score.** Runs the steps of a reply and judges them | Seven steps and five checks. First test: the unconfirmed high beam bit in `2103` of the Eon |
-| 13G | **Hidden readings experiment.** Shows whether the whole loop finds things that are already known | A mode that hides them, decoys and a result page. Must pass before 13H |
-| 13H | **Block scan** for blocks that no file lists | A read for a block of unknown length. After a real adapter has proved reliable |
+| 13F | **Guided tests and evidence score.** Runs the steps of a reply and judges them | Seven steps and five checks. First test: anything the driver can switch, such as the high beam, or an unconfirmed value of a vehicle file |
+| 13G | **Hidden readings experiment.** Shows whether the whole loop finds things that are already known | A mode that hides them, decoys and a result page. Works on every car |
+| 13H | **Block scan** for blocks that no file lists | A read for a block of unknown length. Without it only cars with a vehicle file have blocks, so it no longer waits for 13G. The scan itself notices an adapter that is not reliable |
 | 13I | **Promote a finding** to Known | Saved with the car. Its use in Live data, on the dashboard and in trips is a later step |
 
 Profiles, steps, checks and scores are plain Kotlin in `scanner-engine`, with tests. Only `app` knows about files and sharing. The [implementation plan](#implementation-plan) splits each part into commits.
 
 #### Block scan
 
-1. Read the standard pages first, then service `21`, then service `22`, from one ECU at a time. Only CAN and only the addresses that [step 4](#limits) allows.
-2. Refusal `11` for several different IDs ends that service. Refusals `12` and `31` count only for the ID. Silence proves nothing.
+1. The driver starts it for a saved car, after a clear warning. The main ECU comes first, then the others, each with service `21` and then `22`. Only CAN and only the addresses that [step 4](#limits) allows.
+2. Refusal `11` or `7F` for three different IDs, with nothing found before, ends that service. Refusals `12` and `31` count only for the ID. After `22` or `33` the block exists but could not be read, and it is never unlocked. If the first 16 requests get no answer, the scan goes to the next service. Silence proves nothing.
 3. Service `21` is read in full, except the identity blocks. At the six requests a second measured on the Eon this takes about a minute.
-4. All of service `22` would take about three hours. Sample each range, then look closely around every ID that answers. Isolated blocks can be missed, so the rest is "not checked" and never "nothing there".
-5. Keep what was read when a scan stops, and continue from there later.
+4. All of service `22` would take about three hours. So the scan tries the standard readings under their new numbers (`F4xx`), the start of each group, and then every sixteenth ID. Around each hit it goes on in both directions until eight IDs in a row are missing. That is about 4,900 requests, or 14 minutes for one ECU at six a second. Isolated blocks can be missed, so the app never says that there is nothing.
+5. The road speed is asked at the start and after every ten requests. The scan ends when the car moves or does not report its speed, on **Stop**, when the connection is lost, and after ten damaged replies in a row.
+6. It saves what it found after every 40 requests and at the end, in the findings of the car, and goes on from there later.
 
 #### The loop
 
@@ -1440,7 +1445,7 @@ The app works this out for each test, so there is no fixed number. It measures h
 - The app finds the JSON of a reply inside a code block or other text. Broken JSON, repeated keys, a newer format, an unknown export or a VIN refuses the whole reply. Any other error refuses only its item.
 - Names, reasons and units are plain text. Nothing is saved or started before the driver agrees to the preview.
 
-**Starting limits**, kept in one place and corrected after the first tests in the Eon:
+**Starting limits**, kept in one place and corrected after the first tests in a car:
 
 | Limit | Starting value |
 |---|---|
@@ -1461,32 +1466,34 @@ Before the Playground looks for unknown values, it must find known ones that wer
 
 | Stage | Hidden | What it shows |
 |---|---|---|
-| 1. Measuring, after 13D | The vehicle file. The standard readings stay | Whether the profiles find six known fields in `2101` and `2102`: engine speed, road speed, manifold pressure, coolant, intake air, throttle |
-| 2. Whole loop, in 13G | Also the standard readings of manifold pressure, coolant, intake air and throttle, and the file's high beam and air conditioning | Whether an LLM names them and its tests separate right from wrong. Engine and road speed stay, because safety needs them |
+| 1. Measuring, **Check the method** | Values whose place is certain: those that the vehicle file confirms, and standard readings that the car also sends as a block (`22F4xx`) | Whether the profiles find the place of each one. On the Eon these are six fields in `2101` and `2102` |
+| 2. Whole loop, **Check the whole loop** | The standard readings of pressure, air flow, load, coolant, intake air and throttle, as far as the car has them and they changed. Also the high beam and air conditioning if a vehicle file lists them | Whether an LLM names them and its tests separate right from wrong. Engine and road speed stay, because safety needs them |
 
-- **Sealed answers.** The app still records the hidden standard readings, but keeps them away from profiles, export and score. They are compared only at the end. For high beam and air conditioning the driver knows the answer.
-- **No looking up.** This repository is public and holds the Eon's block map. The export therefore names only fuel, cylinders and engine size, not the car. Each run uses a new chat with web search off. An LLM may still know the map from training, so a second car with other blocks would be the better proof later.
-- **Decoys.** The export also holds blocks that mean nothing in this test, made from real blocks shifted in time. Everything found in them is a false discovery.
+- **On every car.** Not every car has known blocks. So the hidden standard readings are put side by side into one invented block, with their raw bytes in a random order. It looks like a block of the car, but its answers are known. At least three readings must have changed in the recordings. A car without a usable place for stage 1 is told to use stage 2.
+- **Sealed answers.** The app still records the hidden standard readings, but keeps them and their copies away from profiles, export and score. They are compared only at the end. A real block that follows a hidden reading counts as right too. For high beam and air conditioning the driver knows the answer.
+- **No looking up.** The export names only fuel, cylinders and engine size, not the car. Each run uses a new chat with web search off. The invented block is in no public map, so no LLM can know it from training.
+- **Decoys.** The export also holds blocks that mean nothing in this test, made from real blocks shifted in time, or from the invented one. Everything found in them is a false discovery.
+- **Tests.** A test of an invented block asks the car for what it is made of. Standard readings are asked once a second, so its steps last at least 5.5 seconds.
 - At least three runs, with at least two different LLMs.
 
 **What is counted:** hidden values named correctly, values at the wrong position, false discoveries at Possible and at Likely, error of each formula, rounds, and minutes of the driver's time.
 
 | Proposed to pass | |
 |---|---|
-| Stage 1 | All six fields at the right position |
-| Stage 2 | At least four of the six named correctly within four rounds, in each run |
+| Stage 1 | Every field that changed at the right position |
+| Stage 2 | At least two of three hidden values named correctly within four rounds, in each run |
 | Both | No wrong meaning and no decoy reaches Likely |
 
 - **Not every value can reach Likely.** Without a known reading or something the driver can switch or type, coolant can be named but hardly proved. "Named" and "proved" are counted separately.
 - **Few values say little.** Ten right answers out of ten still allow a real error rate of about one in four. The results can correct the bands, not turn the score into a probability.
-- If stage 2 fails, 13H does not start. The runs show whether profiles, meanings or tests are the weak part.
+- If stage 2 fails, the runs show whether profiles, meanings or tests are the weak part.
 
 #### How it is checked
 
 | Where | What |
 |---|---|
 | On a computer | Simulated blocks with known answers, noise and constants. Wrong matches must stay low. Damaged and hostile LLM replies are refused. A simulated car runs whole tests, and a wrong meaning must lose against the right one. No VIN or serial placed in a block reaches an export. Dashboard, Live data, trips and scans stay blocked during a test and work again after it |
-| In the Eon | Standing: the scan finds the ten known blocks, and both stages of the hidden readings experiment pass. Moving: road speed and gear |
+| In any car | Standing: the scan finds blocks, and both stages of the hidden readings experiment pass. Moving: road speed and gear. The Eon is one of them when it is there again: the scan must then find its ten known blocks |
 | On the phone | Sharing to the owner's LLM apps, and paste, file and share on the way back |
 
 #### Implementation plan
@@ -1499,16 +1506,15 @@ Written on 30 December 2026 against the code of build 18 and UI step 20. Nothing
 flowchart LR
   A[13A Car map] --> C[13C Record and watch]
   C --> D[13D Profiles]
-  D --> S1{Stage 1 passes?}
-  S1 --> E[13E Export and reply]
+  C --> H[13H Block scan]
+  D --> E[13E Export and reply]
   E --> F[13F Guided tests]
-  F --> G{13G Hidden readings pass?}
-  G --> H[13H Block scan]
+  F --> G[13G Hidden readings]
   F --> I[13I Promote]
   B[13B Standard readings]
 ```
 
-13B needs nothing and can be built at any time. 13I needs only 13F. If a gate fails, the part before it is corrected first.
+13B needs nothing and can be built at any time. 13I needs only 13F. The gates of the first plan are gone, because the owner asked for the later parts first and no longer has the Eon. What a car shows later is corrected then.
 
 **Look and components**
 
@@ -1569,7 +1575,7 @@ A shared recording leaves out private IDs and never goes into this public reposi
 | 13D1 | New `CandidateValues.kt` | Written. Splits blocks into bits, bytes and pairs in both byte orders. Removes constants, groups copies | `SimulatedCar` with known answers |
 | 13D2 | New `Profiles.kt` | Written. Follows, delay, formula, and the chance check. Uses one part of a recording to fit and another to test. A move in time after which the reading looks like itself again is left out of the chance check, and with too few moves left there is no match. A reading that crossed its middle fewer than three times gives only a weak match | Wrong matches stay low on noise. Ten minutes of ten blocks in under 10 s |
 | 13D3 | `ValuesScreen`, `ValueScreen` | Written. Uses the newest eight recordings of the car. Values grouped by what they do, and one value with its line and nearest known reading | Previews and the phone |
-| 13D4 | New `HiddenCheck.kt`, a page behind Playground | Written, as **Check the method**. Hides the vehicle file, runs the profiles, then compares them with it | **Stage 1**, on recordings from 13C, so no new drive is needed |
+| 13D4 | New `HiddenCheck.kt`, a page behind Playground | Written, as **Check the method**. Runs the profiles, then compares them with the vehicle file and with standard readings that a block repeats | **Stage 1**, on recordings from 13C, so no new drive is needed. Any car with such values |
 
 **13E. LLM export and reply**
 
@@ -1577,7 +1583,7 @@ A shared recording leaves out private IDs and never goes into this public reposi
 |---|---|---|---|
 | 13E1 | New `TestPlan.kt`, `Findings.kt` and `playground-actions.json` in `vehicle-files`, `CarStore`, `FindingsBook` | Written. The rules of `TestRules` decide what a test may ask. The seven steps, the list of actions, and one file of findings for each car. Forgetting the car deletes it | Round trip, damaged file, unknown step or action refused |
 | 13E2 | New `LlmPackage.kt` in `scanner-engine` | Written. Samples of all values stand beside the known readings at the same 16 moments. The export text: task, profiles, results so far, allowed steps and a sample reply. Stays below the size limit by dropping the least useful values first, and says so | A VIN or serial placed in a block never gets out. The sample reply is read by 13E3 |
-| 13E3 | New `ReplyReader.kt` in `vehicle-files` | Written. A proposal to read another block waits for 13H. Finds the JSON in the text and checks it. Refuses the whole reply or only an item, with a plain reason | Broken, oversized, repeated, hostile and wrong-export replies |
+| 13E3 | New `ReplyReader.kt` in `vehicle-files` | Written. A proposal to read another block is not used yet. Finds the JSON in the text and checks it. Refuses the whole reply or only an item, with a plain reason | Broken, oversized, repeated, hostile and wrong-export replies |
 | 13E4 | `AskScreen`, `ReplyScreen`, `SharedReport`, `MainActivity`, `AndroidManifest` | Written. The activity is now `singleTask`, so that a shared reply opens in the running app. Preview and share the export. Take a reply by paste, file or share, show its values and tests, and save after the driver agrees. **Paste** reads the clipboard straight into the preview | On the phone with the owner's LLM apps |
 
 **13F. Guided tests and score**
@@ -1585,12 +1591,12 @@ A shared recording leaves out private IDs and never goes into this public reposi
 | Part | Files | What it does | Checked by |
 |---|---|---|---|
 | 13F1 | New `TestPlanner.kt` | Written. Turns a reply's test into a run: rivals, blocks, step times for this adapter, splits, and a second session in another order | Slow and fast adapters, ten blocks, no safe split |
-| 13F2 | New `TestConditions.kt` | Written. Standing, engine state, missing speed. Asked before and during a run. The limits of Drive are in `TestRules`. A moving test starts while standing | Every condition lost in the middle of a step |
+| 13F2 | New `TestConditions.kt` | Written. Standing, engine state, missing speed. A car that offers no engine speed is judged by its road speed alone, except for Revving. Asked before and during a run. The limits of Drive are in `TestRules`. A moving test starts while standing | Every condition lost in the middle of a step |
 | 13F3 | `PlaygroundSession`, new `StepRunner.kt`, `PlaygroundDatabase` | Written. Goes through the steps, waits for a tap or a typed value, records each one. A lost condition or connection starts the step again. `playground.db` has schema 2 with a table for the steps | `SimulatedCar` with a driver that is late, wrong or gone |
 | 13F4 | New `Checks.kt` | Written. The five checks for the value and its rivals, with the chance check. When a reply is saved, older recordings rule out a stated formula that is clearly wrong | A wrong meaning loses against the right one. Two that both fit stay unseparated |
 | 13F5 | New `Score.kt`, `Findings`, `LlmPackage` | Written. Applies the scoring rules. The results go into the next export | One test for each row of the scoring table |
-| 13F6 | `FindingsScreen`, `FindingScreen`, `TestScreen`, `StepScreen`, `ResultScreen`, `ValueScreen` | Written. Findings with their scores, a preview of the test, one step at a time, the result with its reasons. The driver can add own actions. A finished test is judged when the findings are opened, also after a restart | Previews and the phone. In the Eon: high beam in `2103` |
-| 13F7 | New `GearCheck.kt`, using `GearResolver` | Written. "Follows the gear ratio", and "estimated by the ECU" when the value keeps one code or a fixed other while no gear matches | `SimulatedDrive` with coasting and clutch. In the Eon: `2110` |
+| 13F6 | `FindingsScreen`, `FindingScreen`, `TestScreen`, `StepScreen`, `ResultScreen`, `ValueScreen` | Written. Findings with their scores, a preview of the test, one step at a time, the result with its reasons. The driver can add own actions. A finished test is judged when the findings are opened, also after a restart | Previews and the phone. In any car: something the driver can switch |
+| 13F7 | New `GearCheck.kt`, using `GearResolver` | Written. "Follows the gear ratio", and "estimated by the ECU" when the value keeps one code or a fixed other while no gear matches | `SimulatedDrive` with coasting and clutch. In a car that reports its gear |
 
 `StepScreen` is one screen for all seven steps. A new kind of value needs no new screen.
 
@@ -1598,16 +1604,26 @@ A shared recording leaves out private IDs and never goes into this public reposi
 
 | Part | Files | What it does | Checked by |
 |---|---|---|---|
-| 13G1 | New `HiddenRuns.kt`, `Shelf.kt` | Written. Takes the readings of stage 2 out of every recording before profiles, export and checks see it, and adds two decoys. A run has its own findings, so it never mixes with the real ones | No hidden name, value or car name in profiles, export or score |
-| 13G2 | New `RunsScreen.kt` | Written, as **Check the whole loop**. Rounds, results against the sealed answers, driver's time, and a report to share. Names are recognised by their words, so the page also shows how the LLM called each value | **Stage 2**: at least three runs in the Eon with two LLMs |
+| 13G1 | New `HiddenRuns.kt`, `Shelf.kt` | Written. Takes the readings of stage 2 out of every recording before profiles, export and checks see it, puts them into an invented block and adds up to two decoys. Needs no vehicle file. A run has its own findings, so it never mixes with the real ones | No hidden name, value or car name in profiles, export or score |
+| 13G2 | New `RunsScreen.kt` | Written, as **Check the whole loop**. Rounds, results against the sealed answers, driver's time, and a report to share. Names are recognised by their words, so the page also shows how the LLM called each value | **Stage 2**: at least three runs in any car with two LLMs |
 
 **13H. Block scan**
 
 | Part | Files | What it does | Checked by |
 |---|---|---|---|
-| 13H1 | `Commands`, `ObdDecoder` | A read for a block of unknown length, only for IDs that `ManufacturerReads` allows | On every protocol: one and several ECUs, damaged, refused. No write or unlock can be built |
-| 13H2 | New `BlockScan.kt` | Known blocks first, then the rest, slowly. Stops on movement, on **Stop** and when a service is refused. Can be continued later | `SimulatedCar`: silent, busy, locked, moving, lost |
-| 13H3 | `BlockScanScreen` | Warning, progress and result, added to the car map | In the Eon: finds the ten known blocks |
+| 13H1 | `Commands`, `ObdDecoder` | Written. A read for a block of unknown length, only for IDs that `ManufacturerReads` allows | One and several ECUs, empty, long, refused. No write or unlock can be built |
+| 13H2 | New `BlockCourse.kt` and `BlockScan.kt`, `PlaygroundSession`, `ScannerRepository`, `BlockSearch` in `Findings`, `CarMap` | Written. `BlockCourse` decides which ID comes next and knows nothing of the connection. `BlockScan` asks, watches the road speed and saves. It has the car for itself, so trips, scans and Live data wait. What it finds joins the car map | `BlockCourseTest`, and `SimulatedCar`: locked, silent, stopped, moving, no speed, lost |
+| 13H3 | `BlockScanScreen` | Written. Warning, progress, time left, result for each ECU, going on and starting again | Previews. In a car: how long it takes and what it finds |
+
+**13J. Every car, and saved data without a connection**
+
+Asked for by the owner on 30 December 2026.
+
+| Part | Files | What it does | Checked by |
+|---|---|---|---|
+| 13J1 | `PlaygroundSession`, `PollingDemand`, `WatchScreen` | Written. A recording needs no block, so older connections and cars without known blocks can use both checks. Air flow is recorded where the car has no manifold pressure | `PlaygroundSessionTest` |
+| 13J2 | `HiddenRuns`, `HiddenCheck`, `TestPlanner`, `TestConditions` | Written. See the [hidden readings experiment](#hidden-readings-experiment) | A car without a file or blocks in `HiddenRunsTest` and `ProfilesTest` |
+| 13J3 | New `CarsScreen.kt` and `RecordedScreen.kt`, `PlaygroundScreen`, `RecordingsScreen` | Written. **Another car** opens the saved data of any car, also while one is connected. A recording opens each reading and block: its line, its last bytes, and which of them changed. Only the connected car can be scanned, watched and tested | Previews and the phone |
 
 **13I. Promote**
 
@@ -1623,8 +1639,8 @@ A shared recording leaves out private IDs and never goes into this public reposi
 | 13C | Watching bytes and making the recordings for stage 1. The first build that needs the car |
 | 13D | Stage 1 on those recordings, at home |
 | 13F | The whole loop: export, reply, test and result |
-| 13G | Stage 2 |
-| 13H and 13I | The block scan and promoting |
+| 13H | The block scan, which gives a car without a vehicle file its blocks |
+| 13G and 13I | Stage 2 and promoting |
 
 **Main risks**
 
@@ -1632,10 +1648,11 @@ A shared recording leaves out private IDs and never goes into this public reposi
 |---|---|
 | 13C1 and 13C2 change code that trips and scans depend on | They come first in 13C, alone, with the existing tests unchanged |
 | The adapter reads too slowly for useful profiles | 13C measures the real rate before 13D depends on it |
-| Profiles find matches that are not real | Stage 1 stops the work here, before the LLM part is built |
+| Profiles find matches that are not real | Both stages count false matches |
+| A simple adapter loses parts of long blocks | The scan ends after ten damaged replies in a row and says so |
 | An LLM does not keep to the format | 13E2 and 13E3 share one sample. A refused item gives a reason that can be sent back |
 
-Next: record in the Eon with 13C (idle, revving and a drive), measure the real read rate, and run stage 1 with **Check the method**. The owner asked on 30 December 2026 to write the later parts before that result, so 13D to 13G and 13I are written. They may have to be corrected after it. 13H starts only after stage 2 has passed.
+Next: compile and test 13H and 13J. Then in any car: look for blocks, record idle, revving and a drive, measure the real read rate, and run both checks. The owner asked on 30 December 2026 to write everything before the first result from a car, so parts may have to be corrected after it.
 
 #### Questions for the owner
 
@@ -1697,8 +1714,9 @@ Next: record in the Eon with 13C (idle, revving and a drive), measure the real r
 | Step 13C | JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin and the Android test sources compiled. 664 JVM tests: 157 in obd-core (1 skipped for lack of a real adapter report), 333 in scanner-engine, 44 in vehicle-files and 130 in app, none failed. The database tests also ran on the computer, in a copy outside the project with bundled SQLite 2.5.2: 4 for the Playground and 11 for trips, none failed. Simulated only. No APK was built, previews were not looked at, and nothing ran on a phone or in the car, so the read rate is not measured |
 | Step 13D | Compiled and run together with 13E, 13F, 13G and 13I. JDK 21, Gradle 8.9 and SDK 35. Debug Kotlin and the Android test sources compiled. 731 JVM tests: 157 in obd-core (1 skipped for lack of a real adapter report), 377 in scanner-engine, 57 in vehicle-files and 140 in app, none failed. Simulated only. No APK built and the previews were not looked at. The first run found errors in the matching, which are corrected: two bytes that change fast were not joined, a formula with whole numbers was given up too easily, and a regular rhythm was taken for chance. `ProfilesTest` (9) now also checks 60 recordings of random and drifting bytes, without a false match. `ValueTextTest` (4). The matching rules were first tried in a prototype outside the project on 60 simulated cars. The six stage 1 fields came first in 57 to 60 of them. No match on white noise. In that prototype about 1 % of slowly drifting noise still matched coolant, intake air or road speed. Stage 1 in the Eon is open |
 | Step 13E | Run with 13D, passed: `FindingsTest` (8), `ReplyReaderTest` (5), `LlmPackageTest` (5) and `StepTextTest` (2). Sharing, pasting and opening a reply are open on the phone, and so are the owner's LLM apps |
-| Step 13F | Run with 13D, passed: `GuidedTestTest` (13), `ScoreTest` (8), `FindingTextTest` (4), one in `PlaygroundSessionTest`. The database tests ran on the computer, in a copy outside the project with bundled SQLite 2.5.2: 6 for the Playground and 11 for trips, none failed. They did not run on a phone. The gear check was wrong during a gear change and is corrected. It then gave the right answer on 20 simulated drives, and the switch test on 60 simulated runs. High beam in `2103` and the gear in `2110` are open in the Eon |
-| Step 13G | Run with 13D, passed: `HiddenRunsTest` (8). Stage 2 needs three runs in the Eon with two LLMs |
+| Step 13F | Run with 13D, passed: `GuidedTestTest` (13), `ScoreTest` (8), `FindingTextTest` (4), one in `PlaygroundSessionTest`. The database tests ran on the computer, in a copy outside the project with bundled SQLite 2.5.2: 6 for the Playground and 11 for trips, none failed. They did not run on a phone. The gear check was wrong during a gear change and is corrected. It then gave the right answer on 20 simulated drives, and the switch test on 60 simulated runs. No test has run in a car |
+| Step 13G | Run with 13D, passed: `HiddenRunsTest` (8). Changed since then, see 13H and 13J. Stage 2 needs three runs in any car with two LLMs |
+| Step 13H and 13J | Written with tests. **No tests or Kotlin compilation run.** Previews were not looked at. No APK built. Nothing has run on a phone or in a car, so the time of a scan is only calculated |
 | Step 13I | Run with 13D, passed. Covered by `ScoreTest`, `FindingTextTest` and `FindingsTest` |
 | Step 10 plan | Documentation only. Read the old dashboard code and requirements. Recalculated its six presets on a computer: each fills its grid without overlap. Ran a model of the polling rule at 0.17 to 0.7 s a request, outside the project. It is not the real schedule. No project tests or Kotlin compilation run |
 | Step 8 plan | Documentation only. Reviewed the discovery gate and countdown rules against the scanner design. Checked document links and tables. No project tests or Kotlin compilation run for this plan. The library trial ran outside the project. All recording checks remain pending |

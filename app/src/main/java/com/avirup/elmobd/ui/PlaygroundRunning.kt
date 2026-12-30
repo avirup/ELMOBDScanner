@@ -13,7 +13,7 @@ import com.avirup.elmobd.ui.design.Layout
 internal fun PlaygroundRunning(title: String, back: () -> Unit, open: () -> Unit, stop: () -> Unit) = CardPage(title, back) {
     GlowCard {
         Text("Playground is running", style = MaterialTheme.typography.titleMedium)
-        Note("It has the car to itself while it records. Live values come back when it stops.")
+        Note("It has the car to itself while it works. Live values come back when it stops.")
         Action("Open", Modifier.fillMaxWidth().padding(top = Layout.gap), onClick = open)
         Action("Stop", Modifier.fillMaxWidth().padding(top = Layout.related), secondary = true, onClick = stop)
     }

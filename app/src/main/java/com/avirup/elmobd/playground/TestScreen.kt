@@ -27,9 +27,7 @@ import com.avirup.elmobd.engine.TestLimits
 import com.avirup.elmobd.engine.TestPlan
 import com.avirup.elmobd.engine.TestPlanner
 import com.avirup.elmobd.engine.orders
-import com.avirup.elmobd.engine.real
 import com.avirup.elmobd.engine.requestRate
-import com.avirup.elmobd.engine.with
 import com.avirup.elmobd.ui.CardDivider
 import com.avirup.elmobd.ui.CardPage
 import com.avirup.elmobd.ui.CardTitle
@@ -71,22 +69,22 @@ internal fun TestScreen(scanner: ScannerRepository, map: CarMap?, shelf: Shelf, 
 
     val protocol = (discovered.protocol as? Evidence.Known)?.value
     val offered = remember(map, protocol) { if (map == null || protocol == null) emptyList() else map.blocks(protocol) }
-    val decoys = shelf.run(all)?.decoys.orEmpty()
+    val invented = shelf.run(all)?.invented.orEmpty()
     val rate = remember(saved) { saved.orEmpty().filter { it.header.carId == shelf.car }.firstNotNullOfOrNull { it.requestRate() } } ?: TestLimits.USUAL_RATE
     val orders = found.orders(test.id)
     // A result must not change the plan of a running test.
-    val plan = remember(test, offered, rate, decoys, orders) {
-        val planner = TestPlanner(offered.with(decoys), rate)
+    val plan = remember(test, offered, rate, invented, orders) {
+        val planner = TestPlanner(offered, rate, invented)
         when (val first = planner.plan(test, found, emptyList())) {
             is TestPlan.Refused -> first
             is TestPlan.Ready -> planner.plan(test, found, orders.take(orders.size / first.runs.size * first.runs.size).distinct())
         }
     }
-    val run = (plan as? TestPlan.Ready)?.let { ready -> remember(ready) { ready.runs[orders.size % ready.runs.size].real(offered, decoys) } }
-    LaunchedEffect(session, state.ready, trip.active, trip.scanning, trip.opening, run) { if (run != null) session.watch(run.blocks) }
+    val run = (plan as? TestPlan.Ready)?.let { ready -> remember(ready) { ready.runs[orders.size % ready.runs.size] } }
+    LaunchedEffect(session, state.ready, state.scanning, trip.active, trip.scanning, trip.opening, run, map != null) { if (run != null && map != null) session.watch(run.blocks) }
     DisposableEffect(session) { onDispose { session.leave() } }
 
-    val problem = watchProblem(state, trip, connection.car is CarState.Answering, discovered.identity.complete) ?: (plan as? TestPlan.Refused)?.reason
+    val problem = watchProblem(state, trip, connection.car is CarState.Answering, discovered.identity.complete) ?: NOT_THIS_CAR.takeIf { map == null && !state.testing } ?: (plan as? TestPlan.Refused)?.reason
     when {
         state.testing -> StepScreen(state, items, { session.confirm(it) }) { session.stop() }
         ran && newest != null && newest != before -> ResultScreen(found, test, newest, items, { ran = false }) {

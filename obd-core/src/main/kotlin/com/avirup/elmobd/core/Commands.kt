@@ -38,12 +38,14 @@ open class Command<out T> internal constructor(
 class ReadCommand<out T> internal constructor(
     wire: String, timeout: Duration, widths: Map<Int, Int> = emptyMap(), val ecu: String? = null,
     val protocol: Protocol? = null, private val special: RequestItem? = null,
-    private val diagnostic: DiagnosticRequest? = null, interpret: (ElmReply) -> T
+    private val diagnostic: DiagnosticRequest? = null,
+    // The length is not known, so whatever this ECU sends counts.
+    private val anyLength: Boolean = false, interpret: (ElmReply) -> T
 ) : Command<T>(wire, timeout, widths, interpret) {
     // Coalesce only identical reads. A different address, layout or timeout needs its own exchange.
     fun sharesReply(other: ReadCommand<*>): Boolean = this === other ||
         (widths.isNotEmpty() && wire == other.wire && timeout == other.timeout &&
-            ecu == other.ecu && protocol == other.protocol && widths == other.widths && special == other.special)
+            ecu == other.ecu && protocol == other.protocol && widths == other.widths && special == other.special && anyLength == other.anyLength)
 
     // False when only the adapter answers.
     val asksCar get() = widths.isNotEmpty() || diagnostic != null
@@ -61,6 +63,7 @@ class ReadCommand<out T> internal constructor(
         }
         else if (isIdentity) ObdDecoder.vehicleInfoBytes(reply, special.item, widths.getValue(special.item))
         else if (reply.protocol != protocol) emptyList()
+        else if (anyLength) ecu?.let { ObdDecoder.wholeReading(reply, special, it) }.orEmpty()
         else ObdDecoder.singleReading(reply, special, widths.getValue(special.item), ecu)
 
     // A list of codes can go on after a prompt, and damage before that still counts. Null for every other read.
@@ -162,14 +165,25 @@ object ObdCommands {
         ManufacturerReads.parse(wire)
         return ReadCommand(wire, limit, mapOf(request.item to bytes), ecu, protocol, request) { it }
     }
+
+    // For a block that no file lists. It is one of the same permitted reads, only the length is not known before.
+    fun unknown(protocol: Protocol, ecu: String, request: RequestItem): ReadCommand<ElmReply> {
+        require(protocol.isEcu(ecu)) { "Not a diagnostic address on this CAN protocol" }
+        ManufacturerReads.checkLength(protocol, request, 1)
+        ManufacturerReads.parse(request.wire)
+        val longest = protocol.maxMessageBytes - request.headerBytes
+        return ReadCommand(request.wire, limit, mapOf(request.item to longest), ecu, protocol, request, anyLength = true) { it }
+    }
 }
 
-// The only requests a vehicle file may list. Both services just read, and no other service can be named.
+// The only requests a vehicle file may list, and the block scan may try. Both services just read, and no other service can be named.
 object ManufacturerReads {
     // Can hold the VIN. The app asks for that itself, and a vehicle file has no use for it.
     private const val IDENTITY = "218[01]|22F1[89][0-9A-F]"
     private val identity = Regex(IDENTITY)
     internal val allowed = Regex("(?!$IDENTITY)(21[0-9A-F]{2}|22[0-9A-F]{4})")
+
+    fun permits(request: RequestItem) = allowed.matches(request.wire)
 
     fun checkLength(protocol: Protocol, request: RequestItem, bytes: Int) {
         require(protocol.isCan) { "manufacturer reads need a CAN protocol" }

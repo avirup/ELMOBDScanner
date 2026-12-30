@@ -32,6 +32,7 @@ import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.privateIds
 import com.avirup.elmobd.ui.Action
 import com.avirup.elmobd.ui.CardDivider
+import com.avirup.elmobd.ui.CardLink
 import com.avirup.elmobd.ui.CardPage
 import com.avirup.elmobd.ui.CardTitle
 import com.avirup.elmobd.ui.GlowCard
@@ -59,10 +60,17 @@ internal fun RecordingsScreen(scanner: ScannerRepository, back: () -> Unit, shar
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     val recording = saved?.find { it.header.id == opened }
-    BackHandler(recording != null) { opened = null }
+    // The request whose replies are shown.
+    var request by rememberSaveable(opened) { mutableStateOf<String?>(null) }
+    val asked = recording?.requests?.find { "${it.ecu}/${it.wire}" == request }
+    BackHandler(recording != null) { if (asked != null) request = null else opened = null }
+    if (recording != null && asked != null) {
+        RecordedScreen(session, recording, asked) { request = null }
+        return
+    }
 
     if (recording == null) RecordingList(saved, state.message, back, list) { opened = it }
-    else RecordingPage(recording, problem, { opened = null }, { deleting = true }) {
+    else RecordingPage(recording, problem, { opened = null }, { deleting = true }, { request = it }) {
         scope.launch {
             // Of all cars, because a recording can be older than the record of its car.
             val text = session.report(recording, scanner.cars.value?.values.orEmpty().flatMap { it.privateIds })
@@ -106,7 +114,7 @@ internal fun RecordingList(saved: List<BlockRecording>?, message: String?, back:
     }
 
 @Composable
-internal fun RecordingPage(recording: BlockRecording, problem: String?, back: () -> Unit, delete: () -> Unit, share: () -> Unit) =
+internal fun RecordingPage(recording: BlockRecording, problem: String?, back: () -> Unit, delete: () -> Unit, open: (String) -> Unit, share: () -> Unit) =
     CardPage(recording.title, back, "${recording.header.name} · ${dayAndTime(recording.header.started)}",
         action = { TextButton(share) { Text("Share") } }) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Layout.inset)) {
@@ -120,7 +128,7 @@ internal fun RecordingPage(recording: BlockRecording, problem: String?, back: ()
             PlainCard {
                 recording.requests.forEachIndexed { index, request ->
                     if (index > 0) CardDivider()
-                    MapRow(request.title, request.notes(recording.durationMs), request.answers.toString())
+                    CardLink(request.title, request.notes(recording.durationMs).joinToString(" · "), R.drawable.ic_activity) { open("${request.ecu}/${request.wire}") }
                 }
             }
             Note("A shared recording leaves out the VIN, the engine serial and the registration, and also your text and the name of the car.",

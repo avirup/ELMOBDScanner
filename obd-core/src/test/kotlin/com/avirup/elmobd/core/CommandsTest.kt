@@ -94,4 +94,24 @@ class CommandsTest {
         val frames = listOf("7E81023" + reply.take(12)) + reply.drop(12).chunked(14).mapIndexed { i, part -> "7E8%02X%s".format(0x21 + i, part) }
         assertEquals(mapOf("7E8" to two), read(ObdCommands.calibration, Protocol.Can11Fast, *frames.toTypedArray()))
     }
+
+    @Test fun aBlockOfUnknownLengthIsReadAsItComes() {
+        val protocol = Protocol.Can11Fast
+        val read = ObdCommands.unknown(protocol, "7E8", RequestItem(0x21, 1))
+        assertEquals("2101", read.wire)
+        fun data(vararg lines: String) = read.answers(protocol.decode(lines.toList())).filterIsInstance<EcuAnswer.Data<Map<Int, List<Int>>>>()
+            .associate { it.ecu to it.value.getValue(1) }
+        assertEquals(mapOf("7E8" to listOf(0x11, 0x22)), data("7E80461011122"))
+        // Another ECU was not asked, and an empty block is still an answer.
+        assertEquals(mapOf("7E8" to emptyList()), data("7E8026101", "7E90461011122"))
+        assertEquals(mapOf("7E8" to (1..9).toList()), data("7E8100B610101020304", "7E82105060708090000"))
+        assertEquals(0x31, read.answers(protocol.decode(listOf("7E8037F2131"))).filterIsInstance<EcuAnswer.Refused>().single().code)
+        // Only what a vehicle file may list too.
+        for (item in listOf(RequestItem(0x21, 0x80), RequestItem(0x22, 0xF190), RequestItem(0x2E, 1), RequestItem(0x27, 1)))
+            assertFails { ObdCommands.unknown(protocol, "7E8", item) }
+        assertFails { ObdCommands.unknown(Protocol.Iso9141, "10", RequestItem(0x21, 1)) }
+        assertFails { ObdCommands.unknown(protocol, "7DF", RequestItem(0x21, 1)) }
+        assertTrue(ManufacturerReads.permits(RequestItem(0x22, 0xF40C)))
+        assertFalse(ManufacturerReads.permits(RequestItem(0x22, 0xF190)))
+    }
 }

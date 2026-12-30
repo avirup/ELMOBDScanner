@@ -18,6 +18,8 @@ object TestLimits {
     // Used until this adapter was measured.
     const val USUAL_RATE = 5.0
     const val DRIVE_SECONDS = 300
+    // The other known readings are asked once a second, so a test that needs them takes longer.
+    const val READING_STEP_MS = 5_500L
 }
 
 // One instruction. "step" is its place in the test, and "state" what the driver sets: on, off or an option.
@@ -38,23 +40,27 @@ fun BlockRecording.requestRate(): Double? {
 }
 
 // Turns a test of a reply into runs for this car and adapter. "before" holds the orders that were already used.
-class TestPlanner(private val offered: List<Block>, private val rate: Double = TestLimits.USUAL_RATE) {
+// "invented" names blocks of the experiment, with the real one to ask instead, or null when standard readings are enough.
+class TestPlanner(private val offered: List<Block>, private val rate: Double = TestLimits.USUAL_RATE, private val invented: Map<String, String?> = emptyMap()) {
+    private fun real(name: String): String? = if (name in invented) invented[name]?.let(::real) else name
+
     fun plan(test: GuidedTest, findings: Findings, before: List<String>): TestPlan {
         val tested = test.expect.mapNotNull { findings.meaning(it.meaning)?.first?.place }.map { it.block }.distinct()
         if (tested.isEmpty()) return TestPlan.Refused("The meanings of this test were removed.")
         test.steps.mapNotNull { it.reading }.find { it !in PollingDemand.compared }?.let { return TestPlan.Refused("A test cannot wait for $it.") }
         val byName = offered.associateBy { "${it.ecu}/${it.request.wire}" }
-        val needed = tested.map { byName[it] ?: return TestPlan.Refused("This car does not offer block ${it.substringAfter('/')} now.") }
+        val needed = tested.mapNotNull(::real).distinct().map { byName[it] ?: return TestPlan.Refused("This car does not offer block ${it.substringAfter('/')} now.") }
         val most = most(test.condition)
         if (most < 1) return TestPlan.Refused("The adapter answers too slowly for this test.")
-        val rivals = findings.values.map { it.place.block }.distinct().mapNotNull { byName[it] }.filter { it !in needed }
+        val rivals = findings.values.mapNotNull { real(it.place.block) }.distinct().mapNotNull { byName[it] }.filter { it !in needed }
         val others = offered.filter { it !in needed && it !in rivals }
-        val parts = needed.chunked(most)
+        val parts = needed.chunked(most).ifEmpty { listOf(emptyList()) }
+        val shortest = if (tested.any { real(it) == null }) TestLimits.READING_STEP_MS else 0
         return TestPlan.Ready(parts.mapIndexed { index, part ->
             // More blocks find more rivals, but each one makes every step longer.
             val blocks = (part + rivals + others).take(if (test.condition == Condition.Moving) maxOf(part.size, most) else maxOf(part.size, minOf(most, USUAL_BLOCKS)))
             val steps = order(test, before)
-            PlannedRun(test, blocks, steps, name(steps), stepMs(blocks.size), index + 1, parts.size)
+            PlannedRun(test, blocks, steps, name(steps), maxOf(stepMs(blocks.size), shortest), index + 1, parts.size)
         })
     }
 

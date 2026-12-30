@@ -86,7 +86,7 @@ internal fun ValueScreen(profile: ValueProfile, found: FoundValue? = null, back:
 }
 
 @Composable
-private fun RecordedLine(title: String, measurement: Measurement, line: Pair<Trace, Int>) = GlowCard {
+internal fun RecordedLine(title: String, measurement: Measurement, line: Pair<Trace, Int>) = GlowCard {
     Text(title, style = MaterialTheme.typography.titleSmall)
     TrendChart(measurement, line.first, line.second, "${line.second} min before", "End")
 }

@@ -1,5 +1,6 @@
 package com.avirup.elmobd.engine
 
+import com.avirup.elmobd.core.Measurement
 import com.avirup.elmobd.core.MeasurementCatalogue
 import com.avirup.elmobd.core.RequestItem
 import com.avirup.elmobd.vehicles.CheckKind
@@ -8,6 +9,7 @@ import com.avirup.elmobd.vehicles.FoundValue
 import com.avirup.elmobd.vehicles.HiddenRun
 import com.avirup.elmobd.vehicles.Meaning
 import com.avirup.elmobd.vehicles.Outcome
+import com.avirup.elmobd.vehicles.SealedBlock
 import com.avirup.elmobd.vehicles.ValuePlace
 import com.avirup.elmobd.vehicles.VehicleFile
 import kotlin.math.abs
@@ -17,8 +19,11 @@ import kotlin.random.Random
 // null for a standard reading.
 private class Hidden(val id: String, val words: Regex, val item: String? = null)
 
+// Every car has some of the standard readings. The two switches only count where a vehicle file lists them.
 private val hidden = listOf(
     Hidden("intake.map", Regex("manifold|\\bmap\\b|intake pressure|boost")),
+    Hidden("intake.maf", Regex("air ?flow|\\bmaf\\b|air mass|mass air")),
+    Hidden("engine.load", Regex("\\bload\\b")),
     Hidden("engine.coolant", Regex("coolant|water temp|engine temp|\\bect\\b")),
     Hidden("intake.temperature", Regex("intake air|air temp|intake temp|charge temp|\\biat\\b")),
     Hidden("intake.throttle", Regex("throttle|\\btps\\b")),
@@ -28,51 +33,88 @@ private val hidden = listOf(
 private val related = Regex("volt|closed|idle switch|target|request")
 private fun Hidden.names(meaning: Meaning) = meaning.name.lowercase().let { words.containsMatchIn(it) && !related.containsMatchIn(it) }
 
+private val standard get() = MeasurementCatalogue.standard
 private val sealedWires: Set<String> by lazy {
-    MeasurementCatalogue.standard.layouts.filterValues { layout -> layout.fields.any { field -> hidden.any { it.item == null && it.id == field.id } } }
+    standard.layouts.filterValues { layout -> layout.fields.any { field -> hidden.any { it.item == null && it.id == field.id } } }
         .keys.map { RequestItem.standard(it).wire }.toSet()
 }
+private val String.isStandard get() = startsWith("01")
+// A number that repeats a standard reading would give it away.
+private val String.repeatsStandard get() = length == 6 && startsWith("22F4")
+private val RecordedReply.name get() = "$ecu/$wire"
 
-// Takes the hidden readings out and puts the decoys in. A decoy holds the replies of a real block at other times.
-internal fun List<RecordedReply>.sealed(decoys: Map<String, String>): List<RecordedReply> {
-    val rows = filter { it.outcome == TripOutcome.Value && "${it.ecu}/${it.wire}" in decoys.values }.groupBy { "${it.ecu}/${it.wire}" }
+// Adds the block that holds the hidden readings. It gets a row whenever one of them arrives, and starts again after a gap.
+internal fun List<RecordedReply>.masked(mask: SealedBlock?): List<RecordedReply> {
+    if (mask == null) return this
+    val last = mutableMapOf<String, List<Int>>()
+    var connection = 0
+    return flatMap { reply ->
+        if (reply.event != null || reply.connection != connection) last.clear()
+        connection = reply.connection
+        if (reply.outcome != TripOutcome.Value || reply.ecu != mask.ecu || reply.wire !in mask.readings) return@flatMap listOf(reply)
+        last[reply.wire] = reply.raw
+        if (last.size < mask.readings.size) listOf(reply)
+        else listOf(reply, RecordedReply(reply.connection, reply.sentMs, reply.receivedMs, mask.ecu, mask.request, reply.outcome, mask.readings.flatMap { last.getValue(it) }))
+    }
+}
+
+// Takes the hidden readings out and puts the invented blocks in. A decoy holds the replies of another block at other times.
+internal fun List<RecordedReply>.sealed(run: HiddenRun): List<RecordedReply> {
+    val all = masked(run.mask)
+    val rows = all.filter { it.outcome == TripOutcome.Value && it.name in run.decoys.values }.groupBy { it.name }
     val next = mutableMapOf<String, Int>()
-    return filter { it.wire !in sealedWires }.flatMap { reply ->
-        val name = "${reply.ecu}/${reply.wire}"
-        if (reply.outcome != TripOutcome.Value) listOf(reply) else listOf(reply) + decoys.filterValues { it == name }.keys.map { decoy ->
-            val all = rows.getValue(name)
+    return all.filter { it.wire !in sealedWires && !it.wire.repeatsStandard }.flatMap { reply ->
+        if (reply.outcome != TripOutcome.Value) listOf(reply) else listOf(reply) + run.decoys.filterValues { it == reply.name }.keys.map { decoy ->
+            val same = rows.getValue(reply.name)
             val index = next.merge(decoy, 1, Int::plus)!! - 1
             RecordedReply(reply.connection, reply.sentMs, reply.receivedMs, reply.ecu, decoy.substringAfter('/'), reply.outcome,
-                all[(index + (all.size * SHIFT).toInt()) % all.size].raw)
+                same[(index + (same.size * SHIFT).toInt()) % same.size].raw)
         }
     }
 }
 
 private const val SHIFT = 0.37
 private const val DECOYS = 2
+// Fewer hidden values would say nothing.
+private const val FEWEST = 3
 
-// A new run with invented blocks from those that change the most.
-fun hiddenRun(id: String, now: Long, llm: String, car: String, file: VehicleFile, replies: List<List<RecordedReply>>): HiddenRun {
+// A new run. The hidden readings go into one invented block, and others are made from the blocks that change the most.
+// It needs no vehicle file. Null when too few of the readings changed in the recordings.
+fun hiddenRun(id: String, now: Long, llm: String, car: String, file: VehicleFile?, replies: List<List<RecordedReply>>): HiddenRun? {
     val random = Random(id.hashCode())
-    val recorded = replies.flatten().filter { it.outcome == TripOutcome.Value && it.wire.startsWith("21") }.groupBy { "${it.ecu}/${it.wire}" }
-    val taken = (recorded.keys + file.ecus.flatMap { ecu -> ecu.reads.map { "${ecu.address}/${it.request.wire}" } }).toMutableSet()
-    val decoys = recorded.entries.sortedByDescending { it.value.map { row -> row.raw }.distinct().size }.take(DECOYS).associate { (name, _) ->
-        // Identity blocks lie higher.
-        val free = (0x20..0x7F).map { "${name.substringBefore('/')}/21%02X".format(it) }.filter { it !in taken }
-        free.random(random).also { taken += it } to name
+    val all = replies.flatten().filter { it.outcome == TripOutcome.Value }
+    // One ECU, because its readings are put together into one answer.
+    val (ecu, readings) = all.filter { it.wire in sealedWires }.groupBy { it.ecu }.mapValues { (_, own) ->
+        own.groupBy { it.wire }.filterValues { rows -> rows.size >= 8 && rows.map { it.raw }.distinct().size >= 4 }.keys.toList()
+    }.maxByOrNull { it.value.size } ?: return null
+    if (readings.size < FEWEST) return null
+
+    val blocks = all.filter { !it.wire.isStandard && !it.wire.repeatsStandard }.groupBy { it.name }
+    val taken = (blocks.keys + file?.ecus.orEmpty().flatMap { one -> one.reads.map { "${one.address}/${it.request.wire}" } }).toMutableSet()
+    // It looks like the car's own blocks.
+    fun invent(like: String): String {
+        val wide = like.substringAfter('/').startsWith("22")
+        // Identity blocks lie elsewhere.
+        val free = (if (wide) (0x1000..0x4FFF).map { "22%04X".format(it) } else (0x20..0x7F).map { "21%02X".format(it) })
+            .map { "${like.substringBefore('/')}/$it" }.filter { it !in taken }
+        return free.random(random).also { taken += it }
     }
-    return HiddenRun(id, now, llm, decoys, Findings(car))
+    val mask = invent("$ecu/${blocks.keys.firstOrNull { it.startsWith("$ecu/") }?.substringAfter('/') ?: "21"}")
+        .let { SealedBlock(ecu, it.substringAfter('/'), readings.shuffled(random)) }
+    val sources = blocks.entries.sortedByDescending { it.value.map { row -> row.raw }.distinct().size }.map { it.key }.take(DECOYS)
+    return HiddenRun(id, now, llm, sources.ifEmpty { listOf(mask.name) }.associateBy { invent(it) }, Findings(car), mask = mask)
 }
 
-// What a test may read in a run. The invented blocks look like any other.
-fun List<Block>.with(decoys: Map<String, String>): List<Block> = this + decoys.mapNotNull { (decoy, real) ->
-    find { "${it.ecu}/${it.request.wire}" == real }?.let { it.copy(request = RequestItem(it.request.service, decoy.substringAfter('/').drop(2).toInt(16))) }
+// Where the mask holds each reading.
+private fun SealedBlock.places(): List<Pair<Measurement, ValuePlace>> {
+    var at = 0
+    return readings.flatMap { wire ->
+        val layout = standard.layouts.getValue(wire.drop(2).toInt(16))
+        val start = at
+        at += layout.bytes * 8
+        layout.fields.map { it to ValuePlace(ecu, request, start + it.bit, it.width, it.littleEndian) }
+    }
 }
-
-// The car is only asked for real blocks.
-fun PlannedRun.real(offered: List<Block>, decoys: Map<String, String>): PlannedRun =
-    PlannedRun(test, blocks.map { block -> decoys["${block.ecu}/${block.request.wire}"]?.let { real -> offered.find { "${it.ecu}/${it.request.wire}" == real } } ?: block }.distinct(),
-        steps, order, stepMs, part, parts)
 
 enum class SealedResult { Named, OtherPlace, OtherName, Missing }
 
@@ -83,28 +125,37 @@ class SealedAnswer(val id: String, val name: String, val place: ValuePlace, val 
 class HiddenScore(val answers: List<SealedAnswer>, val wrongPossible: Int, val wrongLikely: Int, val rounds: Int, val minutes: Int) {
     val named get() = answers.count { it.result == SealedResult.Named }
     val proved get() = answers.count { it.result == SealedResult.Named && it.level == Level.Likely }
-    val passed get() = named >= NEEDED && rounds in 1..ROUNDS && wrongLikely == 0
+    // Two of three, because not every car hides the same number.
+    val needed get() = (answers.size * 2 + 2) / 3
+    val passed get() = answers.isNotEmpty() && named >= needed && rounds in 1..ROUNDS && wrongLikely == 0
 
     companion object {
-        const val NEEDED = 4
         const val ROUNDS = 4
     }
 }
 
 // Opens the sealed answers. "replies" are the recordings as they are, with the hidden readings.
-fun hiddenScore(run: HiddenRun, file: VehicleFile, replies: List<List<RecordedReply>>): HiddenScore {
-    val data = CandidateValues.of(replies)
-    val places = file.ecus.flatMap { ecu -> ecu.reads.flatMap { read -> read.layout.fields.map { it to ValuePlace(ecu.address, read.request.wire, it.bit, it.width, it.littleEndian) } } }
+suspend fun hiddenScore(run: HiddenRun, file: VehicleFile?, replies: List<List<RecordedReply>>): HiddenScore {
+    val data = CandidateValues.of(replies.map { it.masked(run.mask) })
+    val profiles = profiles(data)
+    val places = run.mask?.places().orEmpty() +
+        file?.ecus.orEmpty().flatMap { ecu -> ecu.reads.flatMap { read -> read.layout.fields.map { it to ValuePlace(ecu.address, read.request.wire, it.bit, it.width, it.littleEndian) } } }
     val all = run.found.values.flatMap { value -> value.meanings.map { Named(it, value, score(it, value)) } }.filter { it.score.level != Level.RuledOut }
     val wrong = all.filter { it.value.place.block in run.decoys }.toMutableSet()
     val answers = hidden.mapNotNull { kind ->
-        val (field, place) = places.find { it.first.id == kind.id } ?: return@mapNotNull null
-        // Values that are always equal are the same finding.
-        val equal = data.values.find { place in it.places }?.places ?: listOf(place)
+        // What this car does not report was not hidden either.
+        val known = places.filter { it.first.id == kind.id }.takeIf { kind.item != null || run.mask?.places().orEmpty().any { one -> one.first.id == kind.id } }.orEmpty()
+        val (field, place) = known.firstOrNull() ?: return@mapNotNull null
+        // Values that are always equal are the same finding. A block of the car can hold the reading as well, and nobody
+        // knows where, so a value that follows the hidden reading is right too.
+        val equal = known.flatMap { (_, at) -> data.values.find { at in it.places }?.places ?: listOf(at) } +
+            profiles.matching(kind.id).flatMap { it.value.places }.filter { it.block !in run.invented }
+        val own = known.map { it.second }
         val named = all.filter { kind.names(it.meaning) && it.value.place.block !in run.decoys }
         // The file does not confirm what the driver can switch. There a passed test decides, whatever the file says.
         val right = named.filter { it.value.place in equal || kind.item != null && it.meaning.followed(kind.item, run.found) }
-        val here = all.filter { it.value.place in equal && !kind.names(it.meaning) }
+        // Only where the reading certainly is. Another value may follow it and still be something else.
+        val here = all.filter { it.value.place in own && !kind.names(it.meaning) }
         wrong += named - right.toSet()
         if (kind.item == null) wrong += here
         val best = (right.ifEmpty { named.ifEmpty { here } }).maxByOrNull { it.score.points ?: 100 }
@@ -127,10 +178,10 @@ private fun Meaning.followed(item: String, found: Findings) = results.any { resu
     found.tests.find { it.id == result.test }?.steps?.any { it.item == item } == true }
 
 private fun error(named: Named, data: CandidateValues, id: String): Double? {
-    val known = data.known.find { it.measurement.id == id } ?: return null
+    val reading = data.known.find { it.measurement.id == id } ?: return null
     val series = data.values.find { named.value.place in it.places } ?: return null
     val formula = Formula(named.meaning.factor ?: return null, named.meaning.offset ?: 0.0)
-    val errors = series.moments.at.indices.mapNotNull { i -> known.at(series.moments.at[i])?.let { abs(formula.of(series.values[i]) - it) } }
+    val errors = series.moments.at.indices.mapNotNull { i -> reading.at(series.moments.at[i])?.let { abs(formula.of(series.values[i]) - it) } }
     return if (errors.isEmpty()) null else errors.average()
 }
 

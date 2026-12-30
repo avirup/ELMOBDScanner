@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import com.avirup.elmobd.R
 import com.avirup.elmobd.engine.ENGINE_SPEED
 import com.avirup.elmobd.engine.LlmContents
 import com.avirup.elmobd.engine.LlmPackage
@@ -32,6 +33,7 @@ import com.avirup.elmobd.ui.GlowCard
 import com.avirup.elmobd.ui.Note
 import com.avirup.elmobd.ui.StatisticsRow
 import com.avirup.elmobd.ui.TripMessage
+import com.avirup.elmobd.ui.VisitHint
 import com.avirup.elmobd.ui.design.Layout
 import com.avirup.elmobd.ui.historyValue
 import com.avirup.elmobd.vehicles.CarRecord
@@ -68,9 +70,11 @@ internal fun AskScreen(scanner: ScannerRepository, record: CarRecord?, file: Veh
                 if (place.change { found -> (if (shown == null) found else found.with(shown)).exported(made.mark) }) deliver(text)
             }
         }
-        if (made?.text == null) CardPage("Ask an LLM", back) {
+        if (made?.text == null || made.mark.blocks.isEmpty()) CardPage("Ask an LLM", back) {
             when {
                 prepared == null -> Note("Writing the text…")
+                made != null && made.mark.blocks.isEmpty() -> VisitHint(R.drawable.ic_search, "Nothing to explain yet",
+                    "The recordings of this car hold only known readings. Look for its own blocks first, then record them.")
                 made == null -> TripMessage(scanner.findings.problem.value ?: "The findings of this car could not be read.")
                 else -> TripMessage("Nothing can be shared, because the text would still hold a private ID.")
             }

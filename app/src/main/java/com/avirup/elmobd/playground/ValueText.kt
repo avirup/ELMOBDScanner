@@ -86,7 +86,7 @@ internal val HiddenResult.label get() = when (this) {
 internal fun verdict(values: List<HiddenValue>): String {
     val missing = values.count { it.result == HiddenResult.NotTested }
     return when {
-        values.isEmpty() -> "The vehicle file has no confirmed value to look for."
+        values.isEmpty() -> "This car gives no answers to compare with yet. Look for blocks first, or use Check the whole loop, which works on every car."
         values.all { it.result == HiddenResult.Found } -> "Passed. Every value is at the right place."
         values.any { it.result == HiddenResult.OtherPlace || it.result == HiddenResult.NotFound } -> "Not passed. The method has to be improved first."
         else -> "Not finished. $missing of ${values.size} still need a recording in which they change, such as a drive."

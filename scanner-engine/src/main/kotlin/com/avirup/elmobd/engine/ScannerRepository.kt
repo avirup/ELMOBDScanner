@@ -5,6 +5,7 @@ import com.avirup.elmobd.core.DiscoveryResult
 import com.avirup.elmobd.core.Evidence
 import com.avirup.elmobd.core.MainEcu
 import com.avirup.elmobd.core.VehicleScope
+import com.avirup.elmobd.vehicles.BlockSearch
 import com.avirup.elmobd.vehicles.BundledFiles
 import com.avirup.elmobd.vehicles.AdapterRecord
 import com.avirup.elmobd.vehicles.CarRecord
@@ -183,6 +184,21 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     // A connected car stays forgotten until the next connection.
     fun forgetCar(id: String) = synchronized(lock) { mine.forget(id) }
 
+    // Looks for blocks that no vehicle file lists, in every ECU that answers. Only for a saved car, because what it finds
+    // belongs to one. "again" starts from the beginning and keeps the blocks that are known. False when it cannot start.
+    suspend fun findBlocks(again: Boolean = false): Boolean {
+        val (car, ecus) = synchronized(lock) { (mine.id.value ?: return false) to known.value.ecus.sortedBy { it != mainEcuNow } }
+        val before = findings.open(car)?.searches ?: return false
+        val searches = ecus.flatMap { ecu -> BlockCourse.services.map { service ->
+            val old = before.find { it.ecu == ecu && it.service == service } ?: BlockSearch(ecu, service)
+            if (again) BlockSearch(ecu, service, blocks = old.blocks) else old
+        } }
+        // The driver may have changed the car in the meantime.
+        return synchronized(lock) {
+            mine.id.value == car && playground.scan(searches) { search -> findings.change(car) { it.searched(search) } }
+        }
+    }
+
     // Replaces the previous wishes. They stay when the car or the connection changes.
     // How often each value is asked follows from the priority list.
     fun want(wanted: Wanted) { wishes.value = wanted }
@@ -308,7 +324,8 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
             val link = if ((record != null || found.identity.complete) && search != 0L && session.pageZero.value?.search == search &&
                 session.car.value is CarState.Answering && available.any { it.request.isStandard }) {
                 TripLink(session, search, record?.id,
-                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", mainEcuNow) {
+                    record?.name ?: mine.inUse.value?.file?.name ?: "Unknown car", mainEcuNow,
+                    available.any { it.ecu == mainEcuNow && it.measurement.id == ENGINE_SPEED }) {
                     record?.id?.let { saved.all.value?.get(it)?.garage?.model }
                 }
             } else null

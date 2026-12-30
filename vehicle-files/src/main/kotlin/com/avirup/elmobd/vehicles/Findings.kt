@@ -56,11 +56,40 @@ data class FoundValue(val place: ValuePlace, val meanings: List<Meaning>)
 @Serializable
 data class ExportMark(val id: String, val at: Long, val blocks: Map<String, Int>)
 
+// A block that the scan found, with the length of its first answer.
+@Serializable
+data class FoundBlock(val request: String, val bytes: Int)
+
+@Serializable
+enum class SearchEnd {
+    @SerialName("complete") Complete,
+    // The ECU said that it does not have this service.
+    @SerialName("notOffered") NotOffered,
+    // It never answered. That proves nothing.
+    @SerialName("silent") Silent
+}
+
+// How far the block scan came with one service of one ECU. "next" is where it goes on, and "end" is null until then.
+// "locked" counts blocks that exist but were refused.
+@Serializable
+data class BlockSearch(val ecu: String, val service: Int, val next: Int = 0, val blocks: List<FoundBlock> = emptyList(),
+                       val locked: Int = 0, val end: SearchEnd? = null)
+
+// An invented block that holds standard readings as bytes, in the order of "readings". So the experiment works on a car
+// whose own blocks are not known.
+@Serializable
+data class SealedBlock(val ecu: String, val request: String, val readings: List<String>) {
+    val name get() = "$ecu/$request"
+}
+
 // One run of the experiment with its own findings, so nothing of it mixes with the real ones. "decoys" names invented
-// blocks and the real one each is made from.
+// blocks and the one each is made from. "mask" holds the hidden readings.
 @Serializable
 data class HiddenRun(val id: String, val at: Long, val llm: String, val decoys: Map<String, String>, val found: Findings,
-                     val rounds: Int = 0, val driverMs: Long = 0, val ended: Boolean = false)
+                     val rounds: Int = 0, val driverMs: Long = 0, val ended: Boolean = false, val mask: SealedBlock? = null) {
+    // What is not in the car, and the block to ask for instead. Null for one made of standard readings.
+    val invented: Map<String, String?> get() = decoys + mask?.let { mapOf(it.name to null) }.orEmpty()
+}
 
 @Serializable
 data class Findings(val car: String, val values: List<FoundValue> = emptyList(), val tests: List<GuidedTest> = emptyList(),
@@ -68,13 +97,17 @@ data class Findings(val car: String, val values: List<FoundValue> = emptyList(),
                     // Recordings of tests that were already judged.
                     val judged: List<String> = emptyList(),
                     // Runs of the hidden readings experiment, the newest first.
-                    val hidden: List<HiddenRun> = emptyList()) {
+                    val hidden: List<HiddenRun> = emptyList(),
+                    // What the block scan found, for each ECU and service.
+                    val searches: List<BlockSearch> = emptyList()) {
     fun meaning(id: String): Pair<FoundValue, Meaning>? =
         values.firstNotNullOfOrNull { value -> value.meanings.find { it.id == id }?.let { value to it } }
 
     fun change(id: String, edit: (Meaning) -> Meaning) = copy(values = values.map { value ->
         if (value.meanings.none { it.id == id }) value else value.copy(meanings = value.meanings.map { if (it.id == id) edit(it) else it })
     })
+
+    fun searched(search: BlockSearch) = copy(searches = searches.filter { it.ecu != search.ecu || it.service != search.service } + search)
 
     fun exported(mark: ExportMark) = copy(exports = (listOf(mark) + exports.filter { it.id != mark.id }).take(EXPORTS))
 

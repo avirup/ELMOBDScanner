@@ -2,8 +2,11 @@ package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.Protocol
 import com.avirup.elmobd.core.RequestItem
+import com.avirup.elmobd.vehicles.BlockSearch
 import com.avirup.elmobd.vehicles.Condition
+import com.avirup.elmobd.vehicles.FoundBlock
 import com.avirup.elmobd.vehicles.GuidedTest
+import com.avirup.elmobd.vehicles.SearchEnd
 import com.avirup.elmobd.vehicles.StepKind
 import com.avirup.elmobd.vehicles.TestStep
 import java.io.IOException
@@ -236,10 +239,92 @@ class PlaygroundSessionTest {
         assertTrue(trip.reserve())
     }
 
-    @Test fun nothingCanBeRecordedWithoutABlock() = drive {
+    @Test fun aCarWithoutBlocksStillGivesItsKnownReadings() = drive {
         assertFalse(playground.reserve(""))
         assertTrue(playground.watch(emptyList()))
+        bench.pass(1.seconds)
+        record()
+        bench.pass(20.seconds)
+        playground.stop()
+        bench.pass(3.seconds)
+        assertEquals(1, store.saved.size)
+        assertTrue(store.raw("010C").isNotEmpty())
+        assertTrue(store.batches.all { batch -> batch.replies.all { it.request.isStandard } })
+    }
+
+    private val search = BlockSearch("7E8", 0x21)
+
+    @Test fun theScanFindsBlocksThatNoFileLists() = drive {
+        var kept: BlockSearch? = null
+        asked()
+        assertTrue(playground.scan(listOf(search)) { kept = it; true })
+        assertTrue(state.scanning)
+        assertFalse(state.recording)
+        // Nothing else has the car now.
+        assertFalse(trip.reserve())
+        assertFalse(playground.watch(listOf(first)))
         assertFalse(playground.reserve(""))
+        bench.pass(5.minutes)
+        assertFalse(state.running)
+        assertNull(state.message)
+        val found = assertNotNull(kept)
+        assertEquals(listOf(FoundBlock("2101", SimulatedCar.BYTES)), found.blocks)
+        // 2102 exists, but was refused.
+        assertEquals(1, found.locked)
+        assertEquals(SearchEnd.Complete, found.end)
+        val wires = asked().toSet()
+        assertTrue("21FF" in wires && "2180" !in wires && "2181" !in wires)
+        assertTrue(wires.all { it.startsWith("21") || it.startsWith("01") }, "$wires")
+        assertTrue(trip.reserve())
+    }
+
+    @Test fun aStoppedScanGoesOnWhereItWas() = drive {
+        var kept = search
+        assertTrue(playground.scan(listOf(search)) { kept = it; true })
+        bench.pass(5.seconds)
+        playground.stop()
+        bench.pass(5.seconds)
+        assertFalse(state.running)
+        assertNotNull(state.message)
+        assertNull(kept.end)
+        assertTrue(kept.next in 3..200, "${kept.next}")
+        assertEquals(1, kept.blocks.size)
+        asked()
+        assertTrue(playground.scan(listOf(kept)) { kept = it; true })
+        bench.pass(5.minutes)
+        assertEquals(SearchEnd.Complete, kept.end)
+        assertTrue(asked().none { it == "2101" })
+        assertEquals(1, kept.blocks.size)
+    }
+
+    @Test fun aMovingCarEndsTheScan() = drive {
+        bench.adapter.live = { if (it == "010D") "7E803410D0A" else car.answer(it) }
+        assertTrue(playground.scan(listOf(search)) { true })
+        asked()
+        bench.pass(10.seconds)
+        assertFalse(state.running)
+        assertTrue(assertNotNull(state.message).startsWith("The car moved"))
+        assertTrue(asked().none { it.startsWith("21") })
+    }
+
+    @Test fun aScanNeedsTheRoadSpeed() = drive {
+        bench.adapter.live = { if (it == "010D") null else car.answer(it) }
+        assertTrue(playground.scan(listOf(search)) { true })
+        asked()
+        bench.pass(30.seconds)
+        assertFalse(state.running)
+        assertTrue(asked().none { it.startsWith("21") })
+    }
+
+    @Test fun aLostCarKeepsWhatTheScanFound() = drive {
+        var kept: BlockSearch? = null
+        assertTrue(playground.scan(listOf(search)) { kept = it; true })
+        bench.pass(5.seconds)
+        bench.adapter.unplug()
+        bench.pass(5.seconds)
+        assertFalse(state.scanning)
+        assertEquals(1, assertNotNull(kept).blocks.size)
+        assertNull(kept?.end)
     }
 
     @Test fun identityBlocksAreNeverRead() {

@@ -67,13 +67,13 @@ internal fun WatchScreen(scanner: ScannerRepository, map: CarMap?, back: () -> U
     var label by rememberSaveable { mutableStateOf("") }
     val marks = chosen?.split(" ")?.toSet() ?: offered.take(2).map { it.mark }.toSet()
     val blocks = offered.filter { it.mark in marks }
-    LaunchedEffect(session, state.ready, trip.active, trip.scanning, trip.opening, blocks) { session.watch(blocks) }
+    LaunchedEffect(session, state.ready, state.scanning, trip.active, trip.scanning, trip.opening, blocks, map != null) { if (map != null) session.watch(blocks) }
     DisposableEffect(session) { onDispose { session.leave() } }
 
     val speed = readings[speedKey]
     val moving = speed != null && !speed.stale && (((speed.sample as? Evidence.Known)?.value as? MeasuredValue.Number)?.value ?: 0.0) > 0
     WatchPage(state, offered, marks, live, map?.ecus.orEmpty().associate { it.address to it.title }, label, moving,
-        watchProblem(state, trip, connection.car is CarState.Answering, found.identity.complete), back,
+        watchProblem(state, trip, connection.car is CarState.Answering, found.identity.complete) ?: NOT_THIS_CAR.takeIf { map == null && !state.recording }, back,
         choose = { block, on -> chosen = (if (on) marks + block.mark else marks - block.mark).joinToString(" ") },
         name = { label = it }, record = { record(label) }, stop = { session.stop() })
 }
@@ -88,7 +88,7 @@ internal fun WatchPage(state: PlaygroundState, offered: List<Block>, marks: Set<
         else {
             val hint = problem ?: if (moving) "Stop the car before you start a recording." else null
             hint?.let { Note(it) }
-            FooterAction("Record", R.drawable.ic_record, enabled = hint == null && offered.any { it.mark in marks }, onClick = record)
+            FooterAction("Record", R.drawable.ic_record, enabled = hint == null, onClick = record)
         }
     }) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Layout.inset),
@@ -101,8 +101,8 @@ internal fun WatchPage(state: PlaygroundState, offered: List<Block>, marks: Set<
             } else {
                 state.message?.let { Note(it) }
                 if (offered.isEmpty()) VisitHint(R.drawable.ic_activity, "No block to watch",
-                    problem ?: "No block is known for this car. Blocks come from its vehicle file.")
-                else Field("What will you do?", label, hint = "For example: idle, then rev", longest = 80, imeAction = ImeAction.Done, change = name)
+                    problem ?: "No block of this car is known yet. Look for blocks first. A recording made now holds only the known readings, which is enough for Check the whole loop.")
+                if (offered.isNotEmpty() || problem == null) Field("What will you do?", label, hint = "For example: idle, then rev", longest = 80, imeAction = ImeAction.Done, change = name)
             }
             val shown = if (state.recording) state.blocks else offered
             if (shown.isNotEmpty()) CardTitle("Blocks", shown.size.toString(), above = Layout.related)

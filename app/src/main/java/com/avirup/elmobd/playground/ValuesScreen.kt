@@ -100,7 +100,7 @@ internal fun WithStudy(scanner: ScannerRepository, shelf: Shelf?, title: String,
 internal fun ValuesScreen(scanner: ScannerRepository, shelf: Shelf?, file: VehicleFile?, hidden: Boolean, back: () -> Unit) =
     WithStudy(scanner, shelf, if (hidden) "Check the method" else "Values", back) { place, studied ->
         if (hidden) {
-            val found = remember(studied, file) { file?.let { hiddenCheck(it, studied.profiles, studied.recorded) }.orEmpty() }
+            val found = remember(studied, file) { hiddenCheck(file, studied.profiles, studied.recorded) }
             HiddenPage(found, studied.recordings, back)
         } else {
             var opened by rememberSaveable { mutableStateOf<String?>(null) }
@@ -142,7 +142,7 @@ internal fun ValueList(studied: Studied, back: () -> Unit, list: LazyListState =
     }
 }
 
-// The first stage of the experiment: values that the vehicle file confirms, hidden from the search.
+// The first stage of the experiment: values whose place is certain, hidden from the search.
 @Composable
 internal fun HiddenPage(values: List<HiddenValue>, recordings: Int, back: () -> Unit) =
     CardPage("Check the method", back, "From ${counted(recordings, "recording")}") {
@@ -152,7 +152,7 @@ internal fun HiddenPage(values: List<HiddenValue>, recordings: Int, back: () -> 
                 if (values.isNotEmpty()) StatisticsRow(listOf(HiddenResult.Found, HiddenResult.OtherPlace, HiddenResult.NotTested).map { kind ->
                     kind.label to values.count { it.result == kind || kind == HiddenResult.OtherPlace && it.result == HiddenResult.NotFound }.toString()
                 })
-                Note("The search never sees the vehicle file. Its confirmed values are only compared with the result.")
+                Note("The search sees none of these answers. They come from the vehicle file, or from standard readings that this car also sends as a block.")
             }
             if (values.isNotEmpty()) {
                 CardTitle("Hidden values", values.size.toString())
