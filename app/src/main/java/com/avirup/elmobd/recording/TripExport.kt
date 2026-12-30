@@ -22,6 +22,15 @@ internal fun TripHistory.export(trip: Journey, output: OutputStream) {
         archive.putNextEntry(ZipEntry("trip.csv"))
         archive.write("duration_ms,end_reason,gaps\r\n${trip.duration},${trip.reason},${trip.gaps}\r\n".toByteArray())
         archive.closeEntry()
+        archive.putNextEntry(ZipEntry("polling.csv"))
+        val writer = archive.bufferedWriter()
+        writer.write("elapsed_ms,connection,active_ms,groups,complete_groups,success_ratio,values,values_per_second,retries,fallback_ms\r\n")
+        polling(trip) { at, connection, h ->
+            writer.write(listOf(at, connection, h.activeMs, h.groups, h.complete, h.successRate ?: "",
+                h.values, h.valuesPerSecond ?: "", h.retries, h.fallbackMs).joinToString(",", postfix = "\r\n"))
+        }
+        writer.flush()
+        archive.closeEntry()
     }
 }
 

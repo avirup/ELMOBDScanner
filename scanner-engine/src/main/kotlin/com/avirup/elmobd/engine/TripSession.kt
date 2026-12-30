@@ -40,7 +40,9 @@ internal class TripLink(val session: ScannerSession, val search: Long,
     fun live() = current() && session.car.value is CarState.Answering
 }
 
-internal class Capture(val link: TripLink, val start: kotlin.time.TimeMark, val connection: Int)
+internal class Capture(val link: TripLink, val start: kotlin.time.TimeMark, val connection: Int) {
+    val polling = PollingCounter()
+}
 
 // One clock for both kinds of interruption. The first valid RPM responder owns this timer.
 internal class TripTimer {
@@ -224,9 +226,9 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
     @Synchronized internal fun capture(session: ScannerSession): Capture? =
         running?.capture?.takeIf { it.link.session === session && it.link.current() }
 
-    @Synchronized internal fun accept(token: Capture, sent: Long, received: Long, samples: List<TripSample>) {
+    @Synchronized internal fun accept(token: Capture, sent: Long, received: Long, samples: List<TripSample>, result: PollResult) {
         val run = running ?: return
-        if (run.capture !== token || !token.link.current() || sent < 0 || samples.isEmpty()) return
+        if (run.capture !== token || !token.link.current() || sent < 0) return
         if ((run.timer.remaining(received) ?: 1L) <= 0) {
             stop(run.timer.reason)
             return
@@ -236,7 +238,8 @@ class TripSession internal constructor(private val scope: CoroutineScope, privat
             val value = sample.value as? MeasuredValue.Number ?: continue
             if (sample.channel.field.id == "engine.rpm") run.timer.rpm(sample.channel.ecu, value.value, received)
         }
-        enqueue(run, SampleBatch(++run.sequence, token.connection, sent, received, samples))
+        enqueue(run, SampleBatch(++run.sequence, token.connection, sent, received, samples,
+            health = token.polling.add(sent, received, result)))
     }
 
     private fun event(run: Run, text: String) {

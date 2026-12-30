@@ -46,7 +46,7 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
             if (malformed(file)) damaged()
             throw failure
         }
-        check(version in 0L..4L) { "Recordings require a newer app" }
+        check(version in 0L..5L) { "Recordings require a newer app" }
         try {
             execute("PRAGMA foreign_keys=ON")
             execute("PRAGMA journal_mode=WAL")
@@ -65,6 +65,13 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
             if (version < 4L) transaction {
                 execute("ALTER TABLE trips ADD COLUMN fuel_model TEXT")
                 execute("PRAGMA user_version=4")
+            }
+            if (version < 5L) transaction {
+                execute("""CREATE TABLE polling(trip INTEGER REFERENCES trips(trip) ON DELETE CASCADE,
+                    seq INTEGER, connection INTEGER, at INTEGER, active_ms INTEGER, attempts INTEGER,
+                    complete INTEGER, delivered INTEGER, retries INTEGER, fallback_ms INTEGER,
+                    PRIMARY KEY(trip,seq)) WITHOUT ROWID""")
+                execute("PRAGMA user_version=5")
             }
             // The check reads every trip, so it runs only after an interrupted one.
             if (number("SELECT count(*) FROM trips WHERE reason IS NULL") > 0) {
@@ -155,6 +162,12 @@ internal class TripDatabase(private val file: File, private val build: Int) : Tr
                     index, batch.connection, batch.sentMs, batch.receivedMs,
                     value, sample.outcome.code, sample.raw?.map { it.toByte() }?.toByteArray())
             }
+        }
+        // Keep the final counters for each connection in this checkpoint.
+        for (batch in batches.filter { it.health != null }.associateBy { it.connection }.values) {
+            val h = checkNotNull(batch.health)
+            execute("INSERT INTO polling VALUES(?,?,?,?,?,?,?,?,?,?)", trip, batch.sequence, batch.connection,
+                batch.receivedMs, h.activeMs, h.groups, h.complete, h.values, h.retries, h.fallbackMs)
         }
         execute("UPDATE trips SET checkpoint=?,elapsed=max(elapsed,?),values_saved=values_saved+? WHERE trip=?",
             batches.last().sequence, batches.maxOf { it.receivedMs }, count, trip)

@@ -98,7 +98,7 @@ internal class LiveMonitor(private val session: ScannerSession,
                     val whole = mutableListOf<BlockReply>()
                     // When the reply arrived, on the clock of the history.
                     val arrived = history?.let { it.now - session.elapsed + (exchange?.received ?: session.elapsed) }
-                    update {
+                    val poll = update {
                         schedule.take(plan, answers, start.elapsedNow(), now(), session.firmware, { wish, value ->
                             if (arrived != null) remember(wish, value, arrived)
                         }, { target, outcome, raw ->
@@ -112,12 +112,16 @@ internal class LiveMonitor(private val session: ScannerSession,
                         }
                     }
                     if (exchange != null) playground?.heard(session, exchange.sent, exchange.received, whole)
+                    if (token != null && exchange == null) {
+                        val at = token.start.elapsedNow().inWholeMilliseconds
+                        trip?.accept(token, at, at, emptyList(), poll)
+                    }
                     if (token != null && exchange != null && samples != null) {
                         // Exchange timestamps start at link open. Keep the wire order for the RPM source.
                         val offset = token.start.elapsedNow() - session.elapsed
                         trip?.accept(token, (offset + exchange.sent).inWholeMilliseconds,
                             (offset + exchange.received).inWholeMilliseconds,
-                            samples.sortedBy { sample -> answers.indexOfFirst { it.ecu == sample.channel.ecu } })
+                            samples.sortedBy { sample -> answers.indexOfFirst { it.ecu == sample.channel.ecu } }, poll)
                     }
                 }
             }
@@ -150,8 +154,7 @@ internal class LiveMonitor(private val session: ScannerSession,
         request.await()
     }
 
-    private fun update(change: () -> Unit) = synchronized(lock) {
-        change()
-        shown.value = schedule.readings(start.elapsedNow())
+    private fun <T> update(change: () -> T) = synchronized(lock) {
+        change().also { shown.value = schedule.readings(start.elapsedNow()) }
     }
 }

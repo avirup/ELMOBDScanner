@@ -65,6 +65,7 @@ Useful parts of the old documentation:
 | UI 27 | Everyday corrections | Keep Reload available if the first history read fails. Allow same-day and historical fill-ups with consistent odometer readings. Explain reversed calibration dates. Allow reading existing notes while edits are locked. | Implemented. Phone checks pending. |
 | UI 28 | Simplification and efficiency | Prepare searchable times with trip labels, reuse Garage calculations and number formatting, and separate note saving from trip deletion. Dashboard excluded. | Implemented. Phone checks pending. |
 | #143 | CAN polling recovery | Preserve grouped throughput after occasional lost replies and retry after persistent failures | Implemented. Simulation and drive checks pending. |
+| Polling health | Polling health | Keep per-connection counters with trip checkpoints | Implemented. Verification pending. |
 
 ### Files
 
@@ -108,6 +109,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | UI 27 | HistoryScreen, GarageForms, Calibration, TripActions and TripReview | GarageFormsTest and TripReviewTest |
 | UI 28 | TripCards, TripBrowser, HistoryScreen, TripActions, TripSession, GarageOverview, GarageText, FuelScreen, Calibration and Driven | TripBrowserTest, TripPresentationTest, TripReviewTest, GarageFormsTest and ScanTextTest |
 | #143 | LiveSchedule | GroupRecoveryTest and LiveMonitorTest |
+| Polling health | PollingHealth, LiveMonitor, LiveSchedule, TripSession, TripStore, TripDatabase, TripHistory, TripExport | PollingHealthTest, TripDatabaseTest |
 
 ### Step 2 plan
 
@@ -771,7 +773,7 @@ Graphs keep the high and low points of 600 time bins. The first scan records seq
 
 A graph breaks at a missing value, connection change, recorded interruption or resumption of a screen-only reading. Older trips have no screen resumption markers. The minimum time limit is the larger of five seconds and the normal tolerance for that reading. After three valid intervals the limit can rise to 2.5 times the lower median, capped at twice the minimum. Failed samples and interruptions never contribute an interval. Distance keeps its five-second rule.
 
-A reconnect can save the same reading under another source, as a second channel. History, distance and exports join channels with the same ECU, request, name, confirmation and conversion. The database keeps them apart. The interruption list shows loss and resumption times. CSV streams one row per result for all channels. It includes elapsed milliseconds, ECU, measurement ID and name, value, text, unit, outcome, channel, confirmation, connection and a gap marker. The text column names codes and flags. Unsupported or malformed labels leave text blank and preserve the numeric code. Numeric channels skip label decoding. The file starts with a UTF-8 mark, so that Excel shows °C correctly. The only export is a ZIP with readings.csv and a trip.csv summary of duration, end reason and gap count. Neither file includes raw data, car records, private notes, wall dates or trip identifiers.
+A reconnect can save the same reading under another source, as a second channel. History, distance and exports join channels with the same ECU, request, name, confirmation and conversion. The database keeps them apart. The interruption list shows loss and resumption times. CSV streams one row per result for all channels. It includes elapsed milliseconds, ECU, measurement ID and name, value, text, unit, outcome, channel, confirmation, connection and a gap marker. The text column names codes and flags. Unsupported or malformed labels leave text blank and preserve the numeric code. Numeric channels skip label decoding. The file starts with a UTF-8 mark, so that Excel shows °C correctly. The trip ZIP contains readings.csv and a trip.csv summary of duration, end reason and gap count. Trip schema 5 adds polling.csv with cumulative counters at each checkpoint per connection. A complete group returns all requested fields. The success ratio is complete groups divided by attempted groups. Values per second counts available values since the first request, including zeros. Retries count single exchanges made to resolve group misses. Fallback time counts connection-wide cooldowns through the last poll. Missing rates stay blank. Earlier trips have only the header. No file includes raw data, car records, private notes, wall dates or trip identifiers.
 
 On the phone, check migration with a previous recording, recovery after interruption, browsing while recording, large graphs, rotation, document picker cancellation, all-channel exports, low space, notes and deletion of the latest trip. Verify the distance and coverage against an exported drive.
 
@@ -1784,6 +1786,7 @@ Next: a build for the phone. Then in any car: look for blocks, record idle, revv
 | UI 27 | Checked with UI 28. On a phone verify initial read failure and Reload, conflicting dates, and both note actions during recording and export. |
 | UI 28 | Debug Kotlin compilation and whitespace checks passed. JVM reports show 646 passed, one real adapter report test skipped, zero failures. Gradle reused unchanged results. No APK, emulator, phone or vehicle run. Production Kotlin across modules grew by 22 lines and 1,175 bytes from UI 26. |
 | #143 | Tests and compilation not run. Check the simulated 90-minute trip with 0.1% loss, progressive cooldown, omitted readings, silence and reconnect. On a drive, compare values per second and RPM, MAP and throttle intervals across the whole trip. |
+| Polling health | Tests and compilation not run. Verify counters, database upgrades and the ZIP after a reconnect. |
 
 ### Reply regression checks (pending)
 

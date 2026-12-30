@@ -127,7 +127,7 @@ class TripDatabaseTest {
         TripDatabase(file, 1).use { db ->
             db.recover()
             db.begin(trip.copy(mainEcu = "7E8"))
-            db.append(listOf(batch))
+            db.append(listOf(batch.copy(health = PollingHealth(20, 0, 0, 1, 0, 0))))
             assertTrue(history.list().isEmpty())
             assertTrue(runCatching { db.edit(trip.id, null) }.isFailure)
             db.finish(TripEnd.Stopped, 20, 20)
@@ -145,6 +145,8 @@ class TripDatabaseTest {
                 assertFalse(text.contains(item.note))
                 assertEquals("trip.csv", zip.nextEntry.name)
                 assertTrue(zip.readBytes().decodeToString().contains("20,Stopped,0"))
+                assertEquals("polling.csv", zip.nextEntry.name)
+                assertTrue(zip.readBytes().decodeToString().contains("20,1,20,0,0,,1,50.0,0,0"))
                 assertNull(zip.nextEntry)
             }
             assertNull(db.edit(trip.id, null))
@@ -203,7 +205,7 @@ class TripDatabaseTest {
             it.finish(TripEnd.Stopped, 20, 20)
         }
         BundledSQLiteDriver().open(file.path).use { db ->
-            for (sql in listOf("ALTER TABLE trips DROP COLUMN fuel_model", "DROP TABLE resumptions", "DROP INDEX trip_dates",
+            for (sql in listOf("DROP TABLE polling", "ALTER TABLE trips DROP COLUMN fuel_model", "DROP TABLE resumptions", "DROP INDEX trip_dates",
                 "ALTER TABLE trips DROP COLUMN main_ecu", "ALTER TABLE trips DROP COLUMN note",
                 "PRAGMA user_version=1")) db.prepare(sql).use { it.step() }
         }
@@ -228,7 +230,7 @@ class TripDatabaseTest {
             it.edit(trip.id, "keep")
         }
         BundledSQLiteDriver().open(file.path).use { db ->
-            for (sql in listOf("ALTER TABLE trips DROP COLUMN fuel_model", "DROP TABLE resumptions", "CREATE INDEX channel_samples ON samples(trip,channel,seq)",
+            for (sql in listOf("DROP TABLE polling", "ALTER TABLE trips DROP COLUMN fuel_model", "DROP TABLE resumptions", "CREATE INDEX channel_samples ON samples(trip,channel,seq)",
                 "PRAGMA user_version=2")) db.prepare(sql).use { it.step() }
         }
         TripDatabase(file, 2).use { assertEquals(trip.name, it.recover()?.name) }
@@ -286,10 +288,10 @@ class TripDatabaseTest {
 
     @Test fun newerSchemaIsLeftAlone() {
         val driver = BundledSQLiteDriver()
-        driver.open(file.path).use { db -> db.prepare("PRAGMA user_version=5").use { it.step() } }
+        driver.open(file.path).use { db -> db.prepare("PRAGMA user_version=6").use { it.step() } }
         TripDatabase(file, 1).use { db -> assertTrue(runCatching { db.recover() }.isFailure) }
         driver.open(file.path).use { db ->
-            db.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(5L, it.getLong(0)) }
+            db.prepare("PRAGMA user_version").use { assertTrue(it.step()); assertEquals(6L, it.getLong(0)) }
         }
     }
 }

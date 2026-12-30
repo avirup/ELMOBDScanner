@@ -17,7 +17,7 @@ data class TripSample(val channel: TripChannel, val value: MeasuredValue?, val o
                       val resumed: Boolean = false)
 
 data class SampleBatch(val sequence: Long, val connection: Int, val sentMs: Long, val receivedMs: Long,
-                       val samples: List<TripSample>, val event: String? = null)
+                       val samples: List<TripSample>, val event: String? = null, val health: PollingHealth? = null)
 
 enum class TripEnd(val label: String, val complete: Boolean = false) {
     Stopped("Stopped by driver", true), EngineOff("Engine off", true), Lost("Connection lost"),

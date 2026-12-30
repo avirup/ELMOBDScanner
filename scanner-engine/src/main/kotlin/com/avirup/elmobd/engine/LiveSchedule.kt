@@ -57,6 +57,7 @@ internal class LiveSchedule {
         private var resumeAt = Duration.ZERO
         private var pause = INITIAL_PAUSE
 
+        fun remaining(now: Duration) = (resumeAt - now).coerceAtLeast(Duration.ZERO)
         fun ready(now: Duration) = now >= resumeAt
 
         fun failed(at: Duration) {
@@ -206,7 +207,9 @@ internal class LiveSchedule {
     fun take(plan: Plan, answers: List<EcuAnswer<Map<Int, List<Int>>>>, at: Duration, wall: Long, adapter: Firmware?,
              keep: ((Wish, MeasuredValue?) -> Unit)? = null,
              heard: ((Target, TripOutcome, List<Int>?) -> Unit)? = null,
-             capture: ((Wish, MeasuredValue?, TripOutcome, List<Int>?) -> Unit)? = null) {
+             capture: ((Wish, MeasuredValue?, TripOutcome, List<Int>?) -> Unit)? = null): PollResult {
+        val retry = !plan.group && plan.polls.any { it.doubt != null }
+        var delivered = 0
         val missed = mutableListOf<Poll>()
         for (poll in plan.polls) {
             val answer = answers.find { it.ecu == poll.ecu }
@@ -239,6 +242,7 @@ internal class LiveSchedule {
             val values = poll.layout?.values(data).orEmpty()
             for (wish in poll.wishes) {
                 val value = values[wish.capability.key.id]
+                if (value != null && value != MeasuredValue.NotAvailable) delivered++
                 capture?.invoke(wish, value, if (value == MeasuredValue.NotAvailable) TripOutcome.Unavailable else TripOutcome.Value, data)
                 wish.sample = Evidence.live(values, Origin(wish.fact, Source.Connection, wall, adapter)).over(wish.sample)
                 wish.at = at
@@ -247,7 +251,11 @@ internal class LiveSchedule {
             poll.misses = 0
             if (plan.group) poll.grouping.reset() else answeredAlone(poll, at)
         }
-        if (!plan.group) return
+        if (plan.group) checkGroup(plan, missed, at)
+        return PollResult(plan.group, missed.isEmpty(), retry, delivered, groups.remaining(at).inWholeMilliseconds)
+    }
+
+    private fun checkGroup(plan: Plan, missed: List<Poll>, at: Duration) {
         // A partial reply proves grouping works, but only for the readings it returned.
         val empty = missed.size == plan.polls.size
         if (!empty) groups.reset()

@@ -2,6 +2,7 @@ package com.avirup.elmobd.recording
 
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
+import com.avirup.elmobd.engine.PollingHealth
 import com.avirup.elmobd.engine.TripEnd
 import com.avirup.elmobd.engine.TripOutcome
 import java.io.File
@@ -70,6 +71,16 @@ internal class TripHistory(private val file: File) {
     private fun SQLiteConnection.storage(): Long {
         fun number(sql: String) = prepare(sql).use { check(it.step()); it.getLong(0) }
         return (number("PRAGMA page_count") - number("PRAGMA freelist_count")) * number("PRAGMA page_size")
+    }
+
+    fun polling(trip: Journey, emit: (Long, Long, PollingHealth) -> Unit) = read { db ->
+        db.prepare("""SELECT at,connection,active_ms,attempts,complete,delivered,retries,fallback_ms
+            FROM polling JOIN trips USING(trip) WHERE trip=? AND id=? ORDER BY seq""").use { row ->
+            row.bindLong(1, trip.key)
+            row.bindText(2, trip.id)
+            while (row.step()) emit(row.getLong(0), row.getLong(1), PollingHealth(row.getLong(2), row.getLong(3),
+                row.getLong(4), row.getLong(5), row.getLong(6), row.getLong(7)))
+        }
     }
 
     fun interruptions(trip: Journey) = read { db ->
