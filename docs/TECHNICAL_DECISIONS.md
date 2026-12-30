@@ -48,6 +48,7 @@ Useful parts of the old documentation:
 | Live data refresh | Larger readings with a one-minute trend, drag handles and Trend, Gauge and Inspect views | Implemented. Phone checks pending. |
 | UI 11 | App design foundation | Mint preset, shared page title, actions, flat cards and destination tiles. Instrument screens retain their original theme. | Implemented. Phone checks pending. |
 | UI 12 | Home and adapter selection | Adaptive six-tile Home, adapter name, recording controls, automatic silent ECU retry and likely OBD devices in the picker. | Implemented. Phone checks pending. |
+| UI 13 | Garage and Car details | Use a shared adaptive vehicle card and the Home navigation grid. | Implemented. Phone checks pending. |
 
 ### Files
 
@@ -68,6 +69,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | `vehicle-files` | `VehicleFile`, `VehicleFileReader`, `VehicleJson` (input checks), `BundledFiles` (shared indexed loader for the app and tests), `CarRecord`, `RecordJson`, `CarStore`, `SafeFile` (writing for car records, dashboards and scans), the data file `hyundai.eon-0.8-petrol.json` and the list of files `index.txt`. Tests share `BundledTestData` and `vehicle-examples.json` | More vehicle files. A car without a file must still connect |
 | App design foundation | ui/design/AppTheme, Theme, Cards, NavigationTile, ScannerScreens, ComponentPreviews and AppDesignTest | Phone checks |
 | Home and adapter selection | HomeScreen, HomeCard, HomePreviews, ConnectionPresentation, AdapterPicker, ScannerScreens, HistoryScreen, ScannerRepository and their tests | Phone checks |
+| Vehicle UI | VehicleCard, NavigationTile, HomeScreen, GarageScreen, GarageOverview, GarageCars, GarageText, CarDetails, GaragePreviews and GarageFormsTest | Phone checks |
 
 ### Step 2 plan
 
@@ -488,12 +490,12 @@ Redesigned with the owner on 29 December 2026.
 Redesigned with the owner on 29 December 2026. Most drivers have one car, so that car fills the screen. Every page works without a connection. Only the values that the car reports right now need one.
 
 - **Which car:** the connected one, otherwise the one seen last. With two or more cars, a button beside the title lists them. It changes only which car is looked at, never the connection.
-- **Card:** the name with a dot, filled when connected and hollow when not. Below it "Connected" or when the car was last seen, then a drawing that resembles no model, the latest odometer with its date, the average economy, and **Add fill-up**. The menu opens Edit car or forgets the car.
+- **Card:** the name with a dot, filled when connected and hollow when not. A half-filled amber dot means identification is pending. The dot has a spoken state. The name sits above Last seen, the silver car drawing, the latest odometer with its date, the average economy, and **Add fill-up**. The menu opens Edit car or forgets the car.
 - **Before there is data:** without any odometer reading, one row asks for it. With a reading but no economy, a hint says "2 full tanks" or "1 more full tank" to see it. It is not styled as a number. A dash is never shown here.
-- **Tiles:** Services, Fuel, Trips and Car details, each with one line. An empty one says what to do, such as "Log a service". Services turns amber in the last tenth of an interval and red when it is due.
+- **Tiles:** Services, Fuel, Trips and Car details use the Home navigation grid with a secondary line. The grid and vehicle metrics stack at narrow widths or large text sizes. An empty one says what to do, such as "Log a service". Services turns amber in the last tenth of an interval and red when it is due.
 - **Fuel:** economy, the latest cost for each km, all fill-ups, and the fuel estimate with its calibration. The form groups litres, optional payment and the full tank switch. Fuel type, station and notes expand together. The form previews price per litre. Economy appears in the fuel log.
 - **Services:** the next service, and each visit with its work, note and cost. Describe the work directly or choose common tasks. Done applies the checklist to the draft and Cancel discards picker changes. Spark plugs are hidden for a diesel unless already selected. One reminder covers the visit.
-- **Car details:** The silver car illustration groups the name with registration and odometer. The top pencil opens Edit car for the name, registration, odometer and vehicle file. File selection and confirmation take effect on Save changes. Back discards the draft. Identity values use the full width under their labels. For a car that is not connected these are the saved values, with their time.
+- **Car details:** The shared vehicle card puts Last updated below the name, using the effective odometer date. Missing dates stay unknown. The odometer shows only distance beside registration. The top pencil opens Edit car for the name, registration, odometer and vehicle file. File selection and confirmation take effect on Save changes. Back discards the draft. Identity values use the full width under their labels. For a car that is not connected these are the saved values, with their time.
 - **No car or an unknown one:** without a saved car, the page leads to Home. A connected car that is not recognised is asked about before anything else. The driver can still look at a saved car from the button beside the title.
 - **Width:** the pages are laid out for a phone 360 dp wide, the width of the owner's phone.
 - **Money:** only the sign is shown, from the country of the SIM, the network or the phone's region, in that order. Amounts are stored as plain numbers (R26).
@@ -1125,6 +1127,7 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Build 11 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 309 passed in scanner-engine, 44 passed in vehicle-files, 104 passed in app. No emulator, physical phone or vehicle run. |
 | Phone, real adapter and car | **Not done** |
 | Build 12 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 310 passed in scanner-engine, 44 passed in vehicle-files, 105 passed in app. No emulator, physical phone or vehicle run. |
+| Build 13 | Debug Kotlin and preview sources compiled. JVM tests: 153 passed (1 skipped) in obd-core, 310 passed in scanner-engine, 44 passed in vehicle-files, 106 passed in app. Includes missing and dated readings and connection states. No emulator or hardware run. |
 
 ### Reply regression checks (pending)
 
@@ -1440,6 +1443,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | 10 | `2.0.0-alpha08` | Settings, connection log, licences and adapter choice in the card style. Adapter check removed |
 | 11 | `2.0.0-alpha08` | Mint preset, shared page title, actions, flat cards and destination tiles. Instrument screens retain their original theme. |
 | 12 | `2.0.0-alpha08` | Adaptive six-tile Home, adapter name, recording controls, automatic silent ECU retry and likely OBD devices in the picker. |
+| 13 | `2.0.0-alpha08` | Garage and Car details share a vehicle card with a status dot. Garage shows Last seen and uses the same tiles as Home. Car details shows Last updated. |
 
 ## Lessons from the old app
 

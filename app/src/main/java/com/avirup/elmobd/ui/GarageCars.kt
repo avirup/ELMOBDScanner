@@ -41,9 +41,9 @@ internal fun CarMenu(cars: List<CarRecord>, files: List<VehicleFile>, connected:
     val count = cars.size + if (unknown) 1 else 0
     if (count < 2) return
     var open by rememberSaveable { mutableStateOf(false) }
-    @Composable fun entry(name: String, note: String, on: Boolean, id: String?) = DropdownMenuItem({
+    @Composable fun entry(name: String, status: CarStatus, note: String, on: Boolean, id: String?) = DropdownMenuItem({
         Column(Modifier.padding(vertical = 6.dp)) {
-            Text(name, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall)
+            VehicleName(name, status, compact = true)
             Note(note)
         }
     }, { open = false; pick(id) }, leadingIcon = { Picture(R.drawable.ic_car_front, null) },
@@ -56,9 +56,12 @@ internal fun CarMenu(cars: List<CarRecord>, files: List<VehicleFile>, connected:
             }
         }
         DropdownMenu(open, { open = false }) {
-            if (unknown) entry(UNKNOWN_CAR, "Connected", shown == null, null)
-            for (car in cars) entry(carName(car, null, files), listOfNotNull(if (car.id == connected) "Connected" else seen(car.lastSeen),
-                car.garage.currentKm?.let(::kmText)).joinToString(" · "), car.id == shown, car.id)
+            if (unknown) entry(UNKNOWN_CAR, CarStatus.Connected, CarStatus.Connected.lastContact(null), shown == null, null)
+            for (car in cars) {
+                val status = if (car.id == connected) CarStatus.Connected else CarStatus.Away
+                val note = listOfNotNull(status.lastContact(car.lastSeen), car.garage.currentKm?.let(::kmText))
+                entry(carName(car, null, files), status, note.joinToString(" · "), car.id == shown, car.id)
+            }
         }
     }
 }

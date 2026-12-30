@@ -80,3 +80,10 @@ internal fun Garage.economyNeeds() = if (fills.any { it.full }) "1 more full tan
 // The newest first.
 internal fun Garage.fillsByDate() = fills.indices.sortedWith(compareByDescending<Int> { fills[it].km }.thenByDescending { fills[it].date })
 internal fun Garage.servicesByDate() = services.indices.sortedWith(compareByDescending<Int> { services[it].date }.thenByDescending { services[it].km })
+
+internal fun CarStatus.lastContact(at: Long?) = if (this == CarStatus.Connected) "Last seen just now" else seen(at)
+
+internal fun Odometer?.updateLabel() = when {
+    this == null -> "No reading yet"
+    else -> date?.let { "Last updated ${dateText(it)}" } ?: "Update date unknown"
+}

@@ -4,12 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -26,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.R
@@ -38,12 +33,10 @@ import com.avirup.elmobd.vehicles.VehicleFile
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 
-private class Tile(val title: String, val icon: Int, val screen: Screen)
-
 private val tiles = listOf(
-    Tile("Dashboard", R.drawable.ic_gauge, Screen.Dashboard), Tile("Live data", R.drawable.ic_activity, Screen.Live),
-    Tile("Diagnostics", R.drawable.ic_scan_line, Screen.Diagnostics), Tile("Trips", R.drawable.ic_route, Screen.History),
-    Tile("Garage", R.drawable.ic_car_front, Screen.Car), Tile("Settings", R.drawable.ic_settings, Screen.Settings)
+    Destination("Dashboard", R.drawable.ic_gauge, Screen.Dashboard), Destination("Live data", R.drawable.ic_activity, Screen.Live),
+    Destination("Diagnostics", R.drawable.ic_scan_line, Screen.Diagnostics), Destination("Trips", R.drawable.ic_route, Screen.History),
+    Destination("Garage", R.drawable.ic_car_front, Screen.Car), Destination("Settings", R.drawable.ic_settings, Screen.Settings)
 )
 
 @Composable
@@ -88,11 +81,7 @@ internal fun HomeLayout(title: String, open: (Screen) -> Unit, card: @Composable
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Layout.inset)) {
         val half = (maxWidth - Layout.gap) / 2
         val wide = maxWidth >= 568.dp && maxWidth > maxHeight && half >= 280.dp * scale
-        val tileArea = if (wide) half else maxWidth
-        val columns = if (tileArea >= Layout.tileWidth * (2 * scale) + Layout.gap) 2 else 1
         val available = maxHeight - Layout.inset - if (wide) Layout.inset else Layout.header + homeCardHeight + Layout.gap
-        val rows = tiles.size / columns
-        val height = ((available - Layout.gap * (rows - 1)) / rows).coerceIn(Layout.tile, 176.dp)
         val summary: @Composable () -> Unit = {
             Box(Modifier.heightIn(min = Layout.header), contentAlignment = Alignment.CenterStart) {
                 Text(title, style = MaterialTheme.typography.headlineMedium)
@@ -102,26 +91,13 @@ internal fun HomeLayout(title: String, open: (Screen) -> Unit, card: @Composable
         val page = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = Layout.inset)
         if (wide) Row(page, horizontalArrangement = Arrangement.spacedBy(Layout.gap)) {
             Column(Modifier.weight(1f)) { summary() }
-            Tiles(columns, height, Modifier.weight(1f).padding(top = Layout.inset), open)
+            NavigationGrid(tiles, available, Modifier.weight(1f).padding(top = Layout.inset), open)
         } else Column(page) {
             summary()
-            Tiles(columns, height, Modifier.padding(top = Layout.gap), open)
+            NavigationGrid(tiles, available, Modifier.padding(top = Layout.gap), open)
         }
     }
 }
-
-@Composable
-private fun Tiles(columns: Int, height: Dp, modifier: Modifier, open: (Screen) -> Unit) =
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Layout.gap)) {
-        for (group in tiles.chunked(columns)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = height).height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(Layout.gap)) {
-                for (tile in group) {
-                    NavigationTile(tile.title, tile.icon, Modifier.weight(1f).fillMaxHeight()) { open(tile.screen) }
-                }
-            }
-        }
-    }
 
 @Composable
 private fun phoneState(state: BluetoothState, adapterFound: Boolean): PhoneState {

@@ -28,6 +28,7 @@ import com.avirup.elmobd.engine.GearSource
 import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.engineSerial
 import com.avirup.elmobd.engine.gearSources
+import com.avirup.elmobd.ui.design.Layout
 import com.avirup.elmobd.vehicles.CarRecord
 import com.avirup.elmobd.vehicles.Garage
 import com.avirup.elmobd.vehicles.VehicleFile
@@ -35,39 +36,37 @@ import java.time.LocalDate
 
 @Composable
 internal fun CarDetails(scanner: ScannerRepository, car: GarageCar, back: () -> Unit, edit: () -> Unit) =
-    CardPage("Car details", back, action = {
-        IconButton(edit) { Picture(R.drawable.ic_pencil, "Edit car", 22, MaterialTheme.colorScheme.primary) }
-    }) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
-            GlowCard {
-                Text(car.name, style = MaterialTheme.typography.titleLarge)
-                Note(car.statusText)
-                CarPicture(Modifier.padding(vertical = 14.dp))
-                VisitPair { slot ->
-                    Column(slot) {
-                        Note("Registration")
-                        Text(car.garage.registration.ifBlank { "Not added" }, style = MaterialTheme.typography.titleSmall)
-                    }
-                    Column(slot) {
-                        Note("Odometer")
-                        Text(car.garage.reading?.text(LocalDate.now()) ?: "Not entered", style = MaterialTheme.typography.titleSmall.digits)
-                    }
-                }
-            }
-            if (car.status == CarStatus.Connected) ConnectedIdentity(scanner, car.record) else SavedIdentity(car.record)
-        }
+    DetailsPage(car, back, edit) {
+        if (car.status == CarStatus.Connected) ConnectedIdentity(scanner, car.record) else SavedIdentity(car.record)
     }
 
 @Composable
+internal fun DetailsPage(car: GarageCar, back: () -> Unit, edit: () -> Unit, identity: @Composable () -> Unit) =
+    VehiclePage("Car details", back, action = {
+        IconButton(edit) { Picture(R.drawable.ic_pencil, "Edit car", 22, MaterialTheme.colorScheme.primary) }
+    }, summary = {
+        val reading = car.garage.reading
+        VehicleCard(car, reading.updateLabel()) {
+            VehicleMetrics(first = {
+                Note("Registration")
+                Text(car.garage.registration.ifBlank { "Not added" }, style = MaterialTheme.typography.titleLarge)
+            }, second = {
+                Note("Odometer")
+                Text(reading?.let { kmText(it.km) } ?: "Not entered", style = MaterialTheme.typography.titleLarge.digits)
+            })
+        }
+    }) { identity() }
+
+@Composable
 private fun Identity(rows: List<Pair<String, String>>, right: String? = null) {
-    CardTitle("Identity and ECUs")
+    CardTitle("Identity and ECUs", above = Layout.related)
     PlainCard {
         right?.let { Note(it, Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp)) }
         rows.forEachIndexed { index, (name, value) ->
             if (index > 0) CardDivider()
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Text(name, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-                Text(value, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.titleSmall.digits)
+            Column(Modifier.fillMaxWidth().padding(horizontal = Layout.inset, vertical = Layout.gap)) {
+                Note(name)
+                Text(value, Modifier.padding(top = Layout.fine), style = MaterialTheme.typography.titleMedium.digits)
             }
         }
     }

@@ -27,16 +27,13 @@ internal enum class GarageView { Overview, Fuel, FillUp, FuelModel, Calibration,
     }
 }
 
-internal enum class CarStatus { Connected, Recognising, Away }
+internal enum class CarStatus(val description: String) {
+    Connected("Connected"), Recognising("Identifying car"), Away("Disconnected")
+}
 
 // One saved car as the garage shows it.
 internal class GarageCar(val record: CarRecord, val name: String, val status: CarStatus, val file: VehicleFile?) {
     val garage get() = record.garage
-    val statusText get() = when (status) {
-        CarStatus.Connected -> "Connected"
-        CarStatus.Recognising -> "Checking which car is connected…"
-        CarStatus.Away -> seen(record.lastSeen)
-    }
 }
 
 // Everything here works without a connection. Only what the car says right now needs one.

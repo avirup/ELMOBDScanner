@@ -190,6 +190,18 @@ class GarageFormsTest {
         assertEquals("Last seen 14 Dec 2025", seen(LocalDate.of(2025, 12, 14)))
     }
 
+    @Test fun vehicleContactAndOdometerDatesStayIndependent() {
+        assertEquals("Last seen just now", CarStatus.Connected.lastContact(null))
+        assertEquals("Not seen yet", CarStatus.Away.lastContact(null))
+        assertEquals("Not seen yet", CarStatus.Recognising.lastContact(null))
+        assertEquals("No reading yet", Garage().reading.updateLabel())
+        assertEquals("Update date unknown", Garage(odometer = 0).reading.updateLabel())
+        assertEquals("Last updated 24 Dec 2026", fuelled.reading.updateLabel())
+        val manual = fuelled.copy(odometer = fill.km + 1, odometerDate = "2026-12-29")
+        assertEquals("Last updated 29 Dec 2026", manual.reading.updateLabel())
+        assertEquals("49,019 km", kmText(manual.currentKm!!))
+    }
+
     @Test fun theCardSaysWhatEconomyStillNeeds() {
         val partial = fill.copy(km = 48_000, full = false)
         assertEquals("2 full tanks", Garage(odometer = 49_000).economyNeeds())
