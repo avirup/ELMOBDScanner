@@ -56,6 +56,8 @@ class CandidateValues internal constructor(val values: List<CandidateValue>, val
     companion object {
         // Far enough apart that two recordings are never compared.
         private const val APART = 3_600_000L
+        // A single jump must not decide.
+        private const val LEAP = 512.0
 
         fun of(recordings: List<List<RecordedReply>>, standard: MeasurementCatalogue = MeasurementCatalogue.standard): CandidateValues {
             val blocks = read(recordings)
@@ -140,6 +142,8 @@ class CandidateValues internal constructor(val values: List<CandidateValue>, val
         // back. During fast changes that cannot be seen. Then the low byte must jump with the high one and be quiet otherwise.
         private fun carry(high: DoubleArray, low: DoubleArray, moments: Moments): Double {
             if (low.distinct().size < 8) return 0.0
+            val rough = roughness(high, low, moments)
+            if (rough < 0.6) return 3 - rough
             val still = mutableListOf<Double>()
             val jumps = mutableListOf<Double>()
             val wraps = mutableListOf<Double>()
@@ -157,6 +161,23 @@ class CandidateValues internal constructor(val values: List<CandidateValue>, val
             if (wrap >= 64 && wrap * sqrt(wraps.size.toDouble()) > 2.5 * spread) return 1 + wrap / 255
             val jump = jumps.average()
             return if (still.size >= 5 && jump >= 40 && still.sorted()[still.size / 2] < jump * 0.35) jump / 255 else 0.0
+        }
+
+        // Whether the low byte makes the number smoother than the high byte alone. That shows a pair during fast changes too,
+        // when the high byte moves by several steps between two replies. Another byte beside it makes the number rougher.
+        private fun roughness(high: DoubleArray, low: DoubleArray, moments: Moments): Double {
+            var both = 0.0
+            var alone = 0.0
+            var count = 0
+            for (i in 1 until high.size - 1) {
+                if (moments.run[i - 1] != moments.run[i + 1] || high[i - 1] == high[i] && high[i] == high[i + 1]) continue
+                val share = (moments.at[i] - moments.at[i - 1]).toDouble() / (moments.at[i + 1] - moments.at[i - 1])
+                fun off(bytes: DoubleArray) = bytes[i] - bytes[i - 1] - (bytes[i + 1] - bytes[i - 1]) * share
+                both += minOf(abs(off(high) * 256 + off(low)), LEAP)
+                alone += minOf(abs(off(high) * 256), LEAP)
+                count++
+            }
+            return if (count < 8 || alone == 0.0) 1.0 else both / alone
         }
 
         // The changing bits of a byte that holds separate switches, or nothing when it is a number. Switches rarely change together.

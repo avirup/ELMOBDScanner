@@ -27,6 +27,7 @@ import com.avirup.elmobd.engine.hiddenReport
 import com.avirup.elmobd.engine.hiddenRun
 import com.avirup.elmobd.engine.hiddenScore
 import com.avirup.elmobd.engine.passes
+import com.avirup.elmobd.engine.privateIds
 import com.avirup.elmobd.ui.CardDivider
 import com.avirup.elmobd.ui.CardLink
 import com.avirup.elmobd.ui.CardPage

@@ -181,4 +181,26 @@ class ProfilesTest {
         val none = hiddenCheck(file, Profiles(emptyList(), emptyList(), 0), emptySet())
         assertTrue(none.all { it.result == HiddenResult.NotTested })
     }
+
+    @Test fun randomBytesFollowNothing() = runTest {
+        // From pure noise to slow drifting, which looks like a match most easily.
+        for (back in listOf(1.0, 0.1, 0.02, 0.0)) for (seed in 1..15) {
+            val random = Random(seed)
+            fun byte(pull: Double): List<Int> {
+                var now = 0.0
+                val all = List(600) { now += random.nextDouble() - 0.5 - now * pull; now }
+                return all.map { (20 + 200 * (it - all.min()) / (all.max() - all.min())).toInt() }
+            }
+            val unknown = List(4) { byte(back) }
+            val load = byte(0.05)
+            val coolant = byte(0.0)
+            val rows = (0 until 600).flatMap { i ->
+                val at = i * 500L
+                listOf(RecordedReply(1, at, at + 90, "7E8", "2101", TripOutcome.Value, unknown.map { it[i] }),
+                    RecordedReply(1, at + 200, at + 290, "7E8", "010B", TripOutcome.Value, listOf(load[i])),
+                    RecordedReply(1, at + 300, at + 390, "7E8", "0105", TripOutcome.Value, listOf(coolant[i])))
+            }
+            assertTrue(profiles(CandidateValues.of(listOf(rows))).values.all { it.follows.isEmpty() }, "$back $seed")
+        }
+    }
 }

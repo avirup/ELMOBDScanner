@@ -16,16 +16,17 @@ internal class GearCheck(replies: List<RecordedReply>, private val gearing: List
         val road = speed.points()
         val codes = mutableMapOf<Int, MutableList<Double>>()
         val between = mutableListOf<Double>()
-        var e = 0
-        var r = 0
+        fun gear(at: Long): Int? {
+            val e = rpm.moments.at.until(at)
+            val r = speed.moments.at.until(at)
+            return GearResolver.calculated(engine.subList(maxOf(0, e - 12), e), road.subList(maxOf(0, r - 6), r), at.milliseconds, gearing)
+        }
         for (i in series.values.indices) {
             val at = series.moments.at[i]
-            // A little later, because a pair of readings around this moment is needed.
-            while (e < engine.size && rpm.moments.at[e] <= at + AFTER) e++
-            while (r < road.size && speed.moments.at[r] <= at + AFTER) r++
-            val fast = speed.at(at) ?: continue
-            if (fast < ROLLING) continue
-            val gear = GearResolver.calculated(engine.subList(maxOf(0, e - 12), e), road.subList(maxOf(0, r - 6), r), (at + AFTER).milliseconds, gearing)
+            if ((speed.at(at) ?: continue) < ROLLING) continue
+            // The same before and after it. In the middle of a change nobody knows which one is right.
+            val gear = gear(at)
+            if (gear != gear(at + AFTER)) continue
             if (gear == null) between += series.values[i] else codes.getOrPut(gear) { mutableListOf() } += series.values[i]
         }
         val used = codes.filterValues { it.size >= ENOUGH }
@@ -43,6 +44,9 @@ internal class GearCheck(replies: List<RecordedReply>, private val gearing: List
     }
 
     private fun KnownReading.points() = values.indices.map { HistoryPoint(moments.at[it].milliseconds, values[it], it > 0 && moments.run[it] == moments.run[it - 1]) }
+
+    // How many of them are not later than "at".
+    private fun LongArray.until(at: Long) = binarySearch(at).let { if (it >= 0) it + 1 else -it - 1 }
 
     private companion object {
         const val AFTER = 400L

@@ -32,6 +32,7 @@ import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.Shelf
 import com.avirup.elmobd.engine.hiddenCheck
 import com.avirup.elmobd.engine.profiles
+import com.avirup.elmobd.engine.tells
 import com.avirup.elmobd.ui.CardDivider
 import com.avirup.elmobd.ui.CardPage
 import com.avirup.elmobd.ui.CardTitle

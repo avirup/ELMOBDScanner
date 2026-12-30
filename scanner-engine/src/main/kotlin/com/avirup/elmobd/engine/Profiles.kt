@@ -131,13 +131,18 @@ internal class ProfileFinder(private val data: CandidateValues) {
         val line = robust(x, y, fitted) ?: return null
         if (line.factor == 0.0) return null
         val fitError = error(x, y, fitted, line)
-        val formula = if (natural) simpler(x, y, fitted, line, max(fitError * 1.1, fitError + resolution / 4)) else line
+        val formula = if (natural) simpler(x, y, fitted, line, max(fitError * 1.1, fitError + max(resolution / 4, spread(y, fitted) / 200))) else line
         val error = error(x, y, tested, formula)
-        val middle = tested.map { y[it] }.sorted()[tested.size / 2]
-        val moves = tested.sumOf { abs(y[it] - middle) } / tested.size
+        val moves = spread(y, tested)
         if (moves == 0.0) return null
         // The reading itself is rounded. That is not an error of the formula.
         return Fit(formula, fitError, error, max(0.0, error - resolution / 4) / moves)
+    }
+
+    // How far the reading usually is from its middle.
+    private fun spread(y: DoubleArray, part: IntArray): Double {
+        val middle = part.map { y[it] }.sorted()[part.size / 2]
+        return part.sumOf { abs(y[it] - middle) } / part.size
     }
 
     private fun error(x: DoubleArray, y: DoubleArray, part: IntArray, formula: Formula) = part.sumOf { abs(y[it] - formula.of(x[it])) } / part.size
@@ -176,15 +181,23 @@ internal class ProfileFinder(private val data: CandidateValues) {
     }
 
     // The same check with the reading moved in time. When that often passes as well, the match says nothing.
+    // A move after which the reading looks like itself again proves nothing, such as revving in an even rhythm.
     private fun coincidence(pairs: Pairs, resolution: Double): Boolean {
         val size = pairs.y.size
-        val passed = (0 until TRIES).count { attempt ->
+        var tried = 0
+        var passed = 0
+        for (attempt in 0 until TRIES) {
             val move = (size * (0.1 + 0.8 * (attempt + 0.37) / TRIES)).toInt()
             val moved = DoubleArray(size) { pairs.y[(it + move) % size] }
-            fit(pairs.x, moved, resolution, natural = false)?.let { it.share <= WORST } == true
+            if (fits(pairs.y, moved, resolution, WORST * 1.5)) continue
+            tried++
+            if (fits(pairs.x, moved, resolution, WORST)) passed++
         }
-        return passed > TRIES * CHANCE
+        // With too few moves left, chance cannot be ruled out.
+        return tried < TRIES / 4 || passed > tried * CHANCE
     }
+
+    private fun fits(x: DoubleArray, y: DoubleArray, resolution: Double, worst: Double) = fit(x, y, resolution, natural = false)?.let { it.share <= worst } == true
 
     // How often it passed the middle of its range, clearly from one side to the other.
     private fun turns(reading: KnownReading): Int {

@@ -75,7 +75,7 @@ class LlmPackageTest {
     @Test fun earlierResultsAndUncheckedValuesOfTheFileGoIn() = runTest {
         val result = CheckResult("7f3a-1", "s", 1, "01", CheckKind.FollowsSwitch, Outcome.Failed, 0, 5)
         val findings = Findings("one", listOf(FoundValue(ValuePlace("7E8", "2101", 23, 1), listOf(Meaning("beam", "High beam", 40, results = listOf(result))))))
-        assertTrue("beam | High beam | your probability 40 | FollowsSwitch failed, 0 of 5 rounds" in assertNotNull(export(recording(), findings).text))
+        assertTrue("beam | High beam | your probability 40 | score ruled out | FollowsSwitch failed, 0 of 5 rounds" in assertNotNull(export(recording(), findings).text))
 
         val file = BundledFiles.all.first { it.ecus.any { ecu -> ecu.reads.isNotEmpty() } }
         val open = file.ecus.sumOf { ecu -> ecu.reads.sumOf { read -> read.layout.fields.count { it.id !in read.confirmed } } }
