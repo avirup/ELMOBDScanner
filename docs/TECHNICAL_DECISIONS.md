@@ -2101,6 +2101,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | 15 | `2.0.0-alpha08` | Live data and Measurement use inline units, compact rows, title-bar recording and a single trend view. |
 | 17 | `2.0.0-alpha08` | Trip review, shared Trips and Compare with cards and a single export sheet. Numbered for UI step 17 following build 15. |
 | 18 | `2.0.0-alpha08` | Compare trips shows the date and time of both trips again. Long car names and trip times no longer break awkwardly. |
+| 19 | `2.0.0-alpha08` | UI steps 16 and 18 to 28 (trips, garage, forms, diagnostics, themes and settings), 52 more standard readings and the Playground of step 13. Tests were not run again for this build. |
 
 ## Lessons from the old app
 
