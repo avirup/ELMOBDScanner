@@ -188,15 +188,25 @@ internal class LiveSchedule {
         }
         val chosen = mutableSetOf(first.request.item)
         if (group && first.groupable(now)) {
+            // Protect deadlines and due work before matching the lead reading's interval.
+            val companions = compareByDescending<Poll> { it.late(now) }
+                .thenByDescending { it.overdue(now) >= 1 }
+                .thenBy { it.level }
+                .thenBy { maxOf(it.every, first.every) / minOf(it.every, first.every) }
+                .thenByDescending { it.overdue(now) }
             val candidates = polls.asSequence().filter { it.groupable(now) && it.request.item !in chosen }
-                .filter { it.overdue(now) >= NEARLY }
+                // A fast group must not pull a slow reading forward by half its own interval.
+                .filter { poll ->
+                    val asked = poll.asked
+                    asked == null || now - asked >= poll.every - minOf(poll.every, first.every) / 2
+                }
             if (combinations.isEmpty()) {
                 while (chosen.size < ObdCommands.GROUP) {
-                    val next = candidates.minWithOrNull(order) ?: break
+                    val next = candidates.minWithOrNull(companions) ?: break
                     chosen.add(next.request.item)
                 }
             } else {
-                join(chosen, candidates.sortedWith(order).map { it.request.item }.distinct().toList(), now)
+                join(chosen, candidates.sortedWith(companions).map { it.request.item }.distinct().toList(), now)
             }
         }
         val grouped = chosen.size > 1
@@ -342,6 +352,5 @@ internal class LiveSchedule {
         const val MISSES = 3
         const val GROUP_TRIES = 4
         val INITIAL_PAUSE = 30.seconds
-        const val NEARLY = 0.5
     }
 }

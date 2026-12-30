@@ -65,6 +65,7 @@ Useful parts of the old documentation:
 | UI 27 | Everyday corrections | Keep Reload available if the first history read fails. Allow same-day and historical fill-ups with consistent odometer readings. Explain reversed calibration dates. Allow reading existing notes while edits are locked. | Implemented. Phone checks pending. |
 | UI 28 | Simplification and efficiency | Prepare searchable times with trip labels, reuse Garage calculations and number formatting, and separate note saving from trip deletion. Dashboard excluded. | Implemented. Phone checks pending. |
 | #143 | CAN polling recovery | Preserve grouped throughput after occasional lost replies and retry after persistent failures | Implemented. Simulation and drive checks pending. |
+| Group composition | Group composition | Prefer similar target intervals and limit early requests for slow values | Implemented. Verification pending. |
 | PID combinations | PID combinations | Avoid repeatedly failing sets without excluding the same PIDs from other sets | Implemented. Verification pending. |
 | Polling health | Polling health | Keep per-connection counters with trip checkpoints | Implemented. Verification pending. |
 
@@ -110,6 +111,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | UI 27 | HistoryScreen, GarageForms, Calibration, TripActions and TripReview | GarageFormsTest and TripReviewTest |
 | UI 28 | TripCards, TripBrowser, HistoryScreen, TripActions, TripSession, GarageOverview, GarageText, FuelScreen, Calibration and Driven | TripBrowserTest, TripPresentationTest, TripReviewTest, GarageFormsTest and ScanTextTest |
 | #143 | LiveSchedule | GroupRecoveryTest and LiveMonitorTest |
+| Group composition | LiveSchedule | GroupCompositionTest, ReadingPriorityTest |
 | PID combinations | LiveSchedule | PidCombinationTest, GroupRecoveryTest |
 | Polling health | PollingHealth, LiveMonitor, LiveSchedule, TripSession, TripStore, TripDatabase, TripHistory, TripExport | PollingHealthTest, TripDatabaseTest |
 
@@ -876,7 +878,7 @@ Decided by the owner (R21). Every reading has a level. It says how often the rea
 
 1. A reading that has waited longer than it may goes first, the latest one before the others.
 2. Otherwise the highest level that is due goes first.
-3. On CAN, up to two more readings that are nearly due join it, highest level first.
+3. On CAN, up to two more readings join it. Respect exceeded limits first, then prefer due readings, priority level and the closest target interval by ratio. Break ties by relative lateness. A companion may join early by at most half the shorter of its own interval and the first reading’s interval. For example, a 3 s reading can join a 400 ms group from 2.8 s onwards.
 
 No speed of the adapter has to be guessed or saved. A fast adapter reaches every wanted pace. A slow one keeps engine and road speed as quick as it can, and the lower levels fall back towards their limit. If even the limits cannot be kept, everything slows evenly.
 
@@ -1789,6 +1791,7 @@ Next: a build for the phone. Then in any car: look for blocks, record idle, revv
 | UI 27 | Checked with UI 28. On a phone verify initial read failure and Reload, conflicting dates, and both note actions during recording and export. |
 | UI 28 | Debug Kotlin compilation and whitespace checks passed. JVM reports show 646 passed, one real adapter report test skipped, zero failures. Gradle reused unchanged results. No APK, emulator, phone or vehicle run. Production Kotlin across modules grew by 22 lines and 1,175 bytes from UI 26. |
 | #143 | Tests and compilation not run. Check the simulated 90-minute trip with 0.1% loss, progressive cooldown, omitted readings, silence and reconnect. On a drive, compare values per second and RPM, MAP and throttle intervals across the whole trip. |
+| Group composition | Tests and compilation not run. Compare fast and slow adapter intervals, priority and recorded coverage. |
 | PID combinations | Tests and compilation not run. Verify interleaved good groups, reversed order, retry timing and reconnection. |
 | Polling health | Tests and compilation not run. Verify counters, database upgrades and the ZIP after a reconnect. |
 
