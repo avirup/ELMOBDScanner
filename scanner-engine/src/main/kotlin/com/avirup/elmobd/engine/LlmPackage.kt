@@ -83,12 +83,12 @@ private class LlmWriter(private val id: String, private val contents: LlmContent
         if (all.size == 0) emptyList() else (0 until MOMENTS).map { all.at[(all.size - 1) * it / (MOMENTS - 1)] }.distinct()
     }.orEmpty()
 
-    // Confirmed by the vehicle file or promoted, so nothing is left to find out.
+    // Confirmed by the vehicle file or still Known, so nothing is left to find out.
     private fun isKnown(profile: ValueProfile) = profile.value.places.any { it in confirmed.keys }
     private val confirmed: Map<ValuePlace, String> by lazy {
         contents.file?.ecus.orEmpty().flatMap { ecu -> ecu.reads.flatMap { read -> read.layout.fields.filter { it.id in read.confirmed }
             .map { ValuePlace(ecu.address, read.request.wire, it.bit, it.width, it.littleEndian) to it.name } } }.toMap() +
-            findings.values.mapNotNull { value -> value.meanings.find { it.promoted }?.let { value.place to it.name } }
+            findings.known.map { (place, meaning) -> place to meaning.name }
     }
 
     // Each line, and whether it belongs to a meaning.
@@ -154,7 +154,7 @@ private class LlmWriter(private val id: String, private val contents: LlmContent
     private fun fuel(energy: Energy) = energy.name.lowercase()
 
     private fun StringBuilder.results() {
-        val open = findings.values.filter { value -> value.meanings.any { !it.promoted } && blocks.any { it.name == value.place.block } && !isPrivate(value.place) }
+        val open = findings.values.filter { value -> value.meanings.any { !it.stillKnown } && blocks.any { it.name == value.place.block } && !isPrivate(value.place) }
         if (open.isEmpty()) return
         appendLine("\n# Meanings so far, with the results of the tests in this car. Drop those that failed and refine the rest.")
         for (value in open) for (meaning in value.meanings) {

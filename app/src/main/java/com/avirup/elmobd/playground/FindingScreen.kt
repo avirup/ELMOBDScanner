@@ -58,7 +58,7 @@ private fun MeaningCard(meaning: Meaning, score: Score, promotable: Boolean, pro
     if (meaning.states.isNotEmpty()) Note(meaning.states.entries.joinToString { "${it.key} = ${it.value}" })
     if (!promotable) return@GlowCard
     if (meaning.promoted) {
-        if (score.level != Level.Known) Note("A later test contradicts it, so it is no longer Known.", Modifier.padding(top = Layout.related))
+        if (!meaning.stillKnown) Note("A later test contradicts it, so it is no longer Known.", Modifier.padding(top = Layout.related))
         Action("Undo promotion", Modifier.fillMaxWidth().padding(top = Layout.gap), secondary = true) { promote(false) }
     } else if (score.level == Level.Likely) {
         Action("Promote to Known", Modifier.fillMaxWidth().padding(top = Layout.gap), secondary = true) { promote(true) }

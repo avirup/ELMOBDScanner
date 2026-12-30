@@ -47,7 +47,14 @@ data class Meaning(
     val factor: Double? = null, val offset: Double? = null, val unit: String? = null, val states: Map<String, String> = emptyMap(),
     // Contradicted by a recording from before the test. That can only rule out.
     val contradicted: Boolean = false, val promoted: Boolean = false, val results: List<CheckResult> = emptyList()
-)
+) {
+    // The only rule for Known. "promoted" just says what the driver once chose. A test that fails after the last
+    // one that passed takes it back. Staying the same is no proof, so it does not count as a pass.
+    val stillKnown: Boolean get() {
+        val passed = results.filter { it.outcome == Outcome.Passed && it.check != CheckKind.Same }.maxOfOrNull { it.at } ?: 0L
+        return promoted && results.none { it.outcome == Outcome.Failed && it.at > passed }
+    }
+}
 
 @Serializable
 data class FoundValue(val place: ValuePlace, val meanings: List<Meaning>)
@@ -103,6 +110,10 @@ data class Findings(val car: String, val values: List<FoundValue> = emptyList(),
                     val searches: List<BlockSearch> = emptyList()) {
     fun meaning(id: String): Pair<FoundValue, Meaning>? =
         values.firstNotNullOfOrNull { value -> value.meanings.find { it.id == id }?.let { value to it } }
+
+    // What is Known now. A finding that a later test contradicts is not in it.
+    val known: List<Pair<ValuePlace, Meaning>> get() =
+        values.flatMap { value -> value.meanings.filter { it.stillKnown }.map { value.place to it } }
 
     fun change(id: String, edit: (Meaning) -> Meaning) = copy(values = values.map { value ->
         if (value.meanings.none { it.id == id }) value else value.copy(meanings = value.meanings.map { if (it.id == id) edit(it) else it })

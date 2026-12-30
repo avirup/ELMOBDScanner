@@ -85,7 +85,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Step 13F | `TestPlanner`, `TestConditions`, `StepRunner`, `Checks`, `GearCheck`, `Score`, `Shelf` (opens findings and judges finished tests) in `scanner-engine`. `FindingsScreen` (list), `FindingScreen` (one value, and own actions), `TestScreen`, `StepScreen`, `ResultScreen`, `FindingText` in `app` | `Bar` is now in `Cards` |
 | Step 13G | `HiddenRuns` in `scanner-engine`, `HiddenRun` in `Findings`, `RunsScreen` in `app` | |
 | Step 13H | `BlockCourse`, `BlockScan` in `scanner-engine`. `BlockSearch` in `Findings` and `IdSet` (the numbers that were tried, one bit each) in `vehicle-files`. `BlockScanScreen` and `BlockCheckScreen` in `app` | |
-| Step 13I | `FindingScreen`, `CarMapScreen` | |
+| Step 13I | `Findings` (`stillKnown` and `known`, the only rule for a promoted finding), `Score`, `LlmPackage`, `ReplyReader`, `FindingScreen`, `CarMapScreen` | |
 | Step 13J | `CarsScreen`, `RecordedScreen` in `app` | |
 | Settings refresh | `SettingsScreens`, `AdapterPicker`, `Cards` (now holds `CardChoice`), `CarDetails` and `SharedReport` (moved from the removed `check` package) | |
 | Garage forms refresh | `GarageScreen`, `GarageOverview`, `GarageCars`, `car_side.xml`, `CarDetails`, `FuelScreen`, `ServicesScreen`, `VisitFields`, `GarageForms` and `GarageFormsTest` | |
@@ -1310,7 +1310,7 @@ The app decides what a driver may be asked to do. One data file lists every item
 - One value can have several meanings. A test that supports one and contradicts another moves both.
 - Each score opens its reasons, such as "followed the headlights 5 of 5 times", and what would raise it.
 - It is called an evidence score, not a probability, until it has been compared with values that are already known. The limits above are a first proposal, and so are the [scoring rules](#technical-requirements).
-- Contradicting data lowers a score. It can also take a promoted finding back from Known, and the app says so. A missing reply changes nothing.
+- Contradicting data lowers a score. It can also take a promoted finding back from Known, and the app says so. The next export then asks about it again. A later pass brings it back. A missing reply changes nothing.
 - **Coincidence.** A bit that changes at random follows three on/off rounds in 1 of 32 cases, and five rounds in 1 of 512. A block of 38 bytes has 304 bits, so other bits may still follow five rounds. The app says how many did, and a second session sorts them out.
 - **Validation session.** The second session is made by the app, not by the LLM. It changes the order of the steps and options, and the pauses between them. The same order again does not count, because a value that only changes with time would pass twice.
 - **Rounds are not independent.** Ten rounds in one session cannot make a finding Likely.
@@ -1658,7 +1658,7 @@ Asked for by the owner on 30 December 2026.
 
 | Part | Files | What it does | Checked by |
 |---|---|---|---|
-| 13I1 | `Findings`, `FindingScreen`, `CarMapScreen` | Written. **Promote** on a Likely finding, with undo. It becomes Known in the Playground and shows on the car map. A later test that contradicts it takes that back, and the app says so. Later tests do not compare with it yet | Not offered below Likely. Survives a restart. Changes nothing in Live data, Dashboard or trips |
+| 13I1 | `Findings`, `FindingScreen`, `CarMapScreen` | Written. **Promote** on a Likely finding, with undo. It becomes Known in the Playground and shows on the car map. A later test that contradicts it takes that back, and the app says so. The score, the car map, the export and the reply all use `Meaning.stillKnown`, never the saved flag. So a contradicted finding goes back into the next export, and a reply can correct it. It keeps its promotion only if formula, name, unit and states stay the same. Later tests do not compare with it yet | Not offered below Likely. Survives a restart. Changes nothing in Live data, Dashboard or trips |
 
 **When a build for the phone is worth it**
 
@@ -1794,6 +1794,7 @@ Next: a build for the phone. Then in any car: look for blocks, record idle, revv
 | Group composition | JVM tests passed with #143. In its simulation the intake air temperature came every 10 s instead of 30 s. Compare intervals and recorded coverage on fast and slow real adapters. |
 | PID combinations | JVM tests passed with #143, for interleaved good groups, reversed order and retry timing. No test covers a skipped set after a reconnect. |
 | Polling health | JVM counter tests passed with #143. The database tests compile but need a phone or emulator and were not run. On a phone verify the upgrade of earlier recordings, and the ZIP after a reconnect. |
+| Contradicted findings | Source review only. Tests and compilation not run. Added tests to `FindingsTest`, `ReplyReaderTest` and `LlmPackageTest`: a contradicted finding leaves the known list, enters the export again and can be corrected by a reply, while a Known one stays as it is. |
 
 ### Reply regression checks (pending)
 

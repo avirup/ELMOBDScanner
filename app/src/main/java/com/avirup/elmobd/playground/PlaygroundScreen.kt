@@ -135,7 +135,7 @@ internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: (
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val ecu = map?.ecus?.find { it.address == opened }
     BackHandler(ecu != null) { opened = null }
-    if (ecu != null) CarMapScreen(ecu, live, record?.id?.let { findings[it] }?.promoted(ecu.address).orEmpty()) { opened = null }
+    if (ecu != null) CarMapScreen(ecu, live, record?.id?.let { findings[it] }?.known?.filter { it.first.ecu == ecu.address }.orEmpty()) { opened = null }
     else PlaygroundHome(carName(record, selected?.file.takeIf { live }, files), live, map, recordings?.size, searches,
         cars?.size.takeIf { !session.running } ?: 0, back, { part = it }) { opened = it }
 }

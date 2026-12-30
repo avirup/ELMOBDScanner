@@ -75,4 +75,26 @@ class ReplyReaderTest {
         // The same ID cannot move to another value.
         assertEquals(1, ReplyReader(first).read(reply(value(bit = 0), tests = "")).refused.size)
     }
+
+    @Test fun aReplyCorrectsAContradictedFindingButNotAKnownOne() {
+        fun result(at: Long, outcome: Outcome) = CheckResult("7f3a-1", "s$at", at, "$at", CheckKind.OnePerOption, outcome, 3, 3)
+        val known = findings.with(reader.read(reply())).change("blower") { it.copy(promoted = true, results = listOf(result(1, Outcome.Passed))) }
+        fun Findings.after(values: String) = assertNotNull(with(ReplyReader(this).read(reply(values))).meaning("blower")).second
+        val formula = value(more = ",\"factor\":2,\"unit\":\"step\"")
+        assertEquals(known.meaning("blower")?.second, known.after(formula))
+
+        val against = known.change("blower") { it.copy(results = it.results + result(2, Outcome.Failed)) }
+        val corrected = against.after(formula)
+        assertEquals(2.0, corrected.factor)
+        assertFalse(corrected.promoted)
+        assertTrue(corrected.results.isEmpty())
+        // The driver promoted this meaning and no other.
+        val same = against.after(value().replace("60", "80"))
+        assertEquals(80, same.probability)
+        assertTrue(same.promoted)
+        assertEquals(2, same.results.size)
+        val renamed = against.after(value().replace("Blower speed", "Wiper speed"))
+        assertEquals("Wiper speed", renamed.name)
+        assertFalse(renamed.promoted)
+    }
 }

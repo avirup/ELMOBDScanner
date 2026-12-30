@@ -21,7 +21,6 @@ import com.avirup.elmobd.vehicles.Meaning
 import com.avirup.elmobd.vehicles.Origin
 import com.avirup.elmobd.vehicles.Outcome
 import com.avirup.elmobd.vehicles.StepKind
-import com.avirup.elmobd.vehicles.ValuePlace
 
 internal val Score.text get() = points?.let { "${level.label} · $it" } ?: level.label
 
@@ -31,10 +30,6 @@ internal val Score.rank get() = when (level) { Level.Known -> 1_000; Level.Ruled
 // The best meaning first.
 internal fun FoundValue.ranked(): List<Pair<Meaning, Score>> = meanings.map { it to score(it, this) }
     .sortedWith(compareByDescending<Pair<Meaning, Score>> { it.second.rank }.thenByDescending { it.first.probability })
-
-// Still Known. A contradicted one is not listed.
-internal fun Findings.promoted(ecu: String): List<Pair<ValuePlace, Meaning>> = values.filter { it.place.ecu == ecu }
-    .flatMap { value -> value.meanings.filter { score(it, value).level == Level.Known }.map { value.place to it } }
 
 internal val Meaning.formula: String? get() = factor?.let { "${Formula(it, offset ?: 0.0).text()} ${unit.orEmpty()}".trim() }
 internal val Meaning.source get() = when (origin) {

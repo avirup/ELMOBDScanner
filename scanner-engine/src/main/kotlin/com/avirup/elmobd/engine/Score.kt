@@ -18,8 +18,7 @@ fun score(meaning: Meaning, value: FoundValue): Score {
     val passed = clear.filter { it.outcome == Outcome.Passed && it.check != CheckKind.Same }
     val failed = clear.filter { it.outcome == Outcome.Failed }
     val reasons = mutableListOf<String>()
-    if (meaning.promoted && failed.none { it.at > (passed.maxOfOrNull(CheckResult::at) ?: 0L) })
-        return Score(Level.Known, null, listOf("You promoted it") + passed.map { it.words }, null)
+    if (meaning.stillKnown) return Score(Level.Known, null, listOf("You promoted it") + passed.map { it.words }, null)
     if (failed.isNotEmpty() && passed.isEmpty()) return Score(Level.RuledOut, null, failed.map { it.words }, null)
     if (meaning.contradicted && passed.isEmpty()) return Score(Level.RuledOut, null, listOf("An older recording contradicts it"), null)
 

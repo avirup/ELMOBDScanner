@@ -23,14 +23,11 @@ class FindingTextTest {
         assertEquals("Idea · 39", ranked.last().second.text)
     }
 
-    @Test fun onlyAKnownFindingIsOnTheMap() {
+    @Test fun aContradictedFindingIsNoLongerShownAsKnown() {
         val found = Findings("one", listOf(value))
-        assertTrue(found.promoted("7E8").isEmpty())
         val promoted = found.change("beam") { it.copy(promoted = true) }
-        assertEquals("High beam", promoted.promoted("7E8").single().second.name)
-        assertTrue(promoted.promoted("7E9").isEmpty())
+        assertEquals(Level.Known, promoted.values.single().ranked().first().second.level)
         val against = promoted.change("beam") { it.copy(results = it.results + result("s3", "c", Outcome.Failed, 2)) }
-        assertTrue(against.promoted("7E8").isEmpty())
         assertNotEquals(Level.Known, against.values.single().ranked().first { it.first.id == "beam" }.second.level)
     }
 

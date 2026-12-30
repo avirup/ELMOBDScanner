@@ -147,7 +147,8 @@ class ReplyReader(private val findings: Findings, private val items: List<Action
 }
 
 // Adds an accepted reply. A meaning that exists keeps its results, and its text and probability become the new ones.
-// A changed formula starts without results, because they were measured with the old one.
+// A changed formula starts without results, because they were measured with the old one. What is Known stays as it is.
+// One that was contradicted can be corrected, and keeps its promotion only if it still means the same.
 fun Findings.with(reply: Reply): Findings {
     val places = (values.map { it.place } + reply.values.map { it.place }).distinct()
     val merged = places.map { place ->
@@ -159,9 +160,10 @@ fun Findings.with(reply: Reply): Findings {
             when {
                 now == null -> checkNotNull(before)
                 before == null -> now
-                before.promoted -> before
+                before.stillKnown -> before
                 before.factor != now.factor || before.offset != now.offset -> now.copy(origin = before.origin)
-                else -> now.copy(origin = before.origin, contradicted = before.contradicted, results = before.results)
+                else -> now.copy(origin = before.origin, contradicted = before.contradicted, results = before.results,
+                    promoted = before.promoted && now.name == before.name && now.unit == before.unit && now.states == before.states)
             }
         })
     }

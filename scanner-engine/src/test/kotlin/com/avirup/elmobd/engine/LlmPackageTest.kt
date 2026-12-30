@@ -86,6 +86,28 @@ class LlmPackageTest {
         assertFalse(file.name in assertNotNull(export(recording(), with, file).text))
     }
 
+    // A promotion that a later test contradicts must go back to the LLM, not stay settled.
+    @Test fun aContradictedFindingIsInvestigatedAgain() = runTest {
+        fun result(at: Long, outcome: Outcome) = CheckResult("7f3a-1", "s$at", at, "$at", CheckKind.FollowsSwitch, outcome, 5, 5)
+        val beam = Meaning("beam", "High beam", 40, promoted = true, results = listOf(result(1, Outcome.Passed), result(2, Outcome.Passed)))
+        // The switch in the recording.
+        val place = ValuePlace("7E8", "2101", 23, 1)
+        suspend fun text(meaning: Meaning) = assertNotNull(export(recording(), Findings("one", listOf(FoundValue(place, listOf(meaning))))).text)
+        val settled = "# Already known, no work needed\n7E8 2101 bit=23 width=1 | High beam"
+        val listed = "7E8 2101 bit=23 width=1 | OnOff"
+
+        val known = text(beam)
+        assertTrue(settled in known)
+        assertFalse(listed in known)
+        assertFalse("beam | High beam" in known)
+
+        val against = text(beam.copy(results = beam.results + result(3, Outcome.Failed)))
+        assertFalse("# Already known" in against)
+        assertTrue(listed in against)
+        assertTrue("beam | High beam | your probability 40 | score 40" in against)
+        assertTrue("FollowsSwitch failed" in against)
+    }
+
     @Test fun numbersAreTheSameOnEveryPhone() {
         val before = java.util.Locale.getDefault()
         try {

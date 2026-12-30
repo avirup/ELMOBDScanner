@@ -44,6 +44,20 @@ class FindingsTest {
         assertEquals(full.values, promoted.change("blower") { it.copy(promoted = false) }.values)
     }
 
+    @Test fun aPromotedFindingIsKnownUntilALaterTestContradictsIt() {
+        fun result(at: Long, outcome: Outcome, check: CheckKind = CheckKind.OnePerOption) = CheckResult("t", "s$at", at, "$at", check, outcome, 3, 3)
+        fun Findings.and(vararg results: CheckResult) = change("blower") { it.copy(results = it.results + results) }
+        assertTrue(full.known.isEmpty())
+        val promoted = full.change("blower") { it.copy(promoted = true) }
+        assertEquals(place to "blower", promoted.known.single().let { (where, meaning) -> where to meaning.id })
+        val against = promoted.and(result(6, Outcome.Failed))
+        assertTrue(against.known.isEmpty())
+        // The driver's choice stays, so a test that passes again brings it back. Staying the same does not.
+        assertTrue(against.and(result(7, Outcome.Passed, CheckKind.Same)).known.isEmpty())
+        assertEquals(1, against.and(result(7, Outcome.Passed)).known.size)
+        assertEquals(1, promoted.and(result(6, Outcome.Unclear)).known.size)
+    }
+
     @Test fun aSearchRemembersEveryNumberInLittleSpace() {
         val every = BlockSearch("7E8", 0x22, listOf(FoundBlock("22F40C", 2)), IdSet.of(listOf(0x1A40)), IdSet.of(0..0xFFFF), SearchEnd.Complete, 0x1A41, again = true)
         val searched = full.searched(every).searched(BlockSearch("7E8", 0x21))
