@@ -221,6 +221,29 @@ class ScannerRepositoryTest {
         assertEquals(emptyList(), scanner.discovered.value.unresolved)
     }
 
+    // Or the message on Home would change with every search.
+    @Test fun aSilentCarKeepsWaitingThroughLaterSearches() = bench {
+        fun state() = assertIs<ScannerState.Connected>(scanner.connection.value)
+        adapter.replies.clear()
+        adapter.car = false
+        scanner.connect(transports)
+        while (scanner.connection.value !is ScannerState.Connected) pass(100.milliseconds)
+        assertEquals(CarState.Searching to false, state().car to state().waiting)
+        while (state().car !is CarState.Silent) pass(100.milliseconds)
+        val seen = mutableSetOf<CarState>()
+        repeat(600) {
+            pass(100.milliseconds)
+            seen += state().car
+            assertTrue(state().waiting)
+        }
+        assertTrue(CarState.Searching in seen)
+        adapter.car = true
+        car(adapter, replies)
+        pass(40.seconds)
+        assertIs<CarState.Answering>(state().car)
+        assertFalse(state().waiting)
+    }
+
     @Test fun disconnectCancelsSilentCarRetry() = bench {
         adapter.replies.clear()
         adapter.car = false

@@ -51,6 +51,7 @@ class ConnectionPresentationTest {
         val silent = connected(CarState.Silent(null), null)
         assertEquals(PanelAction.Disconnect, silent.action)
         assertNull(silent.second)
+        assertEquals("Waiting for the car", silent.title)
         assertEquals(PanelAction.Disconnect, connected(CarState.Quiet(bus), null).action)
         assertEquals(PanelAction.Disconnect, connected(CarState.Unreadable(null), null).action)
         assertEquals("Mine", connected(CarState.Answering(bus), "Mine").note)
@@ -72,6 +73,14 @@ class ConnectionPresentationTest {
             assertTrue(likelyObd(name), name)
         for (name in listOf(null, "", "Headphones", "Speaker", "Car audio", "Phone"))
             assertFalse(likelyObd(name), name)
+    }
+
+    @Test fun noPairedDeviceIsOutOfReach() {
+        for (name in listOf(null, "V-LINK", "Car Scanner")) {
+            assertFalse(listed(name, chosen = false, all = false), name)
+            assertTrue(listed(name, chosen = true, all = false), name)
+            assertTrue(listed(name, chosen = false, all = true), name)
+        }
     }
 
     @Test fun aTripOffersOnlyWhatCanHelpIt() {

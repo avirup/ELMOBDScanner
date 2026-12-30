@@ -116,6 +116,6 @@ private fun phoneState(state: BluetoothState, adapterFound: Boolean): PhoneState
         BluetoothState.NeedsPermission -> PhoneState.NeedsPermission
         BluetoothState.Off -> PhoneState.Off
         is BluetoothState.Ready -> if (adapterFound) PhoneState.Ready
-            else if (state.paired.none { likelyObd(it.name) }) PhoneState.NothingPaired else PhoneState.NothingChosen
+            else if (state.paired.isEmpty()) PhoneState.NothingPaired else PhoneState.NothingChosen
     }
 }

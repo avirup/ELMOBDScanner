@@ -47,7 +47,7 @@ Useful parts of the old documentation:
 | Trips refresh | Trip cards grouped by month and tabbed review with whole-trip export | Implemented. Phone checks pending. |
 | Live data refresh | Larger readings with a one-minute trend, drag handles and Trend, Gauge and Inspect views | Implemented. Phone checks pending. |
 | UI 11 | App design foundation | Mint preset, shared page title, actions, flat cards and destination tiles. Instrument screens retain their original theme. | Implemented. Phone checks pending. |
-| UI 12 | Home and adapter selection | Adaptive six-tile Home, adapter name, recording controls, automatic silent ECU retry and likely OBD devices in the picker. | Implemented. Phone checks pending. |
+| UI 12 | Home and adapter selection | Adaptive six-tile Home, adapter name, recording controls, automatic silent ECU retry and likely OBD devices in the picker. Build 14 adds every paired device and one steady message for a silent car. | Implemented. Phone checks pending. |
 | UI 13 | Garage and Car details | Use a shared adaptive vehicle card and the Home navigation grid. | Implemented. Phone checks pending. |
 
 ### Files
@@ -479,7 +479,7 @@ Redesigned with the owner on 29 December 2026.
 
 - **Title:** the name of the connected car, otherwise "No car connected". It never shows the last car. Choosing a car on Home is left for later.
 - **Card:** connection and recording share one card (`HomeCard`). Its usual height is the same in every state, so the tiles stay in place. Long or large text makes it taller, and then the page scrolls.
-  - *Not connected:* the state, its buttons and the row Bluetooth → Adapter → ECU. Use Settings to change adapters. Initial selection stays available on Home. The picker filters paired devices by likely OBD names and warns about missed devices. Android controls the full pairing list.
+  - *Not connected:* the state, its buttons and the row Bluetooth → Adapter → ECU. Use Settings to change adapters. Initial selection stays available on Home. The picker lists likely OBD names first. **Show all paired devices** adds the rest, because an adapter can have any name. Home leads there as soon as anything is paired. Android controls the full pairing list.
   - *Connected:* **Disconnect** and **Record trip**. The adapter name stands under "ECU connected". A car that is not recognised is asked about here, and **Confirm** opens Garage.
   - *Recording:* the phase, time, countdown and **Stop recording**. Disconnect is left out, so that a trip does not end by accident. If the car is lost, the card says why and offers only what can help, such as **Open Bluetooth**.
 - **Tiles:** Dashboard, Live data, Diagnostics, Trips, Garage and Settings. They fill the height that is left. In landscape they stand beside the card.
@@ -513,7 +513,7 @@ One function turns states into a title, a note and one main button. Screens hold
 | Disconnected | Adapter name. Home says "Ready to connect" | Connect |
 | Connecting | Adapter name | Cancel |
 | Adapter connected, looking for the car | Looking for the car. This can take half a minute | Cancel |
-| Car silent | Waiting for the car. Retry discovery after 15 s of silence while the adapter remains connected. | Disconnect |
+| Car silent | Waiting for the car. Retry discovery after 15 s of silence while the adapter remains connected. The words stay the same during each new search. | Disconnect |
 | Car went quiet | The car stopped answering. Readings return by themselves | Disconnect |
 | Protocol unreadable | The app cannot read this car yet | Disconnect |
 | Car answers | Connected, with the car's name | Disconnect |
@@ -1128,6 +1128,7 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Phone, real adapter and car | **Not done** |
 | Build 12 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 310 passed in scanner-engine, 44 passed in vehicle-files, 105 passed in app. No emulator, physical phone or vehicle run. |
 | Build 13 | Debug Kotlin and preview sources compiled. JVM tests: 153 passed (1 skipped) in obd-core, 310 passed in scanner-engine, 44 passed in vehicle-files, 106 passed in app. Includes missing and dated readings and connection states. No emulator or hardware run. |
+| Build 14 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 107 passed in app. In a copy outside the project, the picker, Home, Garage and Car details were drawn on the computer with made-up devices, and an adapter with an unusual name was chosen. No phone, adapter or vehicle run. |
 
 ### Reply regression checks (pending)
 
@@ -1444,6 +1445,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | 11 | `2.0.0-alpha08` | Mint preset, shared page title, actions, flat cards and destination tiles. Instrument screens retain their original theme. |
 | 12 | `2.0.0-alpha08` | Adaptive six-tile Home, adapter name, recording controls, automatic silent ECU retry and likely OBD devices in the picker. |
 | 13 | `2.0.0-alpha08` | Garage and Car details share a vehicle card with a status dot. Garage shows Last seen and uses the same tiles as Home. Car details shows Last updated. |
+| 14 | `2.0.0-alpha08` | Every paired device can be chosen as the adapter, and one steady message while waiting for a silent car |
 
 ## Lessons from the old app
 

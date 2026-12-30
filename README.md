@@ -23,7 +23,7 @@ The APK is written to `app/build/outputs/apk/debug/`. It needs Android 8.0 or la
 
 Park before you start. Pair a Bluetooth Classic adapter in Android’s settings, choose it on Home and tap **Connect**. Open **Live data** for readings or **Garage** for saved cars, fuel and services. Garage also works without a connection. **Settings** has the connection log, which can be shared if something goes wrong.
 
-After discovery finishes, tap **Record** on Home or Live data. Recording continues with the screen off. Tap **Stop** in the notification or on either screen. Zero RPM or a lost connection starts a five-minute countdown. Fresh positive RPM from the same engine ECU cancels it. Expand **Last trip** on Home to check what was saved.
+After discovery finishes, tap **Record** on Home or Live data. Recording continues with the screen off. Tap **Stop** in the notification or on either screen. Zero RPM or a lost connection starts a five-minute countdown. Fresh positive RPM from the same engine ECU cancels it. The saved trip is then the first in **Trips**.
 
 Open **Trips** on Home to search by car, date or note. Select a trip to see Overview, Readings and Fuel. Use Overview to inspect interruptions or compare two summaries. Distance and average speed depend on speed coverage. Save all readings as CSV or choose ZIP to include a summary. Notes and car details stay on the phone. Stop recording before adding notes or deleting trips.
 

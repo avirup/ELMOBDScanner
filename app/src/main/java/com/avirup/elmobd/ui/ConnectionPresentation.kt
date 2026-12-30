@@ -27,7 +27,7 @@ internal val ScannerState.car get() = (this as? ScannerState.Connected)?.car
 fun panel(phone: PhoneState, scanner: ScannerState, adapter: String, car: String?, refused: Boolean = false): Panel {
     val blocked = blocked(phone, refused)
     return when (scanner) {
-        is ScannerState.Connected -> connected(scanner.car, car)
+        is ScannerState.Connected -> if (scanner.waiting) waiting else connected(scanner.car, car)
         ScannerState.Connecting -> Panel("Connecting", adapter, PanelAction.Cancel)
         ScannerState.Closing -> Panel("Disconnecting", adapter, null)
         // Trying again cannot help while Bluetooth is off.
@@ -40,7 +40,9 @@ fun panel(phone: PhoneState, scanner: ScannerState, adapter: String, car: String
 
 fun adapterNote(name: String?) = if (name == null) "Adapter" else "Adapter $name"
 
-// Bluetooth names are only a hint. Keep the saved identity independent of filtering.
+// Bluetooth names are only a hint. The driver can always ask for every paired device, and the chosen one is never hidden.
+internal fun listed(name: String?, chosen: Boolean, all: Boolean) = all || chosen || likelyObd(name)
+
 internal fun likelyObd(name: String?): Boolean {
     val key = name.orEmpty().uppercase().filter { it.isLetterOrDigit() }
     return key.startsWith("OBD") || "ELM327" in key || "OBDII" in key || "OBD2" in key ||
@@ -50,7 +52,6 @@ internal fun likelyObd(name: String?): Boolean {
 fun homePanel(phone: PhoneState, scanner: ScannerState, adapter: String, car: String?, refused: Boolean = false): Panel {
     val panel = panel(phone, scanner, adapter, car, refused)
     return when {
-        scanner.car is CarState.Silent -> Panel("Waiting for the car", "Check the ignition. We’ll keep trying.", PanelAction.Disconnect)
         phone != PhoneState.Ready -> panel
         scanner == ScannerState.Disconnected -> panel.copy(title = "Ready to connect")
         else -> panel
@@ -74,9 +75,11 @@ private fun blocked(phone: PhoneState, refused: Boolean): Panel? = when (phone) 
     PhoneState.NothingChosen -> Panel("Choose the adapter", "Bluetooth is on.", PanelAction.Choose)
 }
 
+private val waiting = Panel("Waiting for the car", "Check the ignition. We’ll keep trying.", PanelAction.Disconnect)
+
 internal fun connected(state: CarState, car: String?) = when (state) {
     CarState.Searching -> Panel("Looking for the car", "This can take half a minute.", PanelAction.Cancel)
-    is CarState.Silent -> Panel("The car does not answer", "Is the ignition on?", PanelAction.Disconnect)
+    is CarState.Silent -> waiting
     is CarState.Quiet -> Panel("The car stopped answering", "Readings return by themselves.", PanelAction.Disconnect)
     is CarState.Unreadable -> Panel("Car not supported", "The app cannot read the protocol of this car yet.", PanelAction.Disconnect)
     is CarState.Answering -> Panel("Connected", car ?: UNKNOWN_CAR, PanelAction.Disconnect)

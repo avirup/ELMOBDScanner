@@ -57,6 +57,8 @@ internal class ScannerSession(
     private val responders = mutableSetOf<String>()
     // Car requests in a row without any ECU.
     private var unheard = 0
+    // The last finished search found no car.
+    private var waiting = false
     // Discovery consumes each new search or silence probe once, including on the same protocol.
     class PageZero(val sequence: Long, val search: Long, val reply: ExchangeResult.Replied<ElmReply>)
     private var sequence = 0L
@@ -120,8 +122,9 @@ internal class ScannerSession(
 
     private fun update(car: CarState) {
         if (car !is CarState.Answering && car !is CarState.Quiet) responders.clear()
+        if (car != CarState.Searching) waiting = car is CarState.Silent
         state.value = car
-        if (readyAt != null && !link.lost.isCompleted) publish(ScannerState.Connected(firmware, car, this))
+        if (readyAt != null && !link.lost.isCompleted) publish(ScannerState.Connected(firmware, car, this, waiting))
     }
 
     private suspend fun dispatch(command: ReadCommand<*>): ExchangeResult<*> {
