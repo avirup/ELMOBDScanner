@@ -1797,6 +1797,7 @@ Next: a build for the phone. Then in any car: look for blocks, record idle, revv
 | Polling health | JVM counter tests passed with #143. The database tests compile but need a phone or emulator and were not run. On a phone verify the upgrade of earlier recordings, and the ZIP after a reconnect. |
 | Contradicted findings | Checked at `4a014d5` with the row below. All modules and the Android test sources compile. JVM reports show 786 passed, one real adapter report test skipped, zero failures. No APK, emulator, phone or vehicle run. New tests in `FindingsTest`, `ReplyReaderTest` and `LlmPackageTest`: a contradicted finding leaves the known list, enters the export again and can be corrected by a reply, while a Known one stays as it is. |
 | Results kept for a meaning | JVM tests passed with the row above. New test in `ScoreTest`: 38 unclear or unchanged results do not bring a contradicted finding back to Known. |
+| Build 20 | Debug Kotlin and the Android test sources compiled. JVM tests: 157 passed (1 skipped) in obd-core, 413 passed in scanner-engine, 60 passed in vehicle-files, 156 passed in app. In a copy outside the project, the trip and Playground database tests also passed on the computer (18), with one more for the upgrade from schema 4. No phone, adapter or vehicle run. |
 
 ### Reply regression checks (pending)
 
@@ -2118,6 +2119,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | 17 | `2.0.0-alpha08` | Trip review, shared Trips and Compare with cards and a single export sheet. Numbered for UI step 17 following build 15. |
 | 18 | `2.0.0-alpha08` | Compare trips shows the date and time of both trips again. Long car names and trip times no longer break awkwardly. |
 | 19 | `2.0.0-alpha08` | UI steps 16 and 18 to 28 (trips, garage, forms, diagnostics, themes and settings), 52 more standard readings and the Playground of step 13. Tests were not run again for this build. |
+| 20 | `2.0.0-alpha08` | Steadier CAN polling after lost replies, polling counters in the trip ZIP, and contradicted Playground findings open again. Trips move to schema 5, which build 19 and older cannot open. |
 
 ## Lessons from the old app
 
