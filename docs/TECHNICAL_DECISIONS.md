@@ -1079,7 +1079,7 @@ flowchart LR
   F -->|next round| D
 ```
 
-**The app measures, the LLM interprets and designs the tests, the driver does the steps, and the car's data decides.** Mockups of the screens: [Playground mockups](https://claude.ai/artifact/7QqU2sGDAjyFcALQw1ZSdV), private to the owner. Their fixed tests are older than the loop below.
+**The app measures, the LLM interprets and designs the tests, the driver does the steps, and the car's data decides.** Mockups of the screens: [Playground mockups](https://claude.ai/artifact/7QqU2sGDAjyFcALQw1ZSdV), private to the owner. The page "The loop" follows this plan. The page "Earlier fixed tests" does not.
 
 #### Agreed so far
 
