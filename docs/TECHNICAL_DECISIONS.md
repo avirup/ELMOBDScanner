@@ -1485,6 +1485,7 @@ The app works this out for each test, so there is no fixed number. It measures h
 | Longest standing step | 10 s |
 | Highest speed in a Drive step | 80 km/h |
 | Passes allowed in the chance check | 5 % |
+| Results kept for a meaning | 20. Those that prove nothing are dropped first, so they never push out a pass or a failure |
 
 #### Hidden readings experiment
 
@@ -1621,7 +1622,7 @@ A shared recording leaves out private IDs and never goes into this public reposi
 | 13F1 | New `TestPlanner.kt` | Written. Turns a reply's test into a run: rivals, blocks, step times for this adapter, splits, and a second session in another order | Slow and fast adapters, ten blocks, no safe split |
 | 13F2 | New `TestConditions.kt` | Written. Standing, engine state, missing speed. A car that offers no engine speed is judged by its road speed alone, except for Revving. Asked before and during a run. The limits of Drive are in `TestRules`. A moving test starts while standing | Every condition lost in the middle of a step |
 | 13F3 | `PlaygroundSession`, new `StepRunner.kt`, `PlaygroundDatabase` | Written. Goes through the steps, waits for a tap or a typed value, records each one. A lost condition or connection starts the step again. `playground.db` has schema 2 with a table for the steps | `SimulatedCar` with a driver that is late, wrong or gone |
-| 13F4 | New `Checks.kt` | Written. The five checks for the value and its rivals, with the chance check. When a reply is saved, older recordings rule out a stated formula that is clearly wrong | A wrong meaning loses against the right one. Two that both fit stay unseparated |
+| 13F4 | New `Checks.kt` | Written. The five checks for the value and its rivals, with the chance check. Keeps 20 results of a meaning and drops those that prove nothing first. When a reply is saved, older recordings rule out a stated formula that is clearly wrong | A wrong meaning loses against the right one. Two that both fit stay unseparated |
 | 13F5 | New `Score.kt`, `Findings`, `LlmPackage` | Written. Applies the scoring rules. The results go into the next export | One test for each row of the scoring table |
 | 13F6 | `FindingsScreen`, `FindingScreen`, `TestScreen`, `StepScreen`, `ResultScreen`, `ValueScreen` | Written. Findings with their scores, a preview of the test, one step at a time, the result with its reasons. The driver can add own actions. A finished test is judged when the findings are opened, also after a restart | Previews and the phone. In any car: something the driver can switch |
 | 13F7 | New `GearCheck.kt`, using `GearResolver` | Written. "Follows the gear ratio", and "estimated by the ECU" when the value keeps one code or a fixed other while no gear matches | `SimulatedDrive` with coasting and clutch. In a car that reports its gear |
@@ -1795,6 +1796,7 @@ Next: a build for the phone. Then in any car: look for blocks, record idle, revv
 | PID combinations | JVM tests passed with #143, for interleaved good groups, reversed order and retry timing. No test covers a skipped set after a reconnect. |
 | Polling health | JVM counter tests passed with #143. The database tests compile but need a phone or emulator and were not run. On a phone verify the upgrade of earlier recordings, and the ZIP after a reconnect. |
 | Contradicted findings | Source review only. Tests and compilation not run. Added tests to `FindingsTest`, `ReplyReaderTest` and `LlmPackageTest`: a contradicted finding leaves the known list, enters the export again and can be corrected by a reply, while a Known one stays as it is. |
+| Results kept for a meaning | Source review only. Tests and compilation not run. Added a test to `ScoreTest`: 38 unclear or unchanged results do not bring a contradicted finding back to Known. |
 
 ### Reply regression checks (pending)
 

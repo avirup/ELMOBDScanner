@@ -69,4 +69,19 @@ class ScoreTest {
         for (one in listOf(meaning(), meaning(result()), meaning(result(outcome = Outcome.Failed)), meaning(result(), result("s2", "b")))) assertTrue(of(one).reasons.isNotEmpty())
         assertNotNull(of(meaning(result())).next)
     }
+
+    @Test fun resultsThatProveNothingNeverPushOutAClearOne() {
+        fun Findings.tested(at: Int, outcome: Outcome, check: CheckKind = CheckKind.FollowsSwitch) =
+            with(mapOf("a" to listOf(result("s$at", "$at", outcome = outcome, check = check, at = at.toLong()))), "s$at")
+        val promoted = Findings("one", listOf(FoundValue(place, listOf(meaning().copy(promoted = true)))))
+        var found = promoted.tested(1, Outcome.Passed).tested(2, Outcome.Failed)
+        for (at in 3..40) found = if (at % 2 == 0) found.tested(at, Outcome.Passed, CheckKind.Same) else found.tested(at, Outcome.Unclear)
+        assertTrue(found.known.isEmpty())
+        // The two clear results and the newest of the others, still in their order.
+        assertEquals(listOf(1L, 2L) + (23L..40L), found.values.single().meanings.single().results.map { it.at })
+        // Only newer clear results replace a clear one.
+        for (at in 41..60) found = found.tested(at, Outcome.Passed)
+        assertEquals((41L..60L).toList(), found.values.single().meanings.single().results.map { it.at })
+        assertEquals(1, found.known.size)
+    }
 }

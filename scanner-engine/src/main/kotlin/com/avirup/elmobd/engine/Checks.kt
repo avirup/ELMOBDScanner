@@ -208,8 +208,18 @@ private fun followsKnown(known: KnownReading, series: CandidateValue, meaning: M
 
 // Adds what a finished test showed. "recording" is never judged twice.
 fun Findings.with(results: Map<String, List<CheckResult>>, recording: String): Findings = if (recording in judged) this else
-    results.entries.fold(this) { all, (id, new) -> all.change(id) { it.copy(results = (it.results + new).takeLast(20)) } }
+    results.entries.fold(this) { all, (id, new) -> all.change(id) { it.copy(results = (it.results + new).trimmed()) } }
         .copy(judged = (judged + recording).takeLast(200))
+
+// Drops the oldest results that prove nothing first. Otherwise many of them would push out the failure that took a finding back.
+private fun List<CheckResult>.trimmed(): List<CheckResult> {
+    val (clear, open) = withIndex().partition { (_, result) ->
+        result.outcome == Outcome.Failed || result.outcome == Outcome.Passed && result.check != CheckKind.Same
+    }
+    val kept = clear.takeLast(RESULTS)
+    return (kept + open.takeLast(RESULTS - kept.size)).sortedBy { it.index }.map { it.value }
+}
+private const val RESULTS = 20
 
 // Older recordings can only rule out. They never support, because the LLM has seen them.
 fun Findings.checkedAgainst(recordings: List<List<RecordedReply>>): Findings {
