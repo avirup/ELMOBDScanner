@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.dashboard.DashboardScreen
+import com.avirup.elmobd.playground.PlaygroundScreen
 import com.avirup.elmobd.ui.design.ScannerTheme
 import com.avirup.elmobd.engine.ValueKey
 import com.avirup.elmobd.vehicles.BundledFiles
@@ -26,7 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // Back always leads to the parent.
-internal enum class Screen { Home, History, Diagnostics, Adapter, Dashboard, Live, Graph, Car, File, Settings, Appearance, Log, Licences;
+internal enum class Screen { Home, History, Diagnostics, Adapter, Dashboard, Live, Graph, Car, File, Playground, Settings, Appearance, Log, Licences;
     val parent get() = when (this) {
         Graph -> Live
         File -> Car
@@ -85,6 +86,7 @@ fun ScannerScreens(app: ScannerApp, refused: Boolean, pages: PhonePages) {
                     val selected by app.scanner.selectedFile.collectAsStateWithLifecycle()
                     FileScreen(files, selected?.file, back, app.scanner::choose)
                 }
+                Screen.Playground -> PlaygroundScreen(app, files, back)
                 Screen.Settings -> SettingsScreen(app, appearance.preset, settingsScroll, back, open)
                 Screen.Appearance -> ThemePicker(appearance.preset, back, app.themes::choose)
                 Screen.Log -> LogScreen(app.log, back, pages.share)

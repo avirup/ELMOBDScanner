@@ -36,7 +36,8 @@ import kotlinx.coroutines.delay
 private val tiles = listOf(
     Destination("Dashboard", R.drawable.ic_gauge, Screen.Dashboard), Destination("Live data", R.drawable.ic_activity, Screen.Live),
     Destination("Diagnostics", R.drawable.ic_scan_line, Screen.Diagnostics), Destination("Trips", R.drawable.ic_route, Screen.History),
-    Destination("Garage", R.drawable.ic_car_front, Screen.Car), Destination("Settings", R.drawable.ic_settings, Screen.Settings)
+    Destination("Garage", R.drawable.ic_car_front, Screen.Car), Destination("Settings", R.drawable.ic_settings, Screen.Settings),
+    Destination("Playground", R.drawable.ic_flask, Screen.Playground)
 )
 
 @Composable

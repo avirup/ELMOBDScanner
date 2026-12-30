@@ -72,10 +72,12 @@ private fun Identity(rows: List<Pair<String, String>>, right: String? = null) {
     }
 }
 
+internal val CarRecord.savedMainEcu get() = mainEcu ?: engineSerial?.ecu ?: facts.ecus.keys.singleOrNull()
+
 // What the car said when it was last connected.
 @Composable
 internal fun SavedIdentity(car: CarRecord) {
-    val main = car.mainEcu ?: car.engineSerial?.ecu ?: car.facts.ecus.keys.singleOrNull()
+    val main = car.savedMainEcu
     Identity(buildList {
         add("VIN" to (car.vin ?: "Unavailable"))
         add("Engine ECU serial" to (car.engineSerial?.value ?: "Unavailable"))

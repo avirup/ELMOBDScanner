@@ -36,6 +36,10 @@ internal class GarageCar(val record: CarRecord, val name: String, val status: Ca
     val garage get() = record.garage
 }
 
+// The file last used with it, for a car that is not connected. The driver may have declined one.
+internal fun CarRecord.savedFile(files: List<VehicleFile>) =
+    (if (file != null) file?.id else noticeShownFor)?.let { id -> files.find { it.id == id } }
+
 // Everything here works without a connection. Only what the car says right now needs one.
 @Composable
 internal fun GarageScreen(app: ScannerApp, files: List<VehicleFile>, back: () -> Unit, chooseFile: () -> Unit) {
@@ -69,7 +73,7 @@ internal fun GarageScreen(app: ScannerApp, files: List<VehicleFile>, back: () ->
     }
 
     val connected = answering && current == record.id
-    val file = if (connected) selected?.file else (if (record.file != null) record.file?.id else record.noticeShownFor)?.let { id -> files.find { it.id == id } }
+    val file = if (connected) selected?.file else record.savedFile(files)
     val car = GarageCar(record, carName(record, null, files), when {
         connected -> CarStatus.Connected
         answering && current == null && !unknown -> CarStatus.Recognising
