@@ -41,7 +41,7 @@ Useful parts of the old documentation:
 | 10 | Live dashboards, adapted from the old app. See the [step 10 plan](#step-10-plan) | The three old styles show live gauges and graphs on any car, can be rearranged while parked, and are checked on the phone and in the car | 10A through 10J and the follow-up on gear learning, gauge limits and recording controls are written with tests. Compiles and simulated tests pass. Phone and car checks pending |
 | 11 | Read-only diagnostics. See the [step 11 plan](#step-11-plan) | One scan reads codes, checks, freeze frames and test results, is compared with the last one, and never calls an incomplete reply "no codes". Checked in the car | 11A through 11J implemented. See the automated checks below. Phone and car checks pending |
 | 12 | Garage and fuel analysis | Review fills, date and distance reminders, fuel history, trip estimates and tank calibration | Implemented, with the [new Garage screens](#the-garage-screens). Compiles and automated tests pass. Phone checks pending |
-| 13 | Playground, for finding out what a car's data means. See the [step 13 plan](#step-13-plan) | The app finds the known values of the Eon again without help, and a test designed by an LLM runs on the car and moves a score | Draft plan, being refined with the owner. Nothing is built |
+| 13 | Playground, for finding out what a car's data means. See the [step 13 plan](#step-13-plan) | The hidden readings experiment passes on the Eon: known values are found again, and nothing false becomes Likely | Draft plan, being refined with the owner. Nothing is built |
 | Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Restore on either key, retry missing keys once and prefer VIN | Format 5, confirmed-car history, adapter fallback and file preferences implemented. Compiles and automated tests pass. Vehicle validation pending |
 | Settings refresh | Settings, connection log, licences and adapter choice in the card style of Garage. The adapter check is gone | Implemented. Compiles and tests pass. Phone checks pending. |
 | Garage forms refresh | Free-text service entry, grouped fill-up fields, silver car illustration and unified Edit car page | Implemented. Phone checks pending. |
@@ -1151,11 +1151,12 @@ What the old app found on the owner's Eon: ten of the 256 service `21` blocks ga
 | 13A | **Playground and car map.** The new entry, and every ECU and standard reading that the car announces, also those the app cannot decode | Discovery already has them, but `CapabilityResolver` leaves out PIDs without a formula. No new request |
 | 13B | **More standard readings**, such as ambient temperature and fuel trims of bank 2 | New entries in `standard-measurements.json`. They then also appear in Live data and trips |
 | 13C | **Record and watch.** Live bytes of each block, and short recordings without a guess at their meaning | The switch between everyday use and Playground, blocks in the polling engine, and recordings of tests |
-| 13D | **Profiles.** What each changing value does, and which known reading it follows | First test: it must find the engine speed in `2101` again without being told |
+| 13D | **Profiles.** What each changing value does, and which known reading it follows | First test: stage 1 of the [hidden readings experiment](#hidden-readings-experiment) |
 | 13E | **LLM export and import** | Two text formats, the preview and strict checks of the reply |
 | 13F | **Guided tests and evidence score.** Runs the steps of a reply and judges them | Seven steps and five checks. First test: the unconfirmed high beam bit in `2103` of the Eon |
-| 13G | **Block scan** for blocks that no file lists | A read for a block of unknown length. After a real adapter has proved reliable |
-| 13H | **Promote a finding** to Known | Saved with the car. Its use in Live data, on the dashboard and in trips is a later step |
+| 13G | **Hidden readings experiment.** Shows whether the whole loop finds things that are already known | A mode that hides them, decoys and a result page. Must pass before 13H |
+| 13H | **Block scan** for blocks that no file lists | A read for a block of unknown length. After a real adapter has proved reliable |
+| 13I | **Promote a finding** to Known | Saved with the car. Its use in Live data, on the dashboard and in trips is a later step |
 
 Profiles, steps, checks and scores are plain Kotlin in `scanner-engine`, with tests. Only `app` knows about files and sharing.
 
@@ -1172,7 +1173,7 @@ Profiles, steps, checks and scores are plain Kotlin in `scanner-engine`, with te
 1. **Record.** The driver makes short recordings: idle, revving, driving, and using things in the car. Nothing is named yet.
 2. **Profile.** The app works out what each changing value does. LLMs calculate badly with thousands of bytes but recognise patterns well, so the app does the arithmetic.
 3. **Ask.** The LLM gets the profiles with samples. It returns possible meanings with a probability, and tests that tell them apart.
-4. **Check the past.** Meanings that saved recordings already contradict are dropped, so the driver is not asked for nothing.
+4. **Check the past.** Meanings that saved recordings already contradict are dropped, so the driver is not asked for nothing. Old recordings can only rule out. They never support, because the LLM has seen them.
 5. **Guide.** The driver sees the remaining tests, picks the ones to run and follows the steps.
 6. **Judge.** The app compares what happened with what the test expected, and moves the score.
 7. **Next round.** The next export holds the results, also of failed tests. The LLM drops wrong meanings, refines formulas and designs tests for what is left.
@@ -1204,7 +1205,7 @@ The LLM can use only these steps and fill in their details. A new kind of value 
 | Drive | Speeds or gears to cover | "Just drive normally" |
 | Wait | Time or known reading | "Wait until the coolant reaches 80 °C" |
 
-- The app writes the sentences. The LLM gives only short names, numbers and units. The driver sees all steps before a test starts and can refuse it, because a name alone can still ask for something unwise.
+- The app writes the sentences. The LLM gives only short names, numbers and units. Items come only from the [list of actions](#list-of-actions). The driver sees all steps before a test starts and can refuse it.
 - The driver confirms Switch, Select, Change and Enter by tapping. The app sees by itself when Hold, Drive and Wait are done.
 - The app ignores the first moments after each step, because the ECU and the driver need time.
 - Switch, Select, Change, Enter and Hold only while standing. A moving test has only Drive and Wait.
@@ -1220,6 +1221,22 @@ The LLM can use only these steps and fill in their details. A new kind of value 
 | Matches what was typed | Equals it with one formula. Two different entries are enough if the formula was given before the test. If the app fits the formula it needs three, because two points always fit a line |
 | Follows a known reading | Rises or falls with it, within the stated error. For the calculated gear: has one value for each gear |
 | Stays the same | Does not react. It rules out other meanings |
+
+#### List of actions
+
+The app decides what a driver may be asked to do. One data file lists every item, and a reply can only choose from it.
+
+| Entry | Example |
+|---|---|
+| Item and its steps | Blower: Select. High beam: Switch. Tyre pressure: Change and Enter |
+| Conditions | High beam: engine off or idle |
+| Options or limits | Blower: 0 to 4. Tyre pressure: at most 5 psi up or down |
+| Note for the driver | Tyre pressure: set it back afterwards |
+
+- **It starts with** lights, wipers, washer, blower, air conditioning, heated window, windows, mirrors, doors, brake, clutch and accelerator pedal, gear lever, tyre pressure and fuel level. The gear lever is moved only with the engine off.
+- **Never in it:** airbags, belts while driving, handbrake, fuses, plugs, warning lights reset by a tool, anything under the bonnet or under the car.
+- An item that is not listed is refused and shown by name. The driver can add an own item for Switch and Select, only while standing. A reply cannot. So new experiments stay possible without an app update.
+- Hold and Drive are limited too. A Drive step names at most 80 km/h, says "just drive normally" and never asks the driver to reach a speed.
 
 #### Conditions of a test
 
@@ -1246,7 +1263,7 @@ The LLM can use only these steps and fill in their details. A new kind of value 
 | Shown as | Score | Needs |
 |---|---|---|
 | Known | None | A standard reading, a value confirmed in the vehicle file, or a promoted finding |
-| Likely | 75 to 95 | Passes in at least two sessions |
+| Likely | 75 to 95 | Passes in at least two sessions with a different order, and nothing else explains it |
 | Possible | 40 to 74 | Passes in one session, or is known from another car of the same maker and fits here |
 | Idea | Below 40 | A meaning from the LLM or a pattern, not tested yet |
 | Unknown | None | The value changes, but nothing explains it |
@@ -1257,12 +1274,27 @@ The LLM can use only these steps and fill in their details. A new kind of value 
 - It is called an evidence score, not a probability, until it has been compared with values that are already known. The limits above are a first proposal, and so are the [scoring rules](#technical-requirements).
 - Contradicting data lowers a score. It can also take a promoted finding back from Known, and the app says so. A missing reply changes nothing.
 - **Coincidence.** A bit that changes at random follows three on/off rounds in 1 of 32 cases, and five rounds in 1 of 512. A block of 38 bytes has 304 bits, so other bits may still follow five rounds. The app says how many did, and a second session sorts them out.
+- **Validation session.** The second session is made by the app, not by the LLM. It changes the order of the steps and options, and the pauses between them. The same order again does not count, because a value that only changes with time would pass twice.
+- **Rounds are not independent.** Ten rounds in one session cannot make a finding Likely.
+- **Rival values.** All other recorded values and the known readings are checked against the same steps. Air conditioning also raises the engine load, so a load value seems to follow the switch. As long as such a rival is not separated, the finding stays Possible. The next test must then hold the rival steady or move it alone.
+- **Copies.** Values that are always equal count as one finding with several positions.
+- **Chance check.** The app repeats the check on the same recording with the step times shifted. If the value then passes in more than 5 % of the tries, the pass does not count.
 
 #### Finding the gear
 
 - The Playground looks for a gear that the ECU reports. It does not replace that search with a calculation.
 - The [calculated gear](#gear) serves only as the known reading to compare with, in a moving test. A byte that keeps one value for each gear is a candidate, whatever the codes are.
-- Clutch, gear changes and standing still are left out of the comparison, because no gear can be calculated there. What the ECU sends then, such as neutral or reverse, needs its own test with the driver naming the gear.
+- **Following is not enough.** The calculated gear comes from engine and road speed, so a value that the ECU works out from the same two follows it just as well. Such a value is first called "Follows the gear ratio" and stays Possible.
+- It becomes a gear only when it also does what the ratio cannot explain:
+
+| Situation | A gear | Only a ratio |
+|---|---|---|
+| Same gear at different speeds and loads | One code | May drift |
+| Clutch pressed while rolling | Keeps a code or shows a fixed one for "none" | Follows the engine speed |
+| Standing, engine off, lever moved | Changes with the lever, if the car has a sensor | No change |
+
+- Clutch and gear changes happen by themselves in a normal drive, so a moving test needs no extra request. The app looks at these moments separately, because no gear can be calculated there.
+- Many manual cars have no sensor at the lever. The ECU's gear is then its own estimate. That is still useful, and the finding says "estimated by the ECU".
 - A gear that is found reaches the dashboard only when it is added to the vehicle file. Until then the calculated gear stays.
 - If the car announces the standard gear reading, PID `A4`, the car map shows its bytes. A moving test could then answer what they mean, see [still open](#still-open).
 
@@ -1363,7 +1395,21 @@ Proposed on 30 December 2026 after reading the code. Nothing was built or run fo
 **Measuring**
 
 - A value is compared with a known reading at the same moment. The known reading is interpolated between its two nearest replies, never across a gap.
+- **Formulas are tested on new data.** A formula fitted by the app or given by the LLM is judged only on recordings made after it was fixed. For typed values one entry is always kept out of the fit. The error on this new data is the one shown.
 - The work runs off the UI thread and can be cancelled. The target is under 10 s for ten minutes of ten blocks.
+
+**How many blocks a test can read**
+
+The app works this out for each test, so there is no fixed number. It measures how long each block takes on this adapter.
+
+| Test | Rule | At six requests a second |
+|---|---|---|
+| Standing | Step time = settling time + 3 × (blocks + 1) ÷ requests a second. The app lengthens the step up to 10 s, then splits the test | 5 blocks need 4.5 s for each step, 10 blocks need 7 s |
+| Moving | Blocks = requests a second ÷ readings needed a second − 1 | 5 blocks once a second, 2 blocks twice a second |
+
+- The value under test comes first, then its rivals, then other blocks.
+- If the adapter gets slower during a test, the step gets longer. A moving test that falls below its rate is marked unclear.
+- The app says how short a change it can still see, such as "changes under 2 s may be missed".
 
 **Scoring rules**
 
@@ -1373,8 +1419,10 @@ Proposed on 30 December 2026 after reading the code. Nothing was built or run fo
 | Unconfirmed value from the vehicle file | 35 |
 | Known from another car of the same maker, and fits here | 40 |
 | Passed in one session | 53, plus 3 for each clean round, at most 74 |
-| Passed in two or more sessions | 75, plus 3 for each clean round after the first session, at most 95 |
-| Another recorded value passed the same test | 10 less, but not below the lowest score of its band |
+| Passed in two or more sessions with a different order | 75, plus 3 for each clean round after the first session, at most 95 |
+| Each rival value that passed the same test | 10 less, but not below 40. Not Likely until separated |
+| Another meaning of the same value still fits | Not Likely until separated |
+| Passes as well with shifted step times | The pass does not count |
 | Mixed rounds | No change, shown as Unclear |
 | Failed in every round | Ruled out |
 
@@ -1396,21 +1444,48 @@ Proposed on 30 December 2026 after reading the code. Nothing was built or run fo
 | Export | Aim for 60 KB, at most 200 KB |
 | Reply | 256 KB, 64 values, 20 tests, 12 steps in a test, 8 options in a step |
 | Length of a name | 40 characters |
-| Blocks in one test | Not set, see the questions below |
+| Longest standing step | 10 s |
+| Highest speed in a Drive step | 80 km/h |
+| Passes allowed in the chance check | 5 % |
+
+#### Hidden readings experiment
+
+Before the Playground looks for unknown values, it must find known ones that were hidden from it. This shows whether the loop works at all, and gives real numbers for the scores.
+
+| Stage | Hidden | What it shows |
+|---|---|---|
+| 1. Measuring, after 13D | The vehicle file. The standard readings stay | Whether the profiles find six known fields in `2101` and `2102`: engine speed, road speed, manifold pressure, coolant, intake air, throttle |
+| 2. Whole loop, in 13G | Also the standard readings of manifold pressure, coolant, intake air and throttle, and the file's high beam and air conditioning | Whether an LLM names them and its tests separate right from wrong. Engine and road speed stay, because safety needs them |
+
+- **Sealed answers.** The app still records the hidden standard readings, but keeps them away from profiles, export and score. They are compared only at the end. For high beam and air conditioning the driver knows the answer.
+- **No looking up.** This repository is public and holds the Eon's block map. The export therefore names only fuel, cylinders and engine size, not the car. Each run uses a new chat with web search off. An LLM may still know the map from training, so a second car with other blocks would be the better proof later.
+- **Decoys.** The export also holds blocks that mean nothing in this test, made from real blocks shifted in time. Everything found in them is a false discovery.
+- At least three runs, with at least two different LLMs.
+
+**What is counted:** hidden values named correctly, values at the wrong position, false discoveries at Possible and at Likely, error of each formula, rounds, and minutes of the driver's time.
+
+| Proposed to pass | |
+|---|---|
+| Stage 1 | All six fields at the right position |
+| Stage 2 | At least four of the six named correctly within four rounds, in each run |
+| Both | No wrong meaning and no decoy reaches Likely |
+
+- **Not every value can reach Likely.** Without a known reading or something the driver can switch or type, coolant can be named but hardly proved. "Named" and "proved" are counted separately.
+- **Few values say little.** Ten right answers out of ten still allow a real error rate of about one in four. The results can correct the bands, not turn the score into a probability.
+- If stage 2 fails, 13H does not start. The runs show whether profiles, meanings or tests are the weak part.
 
 #### How it is checked
 
 | Where | What |
 |---|---|
 | On a computer | Simulated blocks with known answers, noise and constants. Wrong matches must stay low. Damaged and hostile LLM replies are refused. A simulated car runs whole tests, and a wrong meaning must lose against the right one. No VIN or serial placed in a block reaches an export. Dashboard, Live data, trips and scans stay blocked during a test and work again after it |
-| In the Eon | Standing: the scan finds the ten known blocks, the profiles find engine speed and coolant without help, and one whole round with an LLM tests high beam and air conditioning. Moving: road speed and gear |
+| In the Eon | Standing: the scan finds the ten known blocks, and both stages of the hidden readings experiment pass. Moving: road speed and gear |
 | On the phone | Sharing to the owner's LLM apps, and paste, file and share on the way back |
 
 #### Questions for the owner
 
 | Question | Proposed |
 |---|---|
-| How many blocks may one test read? | Left out for now, at the owner's request. More blocks make each one slower, so this is settled before 13C |
 | What about a car that reports no speed? | The driver confirms that the car stands. The scan of unlisted blocks is not offered |
 | May vehicle files be exported from findings and imported from others? | Later, as its own step |
 
@@ -1461,7 +1536,7 @@ Proposed on 30 December 2026 after reading the code. Nothing was built or run fo
 | R19 follow-up | Static review only. Updated tests for automatic recovery without a VIN, capability changes, saved choices, repeated finalisation and summary failure. No tests or compilation run. On the phone, check Stop while scrolling and recovery after a Bluetooth interruption. |
 | Step 8 review fixes | Fixed starved values on a slow adapter during a trip and live values that went blank during discovery. Made the trip tables smaller and removed duplicated logic. 459 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 271 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `app` and its phone tests compile with JDK 21 and SDK 35. The four tests in `TripDatabaseTest` also passed on a computer in a copy outside the project, with the same SQLite library. **Not run on a phone or in a car. No APK built.** A model of the polling order at 100 to 700 ms a request left no value unasked. The SQL statements passed on SQLite on a computer: duplicates and orphans refused, empty trips dropped, an interrupted trip recovered once. Added tests for the polling order and for stored refusals |
 | Step 8 implementation | Static review, manifest XML and Git whitespace checks only at the owner’s request. Added simulated trip and Android SQLite recovery tests. No tests or Kotlin compilation run. Android library compatibility, phone behaviour and parked-car checks are unverified. No APK built |
-| Step 13 plan | Documentation only, a draft. Compared with the scanner code, last at build 18, the old app's Eon records and public descriptions of service `22`. No tests or Kotlin compilation run |
+| Step 13 plan | Documentation only, a draft. Strengthened after a review by the owner. Compared with the scanner code, last at build 18, the old app's Eon records and public descriptions of service `22`. No tests or Kotlin compilation run |
 | Step 10 plan | Documentation only. Read the old dashboard code and requirements. Recalculated its six presets on a computer: each fills its grid without overlap. Ran a model of the polling rule at 0.17 to 0.7 s a request, outside the project. It is not the real schedule. No project tests or Kotlin compilation run |
 | Step 8 plan | Documentation only. Reviewed the discovery gate and countdown rules against the scanner design. Checked document links and tables. No project tests or Kotlin compilation run for this plan. The library trial ran outside the project. All recording checks remain pending |
 | Step 10 (10A to 10J) | Written with tests at the owner's request. **No tests or Kotlin compilation run.** Whitespace, JSON and document links checked. The learning of gears was tried in a model outside the project with simulated drives, 100 for each case. Manual gearboxes got the right numbers, and skipped gears, starts in second and gearboxes without fixed gears taught nothing. No APK built |
