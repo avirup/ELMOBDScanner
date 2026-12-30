@@ -69,14 +69,15 @@ internal fun FooterAction(label: String, icon: Int? = null, enabled: Boolean = t
 // "save" is null until the input is complete. "remove" is only there for something saved, and asks first.
 @Composable
 internal fun FormPage(title: String, sub: String?, back: () -> Unit, label: String, save: (() -> Unit)?, remove: (() -> Unit)? = null,
-                      body: @Composable ColumnScope.() -> Unit) {
+                      removalLabel: String = "entry", body: @Composable ColumnScope.() -> Unit) {
     var removing by rememberSaveable { mutableStateOf(false) }
     CardPage(title, back, sub, action = {
         if (remove != null) IconButton({ removing = true }) { Picture(R.drawable.ic_trash, "Remove", tint = MaterialTheme.colorScheme.error) }
     }, footer = { FooterAction(label, enabled = save != null) { save?.invoke() } }) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp), content = body)
     }
-    if (removing && remove != null) AlertDialog(onDismissRequest = { removing = false }, title = { Text("Remove this entry?") },
+    if (removing && remove != null) AlertDialog(onDismissRequest = { removing = false }, title = { Text("Remove this $removalLabel?") },
+        text = { Text("This permanently removes the $removalLabel from $sub.") },
         confirmButton = { TextButton({ removing = false; remove() }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ removing = false }) { Text("Cancel") } })
 }

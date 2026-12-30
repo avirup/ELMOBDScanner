@@ -88,6 +88,7 @@ internal class ServiceCheck(garage: Garage, old: Service?, input: ServiceInput, 
         else Service(input.date, km = km, nextKm = nextKm, cost = input.cost.number(), nextDate = nextDate, notes = input.notes.trim(),
             items = ServiceItem.entries.filter { it in input.items })
     val saved = service?.let { garage.with(old, it) }
+    val replacesReminder = running != null && service?.reminds == true && saved?.reminder === service
 
     // What the switch does, in words.
     val reminder: String = when {
@@ -113,6 +114,9 @@ internal class OdometerCheck(garage: Garage, registration: String, km: String, t
         }
     }
 }
+
+internal fun String.rangeError(range: ClosedFloatingPointRange<Double>): String? =
+    if (number()?.let { it in range } == true) null else "Enter ${range.start.typed()} to ${range.endInclusive.typed()}"
 
 internal fun fuelModel(cc: String, efficiency: String, air: String, density: String, correction: String) = runCatching {
     FuelModel(requireNotNull(cc.distance()), requireNotNull(efficiency.number()), requireNotNull(air.number()),

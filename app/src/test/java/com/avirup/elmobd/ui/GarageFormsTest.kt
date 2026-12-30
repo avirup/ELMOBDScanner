@@ -94,6 +94,25 @@ class GarageFormsTest {
         assertNull(check(visit.copy(km = "2147483647", interval = Interval(5000, null))).service)
     }
 
+    @Test fun correctionAcceptsTheModelLimitsAndLocalDecimalInput() {
+        for (text in listOf("0.1", "1,25", "10", "0", "", "10.1")) {
+            val valid = fuelModel("1000", "80", "14.7", "740", text) != null
+            assertEquals(valid, text.rangeError(0.1..10.0) == null)
+        }
+    }
+
+    @Test fun replacingAReminderKeepsTheEarlierVisit() {
+        val newer = check(visit)
+        assertTrue(newer.replacesReminder)
+        val saved = assertNotNull(newer.saved)
+        assertEquals(2, saved.services.size)
+        assertEquals(july.items, saved.services.first().items)
+        assertFalse(saved.services.first().reminds)
+        assertFalse(check(visit.copy(remind = false)).replacesReminder)
+        assertFalse(check(visit.copy(date = "2026-01-16", km = "39260")).replacesReminder)
+        assertFalse(check(visit, old = july).replacesReminder)
+    }
+
     @Test fun anIntervalReturnsAsItWasChosen() {
         assertEquals(Interval(5000, 6), Interval.of(july))
         val odd = july.copy(nextKm = null, nextDate = "2027-01-20")

@@ -112,10 +112,22 @@ internal fun TripHistory.fuel(trip: Journey, signals: List<Signal>, model: FuelM
 
 internal data class CalibrationTrip(val trip: Journey, val km: Double, val litres: Double, val paired: Long)
 
-internal fun com.avirup.elmobd.vehicles.Tank.correctionFor(rows: List<CalibrationTrip>): Double? {
-    if (rows.isEmpty() || rows.any {
-            !it.trip.reason.complete || it.trip.gaps != 0L || it.trip.duration <= 0 || it.paired < it.trip.duration * 0.95
-        }) return null
-    if (rows.sumOf { it.km } / distance !in 0.95..1.05) return null
-    return (litres / rows.sumOf { it.litres }).takeIf { it in 0.1..10.0 }
+internal enum class CalibrationIssue { NoSelection, Incomplete, Coverage, Distance, NoFuel, Range }
+
+internal val CalibrationTrip.issue: CalibrationIssue? get() = when {
+    !trip.reason.complete || trip.gaps != 0L -> CalibrationIssue.Incomplete
+    trip.duration <= 0 || paired < trip.duration * 0.95 -> CalibrationIssue.Coverage
+    else -> null
 }
+
+internal fun com.avirup.elmobd.vehicles.Tank.calibrationIssue(rows: List<CalibrationTrip>): CalibrationIssue? {
+    if (rows.isEmpty()) return CalibrationIssue.NoSelection
+    rows.firstNotNullOfOrNull { it.issue }?.let { return it }
+    if (rows.sumOf { it.km } / distance !in 0.95..1.05) return CalibrationIssue.Distance
+    val estimated = rows.sumOf { it.litres }
+    if (estimated <= 0) return CalibrationIssue.NoFuel
+    return if (litres / estimated in 0.1..10.0) null else CalibrationIssue.Range
+}
+
+internal fun com.avirup.elmobd.vehicles.Tank.correctionFor(rows: List<CalibrationTrip>): Double? =
+    if (calibrationIssue(rows) == null) litres / rows.sumOf { it.litres } else null

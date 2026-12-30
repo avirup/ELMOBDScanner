@@ -53,6 +53,7 @@ Useful parts of the old documentation:
 | UI 15 | Live data and Measurement | Grouped rows, inline units, trend and shared recording controls | Implemented. Phone checks pending. |
 | UI 16 | Trips, search, filtering and comparison selection | Shared cards, car filter sheet, separate search state and empty results | Implemented. Phone checks pending. |
 | UI 17 | Trip review and comparison | One export action, shared tabs, chart controls, fuel summaries and matching trip cards | Implemented. Phone checks pending. |
+| UI 18 | Fuel, Services and Calibration | Shared visit controls, estimate settings, reminders and calibration feedback | Implemented. Phone checks pending. |
 
 ### Files
 
@@ -76,6 +77,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Vehicle UI | VehicleCard, NavigationTile, HomeScreen, GarageScreen, GarageOverview, GarageCars, GarageText, CarDetails, GaragePreviews and GarageFormsTest | Phone checks |
 | Live UI | MeasurementComponents, LiveScreen, LiveOrder, GraphScreen, RecordingControls, ReadingText, Cards, AppTheme, GarageOverview, ScannerScreens, LivePreviews and tests | Phone checks |
 | Trips browser | HistoryScreen, TripBrowser, TripCards, Fields and TripBrowserTest | Check large text, search, rotation and return position on a phone |
+| Fuel and service UI | VisitFields, Cards, GarageOverview, GarageForms, FuelScreen, ServicesScreen, Calibration, TripFuel, GarageFormsTest and TripFuelTest | Check full and partial fills, reminder changes, large fonts and drive selection after rotation on a phone |
 | Trip review UI | TripReview, MeasurementComponents, TripChart, TripActions, FuelReview, HistoryScreen, TripCards and TripReviewTest | Check small screens, chart gestures, rotation and picker cancellation on a phone |
 
 ### Step 2 plan
@@ -500,8 +502,8 @@ Redesigned with the owner on 29 December 2026. Most drivers have one car, so tha
 - **Card:** the name with a dot, filled when connected and hollow when not. A half-filled amber dot means identification is pending. The dot has a spoken state. The name sits above Last seen, the silver car drawing, the latest odometer with its date, the average economy, and **Add fill-up**. The menu opens Edit car or forgets the car.
 - **Before there is data:** without any odometer reading, one row asks for it. With a reading but no economy, a hint says "2 full tanks" or "1 more full tank" to see it. It is not styled as a number. A dash is never shown here.
 - **Tiles:** Services, Fuel, Trips and Car details use the Home navigation grid with a secondary line. The grid and vehicle metrics stack at narrow widths or large text sizes. An empty one says what to do, such as "Log a service". Services turns amber in the last tenth of an interval and red when it is due.
-- **Fuel:** economy, the latest cost for each km, all fill-ups, and the fuel estimate with its calibration. The form groups litres, optional payment and the full tank switch. Fuel type, station and notes expand together. The form previews price per litre. Economy appears in the fuel log.
-- **Services:** the next service, and each visit with its work, note and cost. Describe the work directly or choose common tasks. Done applies the checklist to the draft and Cancel discards picker changes. Spark plugs are hidden for a diesel unless already selected. One reminder covers the visit.
+- **Fuel:** economy, the latest cost for each km, all fill-ups, and the fuel estimate with its calibration. The form groups litres, optional payment and the full tank switch. Fuel type, station and notes expand together. The form previews price per litre. Fill-ups and services share a date and odometer row without a previous-reading hint. Advanced fuel settings expand below engine size and display field errors. Economy appears in the fuel log.
+- **Services:** the next service, and each visit with its work, note and cost. Describe the work directly or choose common tasks. Done applies the checklist to the draft and Cancel discards picker changes. Spark plugs are hidden for a diesel unless already selected. One reminder covers the visit. The editor explains when saving replaces the previous reminder.
 - **Car details:** The shared vehicle card puts Last updated below the name, using the effective odometer date. Missing dates stay unknown. The odometer shows only distance beside registration. The top pencil opens Edit car for the name, registration, odometer and vehicle file. File selection and confirmation take effect on Save changes. Back discards the draft. Identity values use the full width under their labels. For a car that is not connected these are the saved values, with their time.
 - **No car or an unknown one:** without a saved car, the page leads to Home. A connected car that is not recognised is asked about before anything else. The driver can still look at a saved car from the button beside the title.
 - **Width:** the pages are laid out for a phone 360 dp wide, the width of the owner's phone.
@@ -1062,7 +1064,7 @@ Trip review integrates confirmed standard fuel rate separately from an optional 
 
 Live data includes standard ECU fuel rate among the discovered readings. The separate calculated fuel strip and its extra requests were removed in build 15. Trip estimates and fuel setup remain available. The optional petrol setup suggests 80% volumetric efficiency, 14.7 air/fuel mass ratio and 740 g/L as editable assumptions. Engine size comes from the selected vehicle file when available.
 
-Calibration recalculates the selected drives at factor 1 and divides the latest full tank’s replacement litres by the resulting estimate. The driver checks which trips fell between the fills and applies the factor explicitly. Initial safeguards require completed trips without gaps, at least 95% paired time per trip and distance within 5% of the tank distance. These thresholds need field validation.
+Calibration recalculates the selected drives at factor 1 and divides the latest full tank’s replacement litres by the resulting estimate. The driver checks which trips fell between the fills and applies the factor explicitly. Initial safeguards require completed trips without gaps, at least 95% paired time per trip and distance within 5% of the tank distance. The screen shows both full tank dates and readings, pumped and estimated litres, recorded distance and the reason Apply is unavailable. Trip exclusions survive rotation. These thresholds need field validation.
 
 ### Step 13 plan
 
@@ -1483,6 +1485,7 @@ Proposed on 30 December 2026 after reading the code. Nothing was built or run fo
 | Build 17 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 110 passed in app. Includes fuel settings selection and export eligibility. No emulator, phone or vehicle run. |
 | Build 18 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 110 passed in app. None covers the three layout fixes. In a copy outside the project, Trips, Trip review, Compare with and Compare trips were drawn on the computer with made-up trips, and Trips and Trip review also with large text. No emulator, phone or vehicle run. |
 | UI 16 after build 18 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 114 passed in app. Includes private-note matching, duplicate names, unassigned cars, comparison exclusion and date searches. No APK, emulator, phone or vehicle run. |
+| UI 18 | Kotlin debug compilation passed. JVM results include 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 116 passed in app. Checked reminder replacement, correction input and calibration limits. No APK, emulator, phone or vehicle run. |
 
 ### Reply regression checks (pending)
 

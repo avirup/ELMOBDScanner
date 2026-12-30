@@ -1,6 +1,5 @@
 package com.avirup.elmobd.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,10 +8,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,9 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.avirup.elmobd.R
@@ -43,11 +38,12 @@ internal fun ServicesScreen(car: GarageCar, list: LazyListState, back: () -> Uni
     CardPage("Services", back, car.name, footer = { FooterAction("Add service", R.drawable.ic_plus) { open(-1) } }) {
         LazyColumn(Modifier.weight(1f), list, PaddingValues(bottom = 8.dp)) {
             item {
-                if (next != null) NextCard(next, garage, today) else GlowCard {
-                    Picture(R.drawable.ic_wrench, null, 32, MaterialTheme.colorScheme.primary)
-                    Text(if (order.isEmpty()) "No services logged" else "No reminder set", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleLarge)
-                    Note(if (order.isEmpty()) "Add your last visit, and the app shows when the next one is due."
-                        else "Open your last visit and turn on the service reminder.", Modifier.padding(top = 4.dp))
+                when {
+                    next != null -> NextCard(next, garage, today)
+                    order.isEmpty() -> VisitHint(R.drawable.ic_wrench, "No services logged",
+                        "Add your last visit and set a reminder for the next service.")
+                    else -> VisitHint(R.drawable.ic_wrench, "No reminder set",
+                        "Open your last visit and turn on the service reminder.")
                 }
             }
             if (order.isNotEmpty()) item {
@@ -77,10 +73,8 @@ private fun NextCard(next: NextService, garage: Garage, today: LocalDate) = Glow
         Text("Next service", Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
         Picture(R.drawable.ic_wrench, null, 24, color)
     }
-    Row(Modifier.padding(top = 2.dp)) {
-        Text(next.left.first, Modifier.alignByBaseline(), color, style = MaterialTheme.typography.headlineLarge.digits)
-        Text(next.left.second, Modifier.alignByBaseline().padding(start = 7.dp), style = MaterialTheme.typography.titleLarge)
-    }
+    MetricValue(next.left.first, next.left.second, Modifier.padding(top = 2.dp),
+        style = MaterialTheme.typography.headlineLarge, color = color)
     Note((if (next.due) "Was due at " else "At ") + next.visit.limits, Modifier.padding(bottom = 10.dp))
     Bar(next.used, color)
     garage.reading?.let { Note("Odometer ${it.text(today)}", Modifier.padding(top = 6.dp)) }
@@ -111,7 +105,7 @@ internal fun ServiceForm(car: GarageCar, index: Int, back: () -> Unit, save: (Ga
     val input = ServiceInput(date, km, ticked.map(ServiceItem::valueOf).toSet(), notes, cost, remind, Interval(every, months, fixed))
     val check = ServiceCheck(garage, old, input, today)
     FormPage(if (old == null) "Add service" else "Edit service", car.name, back, if (old == null) "Save service" else "Save changes",
-        check.saved?.let { { save(it) } }, old?.let { { save(garage.with(it, null)) } }) {
+        check.saved?.let { { save(it) } }, old?.let { { save(garage.with(it, null)) } }, removalLabel = "service") {
         var choosing by rememberSaveable { mutableStateOf(false) }
         val selected = ServiceItem.entries.filter { it.name in ticked }
         GlowCard {
@@ -119,29 +113,24 @@ internal fun ServiceForm(car: GarageCar, index: Int, back: () -> Unit, save: (Ga
             Field(if (selected.isEmpty()) "Describe the work" else "Additional notes (optional)", notes,
                 Modifier.padding(top = 12.dp), lines = 2, longest = 500) { notes = it }
             if (selected.isNotEmpty()) Note(selected.joinToString { it.label }, Modifier.padding(top = 10.dp))
-            TextButton({ choosing = true }, Modifier.fillMaxWidth()) {
-                Text(if (selected.isEmpty()) "Or choose common tasks" else "Edit tasks (${selected.size})")
-            }
+            Action(if (selected.isEmpty()) "Choose common tasks" else "Edit tasks (${selected.size})",
+                Modifier.fillMaxWidth().padding(top = 10.dp), secondary = true) { choosing = true }
         }
         if (choosing) {
             val options = input.taskOptions(car.file?.vehicle?.energy)
             TaskPicker(options, ticked, { choosing = false }) { ticked = it }
         }
-        VisitPair { slot ->
-            DateField("Date", date, slot) { date = it }
-            Field("Odometer", km, slot, "km", error = check.kmError, keyboard = KeyboardType.Number, longest = 7) { km = it }
-        }
+        VisitReading(date, km, check.kmError, { date = it }, { km = it })
         Field("Total paid (optional)", cost, unit = money.sign, error = check.costError, keyboard = KeyboardType.Decimal, longest = 10) { cost = it }
         PlainCard {
-            Row(Modifier.fillMaxWidth().toggleable(remind, role = Role.Switch) { remind = it }.heightIn(min = 48.dp).padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Service reminder", style = MaterialTheme.typography.titleSmall)
-                    Text(check.reminder, color = if (check.reminderError != null) MaterialTheme.colorScheme.error else if (remind) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-                }
-                Switch(remind, onCheckedChange = null)
-            }
+            VisitSwitch("Service reminder", remind, check.reminder, Modifier.padding(14.dp),
+                when {
+                    check.reminderError != null -> MaterialTheme.colorScheme.error
+                    remind -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }) { remind = it }
+            if (check.replacesReminder) Note("Saving replaces the previous reminder. The earlier visit stays in history.",
+                Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp))
             if (remind) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 14.dp)) {
                 VisitPair { slot ->
                     // An interval from earlier stays in the list even if it is not a usual one.

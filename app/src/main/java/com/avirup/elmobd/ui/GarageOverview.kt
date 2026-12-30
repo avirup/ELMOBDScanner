@@ -89,7 +89,7 @@ private fun AddOdometer(onClick: () -> Unit) =
     CardLink("Add odometer reading", "Economy after 2 full tanks", R.drawable.ic_gauge, onClick)
 
 @Composable
-private fun Stat(value: String, unit: String, note: String) {
+internal fun Stat(value: String, unit: String, note: String) {
     MetricValue(value, unit, style = MaterialTheme.typography.headlineSmall)
     Note(note)
 }
