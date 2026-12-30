@@ -2,8 +2,6 @@ package com.avirup.elmobd.ui
 
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.text.KeyboardOptions
 import com.avirup.elmobd.R
 import com.avirup.elmobd.vehicles.VehicleFile
 import androidx.compose.foundation.layout.*
@@ -15,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.ScannerApp
-import com.avirup.elmobd.diagnostics.dayAndTime
 import com.avirup.elmobd.recording.*
 import java.time.Instant
 import java.time.ZoneId
@@ -32,16 +29,14 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
     val state by session.state.collectAsStateWithLifecycle()
     val busy by app.tripFiles.busy.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val list = rememberLazyListState()
+    val history = rememberTripBrowser()
     var trips by remember { mutableStateOf<List<Journey>?>(null) }
     var bytes by remember { mutableLongStateOf(0) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var searching by rememberSaveable { mutableStateOf(false) }
     val previews = remember(app.history) { LruCache<String, TripPreview>(32) }
-    var car by rememberSaveable { mutableStateOf<String?>(null) }
-    var choose by remember { mutableStateOf(false) }
+    var choose by rememberSaveable { mutableStateOf(false) }
     var id by rememberSaveable { mutableStateOf<String?>(null) }
     var compare by rememberSaveable { mutableStateOf<String?>(null) }
+    val candidates = key(id) { rememberTripBrowser() }
     var version by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf(false) }
@@ -52,7 +47,9 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
             val (items, size) = withContext(Dispatchers.IO) { app.history.list() to app.history.storage() }
             trips = items
             bytes = size
-            if (garageCar == null && items.none { it.car.orEmpty() == car }) car = null
+            for (browser in listOf(history, candidates)) {
+                if (items.none { it.car.orEmpty() == browser.car }) browser.car = null
+            }
             error = null
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
@@ -96,42 +93,45 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
     val stamps = remember(all, ZoneId.systemDefault(), phoneFormats) {
         all.associate { it.id to tripStamp(it.started, it.duration) }
     }
-    val months = remember(all, stamps, query, car, id) {
-        val term = query.trim()
-        all.filter { it.id != id && (car == null || it.car.orEmpty() == car) &&
-            (term.isEmpty() || "${it.name} ${stamps.getValue(it.id).run { "$fullDate $range" }} ${it.date} ${it.note}"
-                .contains(term, ignoreCase = true)) }
-            .groupBy { stamps.getValue(it.id).month }
+    val browser = if (selected == null) history else candidates
+    fun resetPosition() { browser.list.requestScrollToItem(0) }
+    val months = remember(all, stamps, browser.query, browser.car, selected?.id) {
+        tripMonths(all, stamps, browser.query, browser.car, selected?.id)
     }
-    if (choose) Picker("Filter by car", listOf("All cars") + cars.map {
-        if (it.car == null) "Unassigned" else "${it.name} · ${dayAndTime(it.started)}"
-    }, { choose = false }) { car = if (it == 0) null else cars[it - 1].car.orEmpty() }
+    if (choose && trips != null) TripFilter(cars, browser.car, { choose = false }) {
+        browser.car = it
+        choose = false
+        resetPosition()
+    }
     CardPage(if (selected == null) "Trips" else "Compare with", up, action = {
         if (garageCar == null && cars.size > 1) IconButton({ choose = true }) {
             Picture(R.drawable.ic_sliders_horizontal, "Filter by car")
         }
-        IconButton({ searching = !searching; if (!searching) query = "" }) {
-            Picture(R.drawable.ic_search, if (searching) "Close search" else "Search trips")
+        IconButton({
+            browser.searching = !browser.searching
+            if (!browser.searching) {
+                browser.query = ""
+                resetPosition()
+            }
+        }) {
+            Picture(R.drawable.ic_search, if (browser.searching) "Close search" else "Search trips")
         }
     }) {
         if (selected != null) TripTime(selected, Modifier.padding(bottom = 4.dp))
-        if (searching) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            label = { Text("Car, date or note") })
-        if (car != null) TextButton({ car = null }) {
-            Text((cars.find { it.car == car }?.name ?: "Unassigned") + "   ×")
-        }
+        TripCriteria(browser, cars, ::resetPosition)
         if (state.active) Note("The current trip will appear when saved.")
-        if (months.isEmpty()) Note(when {
-            !state.opened -> state.message ?: "Opening recordings…"
-            trips == null -> "Loading trips…"
-            all.isEmpty() -> "No saved trips yet."
-            selected != null && all.size == 1 -> "Record another trip to compare."
-            else -> "No matching trips."
-        }, Modifier.padding(top = 12.dp))
-        LazyColumn(Modifier.weight(1f), if (selected == null) list else rememberLazyListState()) {
+        LazyColumn(Modifier.weight(1f), browser.list) {
+            if (months.isEmpty()) item {
+                when {
+                    !state.opened -> Note(state.message ?: "Opening recordings…")
+                    trips == null -> Note("Loading trips…")
+                    all.isEmpty() -> TripMessage(if (garageCar == null) "No saved trips yet." else "No saved trips for this car.")
+                    selected != null && all.size == 1 -> TripMessage("Record another trip to compare.")
+                    else -> TripMessage("No matching trips.") { browser.clear(); resetPosition() }
+                }
+            }
             for ((month, entries) in months) {
-                item { CardTitle(month, if (entries.size == 1) "1 trip" else "${entries.size} trips", above = 8.dp) }
+                item(key = "month:$month") { CardTitle(month, if (entries.size == 1) "1 trip" else "${entries.size} trips", above = 8.dp) }
                 items(entries, key = { it.id }) { trip ->
                     TripCard(trip, stamps.getValue(trip.id), load = {
                         previews.get(trip.id) ?: app.history.preview(trip, app.history.signals(trip)).also {

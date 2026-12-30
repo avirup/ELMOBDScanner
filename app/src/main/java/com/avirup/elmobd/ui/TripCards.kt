@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.avirup.elmobd.R
+import com.avirup.elmobd.ui.design.Layout
 import com.avirup.elmobd.recording.*
 import java.time.Instant
 import java.time.ZoneId
@@ -122,9 +123,9 @@ internal fun TripCard(trip: Journey, stamp: TripStamp, load: suspend () -> TripP
     val result = historyValue(trip.id) { runCatching { load() } }
     val preview = result?.getOrNull()
     val distance = preview?.distance
-    PlainCard(Modifier.padding(bottom = 12.dp)) {
-        Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(16.dp)) {
-            TripHeading(stamp, trip.name.ifBlank { "Unassigned" })
+    PlainCard(Modifier.padding(bottom = Layout.gap)) {
+        Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(Layout.inset)) {
+            TripHeading(stamp, trip.carLabel)
             when {
                 result == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp))
                 result.isFailure -> Note("Could not read speed data.")

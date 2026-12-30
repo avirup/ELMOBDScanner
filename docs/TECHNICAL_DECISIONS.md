@@ -51,6 +51,7 @@ Useful parts of the old documentation:
 | UI 12 | Home and adapter selection | Adaptive six-tile Home, adapter name, recording controls, automatic silent ECU retry and likely OBD devices in the picker. Build 14 adds every paired device and one steady message for a silent car. | Implemented. Phone checks pending. |
 | UI 13 | Garage and Car details | Use a shared adaptive vehicle card and the Home navigation grid. | Implemented. Phone checks pending. |
 | UI 15 | Live data and Measurement | Grouped rows, inline units, trend and shared recording controls | Implemented. Phone checks pending. |
+| UI 16 | Trips, search, filtering and comparison selection | Shared cards, car filter sheet, separate search state and empty results | Implemented. Phone checks pending. |
 | UI 17 | Trip review and comparison | One export action, shared tabs, chart controls, fuel summaries and matching trip cards | Implemented. Phone checks pending. |
 
 ### Files
@@ -74,6 +75,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Home and adapter selection | HomeScreen, HomeCard, HomePreviews, ConnectionPresentation, AdapterPicker, ScannerScreens, HistoryScreen, ScannerRepository and their tests | Phone checks |
 | Vehicle UI | VehicleCard, NavigationTile, HomeScreen, GarageScreen, GarageOverview, GarageCars, GarageText, CarDetails, GaragePreviews and GarageFormsTest | Phone checks |
 | Live UI | MeasurementComponents, LiveScreen, LiveOrder, GraphScreen, RecordingControls, ReadingText, Cards, AppTheme, GarageOverview, ScannerScreens, LivePreviews and tests | Phone checks |
+| Trips browser | HistoryScreen, TripBrowser, TripCards, Fields and TripBrowserTest | Check large text, search, rotation and return position on a phone |
 | Trip review UI | TripReview, MeasurementComponents, TripChart, TripActions, FuelReview, HistoryScreen, TripCards and TripReviewTest | Check small screens, chart gestures, rotation and picker cancellation on a phone |
 
 ### Step 2 plan
@@ -724,7 +726,7 @@ Steps 9 to 11 are implemented. Vehicle records remain a suggestion.
 
 ### Step 9. Trip history, review and export
 
-Open **Trips** on Home. Search by local date, recorded car name or note. The filter groups recordings by saved car ID. Trips without an ID appear under Unassigned. Only finished trips are listed, including recovered ones. Compare two summaries side by side.
+Open **Trips** on Home. Search by local date, recorded car name or note. The filter groups recordings by saved car ID. Choose one car from the sheet and remove its chip to clear the filter. Compare with has its own query, filter and scroll position and omits the first trip. Clearing a comparison search leaves the Trips list unchanged. Trips without an ID appear under Unassigned. Only finished trips are listed, including recovered ones. Compare two summaries side by side.
 
 Group trip cards by month. Show the local date and start - end times in the phone's format (R27) with a space between date and time. Add the driving duration before formatting the end time and mark overnight trips. The automatic stop countdown remains visible in Readings. Trips and Compare with share a card. The date, time range and car name share the header above a 96-bin speed preview. A name that does not fit there moves to its own line. Review and Compare with show the full date and time on one line below the page title, and Compare trips shows them for both trips. Stop reasons and notes appear only in review. Notes remain searchable. Review splits Overview, Readings and Fuel into tabs. One header action opens the same export sheet on every tab. Readings CSV and ZIP are always available for loaded trips. Fuel CSV requires a model and covered estimate intervals. The file picker retains the selected model even if the screen rotates. Choosing a measurement changes only the graph.
 
@@ -1480,6 +1482,7 @@ Proposed on 30 December 2026 after reading the code. Nothing was built or run fo
 | Build 15 | Debug Kotlin and preview sources compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 108 passed in app. Includes inline units, locale grouping and gaps. No emulator, phone or vehicle run. |
 | Build 17 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 110 passed in app. Includes fuel settings selection and export eligibility. No emulator, phone or vehicle run. |
 | Build 18 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 110 passed in app. None covers the three layout fixes. In a copy outside the project, Trips, Trip review, Compare with and Compare trips were drawn on the computer with made-up trips, and Trips and Trip review also with large text. No emulator, phone or vehicle run. |
+| UI 16 after build 18 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 114 passed in app. Includes private-note matching, duplicate names, unassigned cars, comparison exclusion and date searches. No APK, emulator, phone or vehicle run. |
 
 ### Reply regression checks (pending)
 

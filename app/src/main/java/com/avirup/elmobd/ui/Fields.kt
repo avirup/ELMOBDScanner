@@ -69,7 +69,9 @@ private fun FieldBox(label: String, modifier: Modifier = Modifier, edge: Color =
 
 @Composable
 internal fun Field(label: String, value: String, modifier: Modifier = Modifier, unit: String? = null, hint: String? = null, error: String? = null,
-                   keyboard: KeyboardType = KeyboardType.Text, lines: Int = 1, longest: Int = 100, change: (String) -> Unit) {
+                   keyboard: KeyboardType = KeyboardType.Text, lines: Int = 1, longest: Int = 100,
+                   imeAction: ImeAction = if (lines > 1) ImeAction.Default else ImeAction.Next, icon: Int? = null,
+                   change: (String) -> Unit) {
     val touch = remember { MutableInteractionSource() }
     val focused by touch.collectIsFocusedAsState()
     val edge = if (error != null) MaterialTheme.colorScheme.error else if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
@@ -77,9 +79,9 @@ internal fun Field(label: String, value: String, modifier: Modifier = Modifier, 
         BasicTextField(value, { if (it.length <= longest) change(it) }, Modifier.fillMaxWidth().semantics { if (error != null) error(error) },
             textStyle = MaterialTheme.typography.bodyMedium.digits.copy(color = MaterialTheme.colorScheme.onSurface),
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, keyboardType = keyboard,
-                imeAction = if (lines > 1) ImeAction.Default else ImeAction.Next),
+                imeAction = imeAction),
             singleLine = lines == 1, minLines = lines, interactionSource = touch, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary)) { input ->
-            FieldBox(label, edge = edge, strong = focused || error != null) {
+            FieldBox(label, edge = edge, strong = focused || error != null, icon = icon) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { input() }
                     unit?.let { Note(it, Modifier.padding(start = 6.dp)) }
