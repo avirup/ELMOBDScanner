@@ -58,7 +58,7 @@ internal fun ReviewTrip(app: ScannerApp, files: List<VehicleFile>, trip: Journey
     var channel by rememberSaveable(trip.id) { mutableLongStateOf(0) }
     TripActions(app, trip, exporting, { exporting = false }, editing, { editing = false }, editable, edit)
     CardPage("Trip review", back, action = {
-        if (tab != ReviewTab.Readings) IconButton({ exporting = true }, enabled = !busy && data != null) {
+        IconButton({ exporting = true }, enabled = !busy && data != null) {
             Picture(R.drawable.ic_download, "Export trip")
         }
         TripMenu(trip, { editing = true }, editable) { edit(null) }
@@ -127,8 +127,6 @@ internal fun ReviewTrip(app: ScannerApp, files: List<VehicleFile>, trip: Journey
                         }
                         if (signal.numeric) key(signal.key) { TripChart(graphs, trip, signal) }
                         else Note("Codes and flags are available in the export.")
-                        Action("Export trip", Modifier.fillMaxWidth().padding(top = 16.dp), secondary = true,
-                            enabled = !busy) { exporting = true }
                     }
                     ReviewTab.Fuel -> item { FuelReview(app, trip, data.signals) { configuring = true } }
                 }

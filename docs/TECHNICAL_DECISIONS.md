@@ -44,7 +44,7 @@ Useful parts of the old documentation:
 | Identity patch | [VIN and engine ECU serial](#vin-and-engine-ecu-serial) | Restore on either key, retry missing keys once and prefer VIN | Format 5, confirmed-car history, adapter fallback and file preferences implemented. Compiles and automated tests pass. Vehicle validation pending |
 | Settings refresh | Settings, connection log, licences and adapter choice in the card style of Garage. The adapter check is gone | Implemented. Compiles and tests pass. Phone checks pending. |
 | Garage forms refresh | Free-text service entry, grouped fill-up fields, silver car illustration and unified Edit car page | Implemented. Phone checks pending. |
-| Trips refresh | Trip cards grouped by month and tabbed review with whole-trip export | Implemented. Phone checks pending. |
+| Trips refresh | Trip cards grouped by month and tabbed review with whole-trip export from one download icon on every tab | Implemented. Phone checks pending. |
 | Live data refresh | Larger readings with a one-minute trend, drag handles and Trend, Gauge and Inspect views | Implemented. Phone checks pending. |
 | UI 11 | App design foundation | Mint preset, shared page title, actions, flat cards and destination tiles. Instrument screens retain their original theme. | Implemented. Phone checks pending. |
 | UI 12 | Home and adapter selection | Adaptive six-tile Home, adapter name, recording controls, automatic silent ECU retry and likely OBD devices in the picker. Build 14 adds every paired device and one steady message for a silent car. | Implemented. Phone checks pending. |
@@ -1060,7 +1060,7 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Check | Result |
 |---|---|
 | Garage forms refresh | Debug Kotlin compiles in [build 9](#version-numbers). All tests pass since [build 10](#version-numbers), the first run after this change. No device run. Check both edit paths, file selection and cancellation, task picker, optional fields, large text, keyboard scrolling and long ECU values on a phone. |
-| Trips refresh | Compiled and tested with [build 7](#version-numbers). Not run on a phone. Check overnight trips, graph inspection and both export entry points on a phone. |
+| Trips refresh | Compiled and tested with [build 7](#version-numbers). Not run on a phone. Check overnight trips, graph inspection and the download icon on each tab on a phone. After build 14 the icon also stands on Readings and replaces the button below its graph. **That change is not compiled and not tested.** |
 | Live data refresh | Compiled and tested with [build 7](#version-numbers). Not run on a phone. Check drag, edge scrolling, saved order, history gaps, inspection and trip controls on the phone. |
 | Automated tests after 5D review | 393 passed, 1 skipped, 0 failed. 132 passed in `obd-core`, 242 in `scanner-engine` and 19 in `vehicle-files`. The skipped replay needs a real adapter report. |
 | Simulated connection checks | Passed for late replies, independent ECU deadlines, false pending bytes, damaged frames, delayed Bluetooth release and failing log callbacks. |
