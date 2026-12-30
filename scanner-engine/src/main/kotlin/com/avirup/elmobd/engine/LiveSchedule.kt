@@ -15,6 +15,7 @@ import com.avirup.elmobd.core.Source
 import com.avirup.elmobd.core.VehicleScope
 import com.avirup.elmobd.core.over
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 // A whole reply of one ECU, wanted as bytes. The app need not know what they mean.
 data class Block(val protocol: Protocol, val ecu: String, val request: RequestItem, val bytes: Int) {
@@ -50,6 +51,29 @@ internal class LiveSchedule {
     // from one that is silent.
     enum class Doubt { Member, WholeGroup, Retry }
 
+    // A failed probe extends the pause. Only a grouped answer proves recovery.
+    class GroupRecovery {
+        private var failures = 0
+        private var resumeAt = Duration.ZERO
+        private var pause = INITIAL_PAUSE
+
+        fun ready(now: Duration) = now >= resumeAt
+
+        fun failed(at: Duration) {
+            if (failures < GROUP_TRIES) failures++
+            if (failures == GROUP_TRIES) {
+                resumeAt = at + pause
+                pause = minOf(pause * 2, 300.seconds)
+            }
+        }
+
+        fun reset() {
+            failures = 0
+            resumeAt = Duration.ZERO
+            pause = INITIAL_PAUSE
+        }
+    }
+
     // One request to one ECU. It can hold several values, and they come together. A block has no layout and no wishes.
     data class Target(val protocol: Protocol, val ecu: String, val request: RequestItem)
 
@@ -67,7 +91,7 @@ internal class LiveSchedule {
         var misses = 0
         val stopped get() = target in refused
         var doubt: Doubt? = null
-        var groupMisses = 0
+        val grouping = GroupRecovery()
 
         val standard get() = request.isStandard
         val single by lazy {
@@ -82,7 +106,7 @@ internal class LiveSchedule {
             else it.urgency = urgency
         }
         fun reads(other: Block) = block == other
-        val groupable get() = standard && !stopped && doubt == null && misses == 0 && groupMisses < GROUP_TRIES
+        fun groupable(now: Duration) = standard && !stopped && doubt == null && misses == 0 && grouping.ready(now)
         val slow get() = misses >= MISSES
         // A reading that keeps failing must not push the others aside.
         val level get() = if (slow) Int.MAX_VALUE else urgency.level
@@ -108,7 +132,7 @@ internal class LiveSchedule {
     }
 
     private var polls = listOf<Poll>()
-    private var failedGroups = 0
+    private val groups = GroupRecovery()
     private val refused = mutableSetOf<Target>()
 
     fun want(vehicle: VehicleScope, wanted: Map<Capability, Urgency>, now: Duration = Duration.ZERO,
@@ -142,7 +166,7 @@ internal class LiveSchedule {
         var wait = Duration.INFINITE
         var due: Poll? = null
         val order = compareByDescending<Poll> { it.late(now) }.thenBy { it.level }.thenByDescending { it.overdue(now) }
-        var group = can && failedGroups < GROUP_TRIES
+        var group = can && groups.ready(now)
         for (poll in polls) {
             if (poll.stopped) continue
             if (poll.doubt == Doubt.WholeGroup) group = false
@@ -159,16 +183,16 @@ internal class LiveSchedule {
             return Plan(first.single, listOf(first), false)
         }
         val chosen = mutableSetOf(first.request.item)
-        if (group && first.groupable) {
+        if (group && first.groupable(now)) {
             while (chosen.size < ObdCommands.GROUP) {
-                val next = polls.asSequence().filter { it.groupable && it.request.item !in chosen }
+                val next = polls.asSequence().filter { it.groupable(now) && it.request.item !in chosen }
                     .filter { it.overdue(now) >= NEARLY }.minWithOrNull(order) ?: break
                 chosen.add(next.request.item)
             }
         }
         val grouped = chosen.size > 1
         val served = polls.filter { !it.stopped && it.standard && it.request.item in chosen }
-        for (poll in served) if (!grouped || poll.groupable) poll.asked = now
+        for (poll in served) if (!grouped || poll.groupable(now)) poll.asked = now
         return Plan(if (grouped) ObdCommands.readings(chosen) else first.single, served, grouped)
     }
 
@@ -221,23 +245,25 @@ internal class LiveSchedule {
                 keep?.invoke(wish, value)
             }
             poll.misses = 0
-            if (!plan.group) answeredAlone(poll)
+            if (plan.group) poll.grouping.reset() else answeredAlone(poll, at)
         }
         if (!plan.group) return
-        // Says nothing about these readings yet. Ask each one alone, at once.
-        val doubt = if (missed.size == plan.polls.size) Doubt.WholeGroup else Doubt.Member
-        for (poll in missed) if (poll.groupable) {
+        // A partial reply proves grouping works, but only for the readings it returned.
+        val empty = missed.size == plan.polls.size
+        if (!empty) groups.reset()
+        val doubt = if (empty) Doubt.WholeGroup else Doubt.Member
+        for (poll in missed) if (poll.groupable(at)) {
             poll.doubt = doubt
             poll.asked = null
         }
     }
 
     // It works alone, so the group was the problem.
-    private fun answeredAlone(poll: Poll) {
+    private fun answeredAlone(poll: Poll, at: Duration) {
         when (poll.doubt) {
-            Doubt.Member -> poll.groupMisses++
+            Doubt.Member -> poll.grouping.failed(at)
             Doubt.WholeGroup -> {
-                failedGroups++
+                groups.failed(at)
                 for (other in polls) if (other.doubt == Doubt.WholeGroup) other.doubt = Doubt.Retry
             }
             Doubt.Retry, null -> {}
@@ -264,7 +290,7 @@ internal class LiveSchedule {
     // Keeps the wishes and nothing else.
     fun forget() {
         polls = polls.map { it.renewed() }
-        failedGroups = 0
+        groups.reset()
         refused.clear()
     }
 
@@ -275,7 +301,8 @@ internal class LiveSchedule {
 
     private companion object {
         const val MISSES = 3
-        const val GROUP_TRIES = 2
+        const val GROUP_TRIES = 4
+        val INITIAL_PAUSE = 30.seconds
         const val NEARLY = 0.5
     }
 }

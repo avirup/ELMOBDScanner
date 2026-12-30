@@ -64,6 +64,7 @@ Useful parts of the old documentation:
 | UI 26 | Accessibility, responsive layouts and regression | Larger chart controls, accessible sample inspection, spoken comparisons, responsive trip headers, tabs and dates, and higher recording icon contrast. Dashboard excluded. | Implemented locally. Phone checks pending. |
 | UI 27 | Everyday corrections | Keep Reload available if the first history read fails. Allow same-day and historical fill-ups with consistent odometer readings. Explain reversed calibration dates. Allow reading existing notes while edits are locked. | Implemented. Phone checks pending. |
 | UI 28 | Simplification and efficiency | Prepare searchable times with trip labels, reuse Garage calculations and number formatting, and separate note saving from trip deletion. Dashboard excluded. | Implemented. Phone checks pending. |
+| #143 | CAN polling recovery | Preserve grouped throughput after occasional lost replies and retry after persistent failures | Implemented. Simulation and drive checks pending. |
 
 ### Files
 
@@ -106,6 +107,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | UI 26 | Cards, TripCards, TripChart, TripReview, GraphScreen, MeasurementComponents, VisitFields, VehicleCard, AppTheme and Calibration | AppDesignTest, GraphTest and TripPresentationTest |
 | UI 27 | HistoryScreen, GarageForms, Calibration, TripActions and TripReview | GarageFormsTest and TripReviewTest |
 | UI 28 | TripCards, TripBrowser, HistoryScreen, TripActions, TripSession, GarageOverview, GarageText, FuelScreen, Calibration and Driven | TripBrowserTest, TripPresentationTest, TripReviewTest, GarageFormsTest and ScanTextTest |
+| #143 | LiveSchedule | GroupRecoveryTest and LiveMonitorTest |
 
 ### Step 2 plan
 
@@ -267,7 +269,7 @@ One JSON file for each model, in `vehicle-files`. It comes with the app. `format
 | How often | The caller gives each wanted reading an interval. The monitor asks for the one that is most overdue for its interval, so a slow adapter slows everything evenly. Step 8 changes this: values on the screen come first (R17) |
 | Stale | A value turns stale after 3 s or twice its interval, whichever is longer. It keeps its time. A lost link clears live values |
 | No answer | After three misses in a row, a reading is asked only every 10 s. A permanent refusal stops it until the next connection, even if the reading is removed and selected again. A temporarily absent ECU can be retried. An answer brings a slow reading back to its own interval. A restart of the adapter during a request counts as a miss, or as a failed group, so one bad request cannot block the others |
-| Groups | Up to three standard readings in one request, on CAN only. After two failed groups on a connection, each reading is asked alone. A refused group says nothing about its members, so each is then asked alone. Only a member that answers alone counts against the group, so a silent car does not end groups. Readings that are nearly due may join, or they would fall out of step for good |
+| Groups | On CAN, up to three standard readings may travel together, including nearly due readings. Retry missing readings individually. A successful single confirms one failure for an empty group, or for the specific missing reading in a partial reply. Silence gives no evidence against grouping. Four consecutive confirmed failures pause grouping for 30 s at the affected scope. Keep polling individually. Each failed probe doubles the pause up to 300 s. Any grouped data resets the connection streak and pause. Each reading resets its own when returned in a group. Reconnecting clears both. |
 | Manufacturer reads | Services `21` and `22` only, on CAN only, from ECUs `7E8` to `7EF` and `18DAF1xx`. The app works out the sending address. Other modules need flow control settings, and protocols 1 to 5 have open [conditions](#conditions-for-later-steps) |
 
 `ATSH` chooses the ECU for a manufacturer read. The adapter keeps that address until it is changed or reset, so standard requests must set their own address again. Requests therefore state the address they need, and the configurator sends `ATSH` only when it differs (R10). An adapter that refuses `ATSH` gets no manufacturer read at all. If it refuses the way back, the adapter must confirm a restart or the link closes. Otherwise standard requests could still reach one ECU only.
@@ -1781,6 +1783,7 @@ Next: a build for the phone. Then in any car: look for blocks, record idle, revv
 | UI 26 | UI 22–26 debug Kotlin compilation and whitespace checks passed. JVM reports show 644 passed, one real adapter report test skipped, zero failures. Gradle reused up-to-date library results. No APK, emulator, phone or vehicle run. Check TalkBack actions, 320–840 dp, landscape, 1–2× text, keyboard, picker and touch targets on a phone. |
 | UI 27 | Checked with UI 28. On a phone verify initial read failure and Reload, conflicting dates, and both note actions during recording and export. |
 | UI 28 | Debug Kotlin compilation and whitespace checks passed. JVM reports show 646 passed, one real adapter report test skipped, zero failures. Gradle reused unchanged results. No APK, emulator, phone or vehicle run. Production Kotlin across modules grew by 22 lines and 1,175 bytes from UI 26. |
+| #143 | Tests and compilation not run. Check the simulated 90-minute trip with 0.1% loss, progressive cooldown, omitted readings, silence and reconnect. On a drive, compare values per second and RPM, MAP and throttle intervals across the whole trip. |
 
 ### Reply regression checks (pending)
 

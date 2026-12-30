@@ -96,11 +96,11 @@ class LiveMonitorTest {
         assertEquals(50.0, run.monitor.number("vehicle.speed", "10"))
     }
 
-    @Test fun groupsEndAfterTwoFailures() = runTest {
+    @Test fun groupsPauseAfterFourFailures() = runTest {
         val run = start(*alone)
         run.monitor.want(1.seconds, "engine.load", "engine.rpm", "vehicle.speed")
         run.pass(10.seconds)
-        assertEquals(2, run.adapter.received.count { it.length > 4 }, "${run.adapter.received}")
+        assertEquals(4, run.adapter.received.count { it.length > 4 }, "${run.adapter.received}")
         for (id in listOf("engine.load", "engine.rpm", "vehicle.speed")) {
             run.monitor.number(id)
             assertEquals(Pace.Normal, run.monitor.reading(id).pace)
@@ -354,11 +354,11 @@ class LiveMonitorTest {
         assertTrue(run.asked("010D") < 10, "${run.asked("010D")}")
     }
 
-    @Test fun aGroupThatRestartsTheAdapterIsTriedTwice() = runTest {
+    @Test fun aGroupThatRestartsTheAdapterIsRetriedAfterCooldown() = runTest {
         val run = start(*alone, "010C0D" to "ELM327 v1.5")
         run.monitor.want(1.seconds, "engine.rpm", "vehicle.speed")
         run.pass(60.seconds)
-        assertEquals(2, run.asked("010C0D"))
+        assertEquals(5, run.asked("010C0D"))
         assertFalse(run.monitor.reading("engine.rpm").stale)
     }
 }
