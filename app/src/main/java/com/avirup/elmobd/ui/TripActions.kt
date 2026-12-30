@@ -4,19 +4,28 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.R
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.recording.Journey
+import com.avirup.elmobd.recording.TripFuel
+import com.avirup.elmobd.vehicles.FuelModel
+import kotlinx.serialization.json.Json
+
+internal enum class TripExport(val label: String) {
+    Readings("CSV · All readings"), Archive("ZIP · Readings and trip summary"), Fuel("CSV · Fuel readings")
+}
+
+internal fun tripExports(model: FuelModel?, totals: TripFuel?) = TripExport.entries.filter {
+    it != TripExport.Fuel || model != null && (totals?.estimated?.covered ?: 0L) > 0
+}
 
 @Composable
 internal fun TripMenu(trip: Journey, note: () -> Unit, editable: Boolean, delete: () -> Unit) {
@@ -44,7 +53,8 @@ internal fun TripMenu(trip: Journey, note: () -> Unit, editable: Boolean, delete
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TripActions(app: ScannerApp, trip: Journey, exporting: Boolean, closeExport: () -> Unit,
+internal fun TripActions(app: ScannerApp, trip: Journey, model: FuelModel?, fuel: Result<TripFuel>?,
+                         exporting: Boolean, closeExport: () -> Unit,
                          editing: Boolean, closeNote: () -> Unit, editable: Boolean, edit: (String?) -> Unit) {
     val busy by app.tripFiles.busy.collectAsStateWithLifecycle()
     val csv = rememberLauncherForActivityResult(CreateDocument("text/csv")) {
@@ -53,23 +63,37 @@ internal fun TripActions(app: ScannerApp, trip: Journey, exporting: Boolean, clo
     val zip = rememberLauncherForActivityResult(CreateDocument("application/zip")) {
         if (it != null) app.tripFiles.save(it, trip, true)
     }
+    // Keep the chosen settings while Android owns the document picker, including across rotation.
+    var pending by rememberSaveable(trip.id) { mutableStateOf<String?>(null) }
+    val fuelCsv = rememberLauncherForActivityResult(CreateDocument("text/csv")) { uri ->
+        val settings = pending
+        pending = null
+        if (uri != null && settings != null) {
+            app.tripFiles.saveFuel(uri, trip, Json.decodeFromString(FuelModel.serializer(), settings))
+        }
+    }
     if (exporting) {
-        var archive by rememberSaveable { mutableStateOf(false) }
+        val choices = tripExports(model, fuel?.getOrNull())
+        var selected by rememberSaveable { mutableStateOf(TripExport.Readings) }
         ModalBottomSheet(onDismissRequest = closeExport, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                 Text("Export trip", style = MaterialTheme.typography.headlineSmall)
-                Note("All recorded readings and elapsed times are included.", Modifier.padding(vertical = 12.dp))
-                for (compressed in listOf(false, true)) {
-                    Row(Modifier.fillMaxWidth().selectable(archive == compressed, role = Role.RadioButton,
-                        onClick = { archive = compressed }).heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(archive == compressed, onClick = null)
-                        Text(if (compressed) "ZIP · Readings and trip summary" else "CSV · All readings", Modifier.padding(start = 12.dp))
-                    }
+                Column(Modifier.selectableGroup().padding(vertical = 12.dp)) {
+                    for (choice in choices) CardChoice(choice.label, null, selected == choice) { selected = choice }
                 }
+                if (model != null && fuel == null) Note("Checking fuel coverage…")
+                if (fuel?.isFailure == true) Note("Could not read fuel data.")
                 Note("Car details and private notes stay on your phone.", Modifier.padding(vertical = 8.dp))
-                FooterAction("Save file", R.drawable.ic_download, enabled = !busy) {
+                FooterAction("Save file", R.drawable.ic_download, enabled = !busy && selected in choices) {
                     closeExport()
-                    if (archive) zip.launch("trip.zip") else csv.launch("readings.csv")
+                    when (selected) {
+                        TripExport.Readings -> csv.launch("readings.csv")
+                        TripExport.Archive -> zip.launch("trip.zip")
+                        TripExport.Fuel -> {
+                            pending = Json.encodeToString(FuelModel.serializer(), checkNotNull(model))
+                            fuelCsv.launch("fuel.csv")
+                        }
+                    }
                 }
             }
         }

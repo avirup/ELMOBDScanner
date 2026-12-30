@@ -56,29 +56,26 @@ internal fun ReviewTrip(app: ScannerApp, files: List<VehicleFile>, trip: Journey
     }
     val graphs = remember(trip.id) { TripGraphs(app.history, trip) }
     var channel by rememberSaveable(trip.id) { mutableLongStateOf(0) }
-    TripActions(app, trip, exporting, { exporting = false }, editing, { editing = false }, editable, edit)
-    CardPage("Trip review", back, action = {
+    var recalculate by rememberSaveable(trip.id) { mutableStateOf(false) }
+    val current = car?.garage?.model
+    val model = reviewModel(trip.fuelModel, current, recalculate)
+    val fuel = if (data != null && (tab == ReviewTab.Fuel || exporting && model != null)) {
+        historyValue(trip.id, model, data.signals) {
+            runCatching { app.history.fuel(trip, data.signals, model) }
+        }
+    } else null
+    TripActions(app, trip, model, fuel, exporting, { exporting = false }, editing, { editing = false }, editable, edit)
+    CardPage("Trip review", back, trip.reviewTime, action = {
         IconButton({ exporting = true }, enabled = !busy && data != null) {
             Picture(R.drawable.ic_download, "Export trip")
         }
         TripMenu(trip, { editing = true }, editable) { edit(null) }
     }) {
-        TripTime(trip)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Surface(Modifier.fillMaxWidth().padding(vertical = 12.dp), shape = buttonShape) {
-            Row(Modifier.padding(4.dp)) {
-                for (option in ReviewTab.entries) {
-                    val active = option == tab
-                    Surface(selected = active, onClick = { tab = option }, modifier = Modifier.weight(1f),
-                        shape = buttonShape, color = if (active) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surface) {
-                        Text(option.name, Modifier.padding(vertical = 11.dp), textAlign = TextAlign.Center,
-                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.titleSmall)
-                    }
-                }
-            }
+        SegmentedControl(ReviewTab.entries.map { it.name }, tab.ordinal, equalWidths = true) {
+            tab = ReviewTab.entries[it]
         }
+        Spacer(Modifier.height(12.dp))
         if (data == null) {
             Note(if (result == null) "Loading trip…" else "Could not read trip data.")
             return@CardPage
@@ -97,7 +94,7 @@ internal fun ReviewTrip(app: ScannerApp, files: List<VehicleFile>, trip: Journey
                             if (data.preview.distance == null) Note("No continuous speed data from a single identifiable source.")
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Action("Compare", Modifier.weight(1f), secondary = true, onClick = compare)
-                                Action(if (trip.note.isBlank()) "Add note" else "View note", Modifier.weight(1f),
+                                Action(if (trip.note.isBlank()) "Add note" else if (editable) "Edit note" else "View note", Modifier.weight(1f),
                                     secondary = true) { editing = true }
                             }
                             if (trip.note.isNotBlank()) Note(trip.note, Modifier.padding(top = 12.dp))
@@ -128,7 +125,11 @@ internal fun ReviewTrip(app: ScannerApp, files: List<VehicleFile>, trip: Journey
                         if (signal.numeric) key(signal.key) { TripChart(graphs, trip, signal) }
                         else Note("Codes and flags are available in the export.")
                     }
-                    ReviewTab.Fuel -> item { FuelReview(app, trip, data.signals) { configuring = true } }
+                    ReviewTab.Fuel -> item {
+                        FuelReview(fuel, trip, model, current, car != null, { configuring = true }) {
+                            recalculate = !recalculate
+                        }
+                    }
                 }
             }
         }
@@ -139,25 +140,17 @@ internal fun ReviewTrip(app: ScannerApp, files: List<VehicleFile>, trip: Journey
 private fun Summary(trip: Journey, data: Review, expanded: Boolean, toggle: () -> Unit) {
     val distance = data.preview.distance
     GlowCard {
+        MetricValue(distance?.let { "%.2f".format(it.km) } ?: "—", distance?.let { "km" },
+            style = MaterialTheme.typography.headlineLarge)
         Note("Distance")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(distance.lengthText, Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge.digits)
-            Picture(R.drawable.ic_route, "Speed over the trip", tint = MaterialTheme.colorScheme.primary)
-        }
         SpeedTrace(data.preview, trip)
         HorizontalDivider(Modifier.padding(vertical = 10.dp))
-        Row {
-            TripMetric("Duration", elapsed(trip.duration))
-            TripMetric("Average speed", distance.speedText)
-        }
+        StatisticsRow(listOf("Duration" to elapsed(trip.duration), "Average speed" to distance.speedText))
     }
     CardTitle("Recording", trip.reason.label)
     PlainCard {
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TripMetric("Speed coverage", coverage(trip, distance))
-            TripMetric("Values", "%,d".format(trip.samples))
-            TripMetric(if (trip.gaps == 1L) "Gap" else "Gaps", trip.gaps.toString())
-        }
+        StatisticsRow(listOf("Speed coverage" to coverage(trip, distance),
+            "Values" to "%,d".format(trip.samples), "Gaps" to trip.gaps.toString()))
         if (data.interruptions.isNotEmpty()) {
             CardDivider()
             TextButton(toggle, Modifier.fillMaxWidth()) {
@@ -185,8 +178,7 @@ internal fun CompareTrips(history: TripHistory, first: Journey, second: Journey,
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(letter, Modifier.padding(end = 14.dp), color = MaterialTheme.colorScheme.primary)
                             Column {
-                                TripTime(trip)
-                                if (first.car != second.car || first.name != second.name) Note(trip.name)
+                                                        if (first.car != second.car || first.name != second.name) Note(trip.name)
                             }
                         }
                         if (trip === first) CardDivider()

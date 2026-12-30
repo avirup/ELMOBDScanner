@@ -106,7 +106,7 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
     if (choose) Picker("Filter by car", listOf("All cars") + cars.map {
         if (it.car == null) "Unassigned" else "${it.name} · ${dayAndTime(it.started)}"
     }, { choose = false }) { car = if (it == 0) null else cars[it - 1].car.orEmpty() }
-    CardPage(if (selected == null) "Trips" else "Compare with", up, action = {
+    CardPage(if (selected == null) "Trips" else "Compare with", up, selected?.reviewTime, action = {
         if (garageCar == null && cars.size > 1) IconButton({ choose = true }) {
             Picture(R.drawable.ic_sliders_horizontal, "Filter by car")
         }
@@ -132,7 +132,7 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
             for ((month, entries) in months) {
                 item { CardTitle(month, if (entries.size == 1) "1 trip" else "${entries.size} trips", above = 8.dp) }
                 items(entries, key = { it.id }) { trip ->
-                    TripCard(trip, stamps.getValue(trip.id), garageCar == null && car == null && cars.size > 1, load = {
+                    TripCard(trip, stamps.getValue(trip.id), load = {
                         previews.get(trip.id) ?: app.history.preview(trip, app.history.signals(trip)).also {
                             previews.put(trip.id, it)
                         }

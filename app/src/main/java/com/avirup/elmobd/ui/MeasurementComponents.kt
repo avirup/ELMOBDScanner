@@ -84,16 +84,17 @@ internal fun ReadingNotes(shown: ReadingText) {
 }
 
 @Composable
-internal fun SegmentedControl(options: List<String>, selected: Int, select: (Int) -> Unit) {
+internal fun SegmentedControl(options: List<String>, selected: Int, equalWidths: Boolean = false, select: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.selectableGroup().background(colors.background, MaterialTheme.shapes.medium).padding(Layout.fine)) {
+    Row(Modifier.selectableGroup().background(if (equalWidths) colors.surface else colors.background, MaterialTheme.shapes.medium).padding(Layout.fine)) {
         options.forEachIndexed { index, label ->
             val on = selected == index
-            Box(Modifier.background(if (on) colors.primaryContainer else Color.Transparent, MaterialTheme.shapes.small)
+            val cell = if (equalWidths) Modifier.weight(1f) else Modifier
+            Box(cell.background(if (on) colors.primaryContainer else Color.Transparent, MaterialTheme.shapes.small)
                 .selectable(on, role = Role.RadioButton) { select(index) }
                 .sizeIn(minWidth = Layout.target, minHeight = Layout.target).padding(horizontal = Layout.related),
                 contentAlignment = Alignment.Center) {
-                Text(label, color = if (on) colors.onPrimaryContainer else colors.onSurface, style = MaterialTheme.typography.titleSmall)
+                Text(label, textAlign = TextAlign.Center, color = if (on) colors.onPrimaryContainer else colors.onSurface, style = MaterialTheme.typography.titleSmall)
             }
         }
     }

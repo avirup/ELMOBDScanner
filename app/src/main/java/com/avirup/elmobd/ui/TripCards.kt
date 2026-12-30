@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import com.avirup.elmobd.R
 import com.avirup.elmobd.recording.*
 import java.time.Instant
@@ -21,6 +22,8 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+
+internal val Journey.reviewTime get() = tripStamp(started, duration).run { "$fullDate · $range" }
 
 internal data class TripStamp(val month: String, val day: String, val fullDate: String, val range: String)
 
@@ -40,13 +43,14 @@ internal fun tripStamp(started: Long, duration: Long, zone: ZoneId = ZoneId.syst
 }
 
 @Composable
-internal fun TripTime(trip: Journey) = TripTime(tripStamp(trip.started, trip.duration), year = true)
+internal fun TripTime(trip: Journey) = TripTime(tripStamp(trip.started, trip.duration))
 
 @Composable
-private fun TripTime(stamp: TripStamp, year: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(if (year) stamp.fullDate else stamp.day, style = MaterialTheme.typography.titleMedium.digits)
-        Text(stamp.range, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium.digits)
+private fun TripTime(stamp: TripStamp, car: String? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(if (car == null) stamp.fullDate else stamp.day, style = MaterialTheme.typography.titleMedium.digits)
+        Text(stamp.range, Modifier.weight(2f, fill = car != null), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium.digits)
+        if (car != null) Text(car, Modifier.weight(1f), textAlign = TextAlign.End, style = MaterialTheme.typography.titleSmall)
     }
 }
 
@@ -108,17 +112,13 @@ internal val Distance?.lengthText get() = this?.let { "%.2f km".format(it.km) } 
 internal val Distance?.speedText get() = this?.let { "%.1f km/h".format(it.average) } ?: "—"
 
 @Composable
-internal fun TripCard(trip: Journey, stamp: TripStamp, showCar: Boolean, load: suspend () -> TripPreview, open: () -> Unit) {
+internal fun TripCard(trip: Journey, stamp: TripStamp, load: suspend () -> TripPreview, open: () -> Unit) {
     val result = historyValue(trip.id) { runCatching { load() } }
     val preview = result?.getOrNull()
     val distance = preview?.distance
     PlainCard(Modifier.padding(bottom = 12.dp)) {
         Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(16.dp)) {
-            TripTime(stamp, year = false)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                if (showCar) Note(trip.name, Modifier.weight(1f).padding(end = 8.dp))
-                Note(trip.reason.label)
-            }
+            TripTime(stamp, trip.name.ifBlank { "Unassigned" })
             when {
                 result == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp))
                 result.isFailure -> Note("Could not read speed data.")
@@ -130,7 +130,6 @@ internal fun TripCard(trip: Journey, stamp: TripStamp, showCar: Boolean, load: s
                 TripMetric("Duration", elapsed(trip.duration))
                 TripMetric("Avg. speed", distance.speedText)
             }
-            if (trip.note.isNotBlank()) Note(trip.note.take(90), Modifier.padding(top = 8.dp))
         }
     }
 }

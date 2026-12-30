@@ -50,6 +50,7 @@ Useful parts of the old documentation:
 | UI 12 | Home and adapter selection | Adaptive six-tile Home, adapter name, recording controls, automatic silent ECU retry and likely OBD devices in the picker. Build 14 adds every paired device and one steady message for a silent car. | Implemented. Phone checks pending. |
 | UI 13 | Garage and Car details | Use a shared adaptive vehicle card and the Home navigation grid. | Implemented. Phone checks pending. |
 | UI 15 | Live data and Measurement | Grouped rows, inline units, trend and shared recording controls | Implemented. Phone checks pending. |
+| UI 17 | Trip review and comparison | One export action, shared tabs, chart controls, fuel summaries and matching trip cards | Implemented. Phone checks pending. |
 
 ### Files
 
@@ -72,6 +73,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Home and adapter selection | HomeScreen, HomeCard, HomePreviews, ConnectionPresentation, AdapterPicker, ScannerScreens, HistoryScreen, ScannerRepository and their tests | Phone checks |
 | Vehicle UI | VehicleCard, NavigationTile, HomeScreen, GarageScreen, GarageOverview, GarageCars, GarageText, CarDetails, GaragePreviews and GarageFormsTest | Phone checks |
 | Live UI | MeasurementComponents, LiveScreen, LiveOrder, GraphScreen, RecordingControls, ReadingText, Cards, AppTheme, GarageOverview, ScannerScreens, LivePreviews and tests | Phone checks |
+| Trip review UI | TripReview, MeasurementComponents, TripChart, TripActions, FuelReview, HistoryScreen, TripCards and TripReviewTest | Check small screens, chart gestures, rotation and picker cancellation on a phone |
 
 ### Step 2 plan
 
@@ -723,7 +725,7 @@ Steps 9 to 11 are implemented. Vehicle records remain a suggestion.
 
 Open **Trips** on Home. Search by local date, recorded car name or note. The filter groups recordings by saved car ID. Trips without an ID appear under Unassigned. Only finished trips are listed, including recovered ones. Compare two summaries side by side.
 
-Group trip cards by month. Show the local date and start - end times in the phone's format (R27) with a space between date and time. Add the driving duration before formatting the end time and mark overnight trips. The automatic stop countdown remains visible in Readings. Cards reuse the speed scan for a 96-bin preview and show the car name only when browsing multiple cars. Review splits Overview, Readings and Fuel into tabs. The export action and the Readings button open the same whole-trip export sheet. Choosing a measurement changes only the graph.
+Group trip cards by month. Show the local date and start - end times in the phone's format (R27) with a space between date and time. Add the driving duration before formatting the end time and mark overnight trips. The automatic stop countdown remains visible in Readings. Trips and Compare with share a card. The date, time range and car name share the header above a 96-bin speed preview. Stop reasons and notes appear only in review. Notes remain searchable. Review splits Overview, Readings and Fuel into tabs. One header action opens the same export sheet on every tab. Readings CSV and ZIP are always available for loaded trips. Fuel CSV requires a model and covered estimate intervals. The file picker retains the selected model even if the screen rotates. Choosing a measurement changes only the graph.
 
 Schema 2 added an optional main ECU at recording start, a private note and an index for dates. Schema 3 removes the large channel index if present and records when a screen-only reading resumes. The migration runs in a transaction and preserves samples and notes. Readers use separate query-only snapshots with write-ahead logging. Only the recording writer changes notes and deletes finished trips, while idle. It deletes samples in one primary-key range before deleting the trip in the same transaction, then refreshes Last trip. SQLite reuses freed pages.
 
@@ -1134,6 +1136,7 @@ Calibration recalculates the selected drives at factor 1 and divides the latest 
 | Build 13 | Debug Kotlin and preview sources compiled. JVM tests: 153 passed (1 skipped) in obd-core, 310 passed in scanner-engine, 44 passed in vehicle-files, 106 passed in app. Includes missing and dated readings and connection states. No emulator or hardware run. |
 | Build 14 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 107 passed in app. In a copy outside the project, the picker, Home, Garage and Car details were drawn on the computer with made-up devices, and an adapter with an unusual name was chosen. No phone, adapter or vehicle run. |
 | Build 15 | Debug Kotlin and preview sources compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 108 passed in app. Includes inline units, locale grouping and gaps. No emulator, phone or vehicle run. |
+| Build 17 | Debug Kotlin compiled. JVM tests: 153 passed (1 skipped) in obd-core, 311 passed in scanner-engine, 44 passed in vehicle-files, 110 passed in app. Includes fuel settings selection and export eligibility. No emulator, phone or vehicle run. |
 
 ### Reply regression checks (pending)
 
@@ -1452,6 +1455,7 @@ The APK is named after both, for example `elmobd-2.0.0-alpha01-b1-debug.apk`.
 | 13 | `2.0.0-alpha08` | Garage and Car details share a vehicle card with a status dot. Garage shows Last seen and uses the same tiles as Home. Car details shows Last updated. |
 | 14 | `2.0.0-alpha08` | Every paired device can be chosen as the adapter, and one steady message while waiting for a silent car |
 | 15 | `2.0.0-alpha08` | Live data and Measurement use inline units, compact rows, title-bar recording and a single trend view. |
+| 17 | `2.0.0-alpha08` | Trip review, shared Trips and Compare with cards and a single export sheet. Numbered for UI step 17 following build 15. |
 
 ## Lessons from the old app
 
