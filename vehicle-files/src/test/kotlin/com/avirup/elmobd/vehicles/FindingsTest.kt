@@ -44,6 +44,21 @@ class FindingsTest {
         assertEquals(full.values, promoted.change("blower") { it.copy(promoted = false) }.values)
     }
 
+    @Test fun aSearchRemembersEveryNumberInLittleSpace() {
+        val every = BlockSearch("7E8", 0x22, listOf(FoundBlock("22F40C", 2)), IdSet.of(listOf(0x1A40)), IdSet.of(0..0xFFFF), SearchEnd.Complete, 0x1A41, again = true)
+        val searched = full.searched(every).searched(BlockSearch("7E8", 0x21))
+        store.save(searched)
+        assertEquals(searched, FindingsStore(folder).load("one"))
+        val file = File(folder, "findings-one.json")
+        assertTrue(file.length() < 30_000, "${file.length()}")
+        assertEquals(0x10000, every.tried.size)
+        assertTrue(0x1A40 in every.locked && 0x1A41 !in every.locked)
+        // A newer result replaces the older one of the same service.
+        assertEquals(1, searched.searched(BlockSearch("7E8", 0x22)).searches.count { it.service == 0x22 })
+        file.writeText(file.readText().replace("\"at\":6721", "\"locked\":\"?\",\"at\":6721"))
+        assertFailsWith<FindingsError> { store.load("one") }
+    }
+
     @Test fun forgettingTheCarDeletesItsFindings() {
         val cars = CarStore(folder)
         cars.save(CarRecord("one"))

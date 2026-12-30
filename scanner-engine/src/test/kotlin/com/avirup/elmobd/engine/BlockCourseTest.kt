@@ -2,6 +2,8 @@ package com.avirup.elmobd.engine
 
 import com.avirup.elmobd.core.RequestItem
 import com.avirup.elmobd.vehicles.BlockSearch
+import com.avirup.elmobd.vehicles.FoundBlock
+import com.avirup.elmobd.vehicles.IdSet
 import com.avirup.elmobd.vehicles.SearchEnd
 import kotlin.test.*
 
@@ -58,7 +60,7 @@ class BlockCourseTest {
     @Test fun aLockedOrEmptyBlockIsNotCountedAsFound() {
         val course = BlockCourse(BlockSearch("7E8", 0x21))
         course.run { if (it == 1) Probe.Refused(0x33) else if (it == 2) Probe.Block(0) else no }
-        assertEquals(1, course.search.locked)
+        assertEquals(IdSet.of(listOf(1)), course.search.locked)
         assertTrue(course.search.blocks.isEmpty())
     }
 
@@ -72,6 +74,63 @@ class BlockCourseTest {
             assertNull(first.end)
             assertEquals(whole.blocks, BlockCourse(first).also { it.run(answer = ::answer) }.search.blocks, "$stop")
         }
+    }
+
+    @Test fun aFullCheckAsksOnlyTheRest() {
+        val quick = BlockCourse(BlockSearch("7E8", 0x22)).also { course -> course.run { no } }.search
+        assertEquals(SearchEnd.Complete, quick.end)
+        val rest = quick.toAsk(FullCheck(0))
+        assertEquals(idCount(0x22), quick.tried.size + rest)
+        assertEquals(0x10000 - 32, idCount(0x22))
+        val course = BlockCourse(quick, FullCheck(0))
+        // 1235 stands alone, so the quick search missed it.
+        val asked = course.run { if (it == 0x1235) Probe.Block(4) else no }
+        assertEquals(rest, asked.size)
+        assertEquals(asked.sorted(), asked)
+        assertTrue(asked.none { it.drop(2).toInt(16) in quick.tried })
+        assertEquals(listOf(FoundBlock("221235", 4)), course.search.blocks)
+        assertEquals(0, course.search.toAsk(FullCheck(0)))
+        assertEquals(SearchEnd.Complete, course.search.end)
+    }
+
+    @Test fun aFullCheckGoesOnWhereItWasStopped() {
+        val first = BlockCourse(BlockSearch("7E8", 0x22), FullCheck(0x8000)).also { course -> course.run(100) { no } }.search
+        assertEquals(0x8064, first.at)
+        assertFalse(first.again)
+        val next = BlockCourse(first, FullCheck(first.at))
+        assertEquals("228064", next.next()?.wire)
+        // From the beginning it still leaves out what was tried.
+        val all = BlockCourse(first, FullCheck(0)).run { no }
+        assertEquals(idCount(0x22) - 100, all.size)
+    }
+
+    @Test fun onlyAThoroughCheckAsksAgain() {
+        val before = BlockSearch("7E8", 0x21, listOf(FoundBlock("2101", 9), FoundBlock("2102", 6)), IdSet.of(listOf(3)), IdSet.of(0..0xFF), SearchEnd.Complete)
+        assertTrue(BlockCourse(before, FullCheck(0)).run { no }.isEmpty())
+        val course = BlockCourse(before, FullCheck(0, again = true))
+        fun answer(id: Int) = when (id) { 1 -> Probe.Block(12); 3 -> Probe.Block(5); else -> no }
+        assertEquals(10, course.run(10, ::answer).size)
+        assertTrue(course.search.again)
+        assertEquals(10, course.search.at)
+        assertEquals(244, course.run(answer = ::answer).size)
+        val after = course.search
+        // 2101 has a new length, 2102 stays although it did not answer, and 2103 is no longer locked.
+        assertEquals(listOf("2101" to 12, "2102" to 6, "2103" to 5), after.blocks.map { it.request to it.bytes })
+        assertEquals(IdSet.None, after.locked)
+        assertFalse(after.again)
+        assertEquals(0, after.at)
+    }
+
+    @Test fun aDamagedReplyIsAskedAgainLater() {
+        val first = BlockCourse(BlockSearch("7E8", 0x21)).also { course -> course.run { if (it == 5) Probe.Damaged else no } }.search
+        assertEquals(1, first.toAsk(FullCheck(0)))
+        assertEquals(listOf("2105"), BlockCourse(first, FullCheck(0)).run { no })
+    }
+
+    @Test fun aFullCheckGoesOnInSilence() {
+        assertEquals(idCount(0x21), BlockCourse(BlockSearch("7E8", 0x21), FullCheck(0)).run { Probe.Silent }.size)
+        // Unless the ECU says that it does not have the service.
+        assertEquals(3, BlockCourse(BlockSearch("7E8", 0x22), FullCheck(0x100)).run { Probe.Refused(0x7F) }.size)
     }
 
     @Test fun aStandardReadingIsRecognisedUnderItsNewNumber() {

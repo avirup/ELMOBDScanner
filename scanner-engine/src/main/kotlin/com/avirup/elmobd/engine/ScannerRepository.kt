@@ -185,17 +185,23 @@ class ScannerRepository(scope: CoroutineScope, private val time: TimeSource = Ti
     fun forgetCar(id: String) = synchronized(lock) { mine.forget(id) }
 
     // Looks for blocks that no vehicle file lists, in every ECU that answers. Only for a saved car, because what it finds
-    // belongs to one. "again" starts from the beginning and keeps the blocks that are known. False when it cannot start.
-    suspend fun findBlocks(again: Boolean = false): Boolean {
-        val (car, ecus) = synchronized(lock) { (mine.id.value ?: return false) to known.value.ecus.sortedBy { it != mainEcuNow } }
+    // belongs to one. It goes on where it was stopped. False when it cannot start.
+    suspend fun findBlocks(): Boolean {
+        val ecus = synchronized(lock) { known.value.ecus.sortedBy { it != mainEcuNow } }
+        return scan(ecus.flatMap { ecu -> BlockCourse.services.map { ecu to it } }, null)
+    }
+
+    // Every block number of one service, which can take hours. What was already tried is left out unless "again" is set.
+    suspend fun checkBlocks(ecu: String, service: Int, check: FullCheck): Boolean =
+        ecu in known.value.ecus && scan(listOf(ecu to service), check)
+
+    private suspend fun scan(what: List<Pair<String, Int>>, full: FullCheck?): Boolean {
+        val car = synchronized(lock) { mine.id.value } ?: return false
         val before = findings.open(car)?.searches ?: return false
-        val searches = ecus.flatMap { ecu -> BlockCourse.services.map { service ->
-            val old = before.find { it.ecu == ecu && it.service == service } ?: BlockSearch(ecu, service)
-            if (again) BlockSearch(ecu, service, blocks = old.blocks) else old
-        } }
+        val searches = what.map { (ecu, service) -> before.find { it.ecu == ecu && it.service == service } ?: BlockSearch(ecu, service) }
         // The driver may have changed the car in the meantime.
         return synchronized(lock) {
-            mine.id.value == car && playground.scan(searches) { search -> findings.change(car) { it.searched(search) } }
+            mine.id.value == car && playground.scan(searches, full) { search -> findings.change(car) { it.searched(search) } }
         }
     }
 

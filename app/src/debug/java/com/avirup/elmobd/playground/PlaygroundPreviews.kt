@@ -45,6 +45,7 @@ import com.avirup.elmobd.vehicles.FoundBlock
 import com.avirup.elmobd.vehicles.FoundValue
 import com.avirup.elmobd.vehicles.GuidedTest
 import com.avirup.elmobd.vehicles.HiddenRun
+import com.avirup.elmobd.vehicles.IdSet
 import com.avirup.elmobd.vehicles.Meaning
 import com.avirup.elmobd.vehicles.Outcome
 import com.avirup.elmobd.vehicles.PlaygroundActions
@@ -79,11 +80,16 @@ private fun EcuPreview() = ScannerTheme { CarMapScreen(engine, true) {} }
 @Composable
 private fun EmptyPreview() = ScannerTheme { PlaygroundHome("My car", false, CarMap(emptyList()), 0, emptyList(), 1, {}, {}) {} }
 
-private val searches = listOf(BlockSearch("7E8", 0x21, 256, listOf(FoundBlock("2101", 38), FoundBlock("2102", 6)), 1, SearchEnd.Complete),
-    BlockSearch("7E8", 0x22, 900), BlockSearch("7E9", 0x21, 256, end = SearchEnd.NotOffered))
+private val searches = listOf(BlockSearch("7E8", 0x21, listOf(FoundBlock("2101", 38), FoundBlock("2102", 6)), IdSet.of(listOf(3)), IdSet.of(0..255), SearchEnd.Complete),
+    BlockSearch("7E8", 0x22, tried = IdSet.of(0..0x1A3F), at = 0x1A40), BlockSearch("7E9", 0x21, tried = IdSet.of(0..2), end = SearchEnd.NotOffered))
 
 @Composable
-private fun Scan(state: PlaygroundState, problem: String? = null) = ScannerTheme { BlockScanPage(state, searches, mapOf("7E8" to "Engine ECU"), problem, null, {}, {}) {} }
+private fun Scan(state: PlaygroundState, problem: String? = null) = ScannerTheme { BlockScanPage(state, searches, mapOf("7E8/34" to 58_784), mapOf("7E8" to "Engine ECU"), problem, null, {}, {}, {}) {} }
+
+@Preview(widthDp = 360, heightDp = 760)
+@Preview(widthDp = 320, heightDp = 900, fontScale = 1.5f)
+@Composable
+private fun CheckPreview() = ScannerTheme { BlockCheckPage(searches[1], "Engine ECU", null, {}) {} }
 
 @Preview(widthDp = 360, heightDp = 760)
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
@@ -93,7 +99,7 @@ private fun ScanPreview() = Scan(PlaygroundState(opened = true), "Connect to thi
 @Preview(widthDp = 360, heightDp = 760)
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.5f)
 @Composable
-private fun ScanningPreview() = Scan(PlaygroundState(PlaygroundPhase.Scanning, opened = true, ready = true, scan = BlockScanView("7E8", 0x22, 900, 4_600, 14, 560_000)))
+private fun ScanningPreview() = Scan(PlaygroundState(PlaygroundPhase.Scanning, opened = true, ready = true, scan = BlockScanView("7E8", 0x22, 6_720, 65_504, 14, 9_800_000, "221A40")))
 
 @Preview(widthDp = 360, heightDp = 760)
 @Composable

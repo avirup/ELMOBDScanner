@@ -167,7 +167,7 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
 
     // Looks for blocks that no file lists. "save" keeps what was found so far, and is false when it could not.
     // It goes on when its page is closed. False while something else has the car.
-    @Synchronized internal fun scan(searches: List<BlockSearch>, save: suspend (BlockSearch) -> Boolean): Boolean {
+    @Synchronized internal fun scan(searches: List<BlockSearch>, full: FullCheck? = null, save: suspend (BlockSearch) -> Boolean): Boolean {
         val next = link?.takeIf { it.live() } ?: return false
         val protocol = (next.session.car.value as? CarState.Answering)?.protocol?.takeIf { it.isCan } ?: return false
         if (running != null || status.value.scanning) return false
@@ -181,7 +181,7 @@ class PlaygroundSession internal constructor(private val scope: CoroutineScope, 
             try {
                 end = next.session.exclusively {
                     BlockScan(next.session, protocol, { stopping }, { view -> change { it.copy(scan = view) } }, save)
-                        .run(searches.filter { protocol.isEcu(it.ecu) })
+                        .run(searches.filter { protocol.isEcu(it.ecu) }, full)
                 }
             } finally {
                 scanned(end)

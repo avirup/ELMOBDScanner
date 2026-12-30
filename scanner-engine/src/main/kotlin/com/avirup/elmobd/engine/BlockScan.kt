@@ -10,8 +10,9 @@ import com.avirup.elmobd.core.ReadCommand
 import com.avirup.elmobd.core.RequestItem
 import com.avirup.elmobd.vehicles.BlockSearch
 
-// "asked" of "total" counts the IDs of this ECU and service. "leftMs" is null until the pace is known.
-data class BlockScanView(val ecu: String, val service: Int, val asked: Int, val total: Int, val found: Int, val leftMs: Long? = null)
+// "asked" of "total" counts the IDs of this ECU and service. "leftMs" is null until the pace is known. "now" is the block
+// that a full check asks for, and null in the quick search.
+data class BlockScanView(val ecu: String, val service: Int, val asked: Int, val total: Int, val found: Int, val leftMs: Long? = null, val now: String? = null)
 
 enum class BlockScanEnd(val label: String?) {
     Complete(null), Stopped("Stopped. It goes on from here next time."), Moving("The car moved. Go on when it stands."),
@@ -30,30 +31,30 @@ internal class BlockScan(private val session: ScannerSession, private val protoc
     private var damaged = 0
     private var speedless = 0
 
-    suspend fun run(searches: List<BlockSearch>): BlockScanEnd {
-        for (search in searches) if (search.end == null) {
-            search(BlockCourse(search))
+    // Without "full" it is the quick search, which leaves out what it already finished.
+    suspend fun run(searches: List<BlockSearch>, full: FullCheck? = null): BlockScanEnd {
+        for (search in searches) if (full != null || search.end == null) {
+            search(BlockCourse(search, full), full != null)
             if (end != null) break
         }
         return end ?: BlockScanEnd.Complete
     }
 
-    private suspend fun search(course: BlockCourse) {
+    private suspend fun search(course: BlockCourse, full: Boolean) {
         val began = session.elapsed
-        val first = course.asked
-        fun view(): BlockScanView {
-            val now = course.search
-            val done = course.asked - first
-            val left = if (done < 20) null else (session.elapsed - began).inWholeMilliseconds * (course.total - course.asked) / done
-            return BlockScanView(now.ecu, now.service, course.asked, course.total, course.found, left)
-        }
+        var done = 0
+        var now: String? = null
+        fun view() = BlockScanView(course.ecu, course.service, course.asked, course.total, course.found,
+            if (done < 20) null else (session.elapsed - began).inWholeMilliseconds * course.left / done, now)
         show(view())
         while (end == null) {
             if (requests % CHECK == 0) standing()
             if (over()) break
             val request = course.next() ?: break
-            val answer = probe(course.search.ecu, request) ?: break
+            if (full) now = request.wire
+            val answer = probe(course.ecu, request) ?: break
             course.take(request, answer)
+            done++
             damaged = if (answer == Probe.Damaged) damaged + 1 else 0
             if (damaged >= LIMIT) end = BlockScanEnd.Unreliable
             show(view())

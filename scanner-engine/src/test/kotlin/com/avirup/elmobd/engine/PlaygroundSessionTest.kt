@@ -6,6 +6,7 @@ import com.avirup.elmobd.vehicles.BlockSearch
 import com.avirup.elmobd.vehicles.Condition
 import com.avirup.elmobd.vehicles.FoundBlock
 import com.avirup.elmobd.vehicles.GuidedTest
+import com.avirup.elmobd.vehicles.IdSet
 import com.avirup.elmobd.vehicles.SearchEnd
 import com.avirup.elmobd.vehicles.StepKind
 import com.avirup.elmobd.vehicles.TestStep
@@ -270,7 +271,8 @@ class PlaygroundSessionTest {
         val found = assertNotNull(kept)
         assertEquals(listOf(FoundBlock("2101", SimulatedCar.BYTES)), found.blocks)
         // 2102 exists, but was refused.
-        assertEquals(1, found.locked)
+        assertEquals(IdSet.of(listOf(2)), found.locked)
+        assertEquals(254, found.tried.size)
         assertEquals(SearchEnd.Complete, found.end)
         val wires = asked().toSet()
         assertTrue("21FF" in wires && "2180" !in wires && "2181" !in wires)
@@ -287,7 +289,7 @@ class PlaygroundSessionTest {
         assertFalse(state.running)
         assertNotNull(state.message)
         assertNull(kept.end)
-        assertTrue(kept.next in 3..200, "${kept.next}")
+        assertTrue(kept.tried.size in 3..200, "${kept.tried.size}")
         assertEquals(1, kept.blocks.size)
         asked()
         assertTrue(playground.scan(listOf(kept)) { kept = it; true })
@@ -295,6 +297,18 @@ class PlaygroundSessionTest {
         assertEquals(SearchEnd.Complete, kept.end)
         assertTrue(asked().none { it == "2101" })
         assertEquals(1, kept.blocks.size)
+    }
+
+    @Test fun aFullCheckStartsWhereTheDriverWantsIt() = drive {
+        var kept = search.copy(tried = IdSet.of(0xF2..0xF4))
+        asked()
+        assertTrue(playground.scan(listOf(kept), FullCheck(0xF0)) { kept = it; true })
+        bench.pass(1.minutes)
+        assertFalse(state.running)
+        assertEquals((0xF0..0xFF).filter { it !in 0xF2..0xF4 }.map { "21%02X".format(it) }, asked().filter { it.startsWith("21") })
+        assertEquals(16, kept.tried.size)
+        // The quick search still has the rest to do.
+        assertNull(kept.end)
     }
 
     @Test fun aMovingCarEndsTheScan() = drive {

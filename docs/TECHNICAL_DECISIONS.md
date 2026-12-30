@@ -72,7 +72,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | Step 13E | `TestPlan`, `Findings`, `ReplyReader`, `playground-actions.json` in `vehicle-files`. `LlmPackage`, `FindingsBook` in `scanner-engine`. `AskScreen`, `ReplyScreen`, `StepText` in `app` | |
 | Step 13F | `TestPlanner`, `TestConditions`, `StepRunner`, `Checks`, `GearCheck`, `Score`, `Shelf` (opens findings and judges finished tests) in `scanner-engine`. `FindingsScreen` (list), `FindingScreen` (one value, and own actions), `TestScreen`, `StepScreen`, `ResultScreen`, `FindingText` in `app` | `Bar` is now in `Cards` |
 | Step 13G | `HiddenRuns` in `scanner-engine`, `HiddenRun` in `Findings`, `RunsScreen` in `app` | |
-| Step 13H | `BlockCourse`, `BlockScan` in `scanner-engine`, `BlockSearch` in `Findings`, `BlockScanScreen` in `app` | |
+| Step 13H | `BlockCourse`, `BlockScan` in `scanner-engine`. `BlockSearch` in `Findings` and `IdSet` (the numbers that were tried, one bit each) in `vehicle-files`. `BlockScanScreen` and `BlockCheckScreen` in `app` | |
 | Step 13I | `FindingScreen`, `CarMapScreen` | |
 | Step 13J | `CarsScreen`, `RecordedScreen` in `app` | |
 | Settings refresh | `SettingsScreens`, `AdapterPicker`, `Cards` (now holds `CardChoice`), `CarDetails` and `SharedReport` (moved from the removed `check` package) | |
@@ -1176,9 +1176,11 @@ Profiles, steps, checks and scores are plain Kotlin in `scanner-engine`, with te
 1. The driver starts it for a saved car, after a clear warning. The main ECU comes first, then the others, each with service `21` and then `22`. Only CAN and only the addresses that [step 4](#limits) allows.
 2. Refusal `11` or `7F` for three different IDs, with nothing found before, ends that service. Refusals `12` and `31` count only for the ID. After `22` or `33` the block exists but could not be read, and it is never unlocked. If the first 16 requests get no answer, the scan goes to the next service. Silence proves nothing.
 3. Service `21` is read in full, except the identity blocks. At the six requests a second measured on the Eon this takes about a minute.
-4. All of service `22` would take about three hours. So the scan tries the standard readings under their new numbers (`F4xx`), the start of each group, and then every sixteenth ID. Around each hit it goes on in both directions until eight IDs in a row are missing. That is about 4,900 requests, or 14 minutes for one ECU at six a second. Isolated blocks can be missed, so the app never says that there is nothing.
+4. All of service `22` would take about three hours. So the scan tries the standard readings under their new numbers (`F4xx`), the start of each group, and then every sixteenth ID. Around each hit it goes on in both directions until eight IDs in a row are missing. That is about 4,900 requests, or 14 minutes for one ECU at six a second. Isolated blocks can be missed, so the app never says that there is nothing. This is the **quick search**.
 5. The road speed is asked at the start and after every ten requests. The scan ends when the car moves or does not report its speed, on **Stop**, when the connection is lost, and after ten damaged replies in a row.
 6. It saves what it found after every 40 requests and at the end, in the findings of the car, and goes on from there later.
+7. **Check all the rest**, asked for by the owner on 30 December 2026. The driver opens one service of one ECU, may set the number to start at, and the app asks every number from there to the last one. That is up to 65,504 for service `22`, about three hours. It can be stopped and goes on at the same number.
+8. The app remembers every number that got a clear answer, also a refusal or silence, and leaves it out. A damaged reply does not count, so that number is asked again. Only **Check again what was already tried** asks everything again. A block that was found stays, even if it does not answer this time.
 
 #### The loop
 
@@ -1612,8 +1614,9 @@ A shared recording leaves out private IDs and never goes into this public reposi
 | Part | Files | What it does | Checked by |
 |---|---|---|---|
 | 13H1 | `Commands`, `ObdDecoder` | Written. A read for a block of unknown length, only for IDs that `ManufacturerReads` allows | One and several ECUs, empty, long, refused. No write or unlock can be built |
-| 13H2 | New `BlockCourse.kt` and `BlockScan.kt`, `PlaygroundSession`, `ScannerRepository`, `BlockSearch` in `Findings`, `CarMap` | Written. `BlockCourse` decides which ID comes next and knows nothing of the connection. `BlockScan` asks, watches the road speed and saves. It has the car for itself, so trips, scans and Live data wait. What it finds joins the car map | `BlockCourseTest`, and `SimulatedCar`: locked, silent, stopped, moving, no speed, lost |
-| 13H3 | `BlockScanScreen` | Written. Warning, progress, time left, result for each ECU, going on and starting again | Previews. In a car: how long it takes and what it finds |
+| 13H2 | New `BlockCourse.kt` and `BlockScan.kt`, `PlaygroundSession`, `ScannerRepository`, `BlockSearch` in `Findings`, `IdSet`, `CarMap` | Written. `BlockCourse` decides which ID comes next and knows nothing of the connection. `BlockScan` asks, watches the road speed and saves. It has the car for itself, so trips, scans and Live data wait. What it finds joins the car map | `BlockCourseTest`, and `SimulatedCar`: locked, silent, stopped, moving, no speed, lost |
+| 13H3 | `BlockScanScreen` | Written. Warning, progress, time left, result for each ECU, and going on | Previews. In a car: how long it takes and what it finds |
+| 13H4 | New `BlockCheckScreen.kt`, `BlockCourse`, `IdSet` | Written. **Check all the rest** with a start number, the time it takes, and a thorough check again | `BlockCourseTest`, `FindingsTest`, `CarMapTextTest`, one in `PlaygroundSessionTest` |
 
 **13J. Every car, and saved data without a connection**
 

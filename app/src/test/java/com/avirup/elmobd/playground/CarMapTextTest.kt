@@ -8,6 +8,7 @@ import com.avirup.elmobd.engine.MapBlock
 import com.avirup.elmobd.engine.MapEcu
 import com.avirup.elmobd.engine.MapReading
 import com.avirup.elmobd.vehicles.BlockSearch
+import com.avirup.elmobd.vehicles.IdSet
 import com.avirup.elmobd.vehicles.SearchEnd
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,11 +45,28 @@ class CarMapTextTest {
     }
 
     @Test fun aSearchSaysHowFarItCame() {
-        assertEquals(listOf("Not tried yet"), BlockSearch("7E8", 0x21).words)
-        assertEquals(listOf("Not finished", "2 blocks could not be read"), BlockSearch("7E8", 0x21, 40, locked = 2).words)
-        assertEquals(listOf("Finished"), BlockSearch("7E8", 0x21, 254, end = SearchEnd.Complete).words)
+        assertEquals(listOf("Not tried yet"), BlockSearch("7E8", 0x21).words(254))
+        assertEquals(listOf("Not finished", "214 numbers not tried", "2 blocks could not be read"),
+            BlockSearch("7E8", 0x21, locked = IdSet.of(listOf(1, 2)), tried = IdSet.of(0..39)).words(214))
+        val quick = BlockSearch("7E8", 0x22, tried = IdSet.of(0..9), end = SearchEnd.Complete)
+        assertEquals(listOf("Quick search finished", "500 numbers not tried"), quick.words(500))
+        assertEquals(listOf("Everything tried"), quick.words(0))
+        assertEquals("3 h 5 min", left(185 * 60_000L))
         assertEquals("under 1 min", left(40_000))
         assertEquals("12 min", left(12 * 60_000L))
         assertEquals(listOf("Repeats the standard reading 0C"), MapBlock(RequestItem(0x22, 0xF40C), 2, emptyList(), emptyList()).notes.take(1))
+    }
+
+    @Test fun theStartIsReadAsItStandsInABlock() {
+        assertEquals(0x1A40, startNumber("1A40", 0x22))
+        assertEquals(0x1A40, startNumber(" 221a40", 0x22))
+        assertEquals(0x2210, startNumber("2210", 0x22))
+        assertEquals(0x40, startNumber("0x40", 0x22))
+        assertEquals(0, startNumber("", 0x22))
+        assertEquals(0x21, startNumber("21", 0x21))
+        assertEquals(0x05, startNumber("2105", 0x21))
+        for (wrong in listOf("1G40", "-1", "12345", "211A40")) assertEquals(null, startNumber(wrong, 0x22), wrong)
+        assertEquals(null, startNumber("100", 0x21))
+        assertEquals("0040", BlockSearch("7E8", 0x22).number(0x40))
     }
 }

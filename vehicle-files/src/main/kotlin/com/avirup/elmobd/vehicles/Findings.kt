@@ -69,11 +69,12 @@ enum class SearchEnd {
     @SerialName("silent") Silent
 }
 
-// How far the block scan came with one service of one ECU. "next" is where it goes on, and "end" is null until then.
-// "locked" counts blocks that exist but were refused.
+// How far the block scan came with one service of one ECU. "locked" are blocks that exist but were refused, and "tried"
+// is everything that got a clear answer. "end" is about the quick search and null until it finished. A full check that was
+// stopped goes on "at" this number, and "again" says that it also asks what was already tried.
 @Serializable
-data class BlockSearch(val ecu: String, val service: Int, val next: Int = 0, val blocks: List<FoundBlock> = emptyList(),
-                       val locked: Int = 0, val end: SearchEnd? = null)
+data class BlockSearch(val ecu: String, val service: Int, val blocks: List<FoundBlock> = emptyList(), val locked: IdSet = IdSet.None,
+                       val tried: IdSet = IdSet.None, val end: SearchEnd? = null, val at: Int = 0, val again: Boolean = false)
 
 // An invented block that holds standard readings as bytes, in the order of "readings". So the experiment works on a car
 // whose own blocks are not known.
