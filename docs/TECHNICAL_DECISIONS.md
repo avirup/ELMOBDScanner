@@ -1079,7 +1079,7 @@ flowchart LR
   F -->|next round| D
 ```
 
-**The app measures, the LLM interprets and designs the tests, the driver does the steps, and the car's data decides.** Mockups of the screens: [Playground mockups](https://claude.ai/artifact/7QqU2sGDAjyFcALQw1ZSdV), private to the owner. The page "The loop" follows this plan. The page "Earlier fixed tests" does not.
+**The app measures, the LLM interprets and designs the tests, the driver does the steps, and the car's data decides.** Mockups of the screens: [Playground mockups](https://claude.ai/artifact/7QqU2sGDAjyFcALQw1ZSdV), private to the owner. The page "The loop" follows this plan. The page "Earlier fixed tests" does not. The same plan in plain words, with the screens: [How the Playground works](https://claude.ai/artifact/JMrvrUwxD8Eve9KTw8oYD8), also private.
 
 #### Agreed so far
 
@@ -1205,7 +1205,7 @@ The LLM can use only these steps and fill in their details. A new kind of value 
 |---|---|
 | Follows a switch | Has one state for on, another for off, in every round |
 | One value per option | Is the same each time an option returns, and differs between options |
-| Matches what was typed | Equals it with one formula, for at least two different entries |
+| Matches what was typed | Equals it with one formula. Two different entries are enough if the formula was given before the test. If the app fits the formula it needs three, because two points always fit a line |
 | Follows a known reading | Rises or falls with it, within the stated error. For the calculated gear: has one value for each gear |
 | Stays the same | Does not react. It rules out other meanings |
 
@@ -1242,7 +1242,7 @@ The LLM can use only these steps and fill in their details. A new kind of value 
 - **The LLM's probability is shown beside the score.** It orders the meanings of one value and decides which test comes first. It never lifts a meaning above Idea.
 - One value can have several meanings. A test that supports one and contradicts another moves both.
 - Each score opens its reasons, such as "followed the headlights 5 of 5 times", and what would raise it.
-- It is called an evidence score, not a probability, until it has been compared with values that are already known. The limits above are a first proposal.
+- It is called an evidence score, not a probability, until it has been compared with values that are already known. The limits above are a first proposal, and so are the [scoring rules](#technical-requirements).
 - Contradicting data lowers a score. It can also take a promoted finding back from Known, and the app says so. A missing reply changes nothing.
 - **Coincidence.** A bit that changes at random follows three on/off rounds in 1 of 32 cases, and five rounds in 1 of 512. A block of 38 bytes has 304 bits, so other bits may still follow five rounds. The app says how many did, and a second session sorts them out.
 
@@ -1312,6 +1312,80 @@ The export leaves out private IDs and nothing else. This follows the existing [p
 - Finding speed and gears needs a moving test. Its distance is missing from trips and from the [tank calibration](#step-12-garage-and-fuel-analysis).
 - The polling benchmarks of the old app are left out. They describe the adapter, not the car.
 
+#### Technical requirements
+
+Proposed on 30 December 2026 after reading the code. Nothing was built or run for them. No new library and no new permission is needed.
+
+**Changes to the code**
+
+| Part of the app | Today | Needed |
+|---|---|---|
+| `CapabilityResolver` | Leaves out readings without a formula | The car map also lists what the car announces but the app cannot decode |
+| `Commands` | A read must state its exact length. `asksCar` depends on that length | A read for a block of unknown length, checked against the same `ManufacturerReads` list |
+| `RequestQueue` | `exclusively` serves only the lane `Diagnostics` | Exclusive use for the block scan too |
+| `LiveSchedule`, `LiveMonitor` | Poll a `Capability`, which needs a `Measurement` | Poll a whole block without one |
+| `PollingDemand` | Follows the screen and the trip | Follows only the test while one runs |
+| `TripSession.hold` | Keeps a trip and a diagnostic scan apart | The Playground takes the same hold, so only one of the three can run |
+| `TripDatabase` | Every recording is a trip. `finish` and `interrupt` delete one without a decoded value | Schema 5 with a kind for each recording. One with only raw bytes is kept |
+| Trip history, last trip, distance and fuel | Read every recording | Read only trips |
+| `RecordingService` | Keeps only a trip alive | Keeps a recording or test of the Playground alive, with its own notification and **Stop** |
+| `PhoneConnection` | Leaving the app disconnects unless a trip runs | A running test also keeps the connection |
+| `AndroidManifest`, `MainActivity` | Nothing can be shared to the app | Accept shared plain text as a reply |
+
+**Where new code goes.** Session, block scan, profiles, steps, checks, score and the contents of the export go into `scanner-engine`. The findings and the reader for replies go into `vehicle-files`, which already reads JSON. Screens, service, database and sharing stay in `app`.
+
+**Reading**
+
+- The length of a block is accepted after two complete replies of the same length. Later reads must match it.
+- Every reply is stored as data, refused, no answer or damaged. These are never merged.
+- Refusal `11` for three different IDs ends a service. `21` (busy) is tried once more. `33` (locked) is recorded and never unlocked.
+- In a recording, engine speed and road speed share one request. At six requests a second, one block with the two speeds is read about three times a second, and five blocks about once.
+
+**Storage**
+
+- The bytes of a reply are stored once, with ECU, request, send time, reply time and outcome, not once for each value.
+- A step stores its start, the driver's tap or typed value, and its end, on the clock of the replies.
+- The five-minute countdown of R18 does not apply to tests. A round with a gap is repeated and never judged. A test that the phone ended is marked as interrupted.
+- Findings are one JSON file for each car, with a format number, named by the car's random ID. Forgetting the car deletes them. They need a saved car.
+
+**Measuring**
+
+- A value is compared with a known reading at the same moment. The known reading is interpolated between its two nearest replies, never across a gap.
+- The work runs off the UI thread and can be cancelled. The target is under 10 s for ten minutes of ten blocks.
+
+**Scoring rules**
+
+| Situation | Score |
+|---|---|
+| Only an LLM guess | Half of its probability, at most 39 |
+| Unconfirmed value from the vehicle file | 35 |
+| Known from another car of the same maker, and fits here | 40 |
+| Passed in one session | 53, plus 3 for each clean round, at most 74 |
+| Passed in two or more sessions | 75, plus 3 for each clean round after the first session, at most 95 |
+| Another recorded value passed the same test | 10 less, but not below the lowest score of its band |
+| Mixed rounds | No change, shown as Unclear |
+| Failed in every round | Ruled out |
+
+**Export and reply**
+
+- The export has a format number and a random ID. Its numbers and times use one fixed format (R27). The driver's own name for the car is left out.
+- The VIN and serial are searched for in the raw bytes, also as pieces of six or more characters. The finished text is checked once more, and an export that still holds a private ID is blocked.
+- The app finds the JSON of a reply inside a code block or other text. Broken JSON, repeated keys, a newer format, an unknown export or a VIN refuses the whole reply. Any other error refuses only its item.
+- Names, reasons and units are plain text. Nothing is saved or started before the driver agrees to the preview.
+
+**Starting limits**, kept in one place and corrected after the first tests in the Eon:
+
+| Limit | Starting value |
+|---|---|
+| Settling time after a step | 1.5 s |
+| Replies needed in each step | 3 from each tested block |
+| Oldest road speed accepted as standing | 3 s |
+| Test without a connection | Ends after 5 minutes |
+| Export | Aim for 60 KB, at most 200 KB |
+| Reply | 256 KB, 64 values, 20 tests, 12 steps in a test, 8 options in a step |
+| Length of a name | 40 characters |
+| Blocks in one test | Not set, see the questions below |
+
 #### How it is checked
 
 | Where | What |
@@ -1375,7 +1449,7 @@ The export leaves out private IDs and nothing else. This follows the existing [p
 | R19 follow-up | Static review only. Updated tests for automatic recovery without a VIN, capability changes, saved choices, repeated finalisation and summary failure. No tests or compilation run. On the phone, check Stop while scrolling and recovery after a Bluetooth interruption. |
 | Step 8 review fixes | Fixed starved values on a slow adapter during a trip and live values that went blank during discovery. Made the trip tables smaller and removed duplicated logic. 459 tests passed, 1 skipped, 0 failed. 142 passed in `obd-core`, 271 in `scanner-engine`, 27 in `vehicle-files` and 19 in `app`. `app` and its phone tests compile with JDK 21 and SDK 35. The four tests in `TripDatabaseTest` also passed on a computer in a copy outside the project, with the same SQLite library. **Not run on a phone or in a car. No APK built.** A model of the polling order at 100 to 700 ms a request left no value unasked. The SQL statements passed on SQLite on a computer: duplicates and orphans refused, empty trips dropped, an interrupted trip recovered once. Added tests for the polling order and for stored refusals |
 | Step 8 implementation | Static review, manifest XML and Git whitespace checks only at the owner’s request. Added simulated trip and Android SQLite recovery tests. No tests or Kotlin compilation run. Android library compatibility, phone behaviour and parked-car checks are unverified. No APK built |
-| Step 13 plan | Documentation only, a draft. Compared with the scanner code, the old app's Eon records and public descriptions of service `22`. No tests or Kotlin compilation run |
+| Step 13 plan | Documentation only, a draft. Compared with the scanner code, last at build 18, the old app's Eon records and public descriptions of service `22`. No tests or Kotlin compilation run |
 | Step 10 plan | Documentation only. Read the old dashboard code and requirements. Recalculated its six presets on a computer: each fills its grid without overlap. Ran a model of the polling rule at 0.17 to 0.7 s a request, outside the project. It is not the real schedule. No project tests or Kotlin compilation run |
 | Step 8 plan | Documentation only. Reviewed the discovery gate and countdown rules against the scanner design. Checked document links and tables. No project tests or Kotlin compilation run for this plan. The library trial ran outside the project. All recording checks remain pending |
 | Step 10 (10A to 10J) | Written with tests at the owner's request. **No tests or Kotlin compilation run.** Whitespace, JSON and document links checked. The learning of gears was tried in a model outside the project with simulated drives, 100 for each case. Manual gearboxes got the right numbers, and skipped gears, starts in second and gearboxes without fixed gears taught nothing. No APK built |
