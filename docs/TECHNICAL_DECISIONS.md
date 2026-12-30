@@ -1795,8 +1795,8 @@ Next: a build for the phone. Then in any car: look for blocks, record idle, revv
 | Group composition | JVM tests passed with #143. In its simulation the intake air temperature came every 10 s instead of 30 s. Compare intervals and recorded coverage on fast and slow real adapters. |
 | PID combinations | JVM tests passed with #143, for interleaved good groups, reversed order and retry timing. No test covers a skipped set after a reconnect. |
 | Polling health | JVM counter tests passed with #143. The database tests compile but need a phone or emulator and were not run. On a phone verify the upgrade of earlier recordings, and the ZIP after a reconnect. |
-| Contradicted findings | Source review only. Tests and compilation not run. Added tests to `FindingsTest`, `ReplyReaderTest` and `LlmPackageTest`: a contradicted finding leaves the known list, enters the export again and can be corrected by a reply, while a Known one stays as it is. |
-| Results kept for a meaning | Source review only. Tests and compilation not run. Added a test to `ScoreTest`: 38 unclear or unchanged results do not bring a contradicted finding back to Known. |
+| Contradicted findings | Checked at `4a014d5` with the row below. All modules and the Android test sources compile. JVM reports show 786 passed, one real adapter report test skipped, zero failures. No APK, emulator, phone or vehicle run. New tests in `FindingsTest`, `ReplyReaderTest` and `LlmPackageTest`: a contradicted finding leaves the known list, enters the export again and can be corrected by a reply, while a Known one stays as it is. |
+| Results kept for a meaning | JVM tests passed with the row above. New test in `ScoreTest`: 38 unclear or unchanged results do not bring a contradicted finding back to Known. |
 
 ### Reply regression checks (pending)
 
