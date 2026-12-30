@@ -42,9 +42,9 @@ import com.avirup.elmobd.ui.design.Layout
 internal val TextStyle.digits get() = copy(fontFeatureSettings = "tnum")
 
 @Composable
-internal fun PageTitle(title: String, back: () -> Unit, sub: String? = null, action: @Composable () -> Unit = {}) =
+internal fun PageTitle(title: String, back: (() -> Unit)?, sub: String? = null, action: @Composable () -> Unit = {}) =
     Row(Modifier.fillMaxWidth().heightIn(min = Layout.header).padding(vertical = Layout.fine), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(back, Modifier.size(Layout.target)) { Picture(R.drawable.ic_arrow_left, "Back") }
+        if (back != null) IconButton(back, Modifier.size(Layout.target)) { Picture(R.drawable.ic_arrow_left, "Back") }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.headlineMedium)
             sub?.let { Note(it) }
@@ -52,9 +52,9 @@ internal fun PageTitle(title: String, back: () -> Unit, sub: String? = null, act
         action()
     }
 
-// Like Page, but with cards, and the body decides how it scrolls.
+// Like Page, but with cards, and the body decides how it scrolls. No back button when "back" is null.
 @Composable
-internal fun CardPage(title: String, back: () -> Unit, sub: String? = null, action: @Composable () -> Unit = {},
+internal fun CardPage(title: String, back: (() -> Unit)?, sub: String? = null, action: @Composable () -> Unit = {},
                       footer: @Composable () -> Unit = {}, body: @Composable ColumnScope.() -> Unit) =
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Layout.inset)) {
         PageTitle(title, back, sub, action)

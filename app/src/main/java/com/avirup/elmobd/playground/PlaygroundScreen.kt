@@ -40,9 +40,12 @@ import com.avirup.elmobd.vehicles.VehicleFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private enum class Part { Home, Watch, Recordings }
+
 // The connected car, otherwise the saved one that was seen last. Opening it asks the car nothing.
 @Composable
-internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: () -> Unit) {
+internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: () -> Unit, explore: (String) -> Unit,
+                              share: (String, String) -> Unit) {
     val scanner = app.scanner
     val connection by scanner.connection.collectAsStateWithLifecycle()
     val found by scanner.discovered.collectAsStateWithLifecycle()
@@ -50,11 +53,19 @@ internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: (
     val main by scanner.mainEcu.collectAsStateWithLifecycle()
     val cars by scanner.cars.collectAsStateWithLifecycle()
     val current by scanner.currentCar.collectAsStateWithLifecycle()
+    val recordings by scanner.playground.recordings.collectAsStateWithLifecycle()
+    // A running recording is always the first thing to see.
+    var part by rememberSaveable { mutableStateOf(if (scanner.playground.state.value.recording) Part.Watch else Part.Home) }
+    BackHandler(part != Part.Home) { part = Part.Home }
 
     val live = connection.car is CarState.Answering
     val record = if (live) current?.let { cars?.get(it) } else cars?.values?.maxByOrNull { it.lastSeen ?: 0L }
-    if (!live && record == null) {
-        NoCarMap(cars == null, back)
+    if (part == Part.Recordings) {
+        RecordingsScreen(scanner, { part = Part.Home }, share)
+        return
+    }
+    if (part == Part.Home && !live && record == null) {
+        NoCarMap(cars == null, recordings?.size, back) { part = Part.Recordings }
         return
     }
     // A map must never stay on the screen under the name of another car.
@@ -66,21 +77,40 @@ internal fun PlaygroundScreen(app: ScannerApp, files: List<VehicleFile>, back: (
             }
         }.value
     }
+    if (part == Part.Watch) {
+        WatchScreen(scanner, map.takeIf { live }, { part = Part.Home }, explore)
+        return
+    }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val ecu = map?.ecus?.find { it.address == opened }
     BackHandler(ecu != null) { opened = null }
     if (ecu != null) CarMapScreen(ecu, live) { opened = null }
-    else PlaygroundHome(carName(record, selected?.file.takeIf { live }, files), live, map, back) { opened = it }
+    else PlaygroundHome(carName(record, selected?.file.takeIf { live }, files), live, map, recordings?.size, back,
+        { part = Part.Watch }, { part = Part.Recordings }) { opened = it }
 }
 
 @Composable
-private fun NoCarMap(loading: Boolean, back: () -> Unit) = CardPage("Playground", back) {
+private fun NoCarMap(loading: Boolean, saved: Int?, back: () -> Unit, recordings: () -> Unit) = CardPage("Playground", back) {
     if (loading) Note("Reading your cars…")
     else VisitHint(R.drawable.ic_flask, "No car yet", "Connect to a car once. Then you can explore everything it offers, also without a connection.")
+    if (saved != null && saved > 0) Explore(0, saved, {}, recordings)
 }
 
 @Composable
-internal fun PlaygroundHome(name: String, live: Boolean, map: CarMap?, back: () -> Unit, open: (String) -> Unit) =
+private fun Explore(blocks: Int, saved: Int?, watch: () -> Unit, recordings: () -> Unit) {
+    CardTitle("Explore")
+    PlainCard {
+        if (blocks > 0) {
+            CardLink("Watch blocks", "See live bytes and record them. ${counted(blocks, "block")} known", R.drawable.ic_activity, watch)
+            CardDivider()
+        }
+        CardLink("Recordings", saved?.let { if (it == 0) "None yet" else "$it saved" }, R.drawable.ic_file, recordings)
+    }
+}
+
+@Composable
+internal fun PlaygroundHome(name: String, live: Boolean, map: CarMap?, saved: Int?, back: () -> Unit,
+                            watch: () -> Unit, recordings: () -> Unit, open: (String) -> Unit) =
     CardPage("Playground", back, "$name · ${if (live) "Connected" else "Not connected"}") {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Layout.inset)) {
             if (map == null) Note("Reading…")
@@ -100,5 +130,6 @@ internal fun PlaygroundHome(name: String, live: Boolean, map: CarMap?, back: () 
                     }
                 }
             }
+            Explore(map?.ecus.orEmpty().sumOf { it.blocks.size }, saved, watch, recordings)
         }
     }

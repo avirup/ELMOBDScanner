@@ -45,37 +45,44 @@ class MainActivity : ComponentActivity() {
                 refused = !granted
                 app.bluetooth.refresh()
             }
+            // What the Playground wants to record while Android asks. Null for a trip.
+            var pending by rememberSaveable { mutableStateOf<String?>(null) }
             val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-                record()
+                record(pending)
+            }
+            // Without the notification a recording works too, so the answer does not matter.
+            val start: (String?) -> Unit = { label ->
+                pending = label
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else record(label)
             }
             ScannerScreens(app, refused, PhonePages(
-                record = {
-                    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-                        PackageManager.PERMISSION_GRANTED) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    else record()
-                },
+                record = { start(null) },
                 allow = { if (Build.VERSION.SDK_INT >= 31) permission.launch(Manifest.permission.BLUETOOTH_CONNECT) },
                 appSettings = {
                     openPage(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                 },
                 bluetooth = { openPage(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
-                share = { name, text -> share(name, text) }))
+                share = { name, text -> share(name, text) },
+                explore = { start(it) }))
         }
     }
 
-    private fun record() {
+    // A trip, or a recording of the Playground when there is a label.
+    private fun record(label: String?) {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-        val trip = app.scanner.trip
-        if (!trip.reserve()) {
+        val scanner = app.scanner
+        if (!(if (label == null) scanner.trip.reserve() else scanner.playground.reserve(label))) {
             say("Wait for the car to finish connecting")
             return
         }
         if (getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == false)
-            say("Notifications are off. Stop recording on Home or Live data.")
+            say("Notifications are off. Stop recording in the app.")
         try {
             startForegroundService(Intent(this, RecordingService::class.java))
         } catch (_: RuntimeException) {
-            trip.stop()
+            if (label == null) scanner.trip.stop() else scanner.playground.stop()
             say("Android could not start recording")
         }
     }

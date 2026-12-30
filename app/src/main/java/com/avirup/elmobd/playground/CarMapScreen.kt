@@ -63,7 +63,7 @@ private fun ReadingRow(reading: MapReading, name: String) =
 private fun BlockRow(block: MapBlock) = MapRow("Block ${block.request.wire}", block.notes, counted(block.bytes, "byte"))
 
 @Composable
-private fun MapRow(name: String, notes: List<String>, right: String) =
+internal fun MapRow(name: String, notes: List<String>, right: String) =
     Row(Modifier.fillMaxWidth().heightIn(min = Layout.action).padding(horizontal = Layout.inset, vertical = Layout.related),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = Layout.gap)) {
