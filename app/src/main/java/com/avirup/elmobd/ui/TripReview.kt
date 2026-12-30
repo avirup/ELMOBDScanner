@@ -65,12 +65,13 @@ internal fun ReviewTrip(app: ScannerApp, files: List<VehicleFile>, trip: Journey
         }
     } else null
     TripActions(app, trip, model, fuel, exporting, { exporting = false }, editing, { editing = false }, editable, edit)
-    CardPage("Trip review", back, trip.reviewTime, action = {
+    CardPage("Trip review", back, action = {
         IconButton({ exporting = true }, enabled = !busy && data != null) {
             Picture(R.drawable.ic_download, "Export trip")
         }
         TripMenu(trip, { editing = true }, editable) { edit(null) }
     }) {
+        TripTime(trip, Modifier.padding(bottom = 12.dp))
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         SegmentedControl(ReviewTab.entries.map { it.name }, tab.ordinal, equalWidths = true) {
             tab = ReviewTab.entries[it]
@@ -178,7 +179,8 @@ internal fun CompareTrips(history: TripHistory, first: Journey, second: Journey,
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(letter, Modifier.padding(end = 14.dp), color = MaterialTheme.colorScheme.primary)
                             Column {
-                                                        if (first.car != second.car || first.name != second.name) Note(trip.name)
+                                TripTime(trip)
+                                if (first.car != second.car || first.name != second.name) Note(trip.name)
                             }
                         }
                         if (trip === first) CardDivider()

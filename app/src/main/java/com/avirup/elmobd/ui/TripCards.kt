@@ -14,7 +14,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.style.TextAlign
 import com.avirup.elmobd.R
 import com.avirup.elmobd.recording.*
 import java.time.Instant
@@ -22,8 +21,6 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-
-internal val Journey.reviewTime get() = tripStamp(started, duration).run { "$fullDate · $range" }
 
 internal data class TripStamp(val month: String, val day: String, val fullDate: String, val range: String)
 
@@ -43,16 +40,25 @@ internal fun tripStamp(started: Long, duration: Long, zone: ZoneId = ZoneId.syst
 }
 
 @Composable
-internal fun TripTime(trip: Journey) = TripTime(tripStamp(trip.started, trip.duration))
+internal fun TripTime(trip: Journey, modifier: Modifier = Modifier) =
+    tripStamp(trip.started, trip.duration).run { TripTime(fullDate, range, modifier) }
 
 @Composable
-private fun TripTime(stamp: TripStamp, car: String? = null) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (car == null) stamp.fullDate else stamp.day, style = MaterialTheme.typography.titleMedium.digits)
-        Text(stamp.range, Modifier.weight(2f, fill = car != null), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium.digits)
-        if (car != null) Text(car, Modifier.weight(1f), textAlign = TextAlign.End, style = MaterialTheme.typography.titleSmall)
+private fun TripTime(date: String, range: String, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(date, style = MaterialTheme.typography.titleMedium.digits)
+        Text(range, Modifier.weight(1f, fill = false), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium.digits)
     }
 }
+
+// A name that does not fit beside the time moves to its own line instead of breaking inside a word.
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TripHeading(stamp: TripStamp, car: String) =
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        TripTime(stamp.day, stamp.range, Modifier.padding(end = 8.dp))
+        Text(car, style = MaterialTheme.typography.titleSmall)
+    }
 
 internal class TripPreview(val distance: Distance?, val points: List<PlotPoint>)
 
@@ -118,7 +124,7 @@ internal fun TripCard(trip: Journey, stamp: TripStamp, load: suspend () -> TripP
     val distance = preview?.distance
     PlainCard(Modifier.padding(bottom = 12.dp)) {
         Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(16.dp)) {
-            TripTime(stamp, trip.name.ifBlank { "Unassigned" })
+            TripHeading(stamp, trip.name.ifBlank { "Unassigned" })
             when {
                 result == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp))
                 result.isFailure -> Note("Could not read speed data.")

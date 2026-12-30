@@ -106,7 +106,7 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
     if (choose) Picker("Filter by car", listOf("All cars") + cars.map {
         if (it.car == null) "Unassigned" else "${it.name} · ${dayAndTime(it.started)}"
     }, { choose = false }) { car = if (it == 0) null else cars[it - 1].car.orEmpty() }
-    CardPage(if (selected == null) "Trips" else "Compare with", up, selected?.reviewTime, action = {
+    CardPage(if (selected == null) "Trips" else "Compare with", up, action = {
         if (garageCar == null && cars.size > 1) IconButton({ choose = true }) {
             Picture(R.drawable.ic_sliders_horizontal, "Filter by car")
         }
@@ -114,6 +114,7 @@ internal fun HistoryScreen(app: ScannerApp, files: List<VehicleFile>, back: () -
             Picture(R.drawable.ic_search, if (searching) "Close search" else "Search trips")
         }
     }) {
+        if (selected != null) TripTime(selected, Modifier.padding(bottom = 4.dp))
         if (searching) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             label = { Text("Car, date or note") })
