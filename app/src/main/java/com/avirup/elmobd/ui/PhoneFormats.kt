@@ -23,18 +23,26 @@ internal class PhoneFormats(private val hours24: Boolean, private val locale: Lo
 
     // Synchronized because a SimpleDateFormat must not be shared between threads.
     @Synchronized
-    private fun show(at: Long, zone: ZoneId, parts: String): String {
-        val shape = shapes.getOrPut(parts) { SimpleDateFormat(best(parts), locale) }
+    private fun show(at: Long, zone: ZoneId, parts: String, change: ((String) -> String)? = null): String {
+        val shape = shapes.getOrPut(if (change == null) parts else "$parts changed") {
+            SimpleDateFormat(best(parts).let { change?.invoke(it) ?: it }, locale)
+        }
         shape.timeZone = TimeZone.getTimeZone(zone)
         // Android may put a narrow space before "pm", which nobody can type into the trip search.
         return shape.format(Date(at)).replace('\u202F', ' ')
     }
 
     fun time(at: Long, zone: ZoneId) = show(at, zone, if (hours24) "Hm" else "hm")
+    // Without "pm", like the clock in the phone's own bar.
+    fun clock(at: Long, zone: ZoneId) = if (hours24) time(at, zone) else show(at, zone, "hm") { withoutHalf(it) }
     fun month(at: Long, zone: ZoneId) = show(at, zone, "yMMMM")
     fun date(date: LocalDate, year: Boolean = true) =
         show(date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), ZoneOffset.UTC, if (year) "yMMMd" else "MMMd")
 }
+
+// Takes the half of the day out of a pattern. Letters between quotes are words of the language and stay.
+private val half = Regex("""[\s\u00A0\u202F]*[abB]+[\s\u00A0\u202F]*(?=(?:[^']*'[^']*')*[^']*$)""")
+internal fun withoutHalf(pattern: String) = half.replace(pattern, "")
 
 // Only for tests, which run without Android.
 internal val plainPatterns = mapOf("Hm" to "HH:mm", "hm" to "h:mm a", "yMMMM" to "MMMM yyyy", "yMMMd" to "d MMM yyyy", "MMMd" to "d MMM")

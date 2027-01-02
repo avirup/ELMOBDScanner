@@ -2,6 +2,12 @@ package com.avirup.elmobd.dashboard
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
@@ -24,8 +29,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.core.Evidence
@@ -71,15 +82,22 @@ internal fun DashboardScreen(app: ScannerApp, files: List<VehicleFile>, back: ()
     val dashboards = saved ?: return
     val style = dashboards.style
     HoldScreen(dashboards.turn)
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color(style.background)).safeDrawingPadding().padding(horizontal = 10.dp)) {
+    HideBars()
+    val full = fullScreen()
+    // Without the bars only the camera is in the way. The header goes around it at the top.
+    val edges = if (full) WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom) else WindowInsets.safeDrawing
+    val side = 10.dp
+    val hole = if (full) cameraHole(with(LocalDensity.current) { side.roundToPx() + edges.getLeft(this, LocalLayoutDirection.current) }) else null
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color(style.background)).windowInsetsPadding(edges).padding(horizontal = side)) {
         val at = LayoutKey(style, wide = maxWidth > maxHeight)
         val layout = dashboards.layout(at)
         Ask(scanner, remember(layout) { Wanted(asked(layout)) })
         if (editing && allowed) key(at) {
-            DashboardEditor(scanner, at, layout, { next -> app.dashboards.change { it.with(at, next) } }) { editing = false }
+            Box(Modifier.windowInsetsPadding(WindowInsets.displayCutout)) {
+                DashboardEditor(scanner, at, layout, { next -> app.dashboards.change { it.with(at, next) } }) { editing = false }
+            }
         } else Column(Modifier.fillMaxSize()) {
-            DashboardHeader(app, dashboards, files, allowed, back, record) { editing = true }
-            HorizontalDivider()
+            DashboardHeader(app, dashboards, files, at.wide, hole, allowed, back, record) { editing = true }
             val grid = DashGrid(at.wide)
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val width = maxWidth / grid.cols
@@ -91,6 +109,28 @@ internal fun DashboardScreen(app: ScannerApp, files: List<VehicleFile>, back: ()
                     }
                 }
             }
+        }
+    }
+}
+
+// False beside another app, where the phone keeps its bars.
+@Composable
+private fun fullScreen(): Boolean {
+    // Entering or leaving split screen changes the configuration.
+    LocalConfiguration.current
+    return (LocalContext.current as? Activity)?.isInMultiWindowMode != true
+}
+
+// The bars of the phone take more room than the header. A swipe from the edge shows them for a moment, over the gauges.
+@Composable
+private fun HideBars() {
+    val activity = LocalContext.current as? Activity
+    DisposableEffect(activity) {
+        val bars = activity?.window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            if (activity?.isChangingConfigurations != true) bars?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 }

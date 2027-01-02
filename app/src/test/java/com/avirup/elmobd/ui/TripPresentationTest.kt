@@ -32,6 +32,19 @@ class TripPresentationTest {
         assertEquals("Today, 18:25", dayAndTime(start, start, ZoneOffset.UTC, formats(true)))
     }
 
+    @Test fun theClockFollowsTheSwitchAndHasNoPm() {
+        val at = Instant.parse("2026-12-31T18:05:00Z").toEpochMilli()
+        assertEquals("6:05", formats(false).clock(at, ZoneOffset.UTC))
+        assertEquals("18:05", formats(true).clock(at, ZoneOffset.UTC))
+        // The same object must still write "PM" elsewhere.
+        val both = formats(false)
+        both.clock(at, ZoneOffset.UTC)
+        assertEquals("6:05 PM", both.time(at, ZoneOffset.UTC))
+        assertEquals("h:mm", withoutHalf("a h:mm"))
+        assertEquals("h:mm", withoutHalf("h:mm\u202Fa"))
+        assertEquals("h 'bar' mm", withoutHalf("h 'bar' mm a"))
+    }
+
     @Test fun timesCanBeTypedIntoTheSearch() {
         val narrow = PhoneFormats(false, Locale.ENGLISH) { "h:mm\u202Fa" }
         assertEquals("6:25 PM", narrow.time(Instant.parse("2026-12-31T18:25:00Z").toEpochMilli(), ZoneOffset.UTC))

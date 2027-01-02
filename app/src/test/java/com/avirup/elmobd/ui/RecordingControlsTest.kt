@@ -10,7 +10,9 @@ class RecordingControlsTest {
     @Test fun countdownRoundsUpAndDisappearsWhileSaving() {
         val waiting = TripState(TripPhase.Waiting, remaining = 299_001)
         assertEquals("Automatic stop in ${elapsed(300_000)}", countdown(waiting))
-        assertTrue(recordingStatus(waiting).contains(TripPhase.Waiting.label))
+        assertEquals("5:00", minutesLeft(waiting))
+        assertEquals("0:00", minutesLeft(waiting.copy(remaining = -5)))
+        assertNull(minutesLeft(waiting.copy(phase = TripPhase.Saving)))
         assertNull(countdown(waiting.copy(phase = TripPhase.Saving)))
         assertNull(countdown(waiting.copy(phase = TripPhase.Recording, remaining = null)))
     }

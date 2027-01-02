@@ -3,9 +3,11 @@ package com.avirup.elmobd.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -14,13 +16,16 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.R
 import com.avirup.elmobd.ScannerApp
@@ -107,20 +112,27 @@ internal fun recordingHint(state: TripState, answering: Boolean, discovered: Boo
     else -> "Opening recordings…"
 }
 
-internal fun recordingStatus(state: TripState) = "${state.phase.label} · ${elapsed(state.elapsed)}"
+internal fun countdown(state: TripState): String? = untilStop(state)?.let { "Automatic stop in ${elapsed(it)}" }
 
-internal fun countdown(state: TripState): String? = state.remaining
+// The same for a narrow line, such as "4:59".
+internal fun minutesLeft(state: TripState): String? = untilStop(state)?.let { "%d:%02d".format(it / 60_000, it / 1000 % 60) }
+
+// Rounded up to whole seconds.
+private fun untilStop(state: TripState): Long? = state.remaining
     ?.takeIf { state.active && state.phase != TripPhase.Saving }
-    ?.let { "Automatic stop in ${elapsed(it.coerceAtLeast(0L) + 999L)}" }
+    ?.let { it.coerceAtLeast(0L) + 999L }
 
-// The same button without a box, for the narrow header of the dashboard.
+// The same button for the low header of the dashboard, in the colour of its style. Touches around it count too, up to 48 dp.
 @Composable
-internal fun LiveTextAction(control: LiveControl) {
-    TextButton(control.run, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), enabled = control.enabled,
-        contentPadding = PaddingValues(horizontal = 6.dp)) {
-        Morph(control.task) { task ->
-            Text(task.name, color = if (task == LiveTask.Stop) MaterialTheme.colorScheme.error else Color.Unspecified)
-        }
+internal fun LiveSmallAction(control: LiveControl, accent: Color) {
+    val colors = MaterialTheme.colorScheme
+    val stop = control.task == LiveTask.Stop
+    val container by animateColorAsState(if (stop) colors.errorContainer else accent.copy(alpha = 0.15f), label = "container")
+    val ink by animateColorAsState(if (stop) colors.onErrorContainer else accent, label = "ink")
+    Box(Modifier.alpha(if (control.enabled) 1f else 0.45f).clip(MaterialTheme.shapes.small).background(container)
+        .clickable(control.enabled, role = Role.Button, onClick = control.run)
+        .heightIn(min = 34.dp).padding(horizontal = Layout.related), Alignment.Center) {
+        Morph(control.task) { Text(it.name, color = ink, maxLines = 1, style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp)) }
     }
 }
 
