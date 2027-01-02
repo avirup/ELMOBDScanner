@@ -77,7 +77,7 @@ private fun CarCard(car: GarageCar, open: (GarageView, Int) -> Unit, forget: () 
             if (average != null) Stat(economy(average), "km/L", "Average economy")
             else Note("${car.garage.economyNeeds()} to see economy")
         })
-        Action("Add fill-up", Modifier.fillMaxWidth().padding(top = Layout.inset).heightIn(min = Layout.footer),
+        Action("Add fill-up", Modifier.fillMaxWidth().padding(top = Layout.inset).heightIn(min = Layout.action),
             icon = R.drawable.ic_fuel) { open(GarageView.FillUp, -1) }
     }
     if (forgetting) ForgetCar(car.name, { forgetting = false }, forget)

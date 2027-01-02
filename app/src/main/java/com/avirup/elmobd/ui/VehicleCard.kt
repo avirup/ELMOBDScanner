@@ -24,7 +24,7 @@ import com.avirup.elmobd.ui.design.connectedInk
 internal fun VehiclePage(title: String, back: () -> Unit, action: @Composable () -> Unit,
                          summary: @Composable () -> Unit, body: @Composable (Dp) -> Unit) =
     CardPage(title, back, action = action) {
-        SummaryLayout(Modifier.weight(1f).fillMaxWidth(), 340.dp, summary = summary, body = body)
+        SummaryLayout(Modifier.weight(1f).fillMaxWidth(), 316.dp, summary = summary, body = body)
     }
 
 @Composable
@@ -38,9 +38,10 @@ internal fun VehicleCard(car: GarageCar, subtitle: String, action: @Composable (
             }
             action()
         }
-        CarPicture(Modifier.padding(vertical = Layout.related), 108.dp)
+        // Low enough for the whole Garage page to fit a 360 × 780 dp phone.
+        CarPicture(Modifier.padding(bottom = Layout.fine), 88.dp)
         HorizontalDivider()
-        Spacer(Modifier.height(Layout.gap))
+        Spacer(Modifier.height(Layout.related))
         content()
     }
 }
@@ -63,9 +64,10 @@ internal fun VehicleName(name: String, status: CarStatus, compact: Boolean = fal
     }
 }
 
+// One picture for every car, so it must not look like a particular model.
 @Composable
 internal fun CarPicture(modifier: Modifier = Modifier, height: Dp = 92.dp) =
-    Image(painterResource(R.drawable.car_side), null, modifier.fillMaxWidth().height(height))
+    Image(painterResource(R.drawable.car_hatchback), null, modifier.fillMaxWidth().height(height))
 
 @Composable
 internal fun VehicleMetrics(first: @Composable () -> Unit, second: @Composable () -> Unit) {
