@@ -97,7 +97,7 @@ About 35 production files are planned for connection and discovery. A file is ad
 | App design foundation | ui/design/AppTheme, Theme, Cards, NavigationTile, ScannerScreens, ComponentPreviews and AppDesignTest | Phone checks |
 | Home and adapter selection | HomeScreen, HomeCard, HomePreviews, ConnectionPresentation, AdapterPicker, ScannerScreens, HistoryScreen, ScannerRepository and their tests | Phone checks |
 | Vehicle UI | VehicleCard, NavigationTile, HomeScreen, GarageScreen, GarageOverview, GarageCars, GarageText, CarDetails, GaragePreviews and GarageFormsTest | Phone checks |
-| Live UI | MeasurementComponents, LiveScreen, LiveOrder, GraphScreen, RecordingControls, ReadingText, Cards, AppTheme, GarageOverview, ScannerScreens, LivePreviews and tests | Phone checks |
+| Live UI | MeasurementComponents, LiveScreen, LiveOrder, GraphScreen, RecordingControls, PhoneLink (Bluetooth, the chosen adapter and Connect, shared with Home and the dashboard), ReadingText, Cards, AppTheme, GarageOverview, ScannerScreens, LivePreviews and tests | Phone checks |
 | Trips browser | HistoryScreen, TripBrowser, TripCards, Fields and TripBrowserTest | Check large text, search, rotation and return position on a phone |
 | Fuel and service UI | VisitFields, Cards, GarageOverview, GarageForms, FuelScreen, ServicesScreen, Calibration, TripFuel, GarageFormsTest and TripFuelTest | Check full and partial fills, reminder changes, large fonts and drive selection after rotation on a phone |
 | Diagnostics UI | DiagnosticsScreen, ScanContent, ScanDetails, ScanText and ScanTextTest | Check scan cancellation, history scroll, share and delete on a phone |
@@ -569,7 +569,7 @@ One function turns states into a title, a note and one main button. Screens hold
 
 #### Live data
 
-Record and Stop share the title row on both screens. A countdown or blocking message can appear below it. The routine connection banner is omitted.
+One button in the title row of Live data, Measurement and the dashboard (`LiveAction`, or `LiveTextAction` in the dashboard header). It is **Connect** without a connection, **Record** with one and **Stop** during a trip, also when the link is lost. Connect does the same as on Home and works only when Bluetooth is on, the chosen adapter is paired and no other try is running. Record waits until the car answers. A countdown or blocking message can appear below the title. The routine connection banner is omitted. Live data, while empty, and the dashboard header name what is missing, such as "Bluetooth is off", and why the last try failed.
 
 - **What is listed:** every value the car offers now, initially in formula file order. Hold the grip and drag within an ECU, or use the Move up and Move down accessibility actions. Each saved car keeps its order locally until forgotten. Numeric rows use a 112 dp minimum (about 10% shorter than the 124-unit mockup), with room to grow for warnings, longer names and larger text. Values and units share a baseline. Numeric rows show one minute of history with breaks for missing samples. An unconfirmed one is marked.
 - **What is asked:** only rows on the screen, and only while the list is open. Engine speed, road speed, throttle and manifold pressure are wanted twice a second, everything else every two seconds. The schedule already copes when an adapter is slower.
@@ -1799,6 +1799,7 @@ Next: a build for the phone. Then in any car: look for blocks, record idle, revv
 | Results kept for a meaning | JVM tests passed with the row above. New test in `ScoreTest`: 38 unclear or unchanged results do not bring a contradicted finding back to Known. |
 | Build 20 | Debug Kotlin and the Android test sources compiled. JVM tests: 157 passed (1 skipped) in obd-core, 413 passed in scanner-engine, 60 passed in vehicle-files, 156 passed in app. In a copy outside the project, the trip and Playground database tests also passed on the computer (18), with one more for the upgrade from schema 4. No phone, adapter or vehicle run. |
 | Car button in the Playground | After build 20. Static review only. **Compilation and tests not run**, and no new test, because only Compose screens changed. No APK, emulator, phone or vehicle run. On a phone check the button with two saved cars, with one saved car beside a connected one that is not saved yet, during a recording, and with large text. Check the Garage button too. |
+| Connect on the live pages | After build 20. Two new tests in `RecordingControlsTest` cover which button is shown and when Connect works. Static review only. **Compilation and tests not run.** No APK, emulator, phone or vehicle run. On a phone check Connect on the dashboard, Live data and Measurement with Bluetooth on and off, a failed try, the change to Record, a link lost during a trip, both orientations and large text. |
 
 ### Reply regression checks (pending)
 

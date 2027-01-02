@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.core.MainEcu
 import com.avirup.elmobd.core.Measurement
 import com.avirup.elmobd.dashboard.GaugeScale
@@ -43,7 +44,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
-internal fun LiveScreen(scanner: ScannerRepository, list: LazyListState, back: () -> Unit, record: () -> Unit, graph: (ValueKey) -> Unit) {
+internal fun LiveScreen(app: ScannerApp, list: LazyListState, back: () -> Unit, record: () -> Unit, graph: (ValueKey) -> Unit) {
+    val scanner = app.scanner
+    val phone = phoneLink(app)
     val connection by scanner.connection.collectAsStateWithLifecycle()
     val capabilities by scanner.capabilities.collectAsStateWithLifecycle()
     val readings = scanner.readings.collectAsStateWithLifecycle()
@@ -78,10 +81,10 @@ internal fun LiveScreen(scanner: ScannerRepository, list: LazyListState, back: (
     KeepScreenOn()
 
     Page("Live data", back, list, header = { RecordingNotice(scanner) },
-        action = { LiveRecord(scanner, record) }) {
+        action = { LiveAction(liveControl(app, phone, record)) }) {
         item { MainEcuQuestion(scanner) }
         if (groups.isEmpty()) item {
-            val panel = panel(PhoneState.Ready, connection, if (connection.active) "One moment." else "Connect on the Home screen first.", null)
+            val panel = panel(phone.state, connection, adapterNote(phone.name), null)
             Text(panel.title, Modifier.padding(top = Layout.section), style = MaterialTheme.typography.titleMedium)
             Note(if (connection.car is CarState.Answering) "No readings yet." else panel.note, Modifier.padding(top = Layout.fine))
         }

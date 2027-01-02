@@ -33,13 +33,17 @@ import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.core.MainEcu
 import com.avirup.elmobd.engine.CarState
 import com.avirup.elmobd.engine.ScannerRepository
+import com.avirup.elmobd.engine.ScannerState
 import com.avirup.elmobd.engine.StorageProblem
+import com.avirup.elmobd.ui.LiveTextAction
 import com.avirup.elmobd.ui.MainEcuQuestion
 import com.avirup.elmobd.ui.Note
 import com.avirup.elmobd.ui.PhoneState
 import com.avirup.elmobd.ui.Picture
-import com.avirup.elmobd.ui.RecordButton
+import com.avirup.elmobd.ui.adapterNote
 import com.avirup.elmobd.ui.countdown
+import com.avirup.elmobd.ui.liveControl
+import com.avirup.elmobd.ui.phoneLink
 import com.avirup.elmobd.ui.recordingHint
 import com.avirup.elmobd.ui.recordingStatus
 import com.avirup.elmobd.ui.car
@@ -62,6 +66,8 @@ internal fun DashboardHeader(app: ScannerApp, dashboards: Dashboards, files: Lis
     val current by scanner.currentCar.collectAsStateWithLifecycle()
     val selected by scanner.selectedFile.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
+    val phone = phoneLink(app)
+    val panel = panel(phone.state, connection, adapterNote(phone.name), null)
     val accent = Color(dashboards.style.accent)
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(back) { Picture(R.drawable.ic_arrow_left, "Back") }
@@ -71,14 +77,14 @@ internal fun DashboardHeader(app: ScannerApp, dashboards: Dashboards, files: Lis
                 Text(countdownText ?: name, style = MaterialTheme.typography.titleMedium,
                     maxLines = if (countdownText == null) 1 else 2, overflow = TextOverflow.Ellipsis)
                 val status = if (trip.active) recordingStatus(trip)
-                    else "${panel(PhoneState.Ready, connection, "", null).title} · ${dashboards.style.title}"
+                    else "${panel.title} · ${dashboards.style.title}"
                 Text(status, color = accent, style = MaterialTheme.typography.bodySmall,
                     maxLines = if (trip.active) 2 else 1, overflow = TextOverflow.Ellipsis)
             }
             Options(app.dashboards, dashboards, menu, mayEdit, { menu = false }, edit)
         }
         EcuButton(scanner)
-        RecordButton(scanner, trip, record)
+        LiveTextAction(liveControl(app, phone, record))
         IconButton({ menu = true }) { Picture(R.drawable.ic_sliders_horizontal, "Dashboard options", tint = accent) }
     }
     // Recover the tile space after a result. Home keeps the full message.
@@ -90,7 +96,9 @@ internal fun DashboardHeader(app: ScannerApp, dashboards: Dashboards, files: Lis
         }
     }
     val status = if (dismissed) trip.copy(message = null) else trip
-    recordingHint(status, answering, discovery.identity.complete)?.let {
+    // Why the last try failed, because Connect is on this page too.
+    val failure = panel.note.takeIf { connection is ScannerState.Failed && phone.state == PhoneState.Ready }
+    (recordingHint(status, answering, discovery.identity.complete) ?: failure)?.let {
         Note(it, Modifier.fillMaxWidth().padding(bottom = 4.dp))
     }
 }

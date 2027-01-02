@@ -8,22 +8,15 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.R
 import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.engine.CarState
-import com.avirup.elmobd.scanner.BluetoothState
 import com.avirup.elmobd.ui.design.Layout
 import com.avirup.elmobd.vehicles.VehicleFile
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.delay
 
 private val tiles = listOf(
     Destination("Dashboard", R.drawable.ic_gauge, Screen.Dashboard), Destination("Live data", R.drawable.ic_activity, Screen.Live),
@@ -34,8 +27,7 @@ private val tiles = listOf(
 
 @Composable
 internal fun HomeScreen(app: ScannerApp, files: List<VehicleFile>, refused: Boolean, pages: PhonePages, open: (Screen) -> Unit) {
-    val bluetooth by app.bluetooth.state.collectAsStateWithLifecycle()
-    val chosen by app.connection.chosen.collectAsStateWithLifecycle()
+    val phone = phoneLink(app)
     val connection by app.scanner.connection.collectAsStateWithLifecycle()
     val selected by app.scanner.selectedFile.collectAsStateWithLifecycle()
     val cars by app.scanner.cars.collectAsStateWithLifecycle()
@@ -43,12 +35,9 @@ internal fun HomeScreen(app: ScannerApp, files: List<VehicleFile>, refused: Bool
     val trip by app.scanner.trip.state.collectAsStateWithLifecycle()
     val discovery by app.scanner.discovered.collectAsStateWithLifecycle()
 
-    val adapter = (bluetooth as? BluetoothState.Ready)?.paired?.find { it.address == chosen?.address }
-    val adapterName = adapter?.name ?: chosen?.name
     val answering = connection.car is CarState.Answering
     val name = carName(current?.let { cars?.get(it) }, selected?.file, files)
-    val phone = phoneState(bluetooth, adapter != null)
-    val panel = homePanel(phone, connection, adapterNote(adapterName), name, refused)
+    val panel = homePanel(phone.state, connection, adapterNote(phone.name), name, refused)
     val run: (PanelAction) -> Unit = { action ->
         when (action) {
             PanelAction.Allow -> pages.allow()
@@ -56,13 +45,13 @@ internal fun HomeScreen(app: ScannerApp, files: List<VehicleFile>, refused: Bool
             PanelAction.CheckAgain -> app.bluetooth.refresh()
             PanelAction.OpenBluetooth, PanelAction.Pair -> pages.bluetooth()
             PanelAction.Choose -> open(Screen.Adapter)
-            PanelAction.Connect, PanelAction.TryAgain -> adapter?.let(app.connection::connect)
+            PanelAction.Connect, PanelAction.TryAgain -> phone.connect()
             PanelAction.Cancel, PanelAction.Disconnect -> app.connection.disconnect()
         }
     }
 
     HomeLayout(if (answering) name else "No car connected", open) {
-        HomeCard(trip, panel, phone, adapterName, connection.car,
+        HomeCard(trip, panel, phone.state, phone.name, connection.car,
             discoveryComplete = discovery.identity.complete, hasCar = current != null,
             run = run, record = pages.record, stop = { app.scanner.trip.stop() }) { open(Screen.Car) }
     }
@@ -77,25 +66,4 @@ internal fun HomeLayout(title: String, open: (Screen) -> Unit, card: @Composable
             }
             card()
         }) { available -> NavigationGrid(tiles, available, open) }
-}
-
-@Composable
-private fun phoneState(state: BluetoothState, adapterFound: Boolean): PhoneState {
-    // Unknown is normal for a moment. When it stays, Android refused.
-    var waited by remember { mutableStateOf(false) }
-    LaunchedEffect(state) {
-        waited = false
-        if (state == BluetoothState.Unknown) {
-            delay(1.seconds)
-            waited = true
-        }
-    }
-    return when (state) {
-        BluetoothState.Unknown -> if (waited) PhoneState.Refused else PhoneState.Checking
-        BluetoothState.Missing -> PhoneState.NoBluetooth
-        BluetoothState.NeedsPermission -> PhoneState.NeedsPermission
-        BluetoothState.Off -> PhoneState.Off
-        is BluetoothState.Ready -> if (adapterFound) PhoneState.Ready
-            else if (state.paired.isEmpty()) PhoneState.NothingPaired else PhoneState.NothingChosen
-    }
 }

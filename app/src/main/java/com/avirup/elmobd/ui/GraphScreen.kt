@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avirup.elmobd.R
+import com.avirup.elmobd.ScannerApp
 import com.avirup.elmobd.core.MeasuredValue
 import com.avirup.elmobd.core.Measurement
 import com.avirup.elmobd.dashboard.FaceInk
@@ -42,7 +43,6 @@ import com.avirup.elmobd.dashboard.lineRange
 import com.avirup.elmobd.dashboard.liveTrace
 import com.avirup.elmobd.dashboard.write
 import com.avirup.elmobd.engine.HistoryPoint
-import com.avirup.elmobd.engine.ScannerRepository
 import com.avirup.elmobd.engine.ValueKey
 import com.avirup.elmobd.engine.Wanted
 import com.avirup.elmobd.ui.design.Layout
@@ -81,7 +81,8 @@ internal fun coveredAverage(points: List<HistoryPoint>): Double? {
 
 // The last minutes of one number. "key" names its actual ECU, as in Capability.key.
 @Composable
-internal fun GraphScreen(scanner: ScannerRepository, key: ValueKey, back: () -> Unit, record: () -> Unit) {
+internal fun GraphScreen(app: ScannerApp, key: ValueKey, back: () -> Unit, record: () -> Unit) {
+    val scanner = app.scanner
     val capabilities by scanner.capabilities.collectAsStateWithLifecycle()
     val readings by scanner.readings.collectAsStateWithLifecycle()
     // Stays after the connection is lost, like the line itself.
@@ -94,7 +95,7 @@ internal fun GraphScreen(scanner: ScannerRepository, key: ValueKey, back: () -> 
     val trace by liveTrace(scanner.history, key, minutes.minutes)
     val capability = last
     Page(capability?.measurement?.name ?: "Measurement", back, header = { RecordingNotice(scanner) },
-        action = { LiveRecord(scanner, record) }) {
+        action = { LiveAction(liveControl(app, phoneLink(app), record)) }) {
         if (capability == null) {
             item { Note("Not connected.", Modifier.padding(top = Layout.section)) }
             return@Page
